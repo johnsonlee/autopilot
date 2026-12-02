@@ -46,10 +46,12 @@ jobs:
 
   version:
     name: version is untouched
-    # Only the release workflow's own pull request may carry a version change.
+    # Only a release pull request may carry a version change: a release/v*
+    # branch of this repository, which takes write access to push. Its author
+    # is the Actions bot or, with RELEASE_TOKEN, whoever owns that token.
     if: >-
-      github.event_name == 'pull_request' &&
-      !(startsWith(github.head_ref, 'release/v') && github.event.pull_request.user.login == 'github-actions[bot]')
+      ${{ github.event_name == 'pull_request' &&
+      !(startsWith(github.head_ref, 'release/v') && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

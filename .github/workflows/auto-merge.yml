@@ -1,15 +1,19 @@
 name: Auto-merge
 
-# Every pull request from someone with write access merges itself once the
+# Every pull request from a branch of this repository merges itself once the
 # branch rules are satisfied (required checks green, review threads resolved).
-# Pull requests from outside contributors are left for a maintainer: with no
-# required approvals, auto-merging them would let anyone merge by passing CI.
+# Only people with write access can push such a branch. Pull requests from
+# forks are left for a maintainer: with no required approvals, auto-merging
+# them would let anyone merge by passing CI, and their token is read-only
+# anyway.
 #
-# `pull_request_target` runs in the base repository's context with a token
-# that may write; nothing from the pull request is checked out or executed.
+# This runs on `pull_request`, not `pull_request_target`: GitHub refused to
+# start the `pull_request_target` version ("workflow file issue", with no
+# further detail), and this one can be seen working on the pull request that
+# changes it.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, ready_for_review]
 
 permissions:
@@ -18,9 +22,7 @@ permissions:
 
 jobs:
   enable:
-    if: >-
-      ${{ github.event.pull_request.draft == false &&
-      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) }}
+    if: ${{ github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     steps:
       - name: Enable auto-merge
