@@ -22,6 +22,9 @@ from .task import ACHIEVED, AVOIDED, BLOCKED, CLEAR, HITS, INEFFICIENT, Task
 from .tmux import TmuxSession, sessions
 
 INNER_ENV = "AUTOPILOT_INNER"
+GOAL_IN_FILE = ("Read the file %s in full, then achieve the goal it describes. It holds the task, "
+                "the policies, the tips and the acceptance criteria. This goal is achieved only "
+                "when every acceptance criterion in that file is met and proven.")
 QUIET_AFTER = 15.0
 SAMPLE_EVERY = 2.0
 
@@ -61,8 +64,8 @@ class Supervisor:
     # -- launch ----------------------------------------------------------
 
     def launch(self, command: Sequence[str], *, unset: Sequence[str] = (), goal_command: str = "",
-               attention: str = "", identity: str = "", force: bool = False, cwd: str = "",
-               ready_timeout: float = 30.0) -> Dict[str, Any]:
+               goal_limit: int = 0, attention: str = "", identity: str = "", force: bool = False,
+               cwd: str = "", ready_timeout: float = 30.0) -> Dict[str, Any]:
         """Start ``command`` (the inner CLI with its arguments) in its own session.
 
         ``unset`` names the outer CLI's own session variables: an inner CLI
@@ -71,7 +74,9 @@ class Supervisor:
         refuses to supervise from inside it.  ``attention`` is a regex for
         screens that need the supervisor at once (the CLI's blocking
         prompts); ``identity`` optionally names the text that tells one such
-        prompt from another.
+        prompt from another.  ``goal_limit`` is the longest goal the CLI's
+        goal command accepts, in characters; ``dispatch`` hands over a longer
+        one as a file.
         """
         data = self.task.data
         if not command:
@@ -96,8 +101,8 @@ class Supervisor:
             argv += ["-u", name]
         argv += ["%s=%s" % (INNER_ENV, self.task.id)] + list(command)
         session = TmuxSession.open(self.runner, self.task.id, cwd, argv)
-        data.update(session=session.name, cwd=cwd, goal_command=goal_command, attention=attention,
-                    identity=identity)
+        data.update(session=session.name, cwd=cwd, goal_command=goal_command, goal_limit=goal_limit,
+                    attention=attention, identity=identity)
         self.task.save()
         self.ledger.append("launch", {"session": session.name, "cwd": cwd,
                                       "command": shlex.join(argv), "goal_command": goal_command})
@@ -214,7 +219,10 @@ class Supervisor:
 
         The CLI's goal command, when it has one, is typed first and the prompt
         pasted after it: a pasted ``/goal`` arrives as text, not as a command.
-        Submission is confirmed by the screen changing after Enter.
+        A goal command that limits its length rejects a longer prompt, so one
+        over ``goal_limit`` is written into the task's own directory and the
+        goal handed over is a pointer to that file.  Submission is confirmed
+        by the screen changing after Enter.
         """
         if self.task.round_open:
             raise Refused("round %d has no verified outcome yet: check its acceptance criteria "
@@ -228,10 +236,17 @@ class Supervisor:
             raise Refused("the inner session is not running: `launch` it again")
         session = self.session
         goal_command = self.task.data.get("goal_command", "")
+        limit = int(self.task.data.get("goal_limit") or 0)
+        handed, goal_file = body, ""
+        if goal_command and limit and len(goal_command) + 1 + len(body) > limit:
+            path = self.task.work_dir / "goals" / ("round-%d.md" % (self.task.round + 1))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body + "\n", encoding="utf-8")
+            handed, goal_file = GOAL_IN_FILE % path, str(path)
         if goal_command:
             session.type(goal_command + " ")
             self.sleep(0.5)
-        session.paste(body)
+        session.paste(handed)
         self.sleep(0.8)
         seen = observer.look()
         pasted = seen.digest
@@ -246,9 +261,10 @@ class Supervisor:
         self.task.observe(ACTIVE, self.clock())
         self.task.save()
         self.ledger.append("dispatch", {"round": number, "label": self.task.data["rounds"][-1]["label"],
-                                        "prompt": str(prompt), "submitted": submitted},
+                                        "prompt": str(prompt), "submitted": submitted,
+                                        "goal_file": goal_file},
                            evidence=body)
-        return {"round": number, "submitted": submitted,
+        return {"round": number, "submitted": submitted, "goal": goal_file or "inline",
                 "screen": self.redactor.redact(seen.tail(12))}
 
     def send(self, text: str, enter: bool = True) -> Dict[str, Any]:

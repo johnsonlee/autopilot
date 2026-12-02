@@ -4,6 +4,15 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Fixed
+
+- `launch --goal-limit <characters>`: a goal longer than the CLI's goal command accepts is
+  handed over as a file in the task's directory. Claude Code rejects a `/goal` over 4000
+  characters, which every prompt with `--pr` exceeds, so no pull-request task could start;
+  the Claude Code launch recipe now passes the limit.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added
