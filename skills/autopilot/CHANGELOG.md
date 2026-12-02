@@ -4,6 +4,12 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Playbook: Report an exit status from the tool result (`exit-status`, inner tip), validated in h1-fizzbuzz, h2-gcd.
+
 ## [0.1.1] - 2026-12-02
 
 ### Fixed
