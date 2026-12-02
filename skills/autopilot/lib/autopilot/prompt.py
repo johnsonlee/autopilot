@@ -1,0 +1,110 @@
+"""The goal prompt handed to the inner agent.
+
+    <goal definition and task description>
+
+    ## Policy
+    ## Tips
+    ## Acceptance criteria
+
+The agent's goal command (``/goal``) is not part of the rendered text: it is
+typed separately at dispatch, because a pasted ``/goal`` is treated as text
+rather than as a command.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import List, Sequence
+
+NO_SUBAGENTS = "Do not start subagents; do all the work in this session."
+NO_NESTING = ("Do not use the autopilot skill or start nested autopilot sessions: "
+              "you are the inner agent of one.")
+BASE_POLICIES = (
+    "Prefer an MCP tool when one fits; when MCP is unavailable fall back to scripts or "
+    "direct API calls.",
+    "Install missing tools with Homebrew first; ask before using any other installer.",
+    "Never print, store, commit or send credentials or PII. Log in only through tools that are "
+    "already authenticated; if a secret is needed, stop and write `NEEDS-SECRET: <what for>` "
+    "instead of asking for it. Mask PII in any screenshot before saving or sharing it.",
+    "Opaque system identifiers the task depends on (UUIDs, device and advertising ids such as "
+    "ADID/IDFA, member, account, user, session, order and record ids) are not PII: use them "
+    "complete and unmodified wherever the system needs them.",
+)
+JOURNAL_POLICY = ("Keep a journal in {journal}: append one line per milestone, obstacle "
+                  "(`OBSTACLE: ...`) and workaround as they happen.")
+SCRIPT_POLICY = ("Script what you repeat: keep reusable, general scripts in {scripts}/ and "
+                 "reuse what Tips lists before writing new ones.")
+WATCH_CRITERION = ("Keep watching the deliverable until every criterion above holds; "
+                   "prove each one with evidence, not expectation.")
+PR_CRITERION = ("The pull request is a deliverable: keep watching it until it is merged, and "
+                "until then keep it clean, up to date with its base, free of conflicts and "
+                "unresolved review comments, with every check green, mergeable/deployable. "
+                "Check with `{autopilot} pr status <pr>`. Do not merge it yourself unless the "
+                "goal says so.")
+PR_AUTHOR = ("The pull request description says what produced it: `{author}`, supervised by "
+             "autopilot.")
+PR_TEMPLATE = ("The pull request description fills in every section of the repository's pull "
+               "request template, when it has one: `{autopilot} pr body --file <body>` run in the "
+               "repository reports what is missing.")
+PR_TIP = "`{autopilot} pr status <pr>` says whether a pull request is clean and, if not, why."
+LOAD_TIP = ("This machine is under load ({reasons}): run heavy steps one at a time and cap "
+            "parallel workers.")
+
+
+@dataclass
+class GoalPrompt:
+    goal: str
+    policies: List[str] = field(default_factory=list)
+    tips: List[str] = field(default_factory=list)
+    acceptance: List[str] = field(default_factory=list)
+
+    @classmethod
+    def compose(cls, goal: str, *, journal: str, scripts: str, autopilot: str,
+                policies: Sequence[str] = (), tips: Sequence[str] = (),
+                acceptance: Sequence[str] = (), pull_request: bool = False,
+                allow_subagents: bool = False, load_reasons: Sequence[str] = (),
+                author: str = "") -> "GoalPrompt":
+        """Merge the caller's lists with the rules every inner agent gets.
+
+        ``author`` names the CLI, model and effort doing the work, so that a
+        pull request it opens can say what produced it.
+        """
+        if not goal.strip():
+            raise ValueError("the goal is empty")
+        if not acceptance:
+            raise ValueError("at least one quantifiable acceptance criterion is required")
+        all_policies = list(policies)
+        if not allow_subagents:
+            all_policies.append(NO_SUBAGENTS)
+        all_policies.append(NO_NESTING)
+        all_policies.extend(BASE_POLICIES)
+        all_policies.append(SCRIPT_POLICY.format(scripts=scripts))
+        all_policies.append(JOURNAL_POLICY.format(journal=journal))
+        all_tips = list(tips)
+        all_acceptance = list(acceptance) + [WATCH_CRITERION]
+        if pull_request:
+            all_tips.append(PR_TIP.format(autopilot=autopilot))
+            all_acceptance.append(PR_CRITERION.format(autopilot=autopilot))
+            all_acceptance.append(PR_TEMPLATE.format(autopilot=autopilot))
+            if author:
+                all_acceptance.append(PR_AUTHOR.format(author=author))
+        if load_reasons:
+            all_tips.append(LOAD_TIP.format(reasons="; ".join(load_reasons)))
+        return cls(goal.strip(), _unique(all_policies), _unique(all_tips), _unique(all_acceptance))
+
+    def render(self) -> str:
+        parts = [self.goal]
+        for heading, items in (("Policy", self.policies), ("Tips", self.tips),
+                               ("Acceptance criteria", self.acceptance)):
+            if items:
+                parts.append("## %s\n%s" % (heading, "\n".join("- " + item for item in items)))
+        return "\n\n".join(parts) + "\n"
+
+
+def _unique(items: Sequence[str]) -> List[str]:
+    seen, result = set(), []
+    for item in items:
+        text = " ".join(item.split())
+        if text and text not in seen:
+            seen.add(text)
+            result.append(text)
+    return result

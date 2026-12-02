@@ -1,0 +1,57 @@
+name: Release
+
+# Versions are set here and nowhere else.  After a merge, `autopilot release
+# --propose` turns the CHANGELOG's [Unreleased] section into the next version
+# on a release/v<version> branch, opens a pull request for it with auto-merge
+# on, waits for the merge, then tags the merged commit and publishes it.
+#
+# Triggers: a merge made by a person arrives as `push`; one made by auto-merge
+# for the Actions token starts no workflow, so the completion of CI on the
+# pull request (`workflow_run`) is the fast path and the hourly schedule the
+# safety net.
+#
+# Needs: Settings > Actions > General > "Allow GitHub Actions to create and
+# approve pull requests", and "Allow auto-merge" on the repository.
+#
+# Optional: a RELEASE_TOKEN secret (a fine-grained token or GitHub App token
+# with contents and pull-requests write). A pull request opened with the
+# workflow's own token starts no workflow, so the release pull request's CI is
+# dispatched by hand here; if the branch rules do not accept those checks, the
+# release waits for someone to close and reopen it. Opened with RELEASE_TOKEN
+# it is an ordinary pull request and its checks start by themselves.
+
+on:
+  push:
+    branches: [main]
+    paths: ["skills/autopilot/**"]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+      - name: Release what is unreleased
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+          SETTLE: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && '120' || '0' }}
+        run: python3 skills/autopilot/bin/autopilot release --propose --base "$BASE" --settle "$SETTLE"

@@ -1,0 +1,51 @@
+# Security
+
+## What is protected
+
+- **Credentials**: tokens, API keys, passwords, private keys, JWTs, URLs with embedded logins.
+- **PII**: what identifies a person: email addresses, phone numbers, names, home directories.
+
+Everything autopilot stores passes through the redactor first: the ledger, evidence captures
+and the report. `AP redact text < file` applies the same rules to anything else.
+
+## What is not PII here
+
+Opaque system identifiers: UUIDs, ADID, IDFA, member, account, user, device, session, order
+and record ids. They mean nothing outside their system, and work such as test automation
+cannot proceed without the complete value. They are never redacted and never truncated.
+
+Redaction applies to what autopilot stores, never to what flows to the inner agent: prompts,
+`AP send` text and the commands the inner agent runs are passed through unmodified.
+
+## Secrets
+
+- Never read a secret into your own context, and never put one in a prompt, `AP send`,
+  a command line or a file.
+- Prefer tools that are already signed in (`gh`, cloud CLIs, the keychain).
+- To type a secret into the inner session: `AP secret <task> --keychain <service>`
+  (`--env <VAR>` or `--file <path>` also work). The value goes from its source to the session
+  through a private tmux buffer on stdin; only the source name is logged.
+- For an interactive login the user must do themselves: ask them to run
+  `tmux attach -t <session>`, complete it, and detach.
+
+## Screenshots
+
+Prefer text: `AP peek --record` stores a redacted capture. For an image, mask every region
+that shows PII before saving or sharing it:
+
+```
+AP redact image in.png out.png --rect x,y,w,h [--rect ...]
+```
+
+This blacks out the rectangles and strips metadata (EXIF, text chunks, colour profiles).
+
+## Boundaries
+
+- The inner agent runs with permissions bypassed by default: an unattended agent that stops
+  to ask is not being supervised, it is waiting. What contains it is the rest of the setup:
+  its own task directory and worktrees, the no-subagent and no-nesting rules, the policy in
+  its prompt, and a supervisor that watches and records everything. Use the CLI's
+  automatic-review mode instead when the user asks for a conservative run or the task
+  touches production systems.
+- Answer a CLI's trust-this-folder dialog with yes only when the folder is the user's own or the user named it.
+- Merging, force-pushing and deleting are the user's decisions unless the goal says otherwise.
