@@ -5,6 +5,7 @@ kind: tip
 audience: inner
 tags: [always]
 agents: [claude]
+since: 0.2.0
 evidence: [h1-fizzbuzz, h2-gcd]
 applies: [Ee]xit(s|ed)? (code |status )?0|[Ee]xit (code|status)
 detect: didn.t capture|did not capture|doesn.t show the exit|does not show the exit|treating that as exit|assum(e|ed|ing) (it |that |an? )?exit
