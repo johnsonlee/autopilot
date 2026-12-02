@@ -5,6 +5,7 @@ kind: tip
 audience: outer
 tags: [launch]
 agents: [codex]
+since: 0.1.0
 evidence: [vd-codex]
 ---
 Launch Codex with `AP launch <task> --goal-command /goal --attention "Update available|Trust this folder\?|Would you like to|Goal stalled" -- codex --model <model> -c model_reasoning_effort=<effort> --dangerously-bypass-approvals-and-sandbox --disable multi_agent`.
