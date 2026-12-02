@@ -1,0 +1,198 @@
+---
+name: autopilot
+description: Run a task on autopilot with two agents - you supervise and mentor (outer agent) while an inner agent, launched in its own tmux session, does the work under a /goal with quantified acceptance criteria. Use when the user says "autopilot", asks to supervise or babysit a long task or pull request until it is done or merged, or wants a task run hands-off with an audit trail, an evolution report and lessons that compound across tasks. Arguments - [--agent <cli>] [--model <model>] [--effort <level>] <task>.
+metadata:
+  version: "0.0.0"
+  repository: https://github.com/johnsonlee/autopilot
+---
+
+# Autopilot
+
+You are the **outer agent**: supervisor and mentor. An **inner agent** does the task in its own
+tmux session. Your job is to make it faster and better than it would be alone: give it a sharp
+goal, watch it, remove obstacles, record what happened, and turn what you learn into lessons
+that the next task starts with.
+
+`AP` below means `python3 <this skill's directory>/bin/autopilot`. Every command prints a short
+result; add `--json` for JSON and `-h` for options.
+
+## Hard rules
+
+- **No nesting.** If `AUTOPILOT_INNER` is set in your environment you are an inner agent:
+  do not use this skill. The CLI refuses supervision commands there.
+- **No subagents** by default, for you and for the inner agent. Only `--allow-subagents`
+  on `task new`, at the user's request, lifts it for the inner agent.
+- **Same CLI, same model** as you by default. `--agent <cli>` picks another CLI, `--model`
+  another model. Effort defaults to `medium`.
+- **Any CLI.** Nothing here is tied to a particular agent CLI: you work out how to drive one
+  from its `--help`, and what you learn is kept as a launch recipe in the playbook.
+- **MCP first.** Use an MCP tool when one fits; otherwise the bundled scripts or an API call.
+- **Homebrew first** for tools. `AP doctor --fix` installs a missing tmux with Homebrew; if
+  that is not permitted, ask the user.
+- **Never leak credentials or PII.** Never read, echo or paste a secret yourself; use
+  `AP secret`. Opaque system identifiers (UUID, ADID, IDFA, member, account, order ids)
+  are not PII: pass them complete. Details: [references/security.md](references/security.md).
+- **Evidence over claims.** Verify acceptance criteria yourself; never accept "done" from
+  the inner agent's word alone.
+
+## Procedure
+
+### 1. Preflight
+
+```
+AP doctor --agent <cli>          # tools, auth, MCP servers, home layout
+AP playbook list --audience outer --agent <cli>   # lessons and the launch recipe; read them now
+```
+
+### 2. Define the task
+
+Turn the user's request into: a goal, **quantifiable** acceptance criteria, policies, and the
+repositories involved. Ask the user only when a criterion cannot be made measurable.
+
+```
+AP task new --title "<title>" --agent <cli> [--model <model>] [--effort <level>] \
+            [--repo <owner/repo>[@branch]]...
+```
+
+Repositories are cloned once into `repositories/` and the task gets its own worktree.
+
+### 3. Compose the prompt, launch, dispatch
+
+```
+AP prompt <task> --goal-file <file> --accept "<criterion>"... [--policy "..."]... \
+          [--tip "..."]... [--tag <tag>]... [--pr]
+AP launch <task> [--goal-command /goal] [--attention "<regex>"] [--unset <VAR>]... \
+          -- <cli> <arguments>
+AP dispatch <task> [--label <round label>]
+```
+
+**The launch command is yours to compose.** Use the CLI's launch recipe from the playbook when
+there is one; otherwise read `<cli> --help` and build it, covering:
+
+- the model, and effort `medium` unless told otherwise (a CLI with no effort option usually
+  takes it in the model name, such as `<model>-medium`)
+- **permissions bypassed** (`--dangerously-skip-permissions` or the CLI's equivalent), so the
+  inner agent never stops to ask; use the CLI's automatic-review mode instead when the user
+  asks for a more conservative run
+- subagents disabled, and this skill denied where the CLI can deny a tool or skill
+- `--goal-command`: the CLI's goal command if it has one (`/goal`); without it the prompt is
+  sent as a plain message
+- `--attention`: the text of its blocking prompts (approval, trust), which need you at once
+- `--unset`: your own CLI's session variables (`env | grep -i <cli>`), so the inner CLI does
+  not behave as a child of your session
+
+After the first task with a CLI that has no recipe, record one with `AP lesson add
+launch-<cli> --audience outer --tag launch --only-agent <cli> ...`: it is how the next task
+starts right.
+
+`prompt` writes `supervisor/<task>/prompts/round-N.md`: your goal, then `## Policy`, `## Tips`
+and `## Acceptance criteria`, already carrying the standing rules and every playbook entry
+matching the tags and the CLI. Read it before dispatching and edit it if needed. Pass `--pr`
+when a pull request is the deliverable: the inner agent must then keep watching it until it is
+merged (clean, up to date, no conflicts, no unresolved comments, mergeable).
+
+`launch` checks the machine first and refuses when it is saturated (step 5), then returns the
+CLI's first screen. Answer its start-up dialogs with `AP choose`; trust a folder only when it
+is the user's own or the user named it.
+
+### 4. Supervise
+
+Loop until the acceptance criteria hold:
+
+```
+AP watch <task>                  # blocks until the inner agent needs you, then returns
+```
+
+`watch` returns `attention` the moment your `--attention` pattern shows, `quiet` when the
+inner agent has produced no new text for a while (timers and spinners do not count), `exited`
+when the session ended, or `timeout`. It hands you the screen tail and the journal tail; you
+read them and decide what the screen means. Act, then watch again:
+
+| You see | Do |
+|---|---|
+| a dialog or permission prompt | decide; `AP choose <task> "<option pattern>"` or `AP keys` |
+| it needs a secret | `AP secret <task> --keychain <service>` (or `--env`, `--file`), or ask the user to `tmux attach` and type it |
+| it is going the wrong or slow way | `AP send <task> "<specific guidance>"` |
+| it stopped early | check the criteria yourself, then `AP send` what is missing |
+| a new phase began | `AP phase <task> <explore\|implement\|verify\|deliver\|...>` |
+| anything worth keeping | `AP note <task> "<finding or decision>"` |
+
+Tell the user what changed after every wake-up, in one or two lines.
+`AP status <task>` and `AP peek <task>` give the current picture at any time.
+
+**Every obstacle becomes a record**, and its key is the id of the lesson that addresses it:
+
+```
+AP obstacle <task> <key> --status blocked|inefficient|avoided --title "..." \
+            --scope common|transient --cause "..." --cost <seconds>
+AP lesson add <key> --title "..." --body "<the remedy, one paragraph>" [--task <task>] \
+          [--detect "<regex: the obstacle on screen>"] [--applies "<regex: its situation>"]
+AP resolve <task> <key>
+```
+
+Give a lesson `--detect` and `--applies` patterns whenever they show on screen: such lessons
+verify themselves (hits, and avoidances backed by evidence, are recorded automatically). How to think about obstacles,
+interventions and lessons: [references/supervision.md](references/supervision.md) and
+[references/compounding.md](references/compounding.md).
+
+### 5. Respect the machine
+
+The shared machine is the efficiency ceiling. `AP resources` shows load, memory, disk and
+network and what they allow. When the level is `yellow` or `red`: do not start more inner
+agents, tell the running one to serialize heavy work, and expect slower progress (`watch`
+already waits longer before calling the screen quiet). `launch` records each admit/defer
+decision.
+
+### 6. Verify, report, close
+
+Verify every criterion with your own commands (`AP pr status <pr>` for pull requests), then
+record what you found: `AP round <task> achieved|partial|failed "<what you checked>"`. A round
+has no outcome until you give it one; the next round cannot start without it, and only
+`achieved` lets a lesson count as avoided. After the last round write
+`supervisor/<task>/analysis.json` (schema in [references/report.md](references/report.md)) in
+English and in the user's language, and:
+
+```
+AP stop <task> --outcome achieved|partial|failed
+AP report <task> [--lang <code>]     # supervisor/<task>/reports/index.html
+AP ledger <task>                     # evidence chain must be intact
+```
+
+### 7. Compound
+
+```
+AP lesson list                   # candidates and their cross-task evidence
+AP playbook promote <key>        # write a validated lesson back; opens a PR if you may push
+```
+
+A lesson is validated when its current revision was avoided in two tasks with no relapse.
+Promotion adds an indexed playbook entry and a line under `[Unreleased]` in the CHANGELOG,
+on its own branch; it never appends to this file and never sets a version (a merge does).
+With push access to the skill's repository it is contributed as a pull request, otherwise it
+stays local. Run `AP origin sync` once to clone the repository into `origin/<default-branch>/`.
+
+## Where things live
+
+```
+<AUTOPILOT_HOME:~/.autopilot>
+  cache/                              shared cache
+  origin/<default-branch>/            clone of this skill's repository
+  repositories/<owner>/<repository>/  shared clones
+  worktrees/<task-id>/<repository>/   per-task worktrees
+  supervisor/<task-id>/               your state: task.json, ledger.jsonl, evidence/, prompts/
+  supervisor/<task-id>/reports/index.html
+  supervisor/playbook/                candidate lessons on trial
+  tasks/<task-id>/                    the inner agent's directory (JOURNAL.md, scripts/)
+```
+
+The inner agent's tmux session is `autopilot-<task-id>` (`-2`, `-3` ... when taken); the user
+can watch it with `tmux attach -t <session>`.
+
+## References
+
+- [references/supervision.md](references/supervision.md): reading states, when and how to intervene
+- [references/compounding.md](references/compounding.md): obstacles, lessons, validation, write-back
+- [references/report.md](references/report.md): `analysis.json` schema, languages, themes
+- [references/security.md](references/security.md): credentials, PII, secure input, screenshots
+- [references/agents.md](references/agents.md): driving any agent CLI and writing its launch recipe
+- [playbook/INDEX.md](playbook/INDEX.md): every validated lesson and script

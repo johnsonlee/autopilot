@@ -1,0 +1,806 @@
+"""``autopilot``: the command line the outer agent drives.
+
+``App`` is the composition root; each ``cmd_*`` method is one command and
+returns ``(exit_code, payload)``.  The domain objects do the work.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
+
+from .doctor import Doctor
+from .home import Home
+from .ledger import RECOVERY, Ledger
+from .playbook import AUDIENCES, KINDS, Entry, LessonBook, Playbook
+from .pr import PullRequest
+from .pr_template import PullRequestTemplate
+from .prompt import GoalPrompt
+from .redact import PngImage, Redactor
+from .release import Releaser
+from .report import Analysis, Locales, Report, Words, local_language
+from .repo import SharedRepository
+from .resources import Capacity, ResourceProbe
+from .runner import CommandError, Runner
+from .skill import LOCAL, PUSHED, SETTLED, Contribution, Contributions, Origin, Skill
+from .supervisor import INNER_ENV, Refused, Supervisor
+from .task import OUTCOMES, SCOPES, STATUSES, Task
+from .tmux import TmuxSession
+
+Outcome = Tuple[int, Dict[str, Any]]
+INNER_ALLOWED = ("pr", "resources", "redact", "version")
+DEFAULT_EFFORT = "medium"
+SKILL_ROOT = Path(__file__).resolve().parents[2]
+
+
+class App:
+    def __init__(self, env: Optional[Mapping[str, str]] = None, runner: Optional[Runner] = None,
+                 clock: Callable[[], float] = time.time,
+                 sleep: Callable[[float], None] = time.sleep,
+                 out: Optional[TextIO] = None, stdin: Optional[TextIO] = None,
+                 system: Optional[str] = None, skill_root: Path = SKILL_ROOT):
+        self.env = dict(os.environ if env is None else env)
+        self.runner = runner or Runner()
+        self.clock = clock
+        self.sleep = sleep
+        self.out = out or sys.stdout
+        self.stdin = stdin or sys.stdin
+        self.system = system or platform.system()
+        self.home = Home.from_env(self.env)
+        self.installed = Skill(skill_root)
+
+    # -- collaborators ---------------------------------------------------
+
+    @property
+    def skill(self) -> Skill:
+        """The cloned skill when present (it holds local write-backs), else the installed one."""
+        return Origin.local_skill(self.home) or self.installed
+
+    @property
+    def lessons(self) -> LessonBook:
+        return LessonBook(self.home)
+
+    @property
+    def probe(self) -> ResourceProbe:
+        return ResourceProbe(self.runner, system=self.system, sleep=self.sleep)
+
+    @property
+    def launcher(self) -> str:
+        return "python3 %s" % (self.installed.root / "bin" / "autopilot")
+
+    def known_lessons(self) -> Dict[str, Tuple[Entry, Path]]:
+        """Every lesson in force, with the playbook it lives in: the skill's
+        entries, each overridden by a candidate of the same id."""
+        known: Dict[str, Tuple[Entry, Path]] = {}
+        for book in (self.skill.playbook, self.lessons.candidates):
+            for entry in book.entries():
+                known[entry.id] = (entry, book.root)
+        return known
+
+    def supervisor(self, task_id: str) -> Supervisor:
+        lessons = [entry for entry, _root in self.known_lessons().values()]
+        return Supervisor(Task.load(self.home, task_id), self.runner, self.probe,
+                          self.clock, self.sleep, lessons)
+
+    def today(self) -> str:
+        return datetime.fromtimestamp(self.clock(), timezone.utc).strftime("%Y-%m-%d")
+
+    # -- skill, environment ----------------------------------------------
+
+    def cmd_version(self, args: argparse.Namespace) -> Outcome:
+        if args.notes:
+            return 0, {"notes": self.installed.notes(self.installed.version) + "\n"}
+        if args.base_manifest is not None:
+            base = Path(args.base_manifest)
+            problem = self.installed.version_change(base.read_text(encoding="utf-8") if base.exists() else "")
+            return (1 if problem else 0), {"version": self.installed.version,
+                                           "problem": problem or "none"}
+        origin = Origin.local_skill(self.home)
+        return 0, {"version": self.installed.version, "skill": str(self.installed.root),
+                   "origin": str(origin.root) if origin else "(not cloned)",
+                   "origin_version": origin.version if origin else ""}
+
+    def cmd_release(self, args: argparse.Namespace) -> Outcome:
+        """For the release workflow, after a merge: nothing else sets a version."""
+        date = args.date or self.today()
+        if args.propose:
+            releaser = Releaser(self.installed, self.runner, self.clock, self.sleep, args.base)
+            return 0, releaser.run(date, args.settle, args.wait)
+        version = self.installed.release(date)
+        return 0, {"version": version or self.installed.version, "released": bool(version)}
+
+    def cmd_doctor(self, args: argparse.Namespace) -> Outcome:
+        doctor = Doctor(self.runner, self.home, sys.version_info[:2])
+        fixed = doctor.fix() if args.fix else []
+        checks = doctor.checks(args.agent)
+        failed = [check for check in checks if check.required and not check.ok]
+        return (1 if failed else 0), {"agent": args.agent, "fixed": fixed,
+                                      "checks": [check.line() for check in checks]}
+
+    def cmd_origin(self, args: argparse.Namespace) -> Outcome:
+        skill = Origin(self.home, self.runner, self.installed.repository).sync()
+        return 0, {"origin": str(skill.repo_root), "version": skill.version}
+
+    def cmd_resources(self, args: argparse.Namespace) -> Outcome:
+        shot = self.probe.snapshot(str(self.home.ensure().root), sample=args.sample, host=args.host)
+        capacity = Capacity.of(shot)
+        return 0, {
+            "level": capacity.level, "slots": capacity.slots,
+            "reasons": list(capacity.reasons),
+            "load": "%.2f %.2f %.2f on %d cores" % (shot.load1, shot.load5, shot.load15, shot.cpus),
+            "memory": "%.1f of %.1f GiB available" % (shot.memory_available / 2 ** 30,
+                                                      shot.memory_total / 2 ** 30),
+            "disk": "%.1f GiB free" % (shot.disk_free / 2 ** 30),
+            "network": "rx %.2f Mbps, tx %.2f Mbps%s" % (
+                shot.rx_bps / 1e6, shot.tx_bps / 1e6,
+                "" if not shot.network_probed else
+                (", %s unreachable" % args.host if shot.rtt_ms is None
+                 else ", %s in %.0f ms" % (args.host, shot.rtt_ms))),
+            "sessions": list(shot.sessions),
+            "top": ["%s cpu %.0f%% mem %.1f%%" % row for row in shot.top],
+        }
+
+    # -- tasks -----------------------------------------------------------
+
+    def cmd_task_new(self, args: argparse.Namespace) -> Outcome:
+        agent = args.agent
+        self.home.ensure()
+        task = Task.create(self.home, args.title, self.clock(), args.id or "")
+        task.data.update(agent=agent, model=args.model or "", effort=args.effort,
+                         allow_subagents=args.allow_subagents)
+        for source in args.repo:
+            spec, _, branch = source.partition("@")
+            repository = SharedRepository(self.home, self.runner, spec)
+            repository.sync()
+            branch = branch or "autopilot/" + task.id
+            path = repository.worktree(task.id, branch, args.base or "")
+            task.data["repos"].append({"slug": repository.slug, "path": str(path), "branch": branch})
+        task.save()
+        Ledger(task.dir, self.clock).append("task", {
+            "title": args.title, "agent": agent, "model": args.model or "(cli default)",
+            "effort": args.effort, "repos": [repo["slug"] for repo in task.data["repos"]]})
+        return 0, {"task": task.id, "agent": agent, "supervisor_dir": str(task.dir),
+                   "work_dir": str(task.work_dir),
+                   "worktrees": [repo["path"] for repo in task.data["repos"]]}
+
+    def cmd_status(self, args: argparse.Namespace) -> Outcome:
+        if not args.task:
+            rows = []
+            for task_id in self.home.task_ids():
+                data = Task.load(self.home, task_id).data
+                rows.append("%s  %s  %s  %s" % (task_id, data["status"], data["state"] or "-",
+                                                 data["title"]))
+            return 0, {"tasks": rows or ["(none)"]}
+        task = Task.load(self.home, args.task)
+        data = task.data
+        ledger = Ledger(task.dir, self.clock)
+        alive = bool(data["session"]) and TmuxSession(self.runner, data["session"]).exists()
+        hits = sum(1 for item in data["obstacles"]
+                   if item["resolved_at"] is None
+                   and any(s["status"] != "avoided" for s in item["sightings"]))
+        return 0, {
+            "task": task.id, "title": data["title"], "status": data["status"],
+            "agent": task.author,
+            "session": "%s (%s)" % (data["session"] or "-", "alive" if alive else "not running"),
+            "state": data["state"] or "-",
+            "round": "%d %s" % (task.round, data["rounds"][-1]["label"] if task.round else ""),
+            "phase": data["marks"][-1]["phase"] if data["marks"] else "-",
+            "open_obstacles": hits, "obstacles": len(data["obstacles"]),
+            "evidence": len(ledger.entries()), "report": str(self.home.report(task.id)),
+        }
+
+    # -- the round: prompt, launch, dispatch ------------------------------
+
+    def cmd_prompt(self, args: argparse.Namespace) -> Outcome:
+        supervisor = self.supervisor(args.task)
+        task = supervisor.task
+        goal = Path(args.goal_file).read_text(encoding="utf-8") if args.goal_file else args.goal
+        chosen = [(entry, root) for entry, root in self.known_lessons().values()
+                  if entry.audience == "inner" and entry.matches(args.tag, task.data["agent"])]
+        entries = [entry for entry, _root in chosen]
+        lines = {kind: [entry.line(root) for entry, root in chosen
+                        if (entry.kind == "policy") == (kind == "policy")]
+                 for kind in ("policy", "tip")}
+        _shot, capacity = supervisor.capacity()
+        prompt = GoalPrompt.compose(
+            goal or "", journal=str(task.journal), scripts=str(task.work_dir / "scripts"),
+            autopilot=self.launcher, policies=list(args.policy) + lines["policy"],
+            tips=list(args.tip) + lines["tip"], acceptance=args.accept, pull_request=args.pr,
+            allow_subagents=bool(task.data.get("allow_subagents")),
+            load_reasons=capacity.reasons, author=task.author)
+        path = task.prompt_path(task.round + 1)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(prompt.render(), encoding="utf-8")
+        task.apply(task.round + 1, {entry.id: {"revision": entry.revision(root), "entry": entry.dump()}
+                                    for entry, root in chosen})
+        task.save()
+        supervisor.record("prompt", {"round": task.round + 1, "file": str(path),
+                                     "playbook": [entry.id for entry in entries],
+                                     "machine": capacity.level}, evidence=prompt.render())
+        return 0, {"prompt": str(path), "round": task.round + 1,
+                   "playbook": [entry.id for entry in entries], "machine": capacity.level}
+
+    def cmd_launch(self, args: argparse.Namespace) -> Outcome:
+        supervisor = self.supervisor(args.task)
+        result = supervisor.launch(args.extra, unset=args.unset, goal_command=args.goal_command or "",
+                                   attention=args.attention or "", identity=args.prompt_identity or "",
+                                   force=args.force, cwd=args.cwd or "",
+                                   ready_timeout=args.ready_timeout)
+        return 0, result
+
+    def cmd_round(self, args: argparse.Namespace) -> Outcome:
+        """Record the outcome you verified for the round that is open."""
+        supervisor = self.supervisor(args.task)
+        number = supervisor.task.round
+        avoided = supervisor.finish_round(args.outcome, " ".join(args.note))
+        return 0, {"round": number, "outcome": args.outcome, "avoided": avoided}
+
+    def cmd_dispatch(self, args: argparse.Namespace) -> Outcome:
+        supervisor = self.supervisor(args.task)
+        prompt = Path(args.file) if args.file else supervisor.task.prompt_path(supervisor.task.round + 1)
+        result = supervisor.dispatch(prompt, args.label or "")
+        return (0 if result["submitted"] else 5), result
+
+    # -- intervening ------------------------------------------------------
+
+    def cmd_send(self, args: argparse.Namespace) -> Outcome:
+        return 0, self.supervisor(args.task).send(" ".join(args.text), enter=not args.no_enter)
+
+    def cmd_keys(self, args: argparse.Namespace) -> Outcome:
+        return 0, self.supervisor(args.task).keys(args.keys)
+
+    def cmd_choose(self, args: argparse.Namespace) -> Outcome:
+        return 0, self.supervisor(args.task).choose(args.pattern)
+
+    def cmd_secret(self, args: argparse.Namespace) -> Outcome:
+        if args.keychain:
+            source = "keychain:" + args.keychain
+            command = ["security", "find-generic-password", "-s", args.keychain, "-w"]
+            if args.account:
+                command += ["-a", args.account]
+            found = self.runner.run(command)
+            value = found.out.rstrip("\n") if found.ok else ""
+        elif args.env:
+            source, value = "env:" + args.env, self.env.get(args.env, "")
+        else:
+            source = "file:" + args.file
+            path = Path(args.file).expanduser()
+            value = path.read_text(encoding="utf-8").rstrip("\n") if path.exists() else ""
+        if not value:
+            return 2, {"error": "no secret available from %s" % source}
+        return 0, self.supervisor(args.task).secret(source, value, args.enter)
+
+    # -- observing --------------------------------------------------------
+
+    def cmd_peek(self, args: argparse.Namespace) -> Outcome:
+        return 0, self.supervisor(args.task).peek(args.lines, args.history, args.record)
+
+    def cmd_watch(self, args: argparse.Namespace) -> Outcome:
+        return 0, self.supervisor(args.task).watch(args.timeout, args.interval, args.quiet)
+
+    # -- recording ---------------------------------------------------------
+
+    def cmd_phase(self, args: argparse.Namespace) -> Outcome:
+        supervisor = self.supervisor(args.task)
+        task = supervisor.task
+        if not task.round:
+            return 2, {"error": "no round yet: `dispatch` starts the first one"}
+        task.timeline.mark(args.name, self.clock(), task.round)
+        task.save()
+        supervisor.record("phase", {"round": task.round, "phase": args.name})
+        return 0, {"phase": args.name, "round": task.round}
+
+    def cmd_obstacle(self, args: argparse.Namespace) -> Outcome:
+        supervisor = self.supervisor(args.task)
+        task = supervisor.task
+        round_no = args.round or max(task.round, 1)
+        if args.status == "avoided" and not args.note:
+            return 2, {"error": "an avoidance you report by hand needs --note: what showed that the "
+                                "obstacle would have occurred, and that the lesson prevented it"}
+        item = task.obstacles.sight(args.key, args.status, round_no, self.clock(),
+                                    title=args.title or "", scope=args.scope or "",
+                                    cause=args.cause or "", cost=args.cost, note=args.note or "",
+                                    revision=task.applied(round_no).get(args.key, {}).get("revision", ""))
+        task.save()
+        supervisor.record("obstacle", {"key": args.key, "status": args.status, "round": round_no,
+                                       "title": item["title"], "scope": item["scope"],
+                                       "cost": args.cost, "note": args.note or ""})
+        lesson = self.skill.playbook.get(args.key) or self.lessons.candidates.get(args.key)
+        return 0, {"obstacle": args.key, "status": args.status, "round": round_no,
+                   "lesson": lesson.title if lesson else
+                   "(none yet: `lesson add %s` records the remedy)" % args.key}
+
+    def cmd_resolve(self, args: argparse.Namespace) -> Outcome:
+        supervisor = self.supervisor(args.task)
+        supervisor.task.obstacles.resolve(args.key, self.clock())
+        supervisor.task.save()
+        supervisor.record("resolve", {"key": args.key, "how": args.how or ""})
+        return 0, {"resolved": args.key}
+
+    def cmd_note(self, args: argparse.Namespace) -> Outcome:
+        entry = self.supervisor(args.task).record("note", {"kind": args.kind, "text": " ".join(args.text)})
+        return 0, {"noted": "#%05d" % entry["seq"]}
+
+    def cmd_ledger(self, args: argparse.Namespace) -> Outcome:
+        ledger = Ledger(Task.load(self.home, args.task).dir, self.clock)
+        if args.recover:
+            entry = ledger.recover(args.recover)
+            return 0, {"recovered": "#%05d" % entry["seq"], "problem": entry["data"]["problem"]}
+        problems = ledger.verify(anchor=args.expect or "")
+        entries = ledger.entries()
+        lines = ["#%05d %s %-11s %s" % (entry["seq"], entry["ts"], entry["kind"],
+                                        json.dumps(entry["data"], ensure_ascii=False)[:120])
+                 for entry in entries[-args.tail:]] if args.tail else []
+        recoveries = ["#%05d %s" % (entry["seq"], entry["data"]["reason"])
+                      for entry in entries if entry["kind"] == RECOVERY]
+        return (1 if problems else 0), {"entries": len(entries),
+                                        "chain": "intact" if not problems else "BROKEN",
+                                        "tip": ledger.tip(), "problems": problems,
+                                        "recoveries": recoveries, "tail": lines}
+
+    def cmd_stop(self, args: argparse.Namespace) -> Outcome:
+        supervisor = self.supervisor(args.task)
+        result = supervisor.stop(args.outcome)
+        if args.remove_worktrees:
+            for repo in supervisor.task.data["repos"]:
+                SharedRepository(self.home, self.runner, repo["slug"]).remove_worktree(args.task)
+        return 0, result
+
+    # -- compounding -------------------------------------------------------
+
+    def cmd_lesson_add(self, args: argparse.Namespace) -> Outcome:
+        body = Path(args.body_file).read_text(encoding="utf-8") if args.body_file else args.body
+        entry = Entry(id=args.key, title=args.title, kind=args.kind, audience=args.audience,
+                      tags=args.tag or ["always"], agents=args.only_agent,
+                      applies=args.applies or "", detect=args.detect or "", body=body or "")
+        candidates = self.lessons.candidates
+        if args.kind == "script":
+            if not (args.script and args.test):
+                return 2, {"error": "a script lesson needs --script and --test"}
+            name = Path(args.script).name
+            entry.script = "scripts/" + name
+            for source, folder, target in ((args.script, "scripts", name),
+                                           (args.test, "tests", "test_" + name)):
+                (candidates.root / folder).mkdir(parents=True, exist_ok=True)
+                (candidates.root / folder / target).write_bytes(Path(source).read_bytes())
+        path = candidates.put(entry)
+        if args.task:
+            self.supervisor(args.task).record("lesson", {"key": args.key, "title": args.title,
+                                                         "kind": args.kind})
+        return 0, {"lesson": args.key, "file": str(path), "status": "on trial"}
+
+    def cmd_lesson_remove(self, args: argparse.Namespace) -> Outcome:
+        if self.lessons.candidates.get(args.key) is None:
+            return 2, {"error": "no candidate lesson %r" % args.key}
+        self.lessons.candidates.remove(args.key)
+        return 0, {"removed": args.key}
+
+    def cmd_lesson_list(self, args: argparse.Namespace) -> Outcome:
+        rows = []
+        for entry in self.lessons.candidates.entries():
+            verdict = self.lessons.verdict(entry.id)
+            rows.append("%s  %s  %s (%s)" % (entry.id, "VALIDATED" if verdict.validated else "trial",
+                                              entry.title, verdict.reason))
+        return 0, {"candidates": rows or ["(none)"]}
+
+    def cmd_playbook_list(self, args: argparse.Namespace) -> Outcome:
+        rows = []
+        for origin, book in (("skill", self.skill.playbook), ("trial", self.lessons.candidates)):
+            for entry in book.entries():
+                if args.audience and entry.audience != args.audience:
+                    continue
+                if (args.tag or args.agent) and not entry.matches(args.tag, args.agent or ""):
+                    continue
+                rows.append("[%s] %s (%s %s): %s" % (origin, entry.id, entry.audience, entry.kind,
+                                                     entry.summary))
+        return 0, {"playbook": rows or ["(no entries)"]}
+
+    def cmd_playbook_index(self, args: argparse.Namespace) -> Outcome:
+        self.skill.playbook.write_index()
+        return 0, {"index": str(self.skill.playbook.index_path)}
+
+    def cmd_playbook_lint(self, args: argparse.Namespace) -> Outcome:
+        problems = self.skill.lint()
+        return (1 if problems else 0), {"skill": str(self.skill.root), "problems": problems or ["none"]}
+
+    def _writable_skill(self) -> Optional[Skill]:
+        """Where write-backs are committed: the origin clone, or a development checkout."""
+        origin = Origin.local_skill(self.home)
+        if origin:
+            return origin
+        return self.installed if (self.installed.repo_root / ".git").exists() else None
+
+    def cmd_playbook_promote(self, args: argparse.Namespace) -> Outcome:
+        candidates = self.lessons.candidates
+        entry = candidates.get(args.key)
+        if entry is None:
+            return 2, {"error": "no candidate lesson %r" % args.key}
+        verdict = self.lessons.verdict(args.key)
+        if not verdict.validated and not args.force:
+            return 3, {"error": "%s is not validated: %s" % (args.key, verdict.reason),
+                       "hint": "keep applying it, or pass --force '<reason>' to override"}
+        skill = self._writable_skill()
+        if skill is None:
+            return 2, {"error": "no clone of the skill to write into: run `origin sync` first"}
+        script = candidates.root / entry.script if entry.script else None
+        test = candidates.root / "tests" / ("test_" + Path(entry.script).name) if entry.script else None
+        skill.promote(entry, verdict.avoided_in, script=script, test=test)
+        origin = Origin(self.home, self.runner, skill.repository)
+        message = "feat(playbook): add %s" % args.key
+        branch = "playbook/" + args.key
+        committed = (not args.no_commit) and origin.commit(skill, message, branch)
+        candidates.remove(args.key)
+        record = {"key": args.key, "title": entry.title, "tasks": list(verdict.avoided_in),
+                  "forced": args.force or ""}
+        for task_id in verdict.avoided_in:
+            self.supervisor(task_id).record("promotion", record)
+        contribution = Contribution(branch, LOCAL, detail="adopted locally; not committed"
+                                    if not committed else "adopted locally; contribution not attempted")
+        case = self.lessons.case(entry)
+        authors = {s["task"]: Task.load(self.home, s["task"]).author for s in case.sightings}
+        body = case.pull_request_body(authors, args.force or "", self.installed.version)
+        if committed and not args.no_publish:
+            contribution = origin.contribute(skill, branch, message, body)
+        if committed:
+            Contributions(self.home).record(args.key, message, body, contribution)
+        return 0, {"promoted": args.key, "skill": str(skill.root), "committed": committed,
+                   "branch": branch if committed else "(none)", "contribution": contribution.line(),
+                   "evidence": list(verdict.avoided_in)}
+
+    def cmd_playbook_publish(self, args: argparse.Namespace) -> Outcome:
+        """Take every recorded write-back as far upstream as it can go, and report where each stands."""
+        skill = self._writable_skill()
+        if skill is None:
+            return 2, {"error": "no clone of the skill to publish from: run `origin sync` first"}
+        origin = Origin(self.home, self.runner, skill.repository)
+        contributions = Contributions(self.home)
+        lines = []
+        for key, record in contributions.all().items():
+            current = Contribution(record["branch"], record["state"], record["url"], record["detail"])
+            if current.state in (LOCAL, PUSHED):
+                current = origin.contribute(skill, current.branch, record["title"], record["body"])
+            elif current.state not in SETTLED:
+                current = origin.pull_request(skill, current.branch) or current
+            contributions.record(key, record["title"], record["body"], current)
+            lines.append("%s: %s" % (key, current.line()))
+        return 0, {"contributions": lines or ["(none)"]}
+
+    # -- reporting ---------------------------------------------------------
+
+    def cmd_report(self, args: argparse.Namespace) -> Outcome:
+        task = Task.load(self.home, args.task)
+        locales = Locales(self.skill.root / "assets" / "locales", self.home.supervisor / "locales")
+        codes = ["en"]
+        for code in [local_language(self.env, self.runner)] + list(args.lang):
+            if code not in codes:
+                codes.append(code)
+        loaded = [(code, locales.load(code)) for code in codes]
+        missing = [code for code, strings in loaded if strings is None]
+        if missing:
+            return 2, {"error": "no chrome dictionary for: %s" % ", ".join(missing),
+                       "hint": "translate %s into %s and retry" % (
+                           self.skill.root / "assets" / "locales" / "en.json",
+                           self.home.supervisor / "locales" / "<code>.json")}
+        analysis = Analysis.load(task.dir / "analysis.json")
+        problems = analysis.problems(codes)
+        if problems:
+            return 2, {"error": "analysis.json needs fixing", "problems": problems}
+        ledger = Ledger(task.dir, self.clock)
+        chain = ledger.verify()
+        assets = self.skill.root / "assets" / "report"
+        report = Report(task, ledger.entries(), chain, analysis,
+                        Words([(code, strings or {}) for code, strings in loaded]),
+                        self.lessons, self.skill.playbook, self.installed.version, self.clock())
+        html = report.render((assets / "template.html").read_text(encoding="utf-8"),
+                             (assets / "report.css").read_text(encoding="utf-8"))
+        path = self.home.report(task.id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(Redactor().redact(html), encoding="utf-8")
+        ledger.append("report", {"file": str(path), "languages": codes})
+        if args.open:
+            self.runner.run(["open" if self.system == "Darwin" else "xdg-open", str(path)])
+        return 0, {"report": str(path), "languages": codes,
+                   "chain": "intact" if not chain else "BROKEN",
+                   "analysis": "present" if analysis.data else "missing (sections 1, 3, 4 are placeholders)"}
+
+    # -- helpers the inner agent may use too -------------------------------
+
+    def cmd_pr_body(self, args: argparse.Namespace) -> Outcome:
+        """Check a pull request body against the repository's pull request template."""
+        if args.template:
+            template: Optional[PullRequestTemplate] = PullRequestTemplate(
+                Path(args.template).read_text(encoding="utf-8"))
+        else:
+            template = PullRequestTemplate.find(Path(args.repository))
+        if template is None:
+            return 0, {"template": "(none found: nothing to check)"}
+        body = Path(args.file).read_text(encoding="utf-8") if args.file else self.stdin.read()
+        problems = template.problems(body)
+        return (1 if problems else 0), {
+            "sections": [heading for heading, _, _ in template.sections],
+            "problems": problems or ["none"]}
+
+    def cmd_pr(self, args: argparse.Namespace) -> Outcome:
+        if args.action == "body":
+            return self.cmd_pr_body(args)
+        if not args.ref:
+            return 2, {"error": "which pull request? pass its number, URL or branch"}
+        request = PullRequest(self.runner, args.ref, args.repo or "")
+        if args.action == "watch":
+            event, status = request.watch(self.clock, self.sleep, timeout=args.timeout,
+                                          interval=args.interval)
+        else:
+            event, status = "status", request.status()
+        payload = dict(status.to_dict(), event=event)
+        return (0 if status.verdict in ("clean", "merged") else 1), payload
+
+    def cmd_redact(self, args: argparse.Namespace) -> Outcome:
+        if args.what == "text":
+            return 0, {"notes": Redactor().redact(self.stdin.read())}
+        if len(args.paths) != 2 or not args.rect:
+            return 2, {"error": "usage: redact image <in.png> <out.png> --rect x,y,w,h [--rect ...]"}
+        image = PngImage.parse(Path(args.paths[0]).read_bytes())
+        for rect in args.rect:
+            x, y, width, height = (int(part) for part in rect.split(","))
+            image.mask(x, y, width, height)
+        Path(args.paths[1]).write_bytes(image.encode())
+        return 0, {"masked": len(args.rect), "image": args.paths[1], "metadata": "stripped"}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="autopilot", description=__doc__.splitlines()[0])
+    parser.add_argument("--json", action="store_true", help="print the result as JSON")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def add(name: str, handler: str, summary: str, parent: Any = commands) -> argparse.ArgumentParser:
+        sub = parent.add_parser(name, help=summary, description=summary)
+        sub.set_defaults(handler=handler)
+        return sub
+
+    def group(name: str, summary: str) -> Any:
+        sub = commands.add_parser(name, help=summary)
+        return sub.add_subparsers(dest="action", required=True)
+
+    sub = add("version", "cmd_version", "show the skill version")
+    sub.add_argument("--notes", action="store_true", help="print this version's changelog section")
+    sub.add_argument("--base-manifest", metavar="FILE",
+                     help="SKILL.md of the base branch: fail when this change alters the version")
+    sub = add("release", "cmd_release",
+              "turn [Unreleased] into a version (the release workflow runs this after a merge)")
+    sub.add_argument("--date", help="release date, YYYY-MM-DD (default: today, UTC)")
+    sub.add_argument("--propose", action="store_true",
+                     help="open the release pull request with auto-merge, wait for it, tag and publish")
+    sub.add_argument("--base", default="main", help="the branch releases are made from")
+    sub.add_argument("--settle", type=float, default=0.0,
+                     help="seconds to wait for a merge that is about to land")
+    sub.add_argument("--wait", type=float, default=900.0,
+                     help="seconds to wait for the release pull request to merge")
+    sub = add("doctor", "cmd_doctor", "check that this machine can run a supervised task")
+    sub.add_argument("--agent", required=True, help="the inner agent's CLI, e.g. claude")
+    sub.add_argument("--fix", action="store_true", help="install a missing tmux with Homebrew")
+    origin = group("origin", "the skill's own repository clone")
+    add("sync", "cmd_origin", "clone or update origin/<default-branch>/", origin)
+    sub = add("resources", "cmd_resources", "load, memory, disk and network, and what they allow")
+    sub.add_argument("--sample", type=float, default=1.0, help="seconds to sample throughput")
+    sub.add_argument("--host", default="", help="also probe reachability of this host")
+
+    task = group("task", "create a task")
+    sub = add("new", "cmd_task_new", "create a task, its directories and worktrees", task)
+    sub.add_argument("--title", required=True)
+    sub.add_argument("--id")
+    sub.add_argument("--agent", required=True,
+                     help="CLI for the inner agent: by default the one you are running in")
+    sub.add_argument("--model", help="model for the inner agent (default: the CLI's)")
+    sub.add_argument("--effort", default=DEFAULT_EFFORT)
+    sub.add_argument("--allow-subagents", action="store_true")
+    sub.add_argument("--repo", action="append", default=[], metavar="SOURCE[@BRANCH]")
+    sub.add_argument("--base", help="ref new branches start from")
+    sub = add("status", "cmd_status", "all tasks, or one task in detail")
+    sub.add_argument("task", nargs="?")
+
+    sub = add("prompt", "cmd_prompt", "compose the next round's goal prompt")
+    sub.add_argument("task")
+    source = sub.add_mutually_exclusive_group(required=True)
+    source.add_argument("--goal")
+    source.add_argument("--goal-file")
+    sub.add_argument("--policy", action="append", default=[])
+    sub.add_argument("--tip", action="append", default=[])
+    sub.add_argument("--accept", action="append", default=[], help="a quantifiable criterion")
+    sub.add_argument("--pr", action="store_true", help="a pull request is the deliverable")
+    sub.add_argument("--tag", action="append", default=[], help="select playbook entries")
+    sub = add("launch", "cmd_launch",
+              "start the inner agent in its own tmux session: launch <task> [options] -- <cli> [args]")
+    sub.add_argument("task")
+    sub.add_argument("--unset", action="append", default=[], metavar="VARIABLE",
+                     help="environment variable to hide from the inner CLI (your own session's)")
+    sub.add_argument("--goal-command", metavar="COMMAND",
+                     help="the CLI's goal command, typed before each prompt (e.g. /goal)")
+    sub.add_argument("--attention", metavar="REGEX",
+                     help="screen text of a blocking prompt that needs you at once, e.g. the "
+                          "CLI's approval question")
+    sub.add_argument("--prompt-identity", metavar="REGEX",
+                     help="the text that tells one such prompt from another, when comparing the "
+                          "whole screen misjudges this CLI")
+    sub.add_argument("--force", action="store_true", help="start even when the machine is saturated")
+    sub.add_argument("--cwd")
+    sub.add_argument("--ready-timeout", type=float, default=30.0)
+    sub = add("dispatch", "cmd_dispatch", "hand the goal prompt to the inner agent (starts a round)")
+    sub.add_argument("task")
+    sub.add_argument("--label", help="round label, e.g. a ticket id")
+    sub.add_argument("--file", help="prompt file (default: the one `prompt` wrote)")
+    sub = add("round", "cmd_round", "record the outcome you verified for the open round")
+    sub.add_argument("task")
+    sub.add_argument("outcome", choices=OUTCOMES)
+    sub.add_argument("note", nargs="*", help="what you checked")
+
+    sub = add("send", "cmd_send", "send guidance to the inner agent")
+    sub.add_argument("task")
+    sub.add_argument("text", nargs="+")
+    sub.add_argument("--no-enter", action="store_true")
+    sub = add("keys", "cmd_keys", "press keys in the session (tmux key names)")
+    sub.add_argument("task")
+    sub.add_argument("keys", nargs="+")
+    sub = add("choose", "cmd_choose", "pick the dialog option matching a pattern")
+    sub.add_argument("task")
+    sub.add_argument("pattern")
+    sub = add("secret", "cmd_secret", "type a secret into the session without revealing it")
+    sub.add_argument("task")
+    source = sub.add_mutually_exclusive_group(required=True)
+    source.add_argument("--keychain", metavar="SERVICE")
+    source.add_argument("--env", metavar="VARIABLE")
+    source.add_argument("--file")
+    sub.add_argument("--account")
+    sub.add_argument("--enter", action="store_true")
+
+    sub = add("peek", "cmd_peek", "look at the session now")
+    sub.add_argument("task")
+    sub.add_argument("--lines", type=int, default=30)
+    sub.add_argument("--history", type=int, default=0, help="include this many scrollback lines")
+    sub.add_argument("--record", action="store_true", help="store the capture as evidence")
+    sub = add("watch", "cmd_watch", "block until the inner agent needs attention")
+    sub.add_argument("task")
+    sub.add_argument("--timeout", type=float, default=540.0)
+    sub.add_argument("--interval", type=float, help="seconds between looks (default 2)")
+    sub.add_argument("--quiet", type=float,
+                     help="seconds without new text that mean it needs you (default 15, more under load)")
+
+    sub = add("phase", "cmd_phase", "name what the inner agent is doing now")
+    sub.add_argument("task")
+    sub.add_argument("name")
+    sub = add("obstacle", "cmd_obstacle", "record an obstacle sighting")
+    sub.add_argument("task")
+    sub.add_argument("key")
+    sub.add_argument("--status", required=True, choices=STATUSES)
+    sub.add_argument("--title")
+    sub.add_argument("--scope", choices=SCOPES)
+    sub.add_argument("--cause")
+    sub.add_argument("--cost", type=float, default=0.0, help="seconds lost")
+    sub.add_argument("--note")
+    sub.add_argument("--round", type=int)
+    sub = add("resolve", "cmd_resolve", "mark an obstacle as no longer open")
+    sub.add_argument("task")
+    sub.add_argument("key")
+    sub.add_argument("--how")
+    sub = add("note", "cmd_note", "log a finding or a decision")
+    sub.add_argument("task")
+    sub.add_argument("text", nargs="+")
+    sub.add_argument("--kind", default="finding", choices=("finding", "decision", "progress"))
+    sub = add("ledger", "cmd_ledger", "verify the evidence chain")
+    sub.add_argument("task")
+    sub.add_argument("--tail", type=int, default=0)
+    sub.add_argument("--expect", metavar="HASH",
+                     help="a tip hash recorded elsewhere (a report prints one) that must be in the chain")
+    sub.add_argument("--recover", metavar="REASON",
+                     help="continue a ledger that no longer matches its head record, stating why")
+    sub = add("stop", "cmd_stop", "end the session and close the task")
+    sub.add_argument("task")
+    sub.add_argument("--outcome", required=True, choices=OUTCOMES,
+                     help="what you verified; also closes a round that is still open")
+    sub.add_argument("--remove-worktrees", action="store_true")
+
+    lesson = group("lesson", "candidate lessons")
+    sub = add("add", "cmd_lesson_add", "record a remedy as a candidate lesson", lesson)
+    sub.add_argument("key")
+    sub.add_argument("--title", required=True)
+    body = sub.add_mutually_exclusive_group(required=True)
+    body.add_argument("--body")
+    body.add_argument("--body-file")
+    sub.add_argument("--kind", default="tip", choices=KINDS)
+    sub.add_argument("--audience", default="inner", choices=AUDIENCES)
+    sub.add_argument("--tag", action="append")
+    sub.add_argument("--only-agent", action="append", default=[])
+    sub.add_argument("--detect", metavar="REGEX",
+                     help="screen pattern that proves the obstacle occurred (self-verification)")
+    sub.add_argument("--applies", metavar="REGEX",
+                     help="screen pattern that proves the situation arose; an avoidance needs it")
+    sub.add_argument("--script")
+    sub.add_argument("--test")
+    sub.add_argument("--task")
+    add("list", "cmd_lesson_list", "candidates and their validation state", lesson)
+    sub = add("remove", "cmd_lesson_remove", "drop a candidate that was merged or disproved", lesson)
+    sub.add_argument("key")
+
+    playbook = group("playbook", "the compounding system")
+    sub = add("list", "cmd_playbook_list", "entries, optionally filtered", playbook)
+    sub.add_argument("--audience", choices=AUDIENCES)
+    sub.add_argument("--tag", action="append", default=[])
+    sub.add_argument("--agent")
+    add("index", "cmd_playbook_index", "regenerate INDEX.md", playbook)
+    add("lint", "cmd_playbook_lint", "check the skill's organisation", playbook)
+    sub = add("promote", "cmd_playbook_promote", "write a validated lesson back into the skill", playbook)
+    sub.add_argument("key")
+    sub.add_argument("--force", metavar="REASON")
+    sub.add_argument("--no-commit", action="store_true")
+    sub.add_argument("--no-publish", action="store_true",
+                     help="commit locally without opening a pull request")
+    add("publish", "cmd_playbook_publish",
+        "retry pending write-backs and report how far upstream each one is (needs push access)", playbook)
+
+    sub = add("report", "cmd_report", "render the evolution report")
+    sub.add_argument("task")
+    sub.add_argument("--lang", action="append", default=[], help="extra report language")
+    sub.add_argument("--open", action="store_true")
+
+    sub = commands.add_parser("pr", help="pull-request gate")
+    sub.set_defaults(handler="cmd_pr")
+    sub.add_argument("action", choices=("status", "watch", "body"))
+    sub.add_argument("ref", nargs="?", help="number, URL or branch (status, watch)")
+    sub.add_argument("--file", help="body: the pull request body to check (default: stdin)")
+    sub.add_argument("--template", help="body: the template file (default: the repository's own)")
+    sub.add_argument("--repository", default=".", help="body: where to look for the template")
+    sub.add_argument("--repo")
+    sub.add_argument("--timeout", type=float, default=540.0)
+    sub.add_argument("--interval", type=float, default=30.0)
+    sub = commands.add_parser("redact", help="mask credentials and PII")
+    sub.set_defaults(handler="cmd_redact")
+    sub.add_argument("what", choices=("text", "image"))
+    sub.add_argument("paths", nargs="*")
+    sub.add_argument("--rect", action="append", default=[], metavar="X,Y,W,H")
+    return parser
+
+
+def emit(payload: Dict[str, Any], as_json: bool, out: TextIO) -> None:
+    if as_json:
+        out.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        return
+    for key, value in payload.items():
+        if key == "notes":
+            out.write(str(value))
+        elif isinstance(value, str) and "\n" in value:
+            out.write("--- %s ---\n%s\n" % (key, value))
+        elif isinstance(value, (list, tuple)):
+            out.write("%s:\n" % key)
+            out.writelines("  %s\n" % item for item in value)
+        elif isinstance(value, dict):
+            out.write("%s: %s\n" % (key, json.dumps(value, ensure_ascii=False)))
+        else:
+            out.write("%s: %s\n" % (key, value))
+
+
+def main(argv: Optional[Sequence[str]] = None, app: Optional[App] = None) -> int:
+    app = app or App()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    extra: List[str] = []
+    if "--" in argv:  # everything after `--` goes to the inner CLI untouched
+        split = argv.index("--")
+        argv, extra = argv[:split], argv[split + 1:]
+    args = build_parser().parse_args(argv)
+    args.extra = extra
+    inner = app.env.get(INNER_ENV)
+    if inner and args.command not in INNER_ALLOWED:
+        emit({"error": "this session is the inner agent of task %s: autopilot does not nest, "
+                       "so supervising from inside it is refused" % inner}, args.json, app.out)
+        return 3
+    try:
+        code, payload = getattr(app, args.handler)(args)
+    except (Refused, CommandError, KeyError, ValueError, RuntimeError, OSError) as error:
+        message = error.args[0] if isinstance(error, KeyError) and error.args else str(error)
+        code, payload = 2, {"error": str(message)}
+    emit(payload, args.json, app.out)
+    return code
