@@ -5,6 +5,7 @@ kind: tip
 audience: inner
 tags: [always]
 agents: [claude]
+since: 0.1.0
 evidence: [g1-temperature, g2-palindrome]
 applies: (Ran|Running) [0-9]+ shell commands?
 detect: cannot analyze asks the person|manual approval required|requires approval
