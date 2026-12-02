@@ -7,9 +7,12 @@ tags the merged commit and publishes the GitHub release.
 
 Three facts about GitHub shape this:
 
-- A pull request opened with the workflow's own token starts no workflow, so
-  its required checks would never run: CI is dispatched on the branch
-  explicitly.
+- GitHub holds the workflow runs of a pull request opened with the workflow's
+  own token until someone approves them (``action_required``), and the branch
+  rules do not count checks from a run dispatched on the branch instead.  So
+  while it waits for the merge, the run approves the held runs itself; where
+  its token may not, a maintainer does, or ``RELEASE_TOKEN`` makes the pull
+  request an ordinary one.
 - A merge performed for that token starts no workflow either, so the same
   run waits for the merge and tags it; ``tag`` is also a reconciliation step
   for a release that was merged while nobody was waiting.
@@ -131,25 +134,38 @@ class Releaser:
         self._git("push", "--force", "origin", branch)
         url = self._gh("pr", "create", "--head", branch, "--base", self.base, "--title", title,
                        "--body", notes).out.strip()
-        self._gh("workflow", "run", "ci.yml", "--ref", branch)
         self._gh("pr", "merge", url, "--auto", "--squash")
         return url
 
+    def unblock(self, branch: str) -> List[str]:
+        """Approve the workflow runs GitHub is holding on the release branch.
+        Returns the runs it approved; a refusal is left for a maintainer."""
+        held = self._gh("api", "repos/{owner}/{repo}/actions/runs?branch=%s&status=action_required" % branch,
+                        "--jq", ".workflow_runs[].id", check=False)
+        approved = []
+        for run in held.out.split() if held.ok else []:
+            if self._gh("api", "-X", "POST", "repos/{owner}/{repo}/actions/runs/%s/approve" % run, check=False).ok:
+                approved.append(run)
+        return approved
+
     def await_merge(self, url: str, timeout: float, interval: float = 20.0) -> str:
-        """Wait for the release pull request to merge; returns the merged commit."""
+        """Wait for the release pull request to merge, approving its held runs
+        as they appear; returns the merged commit."""
         deadline = self.clock() + timeout
         while True:
-            view = json.loads(self._gh("pr", "view", url, "--json", "state,mergeCommit").out)
+            view = json.loads(self._gh("pr", "view", url, "--json", "state,mergeCommit,headRefName").out)
             if view["state"] == "MERGED":
                 return view["mergeCommit"]["oid"]
             if view["state"] == "CLOSED":
                 raise RuntimeError("%s was closed without merging" % url)
+            self.unblock(view.get("headRefName") or "")
             if self.clock() >= deadline:
                 raise RuntimeError(
-                    "%s is not merged yet. If its required checks never started (a pull request "
-                    "opened with the workflow's own token starts none), close and reopen it, or "
-                    "set the RELEASE_TOKEN secret so the workflow opens it as a user. Once it is "
-                    "merged, the next run of the release workflow tags it." % url)
+                    "%s is not merged yet. If its workflow runs are waiting for approval (GitHub "
+                    "holds them for a pull request opened with the workflow's own token), approve "
+                    "them on the pull request, or set the RELEASE_TOKEN secret so the workflow "
+                    "opens it as a user. Once it is merged, the next run of the release workflow "
+                    "tags it." % url)
             self.sleep(interval)
 
     def run(self, date: str, settle: float, wait: float) -> Dict[str, Any]:

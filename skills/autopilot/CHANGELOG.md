@@ -4,6 +4,14 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Fixed
+
+- `autopilot release` approves the workflow runs GitHub holds on the release pull request
+  while it waits for the merge, instead of dispatching CI on the branch: the branch rules
+  never counted the dispatched checks, so the v0.1.0 release waited for a manual approval.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added
