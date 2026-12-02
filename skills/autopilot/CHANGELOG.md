@@ -4,7 +4,7 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-02
 
 ### Added
 
