@@ -87,12 +87,14 @@ its review threads are resolved. Pull requests from outside contributors wait fo
 The release workflow needs two repository settings: "Allow auto-merge", and under Actions,
 "Allow GitHub Actions to create and approve pull requests".
 
-A pull request opened with a workflow's own token starts no workflows, so the release
-workflow dispatches CI on the release branch itself. If the branch rules do not accept those
-checks, the release pull request waits: close and reopen it, or add a `RELEASE_TOKEN` secret
-(a token with contents and pull-requests write) and the workflow opens the release as an
-ordinary pull request whose checks start by themselves. A release pull request that is still
-current is reused by later runs, never closed and reopened.
+GitHub holds the workflow runs of a pull request opened with a workflow's own token until
+they are approved, and the branch rules do not count checks from a run dispatched on the
+branch instead (both observed on the v0.1.0 release). The release workflow therefore approves
+the held runs itself while it waits for the merge. If its token is not allowed to, approve
+them on the release pull request, or add a `RELEASE_TOKEN` secret (a token with contents and
+pull-requests write) and the workflow opens the release as an ordinary pull request whose
+checks start by themselves. A release pull request that is still current is reused by later
+runs, never closed and reopened.
 
 ## Pull requests
 
