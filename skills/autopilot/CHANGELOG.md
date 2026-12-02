@@ -1,0 +1,42 @@
+# Changelog
+
+Every version of the skill, newest first. Changes are described under `[Unreleased]`; the
+release workflow turns that section into a version when it is merged, and sets
+`metadata.version` in SKILL.md to match. Nothing else changes a version.
+
+## [Unreleased]
+
+### Added
+
+- Two-tier operation: the outer agent supervises an inner agent that runs in its own tmux
+  session (`autopilot-<task-id>`, suffixed when the name is taken) under a `/goal` prompt with
+  Policy, Tips and Acceptance criteria.
+- `--agent`, `--model` and `--effort` for the inner agent (effort defaults to `medium`). No
+  per-CLI adapters: the supervisor composes the launch command from the CLI's `--help`, with
+  permissions bypassed by default, and verified commands are kept as launch recipes in the
+  playbook (`launch-claude`, `launch-codex`).
+- No subagents by default and no nesting ever: the inner session is marked and the CLI refuses
+  to supervise from inside it.
+- Timely tracking for any CLI: `watch` wakes on an attention pattern or when no new text has
+  appeared (timers and spinners are ignored). Resource-aware scheduling (`resources`,
+  admission at `launch`) and a hash-chained, redacted evidence ledger.
+- The compounding system: obstacles, candidate lessons, and versioned write-back into an
+  indexed playbook. Lessons verify themselves: `detect` proves a hit, `applies` proves the
+  situation arose, and an avoidance counts only when the situation was observed, the obstacle
+  was not, and the round did not fail. Evidence is bound to the lesson's revision, and
+  validation needs avoidances in two tasks with no relapse.
+- Write-backs travel as pull requests from their own branch, only with push access to the
+  repository, and each is recorded as `local`, `pushed`, `open`, `merged` or `closed` so a
+  retry resumes where it stopped. Pull requests say which CLI and model produced them.
+- A round stays open until the supervisor closes it with a verified outcome (`round`), and
+  the lessons a round's prompt carried are snapshotted when the prompt is prepared.
+- The ledger keeps a head record so a truncated tail is detected, refuses to append over a
+  mismatch until it is recovered on the record, and every report prints the chain tip as an
+  anchor to keep elsewhere (`ledger --expect`).
+- The evolution report: self-contained HTML, themes (auto, light, dark), languages (English,
+  Chinese, Japanese, Korean, plus user-supplied dictionaries).
+- The pull-request gate (`pr status`, `pr watch`), shared clones with per-task worktrees,
+  secure secret input, and text and image redaction.
+- `pr body` checks a pull request description against the repository's pull request
+  template, read as a schema: every section is required, and a section can demand a figure.
+- Playbook: Run only commands the permission checker can analyse (`plain-commands`, inner tip), validated in g1-temperature, g2-palindrome.

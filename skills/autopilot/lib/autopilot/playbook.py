@@ -1,0 +1,385 @@
+"""The compounding system.
+
+``Entry``      one reusable method, policy or script, stored as Markdown with
+               a small front matter block.
+``Playbook``   a directory of entries with a generated ``INDEX.md``.  The
+               skill ships one (validated knowledge); the supervisor keeps
+               another for candidates still on trial.
+``LessonBook`` decides when a candidate is validated, from the obstacle
+               sightings recorded across tasks: an obstacle key is the id of
+               the lesson that addresses it.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from .home import Home
+from .task import AVOIDED, HITS, check_task_id
+
+KINDS = ("tip", "policy", "script")
+AUDIENCES = ("inner", "outer")
+ALWAYS = "always"
+_LISTS = ("tags", "agents", "evidence")
+_LAYOUT = re.compile(r"[\s|\u2500-\u257f]+")
+_ORDER = ("id", "title", "kind", "audience", "tags", "agents", "since", "evidence", "script",
+          "applies", "detect")
+
+
+@dataclass
+class Entry:
+    id: str
+    title: str
+    kind: str = "tip"
+    audience: str = "inner"
+    tags: List[str] = field(default_factory=list)
+    agents: List[str] = field(default_factory=list)
+    since: str = ""
+    evidence: List[str] = field(default_factory=list)
+    script: str = ""
+    applies: str = ""
+    detect: str = ""
+    body: str = ""
+
+    @classmethod
+    def parse(cls, text: str) -> "Entry":
+        found = re.match(r"\A---\n(.*?)\n---\n?(.*)\Z", text, re.S)
+        if not found:
+            raise ValueError("entry has no front matter")
+        values: Dict[str, Any] = {}
+        for line in found.group(1).splitlines():
+            key, separator, value = line.partition(":")
+            key, value = key.strip(), value.strip()
+            if not separator or key not in _ORDER:
+                raise ValueError("unexpected front matter line: %r" % line)
+            if key in _LISTS:
+                values[key] = [item.strip() for item in value.strip("[]").split(",") if item.strip()]
+            else:
+                values[key] = value
+        if "id" not in values or "title" not in values:
+            raise ValueError("entry needs an id and a title")
+        return cls(body=found.group(2).strip(), **values)
+
+    def dump(self) -> str:
+        lines = ["---"]
+        for key in _ORDER:
+            value = getattr(self, key)
+            if key in _LISTS:
+                if value:
+                    lines.append("%s: [%s]" % (key, ", ".join(value)))
+            elif value:
+                lines.append("%s: %s" % (key, value))
+        return "\n".join(lines + ["---", self.body.strip(), ""])
+
+    @property
+    def summary(self) -> str:
+        first = self.body.strip().split("\n\n")[0]
+        return " ".join(first.split())
+
+    def matches(self, tags: Sequence[str], agent: str) -> bool:
+        if self.agents and agent not in self.agents:
+            return False
+        return ALWAYS in self.tags or bool(set(self.tags) & set(tags))
+
+    def applies_to(self, agent: str) -> bool:
+        return not self.agents or agent in self.agents
+
+    @staticmethod
+    def _shows(pattern: str, screen: str) -> bool:
+        """The pattern against the screen as it is, so anchors, line boundaries
+        and literal symbols mean what the author wrote; then, only if that
+        fails, against the screen with wrapping and box borders undone, so a
+        phrase the terminal broke across lines still matches whole."""
+        if not pattern:
+            return False
+        if re.search(pattern, screen):
+            return True
+        return re.search(pattern, _LAYOUT.sub(" ", screen)) is not None
+
+    def detects(self, screen: str) -> bool:
+        """Whether this entry's obstacle is visible on an inner-agent screen."""
+        return self._shows(self.detect, screen)
+
+    def applicable(self, screen: str) -> bool:
+        """Whether the situation in which the obstacle can occur is on screen.
+
+        ``detect`` and ``applies`` together make a lesson self-verifying: a
+        hit needs the obstacle seen, an avoidance needs the situation seen
+        and the obstacle absent.  Neither rests on anyone's judgement.
+        """
+        return self._shows(self.applies, screen)
+
+    def revision(self, root: Path) -> str:
+        """Digest of everything that decides whether the lesson works.
+
+        Evidence is bound to it: change the wording, a pattern or the script
+        and the lesson has to earn its validation again.
+        """
+        digest = hashlib.sha256()
+        for part in (self.kind, self.body.strip(), self.applies, self.detect, self.script):
+            digest.update(part.encode("utf-8") + b"\0")
+        script = root / self.script if self.script else None
+        if script is not None and script.exists():
+            digest.update(script.read_bytes())
+        return digest.hexdigest()[:16]
+
+    def line(self, root: Path) -> str:
+        """The one-liner injected into a prompt."""
+        if self.kind == "script":
+            return "`python3 %s`: %s" % (root / self.script, self.summary)
+        return self.summary
+
+    def problems(self) -> List[str]:
+        found: List[str] = []
+        try:
+            check_task_id(self.id)
+        except ValueError as error:
+            found.append(str(error))
+        if self.kind not in KINDS:
+            found.append("%s: kind must be one of %s" % (self.id, ", ".join(KINDS)))
+        if self.audience not in AUDIENCES:
+            found.append("%s: audience must be one of %s" % (self.id, ", ".join(AUDIENCES)))
+        if not self.tags:
+            found.append("%s: needs at least one tag (use `always` to apply everywhere)" % self.id)
+        if not self.summary:
+            found.append("%s: body is empty" % self.id)
+        if (self.kind == "script") != bool(self.script):
+            found.append("%s: `script` is required for kind script and only for it" % self.id)
+        for name in ("detect", "applies"):
+            try:
+                re.compile(getattr(self, name))
+            except re.error as error:
+                found.append("%s: %s is not a valid pattern (%s)" % (self.id, name, error))
+        if self.applies and not self.detect:
+            found.append("%s: `applies` needs a `detect` pattern to be checked against" % self.id)
+        if self.script and not re.match(r"^scripts/[a-z0-9_]+\.py$", self.script):
+            found.append("%s: scripts are Python modules at scripts/<name>.py" % self.id)
+        return found
+
+
+class Playbook:
+    def __init__(self, root: Path):
+        self.root = Path(root)
+
+    @property
+    def index_path(self) -> Path:
+        return self.root / "INDEX.md"
+
+    def _path(self, entry_id: str) -> Path:
+        return self.root / "entries" / (entry_id + ".md")
+
+    def entries(self) -> List[Entry]:
+        files = sorted((self.root / "entries").glob("*.md"))
+        return [Entry.parse(path.read_text(encoding="utf-8")) for path in files]
+
+    def get(self, entry_id: str) -> Optional[Entry]:
+        path = self._path(entry_id)
+        return Entry.parse(path.read_text(encoding="utf-8")) if path.exists() else None
+
+    def put(self, entry: Entry) -> Path:
+        problems = entry.problems()
+        if problems:
+            raise ValueError("; ".join(problems))
+        path = self._path(entry.id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(entry.dump(), encoding="utf-8")
+        self.write_index()
+        return path
+
+    def remove(self, entry_id: str) -> None:
+        path = self._path(entry_id)
+        if path.exists():
+            path.unlink()
+            self.write_index()
+
+    def select(self, audience: str, tags: Sequence[str], agent: str) -> List[Entry]:
+        return [entry for entry in self.entries()
+                if entry.audience == audience and entry.matches(tags, agent)]
+
+    def index(self) -> str:
+        lines = ["# Playbook index", "",
+                 "Generated by `autopilot playbook index`; do not edit by hand.", ""]
+        entries = self.entries()
+        for audience in AUDIENCES:
+            for kind in KINDS:
+                rows = [e for e in entries if e.audience == audience and e.kind == kind]
+                if not rows:
+                    continue
+                lines += ["## %s agent: %s" % (audience.capitalize(), kind), "",
+                          "| id | what | tags | agents | since |", "|---|---|---|---|---|"]
+                for entry in rows:
+                    lines.append("| [%s](entries/%s.md) | %s | %s | %s | %s |" % (
+                        entry.id, entry.id, entry.title, ", ".join(entry.tags),
+                        ", ".join(entry.agents) or "any", entry.since or "unreleased"))
+                lines.append("")
+        if not entries:
+            lines += ["No entries yet.", ""]
+        return "\n".join(lines)
+
+    def write_index(self) -> None:
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.index_path.write_text(self.index(), encoding="utf-8")
+
+    def lint(self) -> List[str]:
+        problems: List[str] = []
+        for path in sorted((self.root / "entries").glob("*.md")):
+            try:
+                entry = Entry.parse(path.read_text(encoding="utf-8"))
+            except (ValueError, TypeError) as error:
+                problems.append("%s: %s" % (path.name, error))
+                continue
+            problems.extend(entry.problems())
+            if entry.id != path.stem:
+                problems.append("%s: file name does not match id %s" % (path.name, entry.id))
+            if entry.script and not (self.root / entry.script).exists():
+                problems.append("%s: %s is missing" % (entry.id, entry.script))
+        current = self.index_path.read_text(encoding="utf-8") if self.index_path.exists() else ""
+        if not problems and current != self.index():
+            problems.append("INDEX.md is stale: run `autopilot playbook index`")
+        return problems
+
+
+@dataclass(frozen=True)
+class Verdict:
+    key: str
+    validated: bool
+    avoided_in: Tuple[str, ...]
+    hit_in: Tuple[str, ...]
+    reason: str
+
+
+@dataclass(frozen=True)
+class Case:
+    """The argument for adopting a lesson, made from its recorded sightings.
+
+    It is written the way the skill's pull request template asks: the
+    problem, the evidence, how to verify it, how general it is, the leverage
+    in numbers, and what produced it.
+    """
+
+    entry: Entry
+    revision: str
+    sightings: Tuple[Dict[str, Any], ...]
+
+    @property
+    def evidence(self) -> List[Dict[str, Any]]:
+        """Sightings of this revision of the lesson: what counts for or against it."""
+        return [s for s in self.sightings if s.get("revision") == self.revision]
+
+    @property
+    def history(self) -> List[Dict[str, Any]]:
+        """Everything else on record under the key: earlier revisions, and the
+        obstacle met without the lesson.  It describes the problem; it is not
+        evidence that this revision works."""
+        return [s for s in self.sightings if s.get("revision") != self.revision]
+
+    @staticmethod
+    def _tasks(sightings: Sequence[Dict[str, Any]], statuses: Sequence[str]) -> str:
+        tasks = sorted({s["task"] for s in sightings if s["status"] in statuses})
+        return ", ".join("`%s`" % task for task in tasks)
+
+    def pull_request_body(self, authors: Mapping[str, str], forced: str, version: str) -> str:
+        entry = self.entry
+        mine, earlier = self.evidence, self.history
+        hits = [s for s in self.sightings if s["status"] in HITS]
+        relapses = [s for s in mine if s["status"] in HITS]
+        avoided = sorted({s["task"] for s in mine if s["status"] == AVOIDED})
+        cost = int(sum(s["cost"] for s in hits))
+        each = cost // max(1, len(hits))
+        problem = "%s (`%s`). %s" % (entry.title, entry.id, entry.summary)
+        context = [s for s in earlier if s["status"] in HITS]
+        if context:
+            problem += (" Before this revision of the lesson the obstacle was hit %d time(s), in %s: "
+                        "that is the problem it addresses, not evidence that it works."
+                        % (len(context), self._tasks(context, HITS)))
+        evidence = ["Counted for revision `%s` of the lesson only." % self.revision, ""]
+        evidence.append("- Hit with this revision applied: %d time(s)%s." % (
+            len(relapses), ", in " + self._tasks(relapses, HITS) if relapses else ""))
+        evidence.append("- Avoided with this revision applied: %d task(s)%s." % (
+            len(avoided), ": " + ", ".join("`%s`" % task for task in avoided) if avoided else ""))
+        if forced:
+            evidence.append("- Promoted without cross-task validation: %s" % forced)
+        leverage = ["- Measured: %d hit(s) on record cost %d seconds in total, about %d seconds each."
+                    % (len(hits), cost, each) if hits else "- Measured: 0 hits with a cost are on record.",
+                    "- Recorded: %d task(s) avoided it with this revision applied." % len(avoided)]
+        if hits:
+            leverage.append("- Estimate: a later task saves about %d seconds for each hit it avoids, if "
+                            "it meets the same situation and the lesson holds there." % each)
+        leverage.append("- Not measured: net savings across tasks, and how often later tasks meet "
+                        "the situation at all.")
+        if entry.detect:
+            verification = ("The lesson verifies itself on screen: the obstacle is recognised by `%s`%s. "
+                            "`autopilot lesson list` reports the verdict those sightings add up to."
+                            % (entry.detect, " and its situation by `%s`" % entry.applies if entry.applies else ""))
+        else:
+            verification = ("It has no screen pattern, so its sightings were reported by supervisors; "
+                            "`autopilot lesson list` reports the verdict they add up to.")
+        scope = "every task" if ALWAYS in entry.tags else "tasks tagged %s" % ", ".join(entry.tags)
+        exercised = sorted({s["task"] for s in mine})
+        produced = ["- `%s` by %s" % (task, authors[task]) for task in exercised]
+        return "\n".join([
+            "## Problem", "", problem, "",
+            "## Evidence", ""] + evidence + ["",
+            "## Verification", "", verification, "",
+            "## Generality", "",
+            "Applies to %s, for the %s agent, in %s." % (
+                ", ".join(entry.agents) or "any agent CLI", entry.audience, scope), "",
+            "## Compounding leverage", ""] + leverage + ["",
+            "## Produced by", ""] + (produced or ["- No task has exercised this revision yet."]) + [
+            "- Contributed by autopilot %s." % version, ""])
+
+
+class LessonBook:
+    """Candidate lessons and the cross-task evidence for or against them."""
+
+    MIN_TASKS = 2
+
+    def __init__(self, home: Home):
+        self.home = home
+        self.candidates = Playbook(home.lessons)
+
+    def case(self, entry: Entry) -> Case:
+        """The case for a candidate, with its evidence scoped the way ``verdict`` scopes it."""
+        return Case(entry, entry.revision(self.candidates.root), tuple(self.sightings(entry.id)))
+
+    def sightings(self, key: str) -> List[Dict[str, Any]]:
+        found: List[Dict[str, Any]] = []
+        for task_id in self.home.task_ids():
+            data = json.loads((self.home.supervision(task_id) / "task.json")
+                              .read_text(encoding="utf-8"))
+            for obstacle in data.get("obstacles", []):
+                if obstacle["key"] == key:
+                    found += [dict(sighting, task=task_id) for sighting in obstacle["sightings"]]
+        return sorted(found, key=lambda sighting: sighting["at"])
+
+    def revision(self, key: str) -> str:
+        """The current revision of the candidate lesson, empty when there is none."""
+        entry = self.candidates.get(key)
+        return entry.revision(self.candidates.root) if entry else ""
+
+    def verdict(self, key: str) -> Verdict:
+        """Validated: the candidate's current revision was avoided in at least
+        two tasks and never hit again after the first avoidance.  Evidence
+        gathered for an earlier revision does not count."""
+        revision = self.revision(key)
+        if not revision:
+            return Verdict(key, False, (), (), "no candidate lesson")
+        sightings = [s for s in self.sightings(key) if s.get("revision") == revision]
+        avoided = [s for s in sightings if s["status"] == AVOIDED]
+        hits = [s for s in sightings if s["status"] in HITS]
+        avoided_in = tuple(sorted({s["task"] for s in avoided}))
+        hit_in = tuple(sorted({s["task"] for s in hits}))
+        if len(avoided_in) < self.MIN_TASKS:
+            reason = "revision %s avoided in %d task(s); needs %d" % (
+                revision, len(avoided_in), self.MIN_TASKS)
+            return Verdict(key, False, avoided_in, hit_in, reason)
+        relapses = [s for s in hits if s["at"] > avoided[0]["at"]]
+        if relapses:
+            reason = "hit again in %s after it was first avoided" % relapses[-1]["task"]
+            return Verdict(key, False, avoided_in, hit_in, reason)
+        return Verdict(key, True, avoided_in, hit_in,
+                       "avoided in %d tasks with no relapse" % len(avoided_in))

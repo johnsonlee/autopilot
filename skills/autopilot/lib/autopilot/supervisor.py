@@ -1,0 +1,358 @@
+"""The outer agent's hands on one task's inner session.
+
+``Supervisor`` launches the inner agent, dispatches goals, intervenes and
+observes, for any agent CLI: it is handed the command to run and knows
+nothing about a particular one.  Invariant owned here: every action on the
+session and every observation that wakes the supervisor is written to the
+task's ledger, so the run can be audited end to end.
+"""
+from __future__ import annotations
+
+import shlex
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+
+from .ledger import Ledger
+from .observe import ACTIVE, ATTENTION, EXITED, QUIET, MenuDriver, Observation, Observer, Watcher
+from .playbook import Entry
+from .redact import Redactor
+from .resources import Capacity, ResourceProbe, Snapshot
+from .runner import Runner
+from .task import ACHIEVED, AVOIDED, BLOCKED, CLEAR, HITS, INEFFICIENT, Task
+from .tmux import TmuxSession, sessions
+
+INNER_ENV = "AUTOPILOT_INNER"
+QUIET_AFTER = 15.0
+SAMPLE_EVERY = 2.0
+
+
+class Refused(RuntimeError):
+    """The supervisor declined an action; the message says what to do instead."""
+
+
+class Supervisor:
+    def __init__(self, task: Task, runner: Runner, probe: ResourceProbe,
+                 clock: Callable[[], float], sleep: Callable[[float], None],
+                 lessons: Sequence[Entry] = ()):
+        self.task = task
+        self.runner = runner
+        self.probe = probe
+        self.clock = clock
+        self.sleep = sleep
+        self.lessons = [entry for entry in lessons if entry.applies_to(task.data["agent"])]
+        self._seen_obstacles: Set[str] = set()
+        self.redactor = Redactor()
+        self.ledger = Ledger(task.dir, clock, self.redactor)
+
+    @property
+    def session(self) -> TmuxSession:
+        name = self.task.data["session"]
+        if not name:
+            raise Refused("task %s has no session yet: run `launch` first" % self.task.id)
+        return TmuxSession(self.runner, name)
+
+    def _observer(self) -> Observer:
+        return Observer(self.session)
+
+    def capacity(self, sample: float = 0.0, host: str = "") -> Tuple[Snapshot, Capacity]:
+        shot = self.probe.snapshot(str(self.task.home.root), sample=sample, host=host)
+        return shot, Capacity.of(shot)
+
+    # -- launch ----------------------------------------------------------
+
+    def launch(self, command: Sequence[str], *, unset: Sequence[str] = (), goal_command: str = "",
+               attention: str = "", identity: str = "", force: bool = False, cwd: str = "",
+               ready_timeout: float = 30.0) -> Dict[str, Any]:
+        """Start ``command`` (the inner CLI with its arguments) in its own session.
+
+        ``unset`` names the outer CLI's own session variables: an inner CLI
+        that inherits them can behave as a child of the outer session.  The
+        session is marked with ``AUTOPILOT_INNER`` so that the autopilot CLI
+        refuses to supervise from inside it.  ``attention`` is a regex for
+        screens that need the supervisor at once (the CLI's blocking
+        prompts); ``identity`` optionally names the text that tells one such
+        prompt from another.
+        """
+        data = self.task.data
+        if not command:
+            raise Refused("no command to launch: pass the inner CLI and its arguments after `--`")
+        if data["session"] and TmuxSession(self.runner, data["session"]).exists():
+            raise Refused("session %s is already running" % data["session"])
+        shot, capacity = self.capacity(sample=0.5)
+        running = len(sessions(self.runner))
+        admitted = capacity.admits(running)
+        self.ledger.append("resources", {"decision": "admit" if admitted else
+                                         ("forced" if force else "defer"),
+                                         "running": running, **capacity.to_dict(),
+                                         "load1": shot.load1, "cpus": shot.cpus,
+                                         "memory_free": round(shot.memory_free_ratio, 3)})
+        if not admitted and not force:
+            raise Refused("machine is %s (%s) with %d session(s) running: wait, or pass --force"
+                          % (capacity.level, "; ".join(capacity.reasons) or "no free slot", running))
+        worktrees = [repo["path"] for repo in data["repos"]]
+        cwd = cwd or (worktrees[0] if len(worktrees) == 1 else str(self.task.work_dir))
+        argv = ["env"]
+        for name in sorted(set(unset)):
+            argv += ["-u", name]
+        argv += ["%s=%s" % (INNER_ENV, self.task.id)] + list(command)
+        session = TmuxSession.open(self.runner, self.task.id, cwd, argv)
+        data.update(session=session.name, cwd=cwd, goal_command=goal_command, attention=attention,
+                    identity=identity)
+        self.task.save()
+        self.ledger.append("launch", {"session": session.name, "cwd": cwd,
+                                      "command": shlex.join(argv), "goal_command": goal_command})
+        seen = self._settle(ready_timeout)
+        self.task.observe(QUIET if seen.alive else EXITED, self.clock())
+        self.task.save()
+        return {"session": session.name, "cwd": cwd,
+                "state": "ready" if seen.alive else "exited (%s)" % seen.detail,
+                "attach": "tmux attach -t %s" % session.name,
+                "screen": self.redactor.redact(seen.tail(15))}
+
+    def _settle(self, timeout: float) -> Observation:
+        """Wait until the CLI has drawn its first screen and stopped repainting."""
+        observer = self._observer()
+        deadline = self.clock() + timeout
+        previous = ""
+        while True:
+            seen = observer.look()
+            settled = bool(seen.screen.strip()) and seen.digest == previous
+            if settled or not seen.alive or self.clock() >= deadline:
+                return seen
+            previous = seen.digest
+            self.sleep(1.5)
+
+    # -- self-verifying lessons ------------------------------------------
+
+    def _watched(self) -> List[Tuple[Entry, str]]:
+        """``(lesson, revision)`` for everything observed in the open round.
+
+        A lesson the round's prompt carried is watched exactly as it was when
+        the prompt was prepared: its patterns and its revision come from that
+        snapshot, so editing the lesson mid-round cannot move the round's
+        evidence onto text the inner agent never saw.  Other lessons are
+        watched as they are now, and what they see is attributed to no
+        revision: it is context, not evidence.
+        """
+        if not self.task.round_open:
+            return []
+        applied = self.task.applied(self.task.round)
+        watched = [(Entry.parse(snapshot["entry"]), snapshot["revision"])
+                   for snapshot in applied.values()]
+        watched += [(lesson, "") for lesson in self.lessons if lesson.id not in applied]
+        return [(lesson, revision) for lesson, revision in watched if lesson.detect]
+
+    def _scan(self, seen: Observation) -> None:
+        """Look at one screen for every lesson: is its situation there, is its obstacle there?
+
+        Called for every sample, so what happens between two wake-ups counts.
+        """
+        for lesson, _revision in self._watched():
+            if lesson.applicable(seen.screen):
+                self.task.saw_applicable(self.task.round, lesson.id)
+            if lesson.detects(seen.screen):
+                self._seen_obstacles.add(lesson.id)
+
+    def _record_hits(self, final: Observation, waiting: bool) -> List[str]:
+        """Turn scanned obstacles into sightings, at most one hit per lesson per round."""
+        found = []
+        for lesson, revision in self._watched():
+            if lesson.id not in self._seen_obstacles:
+                continue
+            item = self.task.obstacles.get(lesson.id)
+            if item is not None and self.task.obstacles.cell(item, self.task.round) in HITS:
+                continue
+            status = BLOCKED if waiting and lesson.detects(final.screen) else INEFFICIENT
+            self._sight(lesson, revision, status)
+            found.append(lesson.id)
+        self._seen_obstacles.clear()
+        return found
+
+    def _sight(self, lesson: Entry, revision: str, status: str) -> None:
+        number = self.task.round
+        self.task.obstacles.sight(lesson.id, status, number, self.clock(), title=lesson.title,
+                                  scope="common", by="detector", revision=revision)
+        self.ledger.append("obstacle", {"key": lesson.id, "status": status, "by": "detector",
+                                        "round": number, "title": lesson.title,
+                                        "revision": revision})
+
+    def finish_round(self, outcome: str, note: str = "") -> List[str]:
+        """Close the open round with the outcome the supervisor verified.
+
+        The final screen is scanned first, so an obstacle still showing is a
+        hit.  Then avoidances are recorded, and only for a round verified as
+        ``achieved``: a lesson was avoided when the round's prompt carried it,
+        its situation was observed (``applies``), and its obstacle never was.
+        Anything less is "not encountered", which proves nothing about the
+        lesson; a round nobody verified proves nothing either.
+        """
+        if not self.task.round_open:
+            raise Refused("task %s has no open round to close" % self.task.id)
+        number = self.task.round
+        if self.task.data["session"]:
+            seen = self._observer().look()
+            self._scan(seen)
+            self._record_hits(seen, waiting=True)
+        avoided = []
+        if outcome == ACHIEVED:
+            for lesson, revision in self._watched():
+                item = self.task.obstacles.get(lesson.id)
+                clear = item is None or self.task.obstacles.cell(item, number) == CLEAR
+                if revision and clear and lesson.id in self.task.applicable(number):
+                    self._sight(lesson, revision, AVOIDED)
+                    avoided.append(lesson.id)
+        self.task.finish_round(outcome, self.clock())
+        self.task.save()
+        self.ledger.append("round", {"round": number, "outcome": outcome, "note": note,
+                                     "avoided": avoided})
+        return avoided
+
+    # -- acting on the session -------------------------------------------
+
+    def dispatch(self, prompt: Path, label: str) -> Dict[str, Any]:
+        """Start a round: hand the goal prompt to the inner agent.
+
+        The CLI's goal command, when it has one, is typed first and the prompt
+        pasted after it: a pasted ``/goal`` arrives as text, not as a command.
+        Submission is confirmed by the screen changing after Enter.
+        """
+        if self.task.round_open:
+            raise Refused("round %d has no verified outcome yet: check its acceptance criteria "
+                          "yourself, then `round %s achieved|partial|failed`"
+                          % (self.task.round, self.task.id))
+        if not prompt.exists():
+            raise Refused("no prompt at %s: run `prompt` first" % prompt)
+        body = prompt.read_text(encoding="utf-8").strip()
+        observer = self._observer()
+        if not observer.look().alive:
+            raise Refused("the inner session is not running: `launch` it again")
+        session = self.session
+        goal_command = self.task.data.get("goal_command", "")
+        if goal_command:
+            session.type(goal_command + " ")
+            self.sleep(0.5)
+        session.paste(body)
+        self.sleep(0.8)
+        seen = observer.look()
+        pasted = seen.digest
+        session.keys("Enter")
+        number = self.task.start_round(label, self.clock())
+        for _ in range(6):
+            if seen.digest != pasted:
+                break
+            self.sleep(1.0)
+            seen = observer.look()
+        submitted = seen.digest != pasted
+        self.task.observe(ACTIVE, self.clock())
+        self.task.save()
+        self.ledger.append("dispatch", {"round": number, "label": self.task.data["rounds"][-1]["label"],
+                                        "prompt": str(prompt), "submitted": submitted},
+                           evidence=body)
+        return {"round": number, "submitted": submitted,
+                "screen": self.redactor.redact(seen.tail(12))}
+
+    def send(self, text: str, enter: bool = True) -> Dict[str, Any]:
+        """Say something to the inner agent mid-round (guidance, an answer, a nudge)."""
+        self.session.paste(text)
+        if enter:
+            self.sleep(0.5)
+            self.session.keys("Enter")
+        self._resumed()
+        self.ledger.append("send", {"text": text, "enter": enter})
+        return {"sent": len(text)}
+
+    def _resumed(self) -> None:
+        """After an intervention the agent is expected to work again."""
+        self.task.observe(ACTIVE, self.clock())
+        self.task.save()
+
+    def keys(self, keys: Sequence[str]) -> Dict[str, Any]:
+        self.session.keys(*keys)
+        self._resumed()
+        self.ledger.append("keys", {"keys": list(keys)})
+        return {"keys": " ".join(keys)}
+
+    def choose(self, pattern: str) -> Dict[str, Any]:
+        chosen = MenuDriver(self.session, self.sleep).choose(pattern)
+        self.ledger.append("choose", {"option": pattern, "chosen": chosen})
+        if not chosen:
+            raise Refused("no option matching %r is on screen" % pattern)
+        self._resumed()
+        return {"chosen": pattern}
+
+    def secret(self, source: str, value: str, enter: bool) -> Dict[str, Any]:
+        """Type a secret into the session.  Only its source is ever recorded."""
+        self.session.paste(value)
+        if enter:
+            self.sleep(0.3)
+            self.session.keys("Enter")
+        self._resumed()
+        self.ledger.append("secret", {"source": source, "enter": enter})
+        return {"secret": "sent from %s" % source}
+
+    # -- observing -------------------------------------------------------
+
+    def journal_tail(self, lines: int = 5) -> str:
+        path = self.task.journal
+        if not path.exists():
+            return ""
+        return self.redactor.redact("\n".join(path.read_text(encoding="utf-8").splitlines()[-lines:]))
+
+    def peek(self, lines: int, history: int, record: bool) -> Dict[str, Any]:
+        """Two looks a moment apart: is it working, and what is on screen?"""
+        observer = self._observer()
+        first = observer.look()
+        self.sleep(1.5)
+        second = observer.look()
+        state = EXITED if not second.alive else (QUIET if second.digest == first.digest else ACTIVE)
+        seen = observer.look(history) if history else second
+        self.task.observe(state, self.clock())
+        self._scan(seen)
+        detected = self._record_hits(seen, waiting=state == QUIET)
+        self.task.save()
+        screen = self.redactor.redact(seen.tail(lines))
+        if record:
+            self.ledger.append("observation", {"event": "peek", "state": state,
+                                               "detail": second.detail}, evidence=screen)
+        return {"state": state, "detail": second.detail, "detected": detected,
+                "screen": screen, "journal": self.journal_tail()}
+
+    def watch(self, timeout: float, interval: Optional[float],
+              quiet_after: Optional[float]) -> Dict[str, Any]:
+        """Block until the inner agent needs attention; patience scales with machine load."""
+        _shot, capacity = self.capacity()
+        result = Watcher(self._observer(), self.clock, self.sleep).watch(
+            timeout=timeout, interval=interval if interval is not None else SAMPLE_EVERY,
+            quiet_after=quiet_after if quiet_after is not None else QUIET_AFTER * capacity.stall_factor,
+            attention=self.task.data.get("attention", ""),
+            seen_before=self.task.data.get("reported", ""),
+            identity=self.task.data.get("identity", ""), on_sample=self._scan)
+        seen = result.observation
+        state = {ATTENTION: QUIET, QUIET: QUIET, EXITED: EXITED}.get(result.event, ACTIVE)
+        self.task.data["reported"] = result.prompt
+        self.task.observe(state, result.still_since)
+        detected = self._record_hits(seen, waiting=state == QUIET)
+        self.task.save()
+        screen = self.redactor.redact(seen.tail(25))
+        self.ledger.append("observation", {
+            "event": result.event, "detail": seen.detail, "waited": round(result.waited, 1),
+            "samples": result.samples, "machine": capacity.level}, evidence=screen)
+        return {"event": result.event, "detail": seen.detail, "waited": "%.0fs" % result.waited,
+                "machine": capacity.level, "machine_reasons": list(capacity.reasons),
+                "detected": detected, "screen": screen, "journal": self.journal_tail()}
+
+    def stop(self, outcome: str) -> Dict[str, Any]:
+        """End the task.  A round still open is closed with the task's outcome,
+        while the session can still be read."""
+        name = self.task.data["session"]
+        avoided = self.finish_round(outcome) if self.task.round_open else []
+        if name:
+            TmuxSession(self.runner, name).kill()
+        self.task.close(outcome, self.clock())
+        self.task.save()
+        self.ledger.append("stop", {"session": name, "outcome": outcome})
+        return {"stopped": name or "(no session)", "outcome": outcome, "avoided": avoided}
+
+    def record(self, kind: str, data: Dict[str, Any], evidence: Optional[str] = None) -> Dict[str, Any]:
+        """Log a supervisor decision or finding that is not an action on the session."""
+        return self.ledger.append(kind, data, evidence)

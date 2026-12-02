@@ -1,0 +1,30 @@
+name: Auto-merge
+
+# Every pull request from someone with write access merges itself once the
+# branch rules are satisfied (required checks green, review threads resolved).
+# Pull requests from outside contributors are left for a maintainer: with no
+# required approvals, auto-merging them would let anyone merge by passing CI.
+#
+# `pull_request_target` runs in the base repository's context with a token
+# that may write; nothing from the pull request is checked out or executed.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  enable:
+    if: >-
+      !github.event.pull_request.draft &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enable auto-merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"

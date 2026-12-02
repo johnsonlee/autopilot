@@ -1,0 +1,582 @@
+import io
+import json
+import shutil
+from pathlib import Path
+from unittest import mock
+
+from tests.support import ASK, BUSY, DONE, IDLE, ROOT, SKILL, Case, TmuxSim
+from tests.test_compounding import make_skill
+from tests.test_foundations import png
+
+from autopilot.cli import SKILL_ROOT, App, emit, main
+from autopilot.pr_template import PullRequestTemplate
+from autopilot.redact import PngImage
+from autopilot.runner import Result, Runner
+from autopilot.skill import Skill
+from autopilot.task import Task
+
+
+class CliCase(Case):
+    def setUp(self):
+        super().setUp()
+        self.machine()
+        self.sim = TmuxSim(self.runner)
+
+    def ok(self, *argv, **overrides):
+        code, out = self.run_cli(*argv, **overrides)
+        self.assertEqual(code, 0, out)
+        return out
+
+    def new_task(self, *extra):
+        return self.ok("task", "new", "--title", "Demo", "--id", "t1", "--agent", "claude", *extra)
+
+    def launched(self):
+        self.new_task()
+        self.ok("launch", "t1", "--", "claude")
+        return Task.load(self.home, "t1")
+
+
+class BasicsTest(CliCase):
+    def test_default_app_uses_the_real_environment(self):
+        app = App()
+        self.assertEqual((app.installed.root, SKILL_ROOT), (SKILL, SKILL))
+        self.assertIsInstance(app.runner, Runner)
+        self.assertTrue(app.launcher.endswith("bin/autopilot"))
+
+    def test_main_reads_the_process_arguments(self):
+        with mock.patch("sys.argv", ["autopilot", "version"]):
+            self.assertEqual(main(None, app=self.app()), 0)
+        self.assertIn("version: ", self.out.getvalue())
+
+    def test_version_and_notes(self):
+        out = self.ok("version")
+        self.assertIn("version: " + Skill(SKILL).version, out)
+        self.assertIn("origin: (not cloned)", out)
+        released = make_skill(self.root / "released")
+        self.assertEqual(self.ok("version", "--notes", skill_root=released.root), "### Added\n\n- First.\n")
+        shutil.copytree(SKILL, self.home.origin("main") / "skills" / "autopilot")
+        self.assertIn("origin_version: " + Skill(SKILL).version, self.ok("version"))
+
+    def test_a_pull_request_that_changes_the_version_fails_the_check(self):
+        skill = make_skill(self.root / "pr")
+        base = self.root / "base-SKILL.md"
+        base.write_text(skill.manifest.read_text())
+        self.assertIn("problem: none", self.ok("version", "--base-manifest", str(base), skill_root=skill.root))
+        base.write_text(skill.manifest.read_text().replace("0.3.1", "0.3.0"))
+        code, out = self.run_cli("version", "--base-manifest", str(base), skill_root=skill.root)
+        self.assertEqual(code, 1)
+        self.assertIn("a pull request must not change the version", out)
+        code, out = self.run_cli("version", "--base-manifest", str(self.root / "absent"), skill_root=skill.root)
+        self.assertEqual(code, 1)
+        self.assertIn("base branch has 0.0.0", out)
+
+    def test_release_is_what_sets_a_version(self):
+        skill = make_skill(self.root / "merged")
+        self.assertEqual(self.ok("release", skill_root=skill.root), "version: 0.3.1\nreleased: False\n")
+        skill.record("Added", ["A new thing."])
+        self.assertEqual(self.ok("release", "--date", "2026-05-05", skill_root=skill.root),
+                         "version: 0.4.0\nreleased: True\n")
+        self.assertIn("## [0.4.0] - 2026-05-05", skill.changelog.read_text())
+        skill.record("Fixed", ["A bug."])
+        self.ok("release", skill_root=skill.root)
+        self.assertIn("## [0.4.1] - 2027-01-15", skill.changelog.read_text())
+
+    def test_the_release_workflow_proposes_the_release_as_a_pull_request(self):
+        skill = make_skill(self.root / "merged")
+        skill.record("Added", ["A new thing."])
+        self.runner.on(["git", "-C", str(skill.repo_root), "ls-remote"], Result(2))
+        self.runner.on(["gh", "pr", "list"], Result(0, "[]"))
+        self.runner.on(["gh", "pr", "create"], Result(0, "https://github.com/o/autopilot/pull/12\n"))
+        self.runner.on(["gh", "pr", "view"], Result(0, '{"state": "MERGED", "mergeCommit": {"oid": "abc"}}'))
+        out = self.ok("release", "--propose", "--base", "trunk", "--settle", "0", "--wait", "60",
+                      skill_root=skill.root)
+        for expected in ("version: 0.4.0", "released: True", "pull_request: https://github.com/o/autopilot/pull/12",
+                         "tag: v0.4.0"):
+            self.assertIn(expected, out)
+        self.assertIn("trunk", self.runner.argvs("gh", "pr", "create")[0])
+
+    def test_emit_formats(self):
+        out = io.StringIO()
+        emit({"a": 1, "screen": "x\ny", "items": ["p", "q"], "map": {"k": "v"}, "notes": "raw\n"}, False, out)
+        self.assertEqual(out.getvalue(), 'a: 1\n--- screen ---\nx\ny\nitems:\n  p\n  q\nmap: {"k": "v"}\nraw\n')
+        code, text = self.run_cli("--json", "status")
+        self.assertEqual(json.loads(text), {"tasks": ["(none)"]})
+
+    def test_doctor(self):
+        self.runner.on(["claude", "mcp", "list"], Result(0, "github: ok\n"))
+        out = self.ok("doctor", "--agent", "claude")
+        self.assertIn("agent: claude", out)
+        self.assertIn("ok       mcp: github", out)
+        self.runner.missing = {"tmux"}
+        code, out = self.run_cli("doctor", "--agent", "codex", "--fix")
+        self.assertEqual(code, 1)
+        self.assertIn("installed tmux with Homebrew", out)
+        self.assertIn("MISSING  tmux", out)
+
+    def test_resources(self):
+        out = self.ok("resources", "--sample", "0")
+        self.assertIn("level: green", out)
+        self.assertIn("python3 cpu 12% mem 1.0%", out)
+        self.assertIn("rx 0.00 Mbps, tx 0.00 Mbps\n", out)
+        self.assertIn("github.com in 20 ms", self.ok("resources", "--sample", "0", "--host", "github.com"))
+        self.runner.on(["tmux", "list-sessions"], Result(0, "autopilot-x\n"))
+        import autopilot.resources as resources
+        original, resources.tcp_rtt = resources.tcp_rtt, lambda host, timeout=3.0: None
+        self.addCleanup(setattr, resources, "tcp_rtt", original)
+        out = self.ok("resources", "--sample", "0", "--host", "example.com")
+        self.assertIn("example.com unreachable", out)
+        self.assertIn("level: red", out)
+
+    def test_inner_sessions_cannot_supervise(self):
+        self.env["AUTOPILOT_INNER"] = "t9"
+        code, out = self.run_cli("task", "new", "--title", "Nested", "--agent", "claude")
+        self.assertEqual(code, 3)
+        self.assertIn("inner agent of task t9: autopilot does not nest", out)
+        self.assertEqual(self.home.task_ids(), [])
+        self.ok("resources", "--sample", "0")
+        self.ok("version")
+
+    def test_errors_become_messages(self):
+        code, out = self.run_cli("status", "nope")
+        self.assertEqual((code, out), (2, "error: unknown task 'nope'\n"))
+        code, out = self.run_cli("peek", "Bad Id")
+        self.assertIn("invalid task id", out)
+
+
+class TaskFlowTest(CliCase):
+    def test_new_task_records_the_inner_cli_and_defaults_effort(self):
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+            self.run_cli("task", "new", "--title", "No agent")
+        self.ok("task", "new", "--title", "Demo", "--id", "t1", "--agent", "devin", "--model", "swe-1-6")
+        data = Task.load(self.home, "t1").data
+        self.assertEqual((data["agent"], data["model"], data["effort"]), ("devin", "swe-1-6", "medium"))
+        self.assertFalse(data["allow_subagents"])
+        entry = json.loads((self.home.supervision("t1") / "ledger.jsonl").read_text())
+        self.assertEqual(entry["kind"], "task")
+
+    def test_new_task_creates_worktrees(self):
+        git = Runner()
+        upstream = self.root / "upstream"
+        upstream.mkdir()
+        for args in (["init", "-q", "-b", "main"],
+                     ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "i"]):
+            git.run(["git", "-C", str(upstream)] + args, check=True)
+        out = self.ok("task", "new", "--title", "Demo", "--id", "t1", "--agent", "codex", "--effort", "high",
+                      "--allow-subagents", "--repo", "%s@fix/x" % upstream, "--base", "HEAD", runner=git)
+        tree = self.home.worktree("t1", "upstream")
+        self.assertIn(str(tree), out)
+        self.assertEqual(git.run(["git", "-C", str(tree), "branch", "--show-current"]).out.strip(), "fix/x")
+        data = Task.load(self.home, "t1").data
+        self.assertEqual((data["repos"][0]["slug"], data["allow_subagents"]), ("local/upstream", True))
+        other = self.ok("task", "new", "--title", "Two", "--id", "t2", "--agent", "codex",
+                        "--repo", str(upstream), runner=git)
+        self.assertEqual(Task.load(self.home, "t2").data["repos"][0]["branch"], "autopilot/t2")
+        self.runner.on(["tmux", "has-session"], Result(1))
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+            self.run_cli("stop", "t2")  # the outcome is never assumed
+        self.ok("stop", "t2", "--outcome", "achieved", "--remove-worktrees", runner=git)
+        self.assertFalse(self.home.worktree("t2", "upstream").exists())
+
+    def test_prompt_carries_playbook_entries_and_load(self):
+        self.new_task()
+        self.ok("lesson", "add", "plain", "--title", "Plain commands", "--body", "Run plain commands.",
+                "--detect", "requires approval", "--applies", "Ran \\d+ shell command", "--task", "t1")
+        self.assertEqual(self.app().lessons.candidates.get("plain").applies, "Ran \\d+ shell command")
+        self.ok("lesson", "add", "be-brief", "--title", "Brief", "--kind", "policy", "--body", "Be brief.",
+                "--tag", "docs")
+        self.ok("lesson", "add", "outer", "--title", "Outer", "--audience", "outer", "--body", "Watch.")
+        goal = self.root / "goal.md"
+        goal.write_text("Write the docs")
+        self.machine(load=15.0)
+        out = self.ok("prompt", "t1", "--goal-file", str(goal), "--accept", "docs build", "--pr",
+                      "--policy", "Stay in docs/", "--tip", "Use make docs", "--tag", "docs")
+        self.assertIn("round: 1", out)
+        self.assertIn("machine: yellow", out)
+        text = Task.load(self.home, "t1").prompt_path(1).read_text()
+        for expected in ("Write the docs", "- Stay in docs/", "- Be brief.", "- Use make docs",
+                         "- Run plain commands.", "under load (load 15.0 on 16 cores)", "until it is merged",
+                         "says what produced it: `claude (model CLI default, effort medium)`",
+                         "bin/autopilot pr status <pr>"):
+            self.assertIn(expected, text)
+        self.assertNotIn("Watch.", text)
+        applied = Task.load(self.home, "t1").applied(1)
+        self.assertTrue({"be-brief", "plain"} <= set(applied))
+        revision = self.app().lessons.revision("plain")
+        self.assertEqual(applied["plain"]["revision"], revision)
+        self.assertIn("Run plain commands.", applied["plain"]["entry"])
+        self.ok("obstacle", "t1", "plain", "--status", "blocked", "--title", "Approval stop")
+        self.assertEqual(Task.load(self.home, "t1").obstacles.get("plain")["sightings"][-1]["revision"], revision)
+        code, out = self.run_cli("prompt", "t1", "--goal", "x")
+        self.assertIn("acceptance criterion", out)
+
+    def test_launch_dispatch_watch_and_stop(self):
+        self.new_task("--model", "fable")
+        self.ok("prompt", "t1", "--goal", "Do it", "--accept", "done")
+        code, out = self.run_cli("launch", "t1")
+        self.assertEqual((code, out), (2, "error: no command to launch: pass the inner CLI and its arguments "
+                                          "after `--`\n"))
+        out = self.ok("launch", "t1", "--goal-command", "/goal", "--unset", "CLAUDECODE", "--attention",
+                      "Goal achieved", "--prompt-identity", "Goal achieved.*", "--", "claude", "--model",
+                      "fable", "--dangerously-skip-permissions")
+        self.assertEqual(Task.load(self.home, "t1").data["identity"], "Goal achieved.*")
+        self.assertIn("session: autopilot-t1", out)
+        self.assertIn("state: ready", out)
+        self.assertIn("env -u CLAUDECODE AUTOPILOT_INNER=t1 claude --model fable --dangerously-skip-permissions",
+                      self.runner.argvs("tmux", "new-session")[0])
+        self.sim.screens = [IDLE, "pasted", BUSY]
+        self.assertIn("submitted: True", self.ok("dispatch", "t1", "--label", "ENG-1"))
+        self.assertEqual(self.sim.sent[0], ["/goal "])
+        self.sim.screens = [BUSY, BUSY + "\nstep", DONE]
+        self.assertIn("event: attention", self.ok("watch", "t1", "--timeout", "60", "--interval", "5"))
+        self.assertIn("event: quiet", self.ok("watch", "t1", "--timeout", "60", "--quiet", "4"))
+        self.assertIn("state: quiet", self.ok("peek", "t1", "--lines", "3", "--record"))
+        status = self.ok("status", "t1")
+        for expected in ("session: autopilot-t1 (alive)", "round: 1 ENG-1", "phase: quiet",
+                         "agent: claude (model fable, effort medium)"):
+            self.assertIn(expected, status)
+        self.assertIn("t1  open  quiet  Demo", self.ok("status"))
+        code, out = self.run_cli("dispatch", "t1")
+        self.assertIn("round 1 has no verified outcome yet", out)
+        out = self.ok("round", "t1", "achieved", "tests", "re-run:", "4", "passing")
+        self.assertEqual(out, "round: 1\noutcome: achieved\navoided:\n")
+        self.assertEqual(Task.load(self.home, "t1").data["rounds"][0]["outcome"], "achieved")
+        self.assertIn("no open round to close", self.run_cli("round", "t1", "failed")[1])
+        self.assertIn("outcome: partial", self.ok("stop", "t1", "--outcome", "partial"))
+        self.assertIn("(not running)", self.ok("status", "t1"))
+
+    def test_dispatch_with_an_explicit_file_that_does_not_submit(self):
+        self.launched()
+        prompt = self.root / "p.md"
+        prompt.write_text("Goal")
+        code, out = self.run_cli("dispatch", "t1", "--file", str(prompt))
+        self.assertEqual(code, 5)
+        self.assertIn("submitted: False", out)
+        code, out = self.run_cli("launch", "t1", "--", "claude")
+        self.assertIn("already running", out)
+
+    def test_interventions(self):
+        self.launched()
+        self.assertIn("sent: 11", self.ok("send", "t1", "hello", "world"))
+        self.ok("send", "t1", "draft", "--no-enter")
+        self.assertIn("keys: Escape Enter", self.ok("keys", "t1", "Escape", "Enter"))
+        self.sim.screens = [ASK]
+        self.assertIn("chosen", self.ok("choose", "t1", r"1\. Yes"))
+        code, out = self.run_cli("choose", "t1", "Missing")
+        self.assertEqual(code, 2)
+
+    def test_secret_sources_never_reveal_the_value(self):
+        self.launched()
+        self.runner.on(["security"], Result(0, "s3cr3t-value\n"))
+        out = self.ok("secret", "t1", "--keychain", "svc", "--account", "me", "--enter")
+        self.assertEqual(out, "secret: sent from keychain:svc\n")
+        self.assertEqual(self.runner.argvs("security")[0][-2:], ["-a", "me"])
+        self.env["TOKEN"] = "env-value"
+        self.ok("secret", "t1", "--env", "TOKEN")
+        path = self.root / "secret.txt"
+        path.write_text("file-value\n")
+        self.ok("secret", "t1", "--file", str(path))
+        self.assertEqual([sent[1] for sent in self.sim.sent if sent[0] == "<paste>"],
+                         ["s3cr3t-value", "env-value", "file-value"])
+        stored = (self.home.supervision("t1") / "ledger.jsonl").read_text()
+        for value in ("s3cr3t-value", "env-value", "file-value"):
+            self.assertNotIn(value, stored)
+        self.runner.on(["security"], Result(44))
+        for source in (["--keychain", "svc"], ["--env", "UNSET"], ["--file", str(self.root / "none")]):
+            code, out = self.run_cli("secret", "t1", *source)
+            self.assertEqual(code, 2)
+            self.assertIn("no secret available", out)
+
+
+class RecordingTest(CliCase):
+    def test_phase_obstacle_resolve_note_and_ledger(self):
+        self.launched()
+        code, out = self.run_cli("phase", "t1", "verify")
+        self.assertIn("no round yet", out)
+        out = self.ok("obstacle", "t1", "slow-ci", "--status", "blocked", "--title", "Slow CI",
+                      "--scope", "common", "--cause", "queue", "--cost", "30", "--note", "n")
+        self.assertIn("lesson: (none yet", out)
+        self.assertIn("round: 1", out)
+        task = Task.load(self.home, "t1")
+        task.start_round("R1", self.clock())
+        task.start_round("R2", self.clock())
+        task.save()
+        self.assertIn("phase: verify", self.ok("phase", "t1", "verify"))
+        self.ok("lesson", "add", "slow-ci", "--title", "Cache deps", "--body", "Cache.")
+        code, out = self.run_cli("obstacle", "t1", "slow-ci", "--status", "avoided")
+        self.assertEqual(code, 2)
+        self.assertIn("needs --note", out)
+        out = self.ok("obstacle", "t1", "slow-ci", "--status", "avoided", "--note", "cache hit shown in the log")
+        # the round's prompt did not carry the lesson, so the sighting is evidence for no revision
+        self.assertEqual(Task.load(self.home, "t1").obstacles.get("slow-ci")["sightings"][-1]["revision"], "")
+        self.assertIn("lesson: Cache deps", out)
+        self.assertIn("round: 2", out)
+        self.assertIn("round: 1", self.ok("obstacle", "t1", "slow-ci", "--status", "inefficient", "--round", "1"))
+        self.assertIn("open_obstacles: 1", self.ok("status", "t1"))
+        self.ok("resolve", "t1", "slow-ci", "--how", "cached")
+        self.assertIn("open_obstacles: 0", self.ok("status", "t1"))
+        self.assertIn("noted: #", self.ok("note", "t1", "CI", "is", "shared", "--kind", "decision"))
+        out = self.ok("ledger", "t1", "--tail", "2")
+        self.assertIn("chain: intact", out)
+        self.assertIn(" note ", out)
+        tip = out.split("tip: ")[1].split()[0]
+        self.assertIn("chain: intact", self.ok("ledger", "t1", "--expect", tip[:16]))
+        code, forged = self.run_cli("ledger", "t1", "--expect", "f" * 16)
+        self.assertEqual(code, 1)
+        self.assertIn("anchor ffffffffffffffff is not in the chain", forged)
+        self.assertNotIn("tail:\n  #", self.ok("ledger", "t1"))
+        ledger = self.home.supervision("t1") / "ledger.jsonl"
+        intact = ledger.read_text()
+        ledger.write_text("\n".join(intact.splitlines()[:-1]) + "\n")
+        code, out = self.run_cli("note", "t1", "a routine entry")
+        self.assertEqual(code, 2)
+        self.assertIn("Nothing was appended, so the mismatch stays visible", out)
+        out = self.ok("ledger", "t1", "--recover", "lost the last line in a crash")
+        self.assertRegex(out, r"recovered: #\d{5}\nproblem: ledger has \d+ entries but its head records \d+")
+        out = self.ok("ledger", "t1")
+        self.assertRegex(out, r"recoveries:\n  #\d{5} lost the last line in a crash")
+        ledger.write_text(ledger.read_text().replace("Slow CI", "Fast CI"))
+        code, out = self.run_cli("ledger", "t1")
+        self.assertEqual(code, 1)
+        self.assertIn("chain: BROKEN", out)
+        code, out = self.run_cli("resolve", "t1", "unknown")
+        self.assertEqual((code, out), (2, "error: unknown obstacle 'unknown'\n"))
+
+    def test_report(self):
+        self.launched()
+        out = self.ok("report", "t1")
+        self.assertIn("analysis: missing", out)
+        self.assertIn("  en\n", out)
+        html = self.home.report("t1").read_text()
+        self.assertIn("Evolution report", html)
+        self.assertNotIn(str(Path.home()), html)
+        self.assertEqual(Task.load(self.home, "t1").data["status"], "open")
+        (self.home.supervision("t1") / "analysis.json").write_text(json.dumps({"summary": {"en": "Fine."}}))
+        self.env["LANG"] = "zh_CN.UTF-8"
+        code, out = self.run_cli("report", "t1")
+        self.assertEqual(code, 2)
+        self.assertIn("summary has no 'zh' text", out)
+        self.env["LANG"] = "en_US.UTF-8"
+        (self.home.supervision("t1") / "analysis.json").write_text(
+            json.dumps({"summary": {"en": "Fine.", "zh": "很好。"}}))
+        out = self.ok("report", "t1", "--lang", "zh", "--lang", "en", "--open")
+        self.assertIn("analysis: present", out)
+        self.assertEqual(self.runner.calls[-1][0][0], "open")
+        self.ok("report", "t1", "--open", system="Linux")
+        self.assertEqual(self.runner.calls[-1][0][0], "xdg-open")
+        code, out = self.run_cli("report", "t1", "--lang", "tlh")
+        self.assertEqual(code, 2)
+        self.assertIn("no chrome dictionary for: tlh", out)
+        ledger = self.home.supervision("t1") / "ledger.jsonl"
+        ledger.write_text(ledger.read_text().replace("autopilot-t1", "autopilot-tX", 1))
+        self.assertIn("chain: BROKEN", self.ok("report", "t1"))
+
+
+class CompoundingCliTest(CliCase):
+    def avoided_in(self, *task_ids):
+        for index, task_id in enumerate(task_ids):
+            task = Task.create(self.home, task_id, self.clock() + index, task_id)
+            task.data["agent"] = "claude"
+            task.obstacles.sight("plain", "avoided", 1, self.clock() + index, title="T",
+                                 revision=self.app().lessons.revision("plain"))
+            task.save()
+
+    def test_lessons_list_and_playbook_list(self):
+        self.assertIn("(none)", self.ok("lesson", "list"))
+        body = self.root / "body.md"
+        body.write_text("Run plain commands.")
+        self.ok("lesson", "add", "plain", "--title", "Plain", "--body-file", str(body), "--only-agent", "claude")
+        self.assertRegex(self.ok("lesson", "list"),
+                         r"plain  trial  Plain \(revision \w{16} avoided in 0 task\(s\); needs 2\)")
+        self.avoided_in("a", "b")
+        self.assertIn("plain  VALIDATED", self.ok("lesson", "list"))
+        listing = self.ok("playbook", "list")
+        self.assertIn("[trial] plain (inner tip): Run plain commands.", listing)
+        self.assertIn("(no entries)", self.ok("playbook", "list", "--audience", "outer", "--tag", "zzz"))
+        self.assertIn("(no entries)", self.ok("playbook", "list", "--agent", "codex"))
+        self.assertIn("plain", self.ok("playbook", "list", "--audience", "inner", "--agent", "claude"))
+        self.assertIn("removed: plain", self.ok("lesson", "remove", "plain"))
+        self.assertEqual(self.run_cli("lesson", "remove", "plain"), (2, "error: no candidate lesson 'plain'\n"))
+
+    def test_script_lessons_need_their_test(self):
+        code, out = self.run_cli("lesson", "add", "tool", "--title", "Tool", "--kind", "script", "--body", "b")
+        self.assertEqual((code, out), (2, "error: a script lesson needs --script and --test\n"))
+        script, test = self.root / "tool.py", self.root / "check_tool.py"
+        script.write_text("X = 1\n")
+        test.write_text("# t\n")
+        self.ok("lesson", "add", "tool", "--title", "Tool", "--kind", "script", "--body", "Does it.",
+                "--script", str(script), "--test", str(test))
+        self.assertTrue((self.home.lessons / "scripts" / "tool.py").exists())
+        self.assertTrue((self.home.lessons / "tests" / "test_tool.py").exists())
+
+    def test_lint_and_index_work_on_the_active_skill(self):
+        skill = make_skill(self.home.origin("main"))
+        self.assertIn("problems:\n  none", self.ok("playbook", "lint"))
+        skill.playbook.index_path.write_text("stale")
+        code, out = self.run_cli("playbook", "lint")
+        self.assertEqual(code, 1)
+        self.assertIn("INDEX.md is stale", out)
+        self.assertIn(str(skill.playbook.index_path), self.ok("playbook", "index"))
+        self.ok("playbook", "lint")
+
+    def test_promote_writes_back_commits_and_records(self):
+        skill = make_skill(self.home.origin("main"))
+        code, out = self.run_cli("playbook", "promote", "plain")
+        self.assertEqual((code, out), (2, "error: no candidate lesson 'plain'\n"))
+        self.ok("lesson", "add", "plain", "--title", "Plain", "--body", "Run plain commands.")
+        code, out = self.run_cli("playbook", "promote", "plain")
+        self.assertEqual(code, 3)
+        self.assertRegex(out, r"is not validated: revision \w{16} avoided in 0 task\(s\)")
+        self.avoided_in("a", "b")
+        clone = self.upstream(push="true")
+        out = self.ok("playbook", "promote", "plain")
+        for expected in ("committed: True", "branch: playbook/plain",
+                         "contribution: open https://github.com/o/autopilot/pull/3"):
+            self.assertIn(expected, out)
+        self.assertEqual((skill.playbook.get("plain").evidence, skill.version), (["a", "b"], "0.3.1"))
+        self.assertIn("validated in a, b", skill.notes("Unreleased"))
+        self.assertEqual(self.runner.argvs(*clone, "switch")[0][-2:], ["-c", "playbook/plain"])
+        self.assertEqual(self.runner.argvs(*clone, "commit")[0][-1], "feat(playbook): add plain")
+        body = self.runner.argvs("gh", "pr", "create")[0][-1]
+        self.assertEqual(PullRequestTemplate.find(ROOT).problems(body), [])
+        self.assertIn("- Avoided with this revision applied: 2 task(s): `a`, `b`.", body)
+        self.assertIn("- `a` by claude (model CLI default, effort CLI default)", body)
+        self.assertIn("Contributed by autopilot %s." % Skill(SKILL).version, body)
+        self.assertNotIn("without cross-task validation", body)
+        self.assertIsNone(self.app().lessons.candidates.get("plain"))
+        entries = (self.home.supervision("a") / "ledger.jsonl").read_text()
+        self.assertIn('"kind": "promotion"', entries)
+        self.runner.on(["gh", "pr", "view"], Result(0, '{"url": "https://github.com/o/autopilot/pull/3", '
+                                                       '"state": "MERGED"}'))
+        self.assertIn("plain: merged https://github.com/o/autopilot/pull/3", self.ok("playbook", "publish"))
+        self.runner.calls.clear()
+        self.assertIn("plain: merged", self.ok("playbook", "publish"))
+        self.assertEqual(self.runner.argvs("gh"), [])
+
+    def upstream(self, push):
+        clone = ["git", "-C", str(self.home.origin("main"))]
+        self.runner.on(clone + ["diff"], Result(1))
+        self.runner.on(["git", "ls-remote"], Result(0, "ref: refs/heads/main\tHEAD\n"))
+        self.runner.on(["gh", "api", "repos/o/autopilot"], Result(0, push + "\n"))
+        self.runner.on(["gh", "pr", "view"], Result(1, "", "no pull requests found"))
+        self.runner.on(["gh", "pr", "create"], Result(0, "https://github.com/o/autopilot/pull/3\n"))
+        return clone
+
+    def test_a_write_back_stays_local_without_push_access_and_can_be_retried(self):
+        skill = make_skill(self.home.origin("main"))
+        clone = self.upstream(push="false")
+        self.assertIn("(none)", self.ok("playbook", "publish"))
+        self.ok("lesson", "add", "plain", "--title", "Plain", "--body", "Run plain commands.")
+        out = self.ok("playbook", "promote", "plain", "--force", "reviewed")
+        self.assertIn("contribution: local no push access to https://github.com/o/autopilot", out)
+        self.assertEqual(self.runner.argvs(*clone, "push"), [])
+        self.assertIsNotNone(skill.playbook.get("plain"))
+        self.assertIn("plain: local no push access", self.ok("playbook", "publish"))
+        self.ok("lesson", "add", "other", "--title", "Other", "--body", "b")
+        out = self.ok("playbook", "promote", "other", "--force", "reviewed", "--no-publish")
+        self.assertIn("contribution: local adopted locally; contribution not attempted", out)
+        self.runner.on(["gh", "api", "repos/o/autopilot"], Result(0, "true\n"))
+        out = self.ok("playbook", "publish")
+        self.assertIn("plain: open https://github.com/o/autopilot/pull/3", out)
+        self.assertIn("other: open https://github.com/o/autopilot/pull/3", out)
+        self.assertIn("- Promoted without cross-task validation: reviewed",
+                      self.runner.argvs("gh", "pr", "create")[0][-1])
+        self.assertEqual(self.runner.argvs(*clone, "push")[-1][-1], "playbook/other")
+        self.runner.on(["gh", "pr", "view"], Result(1, "", "network"))
+        self.assertIn("plain: open https://github.com/o/autopilot/pull/3", self.ok("playbook", "publish"))
+
+    def test_forced_promotion_of_a_script_without_committing(self):
+        skill = make_skill(self.home.origin("main"))
+        script, test = self.root / "tool.py", self.root / "check_tool.py"
+        script.write_text("X = 1\n")
+        test.write_text("# t\n")
+        self.ok("lesson", "add", "tool", "--title", "Tool", "--kind", "script", "--body", "Does it.",
+                "--script", str(script), "--test", str(test))
+        out = self.ok("playbook", "promote", "tool", "--force", "reviewed by hand", "--no-commit")
+        self.assertIn("committed: False", out)
+        self.assertIn("contribution: local adopted locally; not committed", out)
+        self.assertIn("(none)", self.ok("playbook", "publish"))
+        self.assertTrue((skill.root / "playbook" / "scripts" / "tool.py").exists())
+        self.assertTrue((skill.repo_root / "tests" / "playbook" / "test_tool.py").exists())
+        self.assertEqual(self.runner.argvs("git"), [])
+
+    def test_write_back_needs_a_clone_or_a_checkout(self):
+        self.ok("lesson", "add", "plain", "--title", "Plain", "--body", "b")
+        plain = make_skill(self.root / "installed")
+        code, out = self.run_cli("playbook", "promote", "plain", "--force", "x", skill_root=plain.root)
+        self.assertEqual(code, 2)
+        self.assertIn("run `origin sync` first", out)
+        code, out = self.run_cli("playbook", "publish", skill_root=plain.root)
+        self.assertIn("run `origin sync` first", out)
+        (plain.repo_root / ".git").mkdir()
+        out = self.ok("playbook", "promote", "plain", "--force", "x", "--no-commit", skill_root=plain.root)
+        self.assertIn("skill: %s" % plain.root, out)
+
+    def test_origin_sync(self):
+        self.runner.on(["git", "ls-remote"], Result(0, "ref: refs/heads/main\tHEAD\n"))
+        installed = make_skill(self.root / "installed")
+
+        def clone(argv, _):
+            make_skill(Path(argv[-1]))
+            return Result(0)
+        self.runner.on(["git", "clone"], clone)
+        out = self.ok("origin", "sync", skill_root=installed.root)
+        self.assertIn("origin: %s" % self.home.origin("main"), out)
+        self.assertEqual(self.runner.argvs("git", "clone")[0][-2], "https://github.com/o/autopilot")
+
+
+class HelpersTest(CliCase):
+    VIEW = {"number": 7, "url": "https://git.example/pull/7", "title": "T", "state": "OPEN", "isDraft": False,
+            "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "statusCheckRollup": []}
+
+    def test_pr_status_and_watch(self):
+        self.runner.on(["gh", "pr", "view"], Result(0, json.dumps(self.VIEW)))
+        out = self.ok("pr", "status", "7", "--repo", "o/r")
+        self.assertIn("verdict: clean", out)
+        self.assertIn("event: status", out)
+        self.runner.on(["gh", "pr", "view"], Result(0, json.dumps(dict(self.VIEW, mergeStateStatus="BEHIND"))))
+        code, out = self.run_cli("pr", "watch", "7", "--timeout", "60", "--interval", "30")
+        self.assertEqual(code, 1)
+        self.assertIn("event: timeout", out)
+        self.assertIn("not up to date with its base branch", out)
+        self.runner.on(["gh", "pr", "view"], Result(1, "", "no pull requests found"))
+        code, out = self.run_cli("pr", "status", "7")
+        self.assertEqual(code, 2)
+        self.assertIn("no pull requests found", out)
+
+    def test_pr_status_needs_a_pull_request(self):
+        self.assertEqual(self.run_cli("pr", "status"),
+                         (2, "error: which pull request? pass its number, URL or branch\n"))
+
+    def test_pr_body_is_checked_against_the_template(self):
+        template = self.root / "template.md"
+        template.write_text("## Problem\n\n<!-- why -->\n\n## Leverage\n\n<!-- check: number -->\n")
+        body = self.root / "body.md"
+        body.write_text("## Problem\n\nPrompts stop the agent.\n\n## Leverage\n\nA lot.\n")
+        code, out = self.run_cli("pr", "body", "--template", str(template), "--file", str(body))
+        self.assertEqual(code, 1)
+        self.assertIn("sections:\n  Problem\n  Leverage\n", out)
+        self.assertIn("section `## Leverage` needs a number: quantify it", out)
+        good = "## Problem\n\nPrompts stop the agent.\n\n## Leverage\n\n20 seconds a task.\n"
+        out = self.ok("pr", "body", "--template", str(template), stdin=io.StringIO(good))
+        self.assertIn("problems:\n  none", out)
+
+    def test_pr_body_finds_the_repository_template_or_has_nothing_to_check(self):
+        self.assertIn("none found", self.ok("pr", "body", "--repository", str(self.root), stdin=io.StringIO("x")))
+        (self.root / ".github").mkdir()
+        (self.root / ".github" / "pull_request_template.md").write_text("## Problem\n")
+        code, out = self.run_cli("pr", "body", "--repository", str(self.root), stdin=io.StringIO("nothing"))
+        self.assertEqual(code, 1)
+        self.assertIn("section `## Problem` is missing", out)
+
+    def test_redact_text_and_image(self):
+        code, out = self.run_cli("redact", "text", stdin=io.StringIO("mail jane@example.com\n"))
+        self.assertEqual(out, "mail [REDACTED:email]\n")
+        source, target = self.root / "in.png", self.root / "out.png"
+        source.write_bytes(png(2, 1, 2, [[9] * 6]))
+        out = self.ok("redact", "image", str(source), str(target), "--rect", "0,0,1,1")
+        self.assertIn("masked: 1", out)
+        self.assertEqual(list(PngImage.parse(target.read_bytes()).rows[0]), [0, 0, 0, 9, 9, 9])
+        for bad in (["redact", "image", str(source)], ["redact", "image", str(source), str(target)]):
+            code, out = self.run_cli(*bad)
+            self.assertEqual(code, 2)
+            self.assertIn("usage: redact image", out)

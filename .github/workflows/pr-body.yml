@@ -1,0 +1,27 @@
+name: PR body
+
+# A pull request has to argue for itself: its description must fill in every
+# section of .github/pull_request_template.md. Editing the description
+# re-runs this check without re-running the tests.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  body:
+    name: body follows the template
+    # The release workflow's own pull request carries the changelog section instead.
+    if: ${{ !(startsWith(github.head_ref, 'release/v') && github.event.pull_request.user.login == 'github-actions[bot]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Save the pull request body
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s' "$BODY" > pr-body.md
+      - name: Check it against the template
+        run: python3 skills/autopilot/bin/autopilot pr body --template .github/pull_request_template.md --file pr-body.md

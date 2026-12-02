@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:  # the release workflow starts CI on its release branch this way
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-latest, python: "3.9"}    # the Python that ships with macOS
+          - {os: macos-latest, python: "3.13"}
+          - {os: ubuntu-latest, python: "3.9"}
+          - {os: ubuntu-latest, python: "3.10"}
+          - {os: ubuntu-latest, python: "3.13"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        if: ${{ !(matrix.os == 'ubuntu-latest' && matrix.python == '3.9') }}
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Python 3.9 on Ubuntu (no longer prebuilt for this runner image)
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.9' }}
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          "$HOME/.local/bin/uv" venv --seed --python 3.9 "$RUNNER_TEMP/py39"
+          echo "$RUNNER_TEMP/py39/bin" >> "$GITHUB_PATH"
+      - name: Install tmux
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then sudo apt-get update -q && sudo apt-get install -y -q tmux; else brew install tmux; fi
+      - name: Install coverage
+        run: python -m pip install --quiet coverage
+      - name: Tests with 100% coverage
+        run: make test PYTHON=python
+      - name: Skill lint
+        run: make lint PYTHON=python
+
+  version:
+    name: version is untouched
+    # Only the release workflow's own pull request may carry a version change.
+    if: >-
+      github.event_name == 'pull_request' &&
+      !(startsWith(github.head_ref, 'release/v') && github.event.pull_request.user.login == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch SKILL.md from the base branch
+        run: |
+          git fetch --depth=1 origin "${{ github.base_ref }}"
+          git show FETCH_HEAD:skills/autopilot/SKILL.md > base-SKILL.md 2>/dev/null || : > base-SKILL.md
+      - name: A pull request must not change the version
+        run: python3 skills/autopilot/bin/autopilot version --base-manifest base-SKILL.md
