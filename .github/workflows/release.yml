@@ -14,11 +14,12 @@ name: Release
 # approve pull requests", and "Allow auto-merge" on the repository.
 #
 # Optional: a RELEASE_TOKEN secret (a fine-grained token or GitHub App token
-# with contents and pull-requests write). A pull request opened with the
-# workflow's own token starts no workflow, so the release pull request's CI is
-# dispatched by hand here; if the branch rules do not accept those checks, the
-# release waits for someone to close and reopen it. Opened with RELEASE_TOKEN
-# it is an ordinary pull request and its checks start by themselves.
+# with contents and pull-requests write). GitHub holds the workflow runs of a
+# pull request opened with the workflow's own token until they are approved,
+# so this run approves them while it waits for the merge; if its token is not
+# allowed to, a maintainer approves them on the pull request. Opened with
+# RELEASE_TOKEN it is an ordinary pull request and its checks start by
+# themselves.
 
 on:
   push:

@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-  workflow_dispatch:  # the release workflow starts CI on its release branch this way
+  workflow_dispatch:  # by hand, for when pull_request events are delayed
 
 permissions:
   contents: read

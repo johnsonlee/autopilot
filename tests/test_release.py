@@ -43,8 +43,7 @@ class ReleaserTest(Case):
         self.assertEqual(created[3:9], ["--head", "release/v0.4.0", "--base", "main", "--title",
                                         "chore(release): v0.4.0"])
         self.assertEqual(created[-1], "### Added\n\n- A new thing.")
-        self.assertEqual(self.runner.argvs("gh", "workflow")[0], ["gh", "workflow", "run", "ci.yml", "--ref",
-                                                                  "release/v0.4.0"])
+        self.assertEqual(self.runner.argvs("gh", "workflow"), [])
         self.assertEqual(self.runner.argvs("gh", "pr", "merge")[0][3:], [PR, "--auto", "--squash"])
         published = self.runner.argvs("gh", "release", "create")[0]
         self.assertEqual((published[3], published[-1]), ("v0.4.0", "### Added\n\n- A new thing."))
@@ -171,8 +170,28 @@ class ReleaserTest(Case):
         with self.assertRaisesRegex(RuntimeError, "was closed without merging"):
             releaser.await_merge(PR, timeout=600)
         self.runner.on(["gh", "pr", "view"], Result(0, json.dumps({"state": "OPEN"})))
-        with self.assertRaisesRegex(RuntimeError, "is not merged yet. If its required checks never started"):
+        with self.assertRaisesRegex(RuntimeError, "is not merged yet. If its workflow runs are waiting for approval"):
             releaser.await_merge(PR, timeout=45)
+
+    def test_runs_held_on_the_release_pull_request_are_approved_while_waiting(self):
+        """GitHub holds the checks of a pull request the workflow opened; nothing merges until they run."""
+        releaser = self.releaser()
+        held = ["71\n72\n"]
+        states = [{"state": "OPEN", "headRefName": "release/v0.4.0"}, {"state": "MERGED", "mergeCommit": {"oid": "f"}}]
+        self.runner.on(["gh", "pr", "view"], lambda argv, _: Result(0, json.dumps(states.pop(0))))
+        self.runner.on(["gh", "api", "repos/{owner}/{repo}/actions/runs?branch=release/v0.4.0&status=action_required"],
+                       lambda argv, _: Result(0, held.pop() if held else ""))
+        self.runner.on(["gh", "api", "-X", "POST", "repos/{owner}/{repo}/actions/runs/72/approve"],
+                       Result(1, "", "HTTP 403"))
+        self.assertEqual(releaser.await_merge(PR, timeout=600), "f")
+        posts = [argv[4] for argv in self.runner.argvs("gh", "api", "-X", "POST")]
+        self.assertEqual(posts, ["repos/{owner}/{repo}/actions/runs/71/approve",
+                                 "repos/{owner}/{repo}/actions/runs/72/approve"])
+        held.append("71\n72\n")
+        self.assertEqual(releaser.unblock("release/v0.4.0"), ["71"])
+        self.runner.on(["gh", "api", "repos/{owner}/{repo}/actions/runs?branch=release/v0.4.0&status=action_required"],
+                       Result(1, "", "HTTP 500"))
+        self.assertEqual(releaser.unblock("release/v0.4.0"), [])
 
     def test_a_refused_pull_request_fails_the_run_loudly(self):
         releaser = self.releaser()
