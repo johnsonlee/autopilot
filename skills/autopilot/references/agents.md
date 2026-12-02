@@ -10,6 +10,7 @@ what differs between CLIs is knowledge, and knowledge lives in the playbook as a
 |---|---|
 | the command after `--` | autopilot runs exactly this in the tmux session |
 | `--goal-command` | typed before each prompt so the CLI treats the prompt as a goal; a pasted `/goal` arrives as text, so it cannot be part of the prompt itself |
+| `--goal-limit <characters>` | the longest goal the goal command accepts. A longer prompt is written to `goals/round-<n>.md` in the task's directory and the goal handed over is a pointer to that file. Without it, an over-long goal is rejected and nothing starts, while `dispatch` still reports `submitted`: that only means the screen changed |
 | `--attention "<regex>"` | blocking prompts that must wake you at once (approval, trust, questions). Not text that stays on screen, such as a "goal achieved" line: it would keep waking you |
 | `--prompt-identity "<regex>"` | optional: the text that tells one such prompt from another, for a CLI whose prompt screens are misjudged |
 | `--unset <VAR>` | hides your own session's variables from the inner CLI |
@@ -27,7 +28,8 @@ any selection dialog by reading it, `AUTOPILOT_INNER` blocks nesting whatever th
    - how to disable subagents or deny a tool or skill (a flag, or a config key).
    - extra directories, when the task has several worktrees.
 2. Does it have a goal command? Check its slash commands (`/help` in a throwaway session, or
-   its docs). If not, leave `--goal-command` out.
+   its docs). If not, leave `--goal-command` out. If it limits the goal's length (Claude
+   Code: 4000 characters), pass `--goal-limit`; a prompt with `--pr` is longer than that.
 3. `env | grep -i <your own cli>` gives the `--unset` list when the inner CLI is the same one
    you are running in. Session ids, sockets and "child session" flags are what matter; leave
    credentials and configuration variables alone.

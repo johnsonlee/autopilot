@@ -8,7 +8,7 @@ agents: [claude]
 since: 0.1.0
 evidence: [va-textstats, vb-slugify, vc-roman]
 ---
-Launch Claude Code with `AP launch <task> --goal-command /goal --attention "Do you want to proceed\?|Yes, I trust this folder" --unset CLAUDECODE --unset CLAUDE_CODE_CHILD_SESSION --unset CLAUDE_CODE_CHILD_NOTES_DIR --unset CLAUDE_CODE_SESSION_ID --unset CLAUDE_CODE_SESSION_ATTENDED --unset CLAUDE_CODE_MESSAGING_SOCKET --unset CLAUDE_CODE_MESSAGING_TOKEN --unset CLAUDE_CODE_ENTRYPOINT --unset CLAUDE_CODE_EXECPATH --unset CLAUDE_PID --unset CLAUDE_EFFORT --unset AI_AGENT -- claude --model <model> --effort <effort> --dangerously-skip-permissions --disallowedTools "Agent,Skill(autopilot)"`.
+Launch Claude Code with `AP launch <task> --goal-command /goal --goal-limit 4000 --attention "Do you want to proceed\?|Yes, I trust this folder" --unset CLAUDECODE --unset CLAUDE_CODE_CHILD_SESSION --unset CLAUDE_CODE_CHILD_NOTES_DIR --unset CLAUDE_CODE_SESSION_ID --unset CLAUDE_CODE_SESSION_ATTENDED --unset CLAUDE_CODE_MESSAGING_SOCKET --unset CLAUDE_CODE_MESSAGING_TOKEN --unset CLAUDE_CODE_ENTRYPOINT --unset CLAUDE_CODE_EXECPATH --unset CLAUDE_PID --unset CLAUDE_EFFORT --unset AI_AGENT -- claude --model <model> --effort <effort> --dangerously-skip-permissions --disallowedTools "Agent,Skill(autopilot)"`.
 
 - `--dangerously-skip-permissions` is the default for inner agents; `--permission-mode auto` is the conservative alternative (automatic review).
 - `--disallowedTools` is what enforces no subagents (`Agent`) and no nesting (`Skill(autopilot)`); drop `Agent` only when the user allowed subagents.

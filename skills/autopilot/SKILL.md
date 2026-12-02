@@ -75,8 +75,8 @@ there is one; otherwise read `<cli> --help` and build it, covering:
   inner agent never stops to ask; use the CLI's automatic-review mode instead when the user
   asks for a more conservative run
 - subagents disabled, and this skill denied where the CLI can deny a tool or skill
-- `--goal-command`: the CLI's goal command if it has one (`/goal`); without it the prompt is
-  sent as a plain message
+- `--goal-command`: the CLI's goal command if it has one (`/goal`), else the prompt is a plain
+  message; `--goal-limit <characters>` if it limits a goal's length (longer goes as a file)
 - `--attention`: the text of its blocking prompts (approval, trust), which need you at once
 - `--unset`: your own CLI's session variables (`env | grep -i <cli>`), so the inner CLI does
   not behave as a child of your session

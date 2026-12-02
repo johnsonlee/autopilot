@@ -178,7 +178,7 @@ class Task:
             raise ValueError("task %s already exists" % task_id)
         data: Dict[str, Any] = {
             "id": task_id, "title": title, "created": round(now, 3), "status": "open",
-            "agent": "", "model": "", "effort": "", "allow_subagents": False, "goal_command": "", "attention": "", "reported": "", "session": "", "cwd": "", "state": "",
+            "agent": "", "model": "", "effort": "", "allow_subagents": False, "goal_command": "", "goal_limit": 0, "attention": "", "reported": "", "session": "", "cwd": "", "state": "",
             "repos": [], "rounds": [], "marks": [], "obstacles": [], "applied": {}, "applicable": {},
             "outcome": "", "closed": None,
         }
