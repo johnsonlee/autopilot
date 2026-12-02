@@ -15,7 +15,7 @@ jobs:
   body:
     name: body follows the template
     # The release workflow's own pull request carries the changelog section instead.
-    if: ${{ !(startsWith(github.head_ref, 'release/v') && github.event.pull_request.user.login == 'github-actions[bot]') }}
+    if: ${{ !(startsWith(github.head_ref, 'release/v') && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

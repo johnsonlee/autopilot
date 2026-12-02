@@ -80,9 +80,10 @@ workflow changes it:
   one too: the workflow opens it with auto-merge on, starts CI on it, waits for the merge,
   then tags `v<version>` and publishes the GitHub release with that section as its notes.
 
-Every pull request from someone with write access gets auto-merge enabled
-(`.github/workflows/auto-merge.yml`): it merges itself once the required checks are green and
-its review threads are resolved. Pull requests from outside contributors wait for a maintainer.
+Every pull request from a branch of this repository, which takes write access to push, gets
+auto-merge enabled (`.github/workflows/auto-merge.yml`): it merges itself once the required
+checks are green and its review threads are resolved. Pull requests from forks wait for a
+maintainer.
 
 The release workflow needs two repository settings: "Allow auto-merge", and under Actions,
 "Allow GitHub Actions to create and approve pull requests".
