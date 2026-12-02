@@ -229,7 +229,7 @@ class App:
     def cmd_launch(self, args: argparse.Namespace) -> Outcome:
         supervisor = self.supervisor(args.task)
         result = supervisor.launch(args.extra, unset=args.unset, goal_command=args.goal_command or "",
-                                   attention=args.attention or "", identity=args.prompt_identity or "",
+                                   goal_limit=args.goal_limit, attention=args.attention or "", identity=args.prompt_identity or "",
                                    force=args.force, cwd=args.cwd or "",
                                    ready_timeout=args.ready_timeout)
         return 0, result
@@ -621,6 +621,9 @@ def build_parser() -> argparse.ArgumentParser:
                      help="environment variable to hide from the inner CLI (your own session's)")
     sub.add_argument("--goal-command", metavar="COMMAND",
                      help="the CLI's goal command, typed before each prompt (e.g. /goal)")
+    sub.add_argument("--goal-limit", type=int, default=0, metavar="CHARACTERS",
+                     help="the longest goal the goal command accepts; a longer prompt is handed "
+                          "over as a file (0: no limit)")
     sub.add_argument("--attention", metavar="REGEX",
                      help="screen text of a blocking prompt that needs you at once, e.g. the "
                           "CLI's approval question")

@@ -53,8 +53,9 @@ class LaunchTest(SupervisorCase):
     def test_launch_runs_the_given_command_as_an_isolated_inner_session(self):
         supervisor = self.supervisor(["", "drawing", TRUST, TRUST])
         result = supervisor.launch(COMMAND, unset=["CLAUDECODE", "AI_AGENT", "CLAUDECODE"],
-                                   goal_command="/goal", attention="proceed")
+                                   goal_command="/goal", goal_limit=4000, attention="proceed")
         self.assertEqual((result["session"], result["state"]), ("autopilot-t1", "ready"))
+        self.assertEqual(supervisor.task.data["goal_limit"], 4000)
         self.assertEqual(result["cwd"], str(supervisor.task.work_dir))
         self.assertIn("Yes, I trust this folder", result["screen"])
         command = self.runner.argvs("tmux", "new-session")[0]
@@ -126,6 +127,31 @@ class RoundTest(SupervisorCase):
                          ("dispatch", "ENG-1", True))
         self.assertIn("Do the thing", (supervisor.task.dir / entry["evidence"]["file"]).read_text())
         self.assertEqual(supervisor.task.data["state"], "active")
+
+    def test_a_goal_over_the_command_s_limit_is_handed_over_as_a_file(self):
+        """Claude Code rejects a /goal over 4000 characters: nothing would start."""
+        supervisor = self.running([IDLE, "pasted text", "pasted text", BUSY], goal_command="/goal", goal_limit=60)
+        long_prompt = "Do the thing\n\n## Acceptance criteria\n- " + "x" * 80
+        result = supervisor.dispatch(self.prompt(supervisor, long_prompt), "")
+        goal_file = supervisor.task.work_dir / "goals" / "round-1.md"
+        self.assertEqual((result["submitted"], result["goal"]), (True, str(goal_file)))
+        self.assertEqual(goal_file.read_text(), long_prompt + "\n")
+        pasted = self.sim.sent[1][1]
+        self.assertTrue(pasted.startswith("Read the file %s in full" % goal_file))
+        self.assertNotIn("xxxx", pasted)
+        entry = supervisor.ledger.entries()[-1]
+        self.assertTrue(entry["data"]["goal_file"].endswith("/t1/goals/round-1.md"))  # the ledger redacts paths
+        self.assertIn("xxxx", (supervisor.task.dir / entry["evidence"]["file"]).read_text())
+
+    def test_a_goal_within_the_limit_or_without_a_goal_command_stays_inline(self):
+        supervisor = self.running([IDLE, "pasted text", BUSY], goal_command="/goal", goal_limit=4000)
+        result = supervisor.dispatch(self.prompt(supervisor), "")
+        self.assertEqual((result["goal"], self.sim.sent[1][1][:12]), ("inline", "Do the thing"))
+        self.assertEqual(supervisor.ledger.entries()[-1]["data"]["goal_file"], "")
+        plain = self.running(["pasted"], goal_limit=5, rounds=[])
+        plain.task.data["goal_command"] = ""
+        self.assertEqual(plain.dispatch(self.prompt(plain), "")["goal"], "inline")
+        self.assertFalse((plain.task.work_dir / "goals").exists())
 
     def test_dispatch_without_a_goal_command_sends_a_plain_prompt(self):
         supervisor = self.running(["pasted"])
