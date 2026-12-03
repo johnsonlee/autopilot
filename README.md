@@ -331,8 +331,9 @@ What a person would otherwise do during the run, and what does it instead:
 What is left on disk when a task ends:
 
 - **The deliverable**, where your request put it.
-- **An evolution report**: one self-contained HTML file per task, with no script, in Auto,
-  Light and Dark themes. It is always in English, plus your locale's language. Its sections:
+- **An evolution report**: one self-contained HTML file per task, in Auto, Light and Dark
+  themes. It is always in English, plus your locale's language. It loads nothing from outside,
+  and its one inline script only remembers the language and theme you chose. Its sections:
   executive summary, obstacles (a matrix of obstacle by round for multi-round tasks), common
   versus transient causes, a compounding plan ranked by leverage, compounding realized, and an
   appendix with time per round, obstacle burn-down and the evidence chain. More:

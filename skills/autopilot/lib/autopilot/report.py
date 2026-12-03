@@ -1,8 +1,10 @@
 """The evolution report: ``supervisor/<task-id>/reports/index.html``.
 
-One self-contained HTML file, no script.  Every language is rendered into
-the page and CSS shows the selected one; themes (auto, light, dark) switch
-the same way.
+One self-contained HTML file.  Every language is rendered into the page and
+CSS shows the selected one; themes (auto, light, dark) switch the same way.
+The template's one inline script only remembers the two choices across a
+reload (``localStorage`` key ``autopilot.report.prefs``); nothing leaves the
+page, and without scripting the switches work as before.
 
 ``Words``    chrome strings and content in every report language.
 ``Analysis`` the supervisor's own narrative (``analysis.json``), validated.
@@ -114,8 +116,8 @@ class Words:
         if len(self.codes) < 2:
             return ""
         options = "".join(
-            '<label><input type="radio" name="lang" id="lang-%s"%s>%s</label>'
-            % (code, " checked" if index == 0 else "", escape(strings.get("_name", code)))
+            '<label><input type="radio" name="lang" value="%s" id="lang-%s"%s>%s</label>'
+            % (code, code, " checked" if index == 0 else "", escape(strings.get("_name", code)))
             for index, (code, strings) in enumerate(self.locales))
         return '<div class="switch" role="radiogroup" aria-label="Language">%s</div>' % options
 

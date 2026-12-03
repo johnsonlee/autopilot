@@ -88,7 +88,7 @@
   "phase.deliver": "전달",
   "phase.quiet": "대기",
   "phase.other": "기타",
-  "footer.generated": "autopilot {version}이(가) {time}에 생성",
+  "footer.generated": "Autopilot {version}이(가) {time}에 생성",
   "footer.redacted": "저장 전에 자격 증명과 개인정보를 모두 가립니다.",
   "track.title": "비행 궤적",
   "verdict.label": "결과",

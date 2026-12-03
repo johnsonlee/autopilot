@@ -557,7 +557,8 @@ class CrossReportTest(RetroCase):
         result = app._refresh(retro, rollover=True)
         self.assertEqual(result["archived"], ["a: archived", "b: archived"])
         html = self.html()
-        self.assertNotIn("<script", html)
+        # One inline script, which only remembers language and theme (tests/test_report_prefs.py).
+        self.assertEqual((html.count("<script>"), html.count("<script")), (1, 1))
         self.assertNotIn("$", re.sub(r"<style>.*?</style>", "", html, flags=re.S))
         self.assertIn('id="lang-zh"', html)
         for anchor in ("window", "tasks", "matrix", "costs", "repeated", "revisions", "supervisor", "baseline",

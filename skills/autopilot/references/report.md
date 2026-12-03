@@ -1,7 +1,9 @@
 # The evolution report
 
 `AP report <task>` renders `supervisor/<task>/reports/index.html`: one self-contained file,
-no script, themes Auto/Light/Dark, every report language switchable in the page.
+themes Auto/Light/Dark, every report language switchable in the page. The page loads no
+external asset; its one inline script only remembers the reader's language and theme
+([below](#remembered-language-and-theme)).
 
 | Section | Source |
 |---|---|
@@ -18,6 +20,35 @@ English always. The user's locale language is added automatically (`LANG`, or th
 preferred language); add more with `--lang <code>`, for example the language the user writes
 in. Bundled chrome dictionaries are in `assets/locales/`. For another language, translate
 `assets/locales/en.json` into `<AUTOPILOT_HOME>/supervisor/locales/<code>.json`.
+
+## Remembered language and theme
+
+Both kinds of page (this report and the cross-task report) keep the language and the theme a
+reader chose across a reload. The switches are CSS only, as before: every language is in the
+page and the checked radio button decides what shows. One inline script, the only script in
+the page, adds the memory:
+
+- **What it stores**: one `localStorage` key, `autopilot.report.prefs`, holding
+  `{"lang": "<code>", "theme": "auto | light | dark"}`. Nothing else is stored, no cookie is
+  set, and nothing leaves the page: the script makes no request and reads nothing but that key.
+- **When**: it reads when the page loads, right after the switches and before any content is
+  parsed, so the saved choice applies before the first paint. When the reader picks a language
+  or a theme it reads the key again and then writes it, so the other preference is kept.
+- **Fallbacks**: without scripting, or with storage that is absent, blocked or throws (private
+  modes, some `file:` pages), the page shows the defaults (the first language, Auto) and the
+  switches still work until the page is closed. A stored value that is not such an object, or
+  names a theme or language the page does not have, is ignored the same way, each half by
+  itself: a saved language this report does not offer leaves it in its first language, and
+  the saved value is kept for the reports that do offer it.
+- **Auto** is a choice like the other two: it is CSS following the system setting, also after
+  a reload and when the setting changes while the page is open.
+- **Scope**: `localStorage` belongs to an origin, and what a browser makes of a `file:` page
+  is its own decision. Observed in Chrome 158.0.8127.89, the one engine this was tried in:
+  pages opened from disk shared the key, so a choice made on one task's report showed on
+  another task's and on the cross-task report. Where that holds, every local report follows
+  the one choice, and any other local page could read or overwrite those two words. A browser
+  that gives each local file its own storage would remember per file; none was tried. Served
+  over HTTP, the scope is that site.
 
 ## analysis.json
 

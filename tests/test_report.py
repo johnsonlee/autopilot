@@ -181,8 +181,10 @@ class ReportTest(Case):
                          "Nothing has compounded in this task yet.", "The supervisor has not written this part yet.",
                          "hash chain intact", "Obstacle burn-down", "theme-auto"):
             self.assertTrue(expected in html, expected)
-        for absent in ("<script", "Time per round", 'name="lang"', 'class="track"', "$version"):
+        for absent in ("Time per round", 'name="lang"', 'class="track"', "$version"):
             self.assertFalse(absent in html, absent)
+        # One inline script, which only remembers language and theme (tests/test_report_prefs.py).
+        self.assertEqual((html.count("<script>"), html.count("<script")), (1, 1))
 
     def task_with_history(self, rounds=2):
         task = Task.create(self.home, "Ship the fix", self.clock(), "ship")
