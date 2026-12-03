@@ -145,5 +145,11 @@ task to the end.
   call in others, or either, depending on the moment. `AP send` waits for the turn to end
   unless told `--now` ([supervision.md](supervision.md)); record in the recipe what the CLI
   shows for a queued message when you see it.
+- An agent held to a goal cannot wait by ending its turn: the CLI's goal check continues the
+  turn, the agent repeats a status line, and the CLI may pause the goal after a number of such
+  endings while the session stays alive. Give a task that waits for your review
+  `AP prompt --checkpoint` ([supervision.md](supervision.md#review-checkpoints)): the wait is
+  then one command. Record in the recipe how long the CLI lets one command run, what it shows
+  when it pauses a goal, and what resumes it.
 - A file the inner agent writes with its file tools is not executable, so a script it keeps
   is run through its interpreter (`python3 <file>`); the prompt's standing policy says so.
