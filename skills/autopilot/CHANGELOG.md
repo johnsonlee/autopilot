@@ -4,6 +4,23 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- `send --answer` types a free-text answer into the prompt on screen, the one way `send` types
+  into a prompt; `dispatch --no-guard` types a goal past text the guard below reads as a prompt.
+
+### Fixed
+
+- `send` can no longer answer a dialog by accident. `send --now` typed without looking, so at
+  an approval dialog its Enter confirmed the selected option, the text was lost and the ledger
+  said `send` (task n15-release-wait, 2026-12-03). `send`, with and without `--now` or
+  `--no-enter`, and `dispatch` now type nothing when a prompt stands at the bottom of the
+  screen (the launch `--attention` pattern, or a selection dialog, which needs no pattern): they
+  fail naming the prompt and leave a ledger entry `refused`. `peek` reports the same judgement.
+  A prompt that is neither is not seen: [supervision.md](references/supervision.md#nothing-is-typed-into-a-prompt).
+
 ## [0.5.1] - 2026-12-03
 
 ### Fixed

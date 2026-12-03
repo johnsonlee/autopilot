@@ -345,6 +345,60 @@ class ObserveTest(Case):
         self.assertEqual(Menu(quote + output[:-7]).next_key("Yes, add it"), "Enter")
         self.assertIsNone(Menu("").next_key("Yes"))
 
+    def test_a_selection_dialog_is_told_without_a_pattern_by_its_cursor_and_options(self):
+        """For whoever must not type into one (`send`, `dispatch`): from its first option down."""
+        self.assertEqual(Menu(ASK).standing(), " ❯ 1. Yes\n   2. No\n Esc to cancel")
+        self.assertEqual(Observation(True, "", ASK).dialog(), " ❯ 1. Yes\n   2. No\n Esc to cancel")
+        self.assertEqual(Menu(TRUSTED).standing(), TRUSTED)
+        self.assertEqual(Menu(ADD_DIRECTORY).standing().splitlines()[0], " ❯ No, exit")
+        self.assertEqual(Menu(self.APPROVAL).standing().splitlines()[0], " ❯ 1. Yes")
+        self.assertEqual(Menu("› 1. Update\n  2. Skip").standing(), "› 1. Update\n  2. Skip")
+        # one line is no choice: an empty input line, a placeholder, a draft, a question's one answer
+        for screen in ("", IDLE, BUSY, DONE, self.FOOTER, "Proceed?\n❯ Yes", self.QUEUED,
+                       "─────\n❯ Press up to edit queued messages\n─────\n  ⏵⏵ bypass permissions on"):
+            self.assertEqual((Menu(screen).standing(), Observation(True, "", screen).dialog()), ("", ""), screen)
+
+    QUEUED = ("❯ Supervisor: the fixture must quote Yes, I trust this folder as the dialog shows it.\n"
+              "  ⎿  Queued · ctrl+x ctrl+s to send now\n"
+              "✶ Julienning… (running PreToolUse hook · 3m 17s · ↓ 17.7k tokens)\n"
+              "─────────────────────────\n❯ Press up to edit queued messages\n─────────────────────────\n"
+              "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt")
+
+    def test_indentation_alone_does_not_make_lines_options(self):
+        """A reviewer's case: `❯ Explain this function / and add tests / please` was "a dialog
+        with three options".  What the recorded screens show is the frame: Claude Code draws
+        its input box between two rules (FOOTER, QUEUED), a dialog's options end at its key
+        hint (TRUST, ADD_DIRECTORY, APPROVAL).  Lines directly between two rules are a draft."""
+        draft = "❯ Explain this function\n  and add tests\n  please"
+        rule = "─────────────────────────"
+        footer = "  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+        boxed = "\n".join(("✻ Cooked for 7m 29s", rule, draft, rule, footer))
+        self.assertEqual((Menu(boxed).standing(), Observation(True, "", boxed).dialog()), ("", ""))
+        working = boxed.replace("Cooked for 7m 29s", "Churning… (24s)") + " · esc to interrupt"
+        self.assertEqual(Menu(working).standing(), "")
+        # a dialog is not framed that way: a rule above its question, or one below its hint, is no frame
+        for dialog in (ADD_DIRECTORY, rule + "\n" + TRUST + "\n" + rule, rule + "\n" + self.APPROVAL,
+                       rule + "\n ❯ 1. Yes\n   2. No\n Esc to cancel\n" + rule):
+            self.assertTrue(Menu(dialog).standing(), dialog)
+        # Without the frame the screen is ambiguous: these lines are laid out exactly as the
+        # unnumbered trust dialog is.  They are held to be a dialog, the safe side, whether
+        # a draft, or a placeholder above an indented footer.
+        self.assertEqual(Menu(draft).standing(), draft)
+        self.assertEqual(Menu(TRUST.split("\n Enter")[0]).standing(), " ❯ No, exit\n   Yes, I trust this folder")
+        unframed = "❯ Press up to edit queued messages\n" + footer
+        self.assertEqual(Menu(unframed).standing(), unframed)
+        for half in (rule + "\n" + draft, draft + "\n" + rule, "──\n" + draft + "\n──", "- -\n" + draft + "\n- -"):
+            self.assertTrue(Menu(half).standing(), half)
+        # a quote: above the CLI's own input line, or above more output than a dialog has below it
+        quote = " ❯ 1. Yes\n   2. No\n"
+        output = "".join("step %d\n" % number for number in range(ATTENTION_LINES))
+        self.assertEqual((Menu(quote + IDLE).standing(), Menu(quote + output).standing()), ("", ""))
+        self.assertEqual(Menu(quote + output[:-7]).standing().splitlines()[0], " ❯ 1. Yes")
+        # options displayed above a CLI that works are not asked: its working text stands below them
+        shown = Observation(True, "", quote + "  esc to interrupt")
+        self.assertEqual((shown.dialog("esc to interrupt"), shown.dialog()[:9]), ("", " ❯ 1. Yes"))
+        self.assertEqual(Observation(True, "", "+ esc to interrupt\n" + ASK).dialog("esc to interrupt")[:9], " ❯ 1. Yes")
+
     def test_menu_driver_confirms_only_the_wanted_option(self):
         sim = TmuxSim(self.runner, [TRUST, TRUSTED])
         session = TmuxSession.open(self.runner, "t", "/w", ["x"])

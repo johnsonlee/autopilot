@@ -1,3 +1,4 @@
+import contextlib
 import io
 import json
 import os
@@ -338,6 +339,58 @@ class TaskFlowTest(CliCase):
         self.sim.screens = ["     Do you want to proceed?\n" + BUSY, ASK]
         self.assertIn("event: quiet", self.ok("watch", "t1", "--attention", "", "--quiet", "4"))
         self.assertIn("event: attention", self.ok("watch", "t1", "--quiet", "4"))
+
+    def test_send_and_dispatch_type_nothing_into_a_standing_prompt(self):
+        """Task n15-release-wait: `send <task> --file <guidance> --now` at an approval dialog
+        printed `sent: 450, waited: 0s`, and its Enter had confirmed `1. Yes`."""
+        self.new_task()
+        self.ok("prompt", "t1", "--goal", "Do it", "--accept", "done")
+        self.ok("launch", "t1", "--working", "esc to interrupt", "--attention", r"proceed\?", "--", "claude")
+        guidance = self.root / "guidance.md"
+        guidance.write_text("wait for the release pull request\n")
+        self.sim.sent.clear()
+        self.sim.screens = [ASK]
+        named = ("error: a prompt stands on the screen (from the line \"Do you want to proceed?\" down: "
+                 "your --attention pattern), so the %s would be typed into it: %s. Answer it first "
+                 "(`choose`, `keys`); ")
+        for how in (["--now"], [], ["--now", "--no-enter"], ["--no-enter"]):
+            code, out = self.run_cli("send", "t1", "--file", str(guidance), *how)
+            self.assertEqual((code, self.sim.sent), (2, []), how)
+            self.assertTrue(out.startswith(named % ("text", "nothing was sent")), out)
+            self.assertTrue(out.endswith("pass --answer\n"), out)
+        code, out = self.run_cli("dispatch", "t1")
+        self.assertEqual((code, self.sim.sent), (2, []))
+        self.assertTrue(out.startswith(named % ("goal", "nothing was typed and no round was started")), out)
+        self.assertTrue(out.endswith("pass --no-guard\n"), out)
+        self.assertEqual(self.runner.argvs("tmux", "load-buffer"), [])
+        entries = [json.loads(line) for line in (self.home.supervision("t1") / "ledger.jsonl").read_text().splitlines()]
+        self.assertEqual([(entry["kind"], entry["data"].get("action")) for entry in entries[-5:]],
+                         [("refused", "send")] * 4 + [("refused", "dispatch")])
+        self.assertNotIn("send", [entry["kind"] for entry in entries])
+        self.assertIn("prompt: STANDING from the line \"Do you want to proceed?\" down", self.ok("peek", "t1"))
+        # the deliberate ways in: an option with `choose`, free text as a stated answer
+        self.assertIn("chosen", self.ok("choose", "t1", r"1\. Yes"))
+        self.assertEqual(self.sim.sent, [["Enter"]])
+        self.sim.sent.clear()
+        self.assertEqual(self.ok("send", "t1", "use", "the", "cache", "--answer"), "sent: 13\nwaited: 0s\n")
+        self.assertEqual(self.sim.sent, [["<paste>", "use the cache"], ["Enter"]])
+        self.assertIn("submitted: False", self.run_cli("dispatch", "t1", "--no-guard")[1])
+        self.assertEqual(self.sim.sent[2], ["<paste>", Task.load(self.home, "t1").prompt_path(1).read_text().strip()])
+
+    def test_help_says_what_send_does_at_a_standing_prompt(self):
+        shown = io.StringIO()
+        with contextlib.redirect_stdout(shown), self.assertRaises(SystemExit):
+            self.run_cli("send", "--help")
+        text = " ".join(shown.getvalue().split())
+        for said in ("types nothing when a prompt stands at the bottom of the screen",
+                     "The only way send types into one; options are answered with choose or keys",
+                     "no other prompt is seen, so look (peek) before you send"):
+            self.assertIn(said, text)
+        self.assertNotIn("type it at once", text)
+        shown = io.StringIO()
+        with contextlib.redirect_stdout(shown), self.assertRaises(SystemExit):
+            self.run_cli("--help")
+        self.assertIn("nothing is typed into a prompt that stands", " ".join(shown.getvalue().split()))
 
     def test_text_that_names_a_command_reaches_send_note_obstacle_and_round_from_a_file(self):
         """The shell never sees it: the file is written with a file tool and only its path is an argument."""
