@@ -12,6 +12,7 @@ import json
 import os
 import platform
 import shlex
+import shutil
 import sys
 import time
 from datetime import datetime, timezone
@@ -25,7 +26,7 @@ from .doctor import Check, Doctor
 from .home import Home
 from .ledger import RECOVERY, Ledger, iso
 from .lock import task_lock
-from .playbook import AUDIENCES, KINDS, Entry, LessonBook, Playbook
+from .playbook import AUDIENCES, BUILT_IN, CANDIDATE, KINDS, Entry, LessonBook
 from .pr import PullRequest
 from .pr_template import PullRequestTemplate
 from .prompt import GoalPrompt
@@ -67,10 +68,9 @@ class App:
 
     # -- collaborators ---------------------------------------------------
 
-    @property
-    def skill(self) -> Skill:
-        """The cloned skill when present (it holds local write-backs), else the installed one."""
-        return Origin.local_skill(self.home) or self.installed
+    # ``installed`` is the skill that is running, and the one source of everything a
+    # version ships: the playbook, the report template, the bundled dictionaries.  A
+    # clone of the repository is never read in its place (``Origin``).
 
     @property
     def lessons(self) -> LessonBook:
@@ -89,17 +89,13 @@ class App:
         """
         return shlex.quote(str(self.installed.root / "bin" / "autopilot"))
 
-    def known_lessons(self) -> Dict[str, Tuple[Entry, Path]]:
-        """Every lesson in force, with the playbook it lives in: the skill's
-        entries, each overridden by a candidate of the same id."""
-        known: Dict[str, Tuple[Entry, Path]] = {}
-        for book in (self.skill.playbook, self.lessons.candidates):
-            for entry in book.entries():
-                known[entry.id] = (entry, book.root)
-        return known
+    def known_lessons(self) -> Dict[str, Tuple[Entry, Path, str]]:
+        """Every lesson in force, with the playbook it is read from and its source: the
+        built-in entries of the running skill, under the overlay of the candidates."""
+        return self.lessons.in_force(self.installed.playbook)
 
     def supervisor(self, task_id: str) -> Supervisor:
-        lessons = [entry for entry, _root in self.known_lessons().values()]
+        lessons = [entry for entry, _root, _source in self.known_lessons().values()]
         return Supervisor(Task.load(self.home, task_id), self.runner, self.probe,
                           self.clock, self.sleep, lessons)
 
@@ -107,7 +103,7 @@ class App:
 
     @property
     def archive(self) -> Archive:
-        return Archive(self.home, self.clock)
+        return Archive(self.home.supervisor, self.clock)
 
     @property
     def retro(self) -> Retro:
@@ -127,16 +123,55 @@ class App:
         return Ledger(task.dir, self.clock, cold=self.archive.cold(task.id))
 
     def _locales(self) -> Locales:
-        return Locales(self.skill.root / "assets" / "locales", self.home.supervisor / "locales")
+        """The bundled dictionaries of the running skill, and a user's own beside them."""
+        return Locales(self.installed.root / "assets" / "locales", self.home.locales)
+
+    def _source(self, entry: Entry, root: Path, source: str) -> str:
+        """Where a lesson in force comes from, as a prompt's record and a listing say it:
+        the running version's playbook, or the candidate overlay with its revision and,
+        when it stands in for a built-in entry, that entry's revision too."""
+        if source == BUILT_IN:
+            return "%s %s" % (BUILT_IN, self.installed.version)
+        shipped = self.installed.playbook.get(entry.id)
+        local = entry.revision(root)
+        return "%s %s" % (CANDIDATE, local) + (
+            " in place of %s %s%s" % (BUILT_IN, shipped.revision(self.installed.playbook.root),
+                                      self._applied_elsewhere(local, shipped)) if shipped else "")
+
+    def _applied_elsewhere(self, local: str, shipped: Entry) -> str:
+        """What tells a candidate from the built-in entry it stands in for when their
+        revisions are the same: then it is where the lesson applies that differs."""
+        same = shipped.revision(self.installed.playbook.root) == local
+        return " (the same revision, applied elsewhere: audience, tags or agents differ)" if same else ""
+
+    def _given(self, entry: Entry, root: Path, task: Task) -> Path:
+        """The playbook in which a prompt names a lesson's script: always one inside a
+        directory the inner session is given.
+
+        A launch gives the session two directories of autopilot's: the
+        running skill (the prompt's own commands are there) and the task
+        directory.  A built-in script is in the first.  The candidates are in
+        neither, so a candidate's script is copied into the task directory as
+        it is now, which is also the revision the round is recorded with, and
+        named there.
+        """
+        if not entry.script or root == self.installed.playbook.root:
+            return root
+        copy = task.work_dir / "playbook" / entry.script
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / entry.script, copy)
+        return task.work_dir / "playbook"
 
     def _refresh(self, retro: Retro, rollover: bool, rebuild: bool = False) -> Dict[str, Any]:
         """Reconcile the retrospective and render every scope whose input changed."""
         locales = self._locales()
-        assets = self.skill.root / "assets" / "report"
+        assets = self.installed.root / "assets" / "report"
+        used: Dict[str, str] = {}
 
         def render(summary: Dict[str, Any], analysis: Dict[str, Any], codes: List[str],
                    at: str) -> str:
             loaded = [(code, locales.load(code)) for code in codes]
+            used.update((code, locales.source(code)) for code, strings in loaded if strings)
             words = Words([(code, strings) for code, strings in loaded if strings])
             problems = CrossAnalysis(analysis).problems(words.codes)
             if problems:
@@ -146,14 +181,16 @@ class App:
                 (assets / "template.html").read_text(encoding="utf-8"),
                 (assets / "report.css").read_text(encoding="utf-8")))
 
-        return retro.refresh(render, languages=[local_language(self.env, self.runner)],
-                             version=self.installed.version, rollover=rollover, rebuild=rebuild)
+        result = retro.refresh(render, languages=[local_language(self.env, self.runner)],
+                               version=self.installed.version, rollover=rollover, rebuild=rebuild)
+        return dict(result, dictionaries=["%s: %s" % item for item in sorted(used.items())])
 
     def _retro_payload(self, retro: Retro, result: Dict[str, Any]) -> Dict[str, Any]:
         synthesis = result["synthesis"]
         return {
             "report": str(retro.root / DEFAULT_SCOPE / "index.html"),
             "rendered": result["rendered"] or ["(nothing changed: no new snapshot)"],
+            "dictionaries": result["dictionaries"] or ["(none read: nothing was rendered)"],
             "moved": result["moved"] or ["(no source changed)"],
             "archived": result["archived"] or ["(nothing)"],
             "failed": result["failed"] or ["(nothing)"],
@@ -233,13 +270,14 @@ class App:
             problem = self.installed.version_change(base.read_text(encoding="utf-8") if base.exists() else "")
             return (1 if problem else 0), {"version": self.installed.version,
                                            "problem": problem or "none"}
-        origin = Origin.local_skill(self.home)
+        origin = Origin.local_skill(self.home, self.installed.repository)
         return 0, {"version": self.installed.version, "skill": str(self.installed.root),
                    "origin": str(origin.root) if origin else "(not cloned)",
                    "origin_version": origin.version if origin else ""}
 
     def cmd_release(self, args: argparse.Namespace) -> Outcome:
         """For the release workflow, after a merge: nothing else sets a version."""
+        self.installed.development("release")
         date = args.date or self.today()
         if args.propose:
             log = sys.stderr if args.json else self.out  # the result alone is the JSON
@@ -344,10 +382,12 @@ class App:
         supervisor = self.supervisor(args.task)
         task = supervisor.task
         goal = Path(args.goal_file).read_text(encoding="utf-8") if args.goal_file else args.goal
-        chosen = [(entry, root) for entry, root in self.known_lessons().values()
+        chosen = [(entry, root, self._source(entry, root, source))
+                  for entry, root, source in self.known_lessons().values()
                   if entry.audience == "inner" and entry.matches(args.tag, task.data["agent"])]
-        entries = [entry for entry, _root in chosen]
-        lines = {kind: [entry.line(root) for entry, root in chosen
+        entries = [entry for entry, _root, _source in chosen]
+        sources = ["%s: %s" % (entry.id, source) for entry, _root, source in chosen]
+        lines = {kind: [entry.line(self._given(entry, root, task)) for entry, root, _source in chosen
                         if (entry.kind == "policy") == (kind == "policy")]
                  for kind in ("policy", "tip")}
         _shot, capacity = supervisor.capacity()
@@ -362,14 +402,15 @@ class App:
             checkpoint=shlex.quote(str(task.work_dir)) if args.checkpoint else "")
         path = task.prompt_path(task.round + 1)
         self._write_record(task, path, prompt.render())
-        task.apply(task.round + 1, {entry.id: {"revision": entry.revision(root), "entry": entry.dump()}
-                                    for entry, root in chosen})
+        task.apply(task.round + 1, {entry.id: {"revision": entry.revision(root), "entry": entry.dump(),
+                                               "source": source}
+                                    for entry, root, source in chosen})
         task.save()
         supervisor.record("prompt", {"round": task.round + 1, "file": str(path),
-                                     "playbook": [entry.id for entry in entries],
+                                     "playbook": [entry.id for entry in entries], "sources": sources,
                                      "machine": capacity.level}, evidence=prompt.render())
         return 0, {"prompt": str(path), "round": task.round + 1,
-                   "playbook": [entry.id for entry in entries], "machine": capacity.level}
+                   "playbook": sources, "machine": capacity.level}
 
     def cmd_launch(self, args: argparse.Namespace) -> Outcome:
         supervisor = self.supervisor(args.task)
@@ -513,9 +554,9 @@ class App:
                                        "title": item["title"], "scope": item["scope"],
                                        "origin": item.get("origin", ""),
                                        "cost": args.cost, "note": note})
-        lesson = self.skill.playbook.get(args.key) or self.lessons.candidates.get(args.key)
+        lesson = self.known_lessons().get(args.key)
         return 0, {"obstacle": args.key, "status": args.status, "round": round_no,
-                   "lesson": lesson.title if lesson else
+                   "lesson": "%s (%s)" % (lesson[0].title, lesson[2]) if lesson else
                    "(none yet: `lesson add %s` records the remedy)" % args.key}
 
     def cmd_resolve(self, args: argparse.Namespace) -> Outcome:
@@ -601,15 +642,36 @@ class App:
 
     def cmd_lesson_list(self, args: argparse.Namespace) -> Outcome:
         rows = []
-        for entry in self.lessons.candidates.entries():
+        candidates, built_in = self.lessons.candidates, self.installed.playbook
+        promoted = Contributions(self.home).all()
+        for entry in candidates.entries():
             verdict = self.lessons.verdict(entry.id)
-            rows.append("%s  %s  %s (%s)" % (entry.id, "VALIDATED" if verdict.validated else "trial",
-                                              entry.title, verdict.reason))
+            shipped = built_in.get(entry.id)
+            local = entry.revision(candidates.root)
+            if shipped is None:
+                standing = "in force"
+            elif entry.alike(candidates.root, shipped, built_in.root):
+                standing = ("SHIPPED: the running version %s has it as it is here, so the %s entry is in "
+                            "force; `lesson remove %s` retires this copy"
+                            % (self.installed.version, BUILT_IN, entry.id))
+            else:
+                standing = ("in force as revision %s IN PLACE OF %s %s of the running version %s%s; "
+                            "`lesson remove %s` puts the %s entry in force" % (
+                                local, BUILT_IN, shipped.revision(built_in.root), self.installed.version,
+                                self._applied_elsewhere(local, shipped), entry.id, BUILT_IN))
+            if entry.id in promoted:
+                standing += "; promoted: %s %s" % (promoted[entry.id]["state"], promoted[entry.id]["url"]
+                                                   or promoted[entry.id]["branch"])
+            rows.append("%s  %s  %s (%s); %s" % (entry.id, "VALIDATED" if verdict.validated else "trial",
+                                                  entry.title, verdict.reason, standing))
         return 0, {"candidates": rows or ["(none)"]}
 
     def cmd_playbook_list(self, args: argparse.Namespace) -> Outcome:
         rows = []
-        for origin, book in (("skill", self.skill.playbook), ("trial", self.lessons.candidates)):
+        in_force = self.known_lessons()
+        aside = {BUILT_IN: "a %s stands in for it" % CANDIDATE,
+                 CANDIDATE: "the running version ships it as it is here"}
+        for origin, book in ((BUILT_IN, self.installed.playbook), (CANDIDATE, self.lessons.candidates)):
             for entry in book.entries():
                 if args.audience and entry.audience != args.audience:
                     continue
@@ -619,24 +681,19 @@ class App:
                     continue
                 if args.tag and not entry.tagged(args.tag):
                     continue
-                rows.append("[%s] %s (%s %s): %s" % (origin, entry.id, entry.audience, entry.kind,
-                                                     entry.summary))
+                unused = "" if in_force[entry.id][2] == origin else " (NOT IN FORCE: %s)" % aside[origin]
+                rows.append("[%s] %s (%s %s)%s: %s" % (origin, entry.id, entry.audience, entry.kind,
+                                                       unused, entry.summary))
         return 0, {"playbook": rows or ["(no entries)"]}
 
     def cmd_playbook_index(self, args: argparse.Namespace) -> Outcome:
-        self.skill.playbook.write_index()
-        return 0, {"index": str(self.skill.playbook.index_path)}
+        self.installed.development("playbook index")
+        self.installed.playbook.write_index()
+        return 0, {"index": str(self.installed.playbook.index_path)}
 
     def cmd_playbook_lint(self, args: argparse.Namespace) -> Outcome:
-        problems = self.skill.lint()
-        return (1 if problems else 0), {"skill": str(self.skill.root), "problems": problems or ["none"]}
-
-    def _writable_skill(self) -> Optional[Skill]:
-        """Where write-backs are committed: the origin clone, or a development checkout."""
-        origin = Origin.local_skill(self.home)
-        if origin:
-            return origin
-        return self.installed if (self.installed.repo_root / ".git").exists() else None
+        problems = self.installed.lint()
+        return (1 if problems else 0), {"skill": str(self.installed.root), "problems": problems or ["none"]}
 
     def cmd_playbook_promote(self, args: argparse.Namespace) -> Outcome:
         candidates = self.lessons.candidates
@@ -647,17 +704,24 @@ class App:
         if not verdict.validated and not args.force:
             return 3, {"error": "%s is not validated: %s" % (args.key, verdict.reason),
                        "hint": "keep applying it, or pass --force '<reason>' to override"}
-        skill = self._writable_skill()
+        skill = Origin.local_skill(self.home, self.installed.repository)
         if skill is None:
-            return 2, {"error": "no clone of the skill to write into: run `origin sync` first"}
+            return 2, {"error": "no clone of the skill to write into: run `origin sync` first. The "
+                                "candidate stays in force as it is"}
+        origin = Origin(self.home, self.runner, self.installed.repository)
+        message = "feat(playbook): add %s" % args.key
+        branch = "playbook/" + args.key
+        holder = "" if args.no_commit else origin.held(skill, branch)
+        if holder:
+            return 2, {"error": "the branch %s is checked out in the worktree %s, so the write-back cannot be "
+                                "committed on it and nothing was written: finish or remove that worktree, or "
+                                "pass --no-commit. The candidate stays in force as it is" % (branch, holder)}
         script = candidates.root / entry.script if entry.script else None
         test = candidates.root / "tests" / ("test_" + Path(entry.script).name) if entry.script else None
         skill.promote(entry, verdict.avoided_in, script=script, test=test)
-        origin = Origin(self.home, self.runner, skill.repository)
-        message = "feat(playbook): add %s" % args.key
-        branch = "playbook/" + args.key
         committed = (not args.no_commit) and origin.commit(skill, message, branch)
-        candidates.remove(args.key)
+        # The candidate stays: the clone is no source of built-ins, so it is what keeps the lesson in force
+        # until a version that ships it is the one running (`lesson list` says when).
         record = {"key": args.key, "title": entry.title, "tasks": list(verdict.avoided_in),
                   "forced": args.force or ""}
         for task_id in verdict.avoided_in:
@@ -677,10 +741,10 @@ class App:
 
     def cmd_playbook_publish(self, args: argparse.Namespace) -> Outcome:
         """Take every recorded write-back as far upstream as it can go, and report where each stands."""
-        skill = self._writable_skill()
+        skill = Origin.local_skill(self.home, self.installed.repository)
         if skill is None:
             return 2, {"error": "no clone of the skill to publish from: run `origin sync` first"}
-        origin = Origin(self.home, self.runner, skill.repository)
+        origin = Origin(self.home, self.runner, self.installed.repository)
         contributions = Contributions(self.home)
         lines = []
         for key, record in contributions.all().items():
@@ -707,8 +771,8 @@ class App:
         if missing:
             return 2, {"error": "no chrome dictionary for: %s" % ", ".join(missing),
                        "hint": "translate %s into %s and retry" % (
-                           self.skill.root / "assets" / "locales" / "en.json",
-                           self.home.supervisor / "locales" / "<code>.json")}
+                           self.installed.root / "assets" / "locales" / "en.json",
+                           self.home.locales / "<code>.json")}
         with task_lock(task.dir):  # the report is made from, and written into, the raw records
             recalled = revive(task.dir, self.clock)
         analysis = Analysis.load(task.dir / "analysis.json")
@@ -717,20 +781,21 @@ class App:
             return 2, {"error": "analysis.json needs fixing", "problems": problems}
         ledger = self._ledger(task)
         chain = ledger.verify()
-        assets = self.skill.root / "assets" / "report"
+        assets = self.installed.root / "assets" / "report"
         report = Report(task, ledger.entries(), chain, analysis,
                         Words([(code, strings or {}) for code, strings in loaded]),
-                        self.lessons, self.skill.playbook, self.installed.version, self.clock())
+                        self.lessons, self.installed.playbook, self.installed.version, self.clock())
         html = report.render((assets / "template.html").read_text(encoding="utf-8"),
                              (assets / "report.css").read_text(encoding="utf-8"))
         path = self.home.report(task.id)
         recalled = self._write_record(task, path, Redactor().redact(html)) or recalled
-        ledger.append("report", {"file": str(path), "languages": codes})
+        dictionaries = ["%s: %s" % (code, locales.source(code)) for code in codes]
+        ledger.append("report", {"file": str(path), "languages": codes, "dictionaries": dictionaries})
         if args.open:
             self.runner.run(["open" if self.system == "Darwin" else "xdg-open", str(path)])
         # An analysis or a report written after the task closed moves its cursors:
         # the cross-task aggregates pick it up here, without archiving anything.
-        return 0, {"report": str(path), "languages": codes,
+        return 0, {"report": str(path), "languages": codes, "dictionaries": dictionaries,
                    "chain": "intact" if not chain else "BROKEN",
                    "analysis": "present" if analysis.data else "missing (sections 1, 3, 4 are placeholders)",
                    "records": "restored from the archive; the next closure archives them again"
@@ -897,7 +962,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--base-manifest", metavar="FILE",
                      help="SKILL.md of the base branch: fail when this change alters the version")
     sub = add("release", "cmd_release",
-              "turn [Unreleased] into a version (the release workflow runs this after a merge)")
+              "turn [Unreleased] into a version (the release workflow runs this after a merge); "
+              "only in a development checkout, never on an installed copy")
     sub.add_argument("--date", help="release date, YYYY-MM-DD (default: today, UTC)")
     sub.add_argument("--propose", action="store_true",
                      help="open the release pull request with auto-merge, wait for it, tag and publish")
@@ -911,7 +977,11 @@ def build_parser() -> argparse.ArgumentParser:
                      help="the inner agent's CLI by its executable name, e.g. claude, codex or devin")
     sub.add_argument("--fix", action="store_true", help="install a missing tmux with Homebrew")
     origin = group("origin", "the skill's own repository clone")
-    add("sync", "cmd_origin", "clone or update origin/<default-branch>/", origin)
+    add("sync", "cmd_origin", "clone or update it: the shared clone of that repository, "
+                              "$XDG_DATA_HOME/autopilot/repositories/<owner>/<repository> (the one a task "
+                              "that names the repository uses too), which write-backs are contributed "
+                              "from; nothing is read from it in place of the running skill's own files",
+        origin)
     sub = add("resources", "cmd_resources", "load, memory, disk and network, and what they allow")
     sub.add_argument("--sample", type=float, default=1.0, help="seconds to sample throughput")
     sub.add_argument("--host", default="", help="also probe reachability of this host")
@@ -1141,8 +1211,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--script")
     sub.add_argument("--test")
     sub.add_argument("--task")
-    add("list", "cmd_lesson_list", "candidates and their validation state", lesson)
-    sub = add("remove", "cmd_lesson_remove", "drop a candidate that was merged or disproved", lesson)
+    add("list", "cmd_lesson_list", "candidates, their validation state, and whether each is in force, "
+                                    "stands in for a built-in entry or is shipped by the running version", lesson)
+    sub = add("remove", "cmd_lesson_remove", "drop a candidate: one the running version ships, or one disproved", lesson)
     sub.add_argument("key")
 
     playbook = group("playbook", "the compounding system")
@@ -1150,9 +1221,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--audience", choices=AUDIENCES)
     sub.add_argument("--tag", action="append", default=[])
     sub.add_argument("--agent")
-    add("index", "cmd_playbook_index", "regenerate INDEX.md", playbook)
-    add("lint", "cmd_playbook_lint", "check the skill's organisation", playbook)
-    sub = add("promote", "cmd_playbook_promote", "write a validated lesson back into the skill", playbook)
+    add("index", "cmd_playbook_index", "regenerate INDEX.md of the running skill (a development "
+                                       "checkout only)", playbook)
+    add("lint", "cmd_playbook_lint", "check the running skill's organisation; reads only", playbook)
+    sub = add("promote", "cmd_playbook_promote", "write a validated lesson into the clone of the skill's repository "
+              "and contribute it; the candidate stays in force here", playbook)
     sub.add_argument("key")
     sub.add_argument("--force", metavar="REASON")
     sub.add_argument("--no-commit", action="store_true")
@@ -1172,7 +1245,7 @@ def build_parser() -> argparse.ArgumentParser:
                            "and `doctor` keep it current: nothing here has to be run by hand)")
     sub = add("refresh", "cmd_retro_refresh",
               "reconcile the aggregates with every task's records and render the cross-task "
-              "report of each scope whose input changed (supervisor/_retro/<scope>/index.html); "
+              "report of each scope whose input changed (supervisor/retro/<scope>/index.html); "
               "unchanged input writes nothing", retro)
     sub.add_argument("--scope", default=DEFAULT_SCOPE, metavar="NAME",
                      help="the scope the options below define or change (default: %s)" % DEFAULT_SCOPE)

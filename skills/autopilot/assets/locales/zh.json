@@ -60,6 +60,8 @@
   "compound.avoided": "因提前应用该经验，在 {rounds} 中被规避",
   "compound.lesson": "已记录经验，供后续任务使用",
   "compound.promoted": "已写回 SKILL，随下一个版本发布",
+  "source.built-in": "内置：随本版本发布",
+  "source.candidate": "候选：本地试用中的经验",
   "appendix.time": "每轮耗时分布",
   "appendix.time.hint": "每一轮的实际耗时按阶段的去向",
   "appendix.burndown": "障碍燃尽图",

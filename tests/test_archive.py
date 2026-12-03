@@ -33,7 +33,7 @@ COLD = sorted(name for name in FILES if name not in ("task.json", "prompts/.DS_S
 class ArchiveCase(Case):
     def setUp(self):
         super().setUp()
-        self.archive = Archive(self.home, self.clock)
+        self.archive = Archive(self.home.supervisor, self.clock)
 
     def make(self, task_id="t1", files=FILES):
         root = self.home.supervision(task_id)
@@ -463,7 +463,7 @@ class CommitTest(ArchiveCase):
         def publish(task_id):
             try:
                 barrier.wait(10)
-                Archive(self.home, self.clock).store(task_id, {"title": task_id})
+                Archive(self.home.supervisor, self.clock).store(task_id, {"title": task_id})
             except Exception as error:  # noqa: BLE001 - reported below
                 failures.append(error)
 

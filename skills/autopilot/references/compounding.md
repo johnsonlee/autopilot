@@ -22,14 +22,21 @@ The aim: an obstacle costs time once. After that, every task starts with its rem
 4. **Validate** across tasks: the obstacle avoided in at least two tasks with the lesson's
    current revision applied, and no hit after the first avoidance. `AP lesson list` shows the evidence for each
    candidate.
-5. **Write back**: `AP playbook promote <key>` moves the entry into the skill's playbook,
-   regenerates `INDEX.md`, describes it under `[Unreleased]` in the CHANGELOG and commits on
-   a `playbook/<key>` branch in `origin/<default-branch>/`.
+5. **Write back**: `AP playbook promote <key>` writes the entry into the playbook of the
+   skill's clone (the shared clone of its repository, the contribution workspace: [layout.md](layout.md)),
+   regenerates that playbook's `INDEX.md`, describes the entry under `[Unreleased]` in its
+   CHANGELOG and commits on a `playbook/<key>` branch there. The candidate stays where it is.
 6. **Contribute**: when you have push access to the skill's repository, `promote` then opens
    a pull request from that branch, naming the tasks, CLI and model behind the evidence.
-   Without push access the write-back stays local and still applies to your own tasks; there
-   is no fork fallback. Nothing is pushed to the default branch, and nothing here sets a
-   version: the release workflow does, after a merge.
+   Without push access the write-back stays in the clone; there is no fork fallback. Nothing
+   is pushed to the default branch, and nothing here sets a version: the release workflow
+   does, after a merge.
+7. **Retire**: the clone is never used in place of the running skill's playbook, so it is the candidate that keeps the lesson
+   applying to your own tasks, with or without push access, until a version that ships it is
+   the one running. `AP lesson list` then shows it as `SHIPPED` (the built-in entry is in
+   force) and `AP lesson remove <key>` retires the local copy. If the shipped entry differs
+   from yours (it was edited in review, or you revised yours since), yours stays in force in
+   its place and both revisions are shown, until you remove it.
 
    Each write-back is recorded with how far it got: `local`, `pushed` (branch published, no
    pull request yet), `open`, `merged` or `closed`. `AP playbook publish` retries what is
@@ -132,5 +139,8 @@ and `autopilot_sandbox.py` (n12, n13, n16) in a prompt composed with
 
 ## Staying current
 
-`AP origin sync` updates the clone; `npx skills update autopilot` updates the installed copy.
-When a clone exists its playbook is the active one, so local write-backs apply immediately.
+`npx skills update autopilot` updates the installed copy, which is the one source of the
+playbook, the report template and the bundled dictionaries. `AP origin sync` updates the
+clone, which is only where write-backs are contributed from: its playbook is never the active
+one. What applies beyond the installed playbook is the candidates, and they say so
+(`[candidate]` in `AP playbook list`, the source in a prompt's record).

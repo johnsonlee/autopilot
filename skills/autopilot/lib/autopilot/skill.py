@@ -6,8 +6,9 @@
            indexed playbook entry and a line under ``[Unreleased]`` in the
            CHANGELOG.  SKILL.md itself stays a lean procedure; knowledge
            accumulates in the playbook, never as paragraphs appended to it.
-``Origin`` the skill's own repository cloned at ``origin/<default-branch>/``,
-           where write-backs are committed and contributed from.
+``Origin`` the skill's own repository, which is one of the shared clones
+           (``Home.repository``): where write-backs are committed and
+           contributed from.
 
 Two rules are owned here:
 
@@ -30,6 +31,7 @@ from typing import Dict, List, Optional, Sequence
 
 from .home import Home
 from .playbook import Entry, Playbook
+from .repo import parse_source
 from .runner import Runner
 
 SKILL_PATH = Path("skills") / "autopilot"
@@ -80,6 +82,15 @@ class Skill:
     def repo_root(self) -> Path:
         """The repository root when this skill lives in a clone of its repo."""
         return self.root.parent.parent
+
+    def development(self, what: str) -> None:
+        """Refuse ``what``, which writes built-in files, unless this skill is a
+        development checkout: its repository root is a git work tree.  An
+        installed copy is what a version shipped, and nothing rewrites it."""
+        if not (self.repo_root / ".git").exists():
+            raise RuntimeError(
+                "%s writes the skill's own files and %s is not a development checkout (no .git "
+                "in %s): run it from a checkout of the repository" % (what, self.root, self.repo_root))
 
     # -- changelog -------------------------------------------------------
 
@@ -225,7 +236,20 @@ def _normalise(url: str) -> str:
 
 
 class Origin:
-    """The skill's repository clone inside Autopilot Home."""
+    """The clone of the skill's own repository: the workspace a write-back is committed
+    in and contributed from.  It is never chosen as the source of built-ins by a skill
+    that runs from elsewhere: the skill that runs reads its own files, whether or not
+    a clone exists.  (A CLI run from the clone on purpose is that running skill.)
+
+    It is the shared clone of that repository, the one a task that names the same
+    repository makes its worktrees from: one remote, one clone.  What keeps the two
+    apart: tasks work in worktrees only, on branches of their own, and everything
+    here acts on the clone's own checkout and on the one branch checked out in it.
+    ``sync`` rebases that branch on the default branch (so a pending write-back
+    commit is rewritten on top of it, which is intended) and touches no other
+    branch; ``commit`` switches that checkout to the write-back branch.  A branch
+    that a worktree has checked out is never taken: ``held`` says so before a
+    write-back writes anything, and git refuses the switch besides."""
 
     def __init__(self, home: Home, runner: Runner, repository: str):
         self.home = home
@@ -233,10 +257,18 @@ class Origin:
         self.repository = repository
 
     @staticmethod
-    def local_skill(home: Home) -> Optional[Skill]:
+    def path(home: Home, repository: str) -> Path:
+        """Where the repository's shared clone is: the place ``SharedRepository`` uses."""
+        owner, name, _url = parse_source(repository)
+        return home.repository(owner, name)
+
+    @classmethod
+    def local_skill(cls, home: Home, repository: str) -> Optional[Skill]:
         """The cloned skill, when a clone is already present."""
-        manifests = sorted((home.root / "origin").glob("*/skills/autopilot/SKILL.md"))
-        return Skill(manifests[0].parent) if manifests else None
+        if not repository:
+            return None
+        cloned = cls.path(home, repository) / SKILL_PATH
+        return Skill(cloned) if (cloned / "SKILL.md").is_file() else None
 
     def default_branch(self) -> str:
         listing = self.runner.run(["git", "ls-remote", "--symref", self.repository, "HEAD"],
@@ -256,13 +288,13 @@ class Origin:
         if not self.repository:
             raise RuntimeError("SKILL.md declares no metadata.repository to clone")
         branch = self.default_branch()
-        path = self.home.origin(branch)
+        path = self.path(self.home, self.repository)
         if path.exists():
             remote = self.runner.run(["git", "-C", str(path), "remote", "get-url", "origin"])
             if not remote.ok or _normalise(remote.out) != _normalise(self.repository):
                 raise RuntimeError(
-                    "%s holds a different repository (%s); move it away, or point "
-                    "AUTOPILOT_HOME elsewhere, then retry" % (path, remote.out.strip() or "none"))
+                    "%s holds a different repository (%s); move it away, then retry"
+                    % (path, remote.out.strip() or "none"))
             self.runner.run(["git", "-C", str(path), "pull", "--rebase", "--autostash",
                              "origin", branch], check=True)
         else:
@@ -270,6 +302,17 @@ class Origin:
             self.runner.run(["git", "clone", "--branch", branch, self.repository, str(path)],
                             check=True)
         return Skill(path / SKILL_PATH)
+
+    def held(self, skill: Skill, branch: str) -> str:
+        """The worktree, other than the clone's own checkout, that has ``branch`` checked
+        out; empty when none has.  A write-back cannot be committed on such a branch."""
+        listing = self.runner.run(["git", "-C", str(skill.repo_root), "worktree", "list", "--porcelain"]).out
+        own = skill.repo_root.resolve()
+        for block in listing.split("\n\n"):
+            lines = block.splitlines()
+            if "branch refs/heads/" + branch in lines and Path(lines[0][len("worktree "):]).resolve() != own:
+                return lines[0][len("worktree "):]
+        return ""
 
     def commit(self, skill: Skill, message: str, branch: str) -> bool:
         """Commit the write-back on its own branch; ``False`` when there was nothing to commit.

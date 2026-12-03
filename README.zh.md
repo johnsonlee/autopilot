@@ -82,7 +82,7 @@ Agent 会话，作为一条消息发送：
    ## Policy
    - Do not start subagents; do all the work in this session.
    - Never print, store, commit or send credentials or PII. [...]
-   - Keep a journal in ~/.autopilot/tasks/TASK-ID/JOURNAL.md: append one line per milestone, obstacle (`OBSTACLE: ...`) and workaround as they happen.
+   - Keep a journal in ~/.local/state/autopilot/tasks/TASK-ID/JOURNAL.md: append one line per milestone, obstacle (`OBSTACLE: ...`) and workaround as they happen.
    - [...]
 
    ## Tips
@@ -118,10 +118,10 @@ Agent 会话，作为一条消息发送：
 
 ```sh
 cat ~/autopilot-demo/glossary.md
-ls ~/.autopilot/supervisor
+ls ~/.local/state/autopilot/supervisor
 ```
 
-报告是每个任务一个 HTML 文件，位于 `~/.autopilot/supervisor/TASK-ID/reports/index.html`。`TASK-ID` 代表你的任务 id：不要照原样输入。任务 id 或完整路径，可以从 supervisor 的汇报里取得，也可以从第二条命令打印的列表里取得（那里除 `playbook` 之外的每个文件夹都以任务 id 命名）。用浏览器打开这个文件：在 macOS 上是 `open` 加路径，在 Linux 上是 `xdg-open`。
+报告是每个任务一个 HTML 文件，默认位于 `~/.local/state/autopilot/supervisor/TASK-ID/reports/index.html`。`TASK-ID` 代表你的任务 id：不要照原样输入。任务 id 或完整路径，可以从 supervisor 的汇报里取得，也可以从第二条命令打印的列表里取得（那里除 `playbook`、`retro` 和 `archive` 之外的每个文件夹都以任务 id 命名）。这些是默认路径：如果你自己设置了 XDG 变量，请改用 supervisor 汇报的路径（`autopilot doctor` 会打印四个根目录）。用浏览器打开这个文件：在 macOS 上是 `open` 加路径，在 Linux 上是 `xdg-open`。
 
 如果情况不是这样，见[帮助](#帮助)。
 
@@ -246,8 +246,8 @@ cat ~/autopilot-batch/out/03-speakers.md
 - **交付物**，在你的请求指定的位置。
 - **一份进化报告**：每个任务一个自包含的 HTML 文件，有自动、浅色和深色三种主题。它总是包含英文，外加你的区域设置所对应的语言。它不从外部加载任何东西，唯一的一段内联脚本只用来记住你选择的语言和主题。它的章节有：执行摘要、障碍（多轮任务是一张“障碍 × 轮次”矩阵）、共性原因与临时原因、按杠杆排序的复利方案、已发生的复利，以及一个附录，内含每轮耗时、障碍燃尽图和证据链。更多内容见 [references/report.md](skills/autopilot/references/report.md)。
 - **一条证据链**：supervisor 做过的一切，都记在一条哈希链账本里，并附有脱敏后的证据文件。`autopilot ledger` 负责验证它：这条链能发现被修改、被调换顺序和被删除的记录，一条头部记录能发现尾部被截断。每份报告都会打印链尾的哈希；把它保存在别处，日后用 `autopilot ledger <task> --expect <hash>` 就能证明这条链仍然包含它。
-- **一份跨任务报告**：覆盖最近 10 个已关闭任务的一个自包含 HTML 文件，位于 `~/.autopilot/supervisor/_retro/all/index.html`，它展示过的每一个状态都在旁边留有一份带日期的快照。每关闭一个任务，它就刷新一次。它把机械计算出的事实（结果、“障碍 × 任务”矩阵、记录的成本、重复与复发的障碍、未解决的行动项）与 supervisor 自己的综合分析分开陈述，读不到的内容显示为未知，绝不显示为零。更多内容见 [references/report.md](skills/autopilot/references/report.md#the-cross-task-report)。
-- **一个归档**：已经离开所有窗口的已关闭任务，其原始记录被压缩存放在 `~/.autopilot/supervisor/_archive/` 下，只有在每个文件都按哈希校验通过之后，原始文件才会被删除。`autopilot ledger` 和 `autopilot report` 对已归档的任务照常可用，`autopilot retro restore <task>` 会把它的记录写回原处。
+- **一份跨任务报告**：覆盖最近 10 个已关闭任务的一个自包含 HTML 文件，默认位于 `~/.local/state/autopilot/supervisor/retro/all/index.html`，它展示过的每一个状态都在旁边留有一份带日期的快照。每关闭一个任务，它就刷新一次。它把机械计算出的事实（结果、“障碍 × 任务”矩阵、记录的成本、重复与复发的障碍、未解决的行动项）与 supervisor 自己的综合分析分开陈述，读不到的内容显示为未知，绝不显示为零。更多内容见 [references/report.md](skills/autopilot/references/report.md#the-cross-task-report)。
+- **一个归档**：已经离开所有窗口的已关闭任务，其原始记录被压缩存放在 `~/.local/state/autopilot/supervisor/archive/` 下（默认路径），只有在每个文件都按哈希校验通过之后，原始文件才会被删除。`autopilot ledger` 和 `autopilot report` 对已归档的任务照常可用，`autopilot retro restore <task>` 会把它的记录写回原处。
 - **经验**，供之后的执行使用；见[如何进化](#如何进化)。
 
 没有人值守这次运行。这些决定仍然由你来做：
@@ -329,23 +329,24 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 **请求的选项**。`--agent <cli>`、`--model <model>` 和 `--effort <level>` 选择内层 agent 的 CLI、模型和 effort。默认值是你当前会话的 CLI 和模型，effort 为 `medium`。
 
-**Autopilot Home**。运行时状态保存在 `~/.autopilot`；设置 `AUTOPILOT_HOME` 可以把它放到别处。
+**东西放在哪里**。autopilot 遵循 XDG Base Directory 布局：autopilot 所做之事的记录属于状态，你的任务所处理的代码属于数据，你自己添加的词典属于配置，可以重新获取的内容属于缓存。`XDG_STATE_HOME`、`XDG_DATA_HOME`、`XDG_CONFIG_HOME` 和 `XDG_CACHE_HOME` 设为绝对路径时各自移动一个根目录，`autopilot doctor` 会打印全部四个。随版本发布的内容（CLI、playbook、报告模板、内置词典）不属于以上任何一类：它们只从已安装的 skill 自身读取，克隆绝不会被用来顶替它：克隆是用来贡献经验的工作区。
 
 ```
-~/.autopilot/
-  cache/                              共享缓存
-  origin/<default-branch>/            本仓库的克隆（autopilot origin sync）
-  repositories/<owner>/<repository>/  任务所用仓库的共享克隆
-  worktrees/<task-id>/<repository>/   每个任务各自的 worktree
+~/.local/state/autopilot/
   supervisor/<task-id>/               外层 agent 的状态：task.json、ledger.jsonl、evidence/、prompts/
   supervisor/<task-id>/reports/index.html
-  supervisor/_retro/                  跨任务报告、带日期的快照及其索引
-  supervisor/_archive/                已关闭任务的压缩原始记录及其清单
+  supervisor/retro/                   跨任务报告、带日期的快照及其索引
+  supervisor/archive/                 已关闭任务的压缩原始记录及其清单
   supervisor/playbook/                试用中的候选经验
   tasks/<task-id>/                    内层 agent 的目录：JOURNAL.md、scripts/
+~/.local/share/autopilot/             你的代码
+  repositories/<owner>/<repository>/  任务所用仓库的共享克隆；本仓库的那一个也是贡献经验的地方（autopilot origin sync）
+  worktrees/<task-id>/<repository>/   每个任务各自的 worktree
+~/.config/autopilot/locales/          你自己添加的报告词典
+~/.cache/autopilot/                   共享缓存
 ```
 
-没有指定仓库的任务在 `~/.autopilot/tasks/<task-id>/` 里运行，这就是快速开始里的请求要写明写入哪个文件夹的原因。
+没有指定仓库的任务在 `~/.local/state/autopilot/tasks/<task-id>/` 里运行（以上都是默认路径），这就是快速开始里的请求要写明写入哪个文件夹的原因。
 
 **机器负载**。`autopilot resources` 读取负载、内存、磁盘和网络，并报告一个级别：`green`、`yellow` 或 `red`。`autopilot launch` 会先检查它，在已经饱和的机器上拒绝再启动一个内层 agent（supervisor 可以用 `--force` 强制启动）。负载高时，停滞检测会等待更久，并且会让正在运行的 agent 把繁重的工作串行执行。
 
@@ -388,7 +389,7 @@ supervisor 会亲自检查每一条标准。如果有一条不成立，它会告
 只会以 pull request 的形式提交到本仓库，而且前提是已登录的 GitHub 用户对它有推送权限。否则，被提升的经验会留在本地克隆里。不会有任何内容被推送到默认分支，也没有 fork 这条退路。
 
 **所有东西都保存在哪里？**
-autopilot 自己的状态在 `~/.autopilot` 下；见[配置](#配置)。指定了仓库的任务，会在那里的共享克隆上用它自己的 worktree 工作。
+autopilot 自己的状态默认在 `~/.local/state/autopilot` 下；见[配置](#配置)。指定了仓库的任务，会在 `~/.local/share/autopilot` 下的共享克隆上用它自己的 worktree 工作。
 
 ## 参与贡献
 

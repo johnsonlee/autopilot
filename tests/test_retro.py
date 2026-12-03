@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.support import BUSY, IDLE, Case
+from tests.support import BUSY, IDLE, Case, home_env
 from tests.test_cli import CliCase
 
 from autopilot.archive import Archive, ArchiveError
@@ -29,7 +29,7 @@ def render(summary, analysis, codes, at):
 
 class RetroCase(Case):
     def retro(self):
-        return Retro(self.home, self.clock, Archive(self.home, self.clock), LessonBook(self.home))
+        return Retro(self.home, self.clock, Archive(self.home.supervisor, self.clock), LessonBook(self.home))
 
     def close(self, task_id, closed, outcome="achieved", repo="", sightings=(), plans=None, rounds=1,
               applied=None, applicable=(), origin=""):
@@ -434,7 +434,7 @@ class PublicationTest(RetroCase):
         write = module.write_atomic
         for boundary in ("history.jsonl", ".html.gz", "facts.json", "index.html", "state.json", "index.json"):
             with self.subTest(boundary):
-                self.home = Home(self.root / ("home-" + boundary.strip(".").replace(".", "-")))
+                self.home = Home.from_env(home_env(self.root / ("user-" + boundary.strip(".").replace(".", "-"))))
                 self.close("old", 1000)
                 self.refresh()
                 self.close("new", 2000)
@@ -600,7 +600,7 @@ class CrossReportTest(RetroCase):
         self.assertIn('<a href="../../a/records.html"><span data-l="en">records (no report was rendered)</span>', html)
         self.assertIn('<span class="tag"><span data-l="en">archived</span>', html)
         self.assertIn("<code>autopilot ledger a</code>", html)
-        self.assertNotIn("_archive", html)  # no storage location that a restore could remove
+        self.assertNotIn("archive/", html)  # no storage location that a restore could remove
         self.assertNotIn(".tar.gz", html)
         self.assertIn("There is no earlier closed task in this scope", html)
         self.assertIn("hit in 2 of 6 tasks of the window, and in 2 over the whole history", html)
@@ -647,7 +647,7 @@ class CrossReportTest(RetroCase):
         self.assertIn('href="../../a/records.html"', snapshot)
         locator = self.home.supervision("a") / "records.html"
         first = app.archive.entry("a")["archive"]
-        self.assertIn('archived in <a href="../_archive/%s">' % first, locator.read_text())
+        self.assertIn('archived in <a href="../archive/%s">' % first, locator.read_text())
         self.assertIn("<code>reports/index.html</code> sha256 <code>", locator.read_text())
         self.assert_links_resolve(snapshot, folder)
         app.archive.restore("a")  # the archive file the locator named is gone
@@ -660,7 +660,7 @@ class CrossReportTest(RetroCase):
         self.assertEqual(app._refresh(narrow, rollover=True)["archived"], ["a: archived"])
         second = app.archive.entry("a")["archive"]
         self.assertNotEqual(second, first)  # archived again, under another name
-        self.assertIn('archived in <a href="../_archive/%s">' % second, locator.read_text())
+        self.assertIn('archived in <a href="../archive/%s">' % second, locator.read_text())
         self.assert_links_resolve(snapshot, folder)
         (self.home.archive / second).unlink()  # now something really is missing
         again = app.retro
@@ -938,7 +938,7 @@ class LifecycleTest(CliCase):
 
         def load_then_archive(home, task_id):
             loaded = load(home, task_id)
-            Archive(home, self.clock).store(task_id, {})
+            Archive(home.supervisor, self.clock).store(task_id, {})
             return loaded
 
         entries = 2

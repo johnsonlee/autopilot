@@ -63,7 +63,7 @@ class Doctor:
         if found[4].ok:
             found.append(self._mcp(agent))
         self.home.ensure()
-        found.append(Check("home", True, str(self.home.root)))
+        found += [Check(name, True, str(path)) for name, path in self.home.roots()]
         return found
 
     def _mcp(self, agent: str) -> Check:

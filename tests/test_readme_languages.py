@@ -3,7 +3,7 @@
 README.md is the source; README.zh.md, README.ja.md and README.ko.md translate it. A
 translation keeps what is not prose: the headings and their levels, the badges, the tables,
 the code blocks (line for line; only a shell comment, the labels of a diagram and the
-descriptions in the Autopilot Home tree are translated), and per section the code spans, the link targets and the number of list items. The checks here
+descriptions in the tree of autopilot's directories are translated), and per section the code spans, the link targets and the number of list items. The checks here
 fail when one of the four files drifts from that.
 """
 import re
@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "README.md"
 LANGUAGES = {"README.md": "English", "README.zh.md": "简体中文", "README.ja.md": "日本語", "README.ko.md": "한국어"}
-TREE = "~/.autopilot/"
+TREE = "~/.local/state/autopilot/"
 TAGLINE = "**Turn user intent into deliverable outcomes without a human in the loop**"
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 SPAN = re.compile(r"`([^`]+)`")
@@ -48,7 +48,7 @@ def code_of(language, lines):
 
     A line is compared in full, with three exceptions, each named: the quoted labels of a
     Mermaid diagram, the trailing comment of a shell line, and the descriptions in the tree
-    of the Autopilot Home (the block that starts with TREE), where the path is kept.
+    of autopilot's directories (the block that starts with TREE), where the path is kept.
     """
     if language == "mermaid":
         return tuple(re.sub(r'"[^"]*"', '""', line) for line in lines)

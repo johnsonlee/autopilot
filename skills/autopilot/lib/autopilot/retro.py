@@ -1,9 +1,9 @@
 """The cross-task retrospective: a sliding window over the latest closed tasks.
 
-    supervisor/_retro/state.json      scopes, fixtures, the queued update, the synthesis state
-    supervisor/_retro/index.json      per task: its source cursors and the facts read from them
-    supervisor/_retro/analysis.json   the supervisor's synthesis, when there is one
-    supervisor/_retro/<scope>/        index.html (latest), facts.json, history.jsonl and one
+    supervisor/retro/state.json       scopes, fixtures, the queued update, the synthesis state
+    supervisor/retro/index.json       per task: its source cursors and the facts read from them
+    supervisor/retro/analysis.json    the supervisor's synthesis, when there is one
+    supervisor/retro/<scope>/         index.html (latest), facts.json, history.jsonl and one
                                       <UTC time>-<digest>.html.gz per state the report has shown
 
 Three things are kept apart on purpose.

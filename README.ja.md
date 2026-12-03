@@ -82,7 +82,7 @@ claude
    ## Policy
    - Do not start subagents; do all the work in this session.
    - Never print, store, commit or send credentials or PII. [...]
-   - Keep a journal in ~/.autopilot/tasks/TASK-ID/JOURNAL.md: append one line per milestone, obstacle (`OBSTACLE: ...`) and workaround as they happen.
+   - Keep a journal in ~/.local/state/autopilot/tasks/TASK-ID/JOURNAL.md: append one line per milestone, obstacle (`OBSTACLE: ...`) and workaround as they happen.
    - [...]
 
    ## Tips
@@ -118,10 +118,10 @@ supervisor がタスクを達成と報告し、成果物とレポートがそこ
 
 ```sh
 cat ~/autopilot-demo/glossary.md
-ls ~/.autopilot/supervisor
+ls ~/.local/state/autopilot/supervisor
 ```
 
-レポートはタスクごとに 1 つの HTML ファイルで、`~/.autopilot/supervisor/TASK-ID/reports/index.html` にあります。`TASK-ID` はあなたのタスクの ID を表す記号です。そのまま入力しないでください。ID またはパス全体は、supervisor の報告か、2 つ目のコマンドが出力する一覧から取ります（そこにある `playbook` 以外のフォルダーは、どれもタスク ID が名前になっています）。このファイルをブラウザーで開きます。macOS では `open` に続けてパスを、Linux では `xdg-open` を使います。
+レポートはタスクごとに 1 つの HTML ファイルで、既定では `~/.local/state/autopilot/supervisor/TASK-ID/reports/index.html` にあります。`TASK-ID` はあなたのタスクの ID を表す記号です。そのまま入力しないでください。ID またはパス全体は、supervisor の報告か、2 つ目のコマンドが出力する一覧から取ります（そこにある `playbook`、`retro`、`archive` 以外のフォルダーは、どれもタスク ID が名前になっています）。これらは既定のパスです。XDG の変数を自分で設定している場合は、supervisor が報告するパスを使ってください（`autopilot doctor` が 4 つのルートを表示します）。このファイルをブラウザーで開きます。macOS では `open` に続けてパスを、Linux では `xdg-open` を使います。
 
 うまくいかなかった場合は[ヘルプ](#ヘルプ)を参照してください。
 
@@ -246,8 +246,8 @@ cat ~/autopilot-batch/out/03-speakers.md
 - **成果物**。リクエストで指定した場所にあります。
 - **進化レポート**。タスクごとに 1 つの自己完結した HTML ファイルで、自動・ライト・ダークのテーマがあります。常に英語に加えて、あなたのロケールの言語で出力されます。外部からは何も読み込まず、唯一のインラインスクリプトは選んだ言語とテーマを記憶するだけです。セクションは、エグゼクティブサマリー、障害（複数ラウンドのタスクでは障害 × ラウンドのマトリクス）、共通の原因と一時的な原因、レバレッジ順に並べた複利プラン、実現した複利、そしてラウンドごとの時間、障害バーンダウン、証拠チェーンを収めた付録です。詳しくは [references/report.md](skills/autopilot/references/report.md) を参照してください。
 - **証拠チェーン**。supervisor が行ったすべてのことが、マスク済みの証拠ファイルとともに、ハッシュチェーンの台帳に残ります。`autopilot ledger` がそれを検証します。チェーンはエントリの編集、並べ替え、削除を検出し、ヘッドレコードは末尾の切り詰めを検出します。どのレポートにもチェーン末尾のハッシュが出力されます。それを別の場所に保管しておけば、後から `autopilot ledger <task> --expect <hash>` で、チェーンがいまもそれを含んでいることを証明できます。
-- **タスク横断レポート**。直近 10 件の完了タスクを対象とする 1 つの自己完結した HTML ファイルで、`~/.autopilot/supervisor/_retro/all/index.html` にあり、これまでに示した状態ごとに日付付きのスナップショットがその隣に残ります。タスクを閉じるたびに更新されます。機械的に算出した事実（結果、障害 × タスクのマトリクス、記録されたコスト、繰り返し・再発した障害、未解決のアクション）を supervisor 自身の総合分析とは分けて記し、読み取れなかったものはゼロではなく不明として示します。詳しくは [references/report.md](skills/autopilot/references/report.md#the-cross-task-report) を参照してください。
-- **アーカイブ**。すべてのウィンドウから外れた完了タスクの元の記録は、`~/.autopilot/supervisor/_archive/` の下に圧縮して保管され、すべてのファイルをハッシュで検証したあとにだけ元のファイルが削除されます。アーカイブ済みのタスクでも `autopilot ledger` と `autopilot report` はそのまま使え、`autopilot retro restore <task>` で記録を書き戻せます。
+- **タスク横断レポート**。直近 10 件の完了タスクを対象とする 1 つの自己完結した HTML ファイルで、既定では `~/.local/state/autopilot/supervisor/retro/all/index.html` にあり、これまでに示した状態ごとに日付付きのスナップショットがその隣に残ります。タスクを閉じるたびに更新されます。機械的に算出した事実（結果、障害 × タスクのマトリクス、記録されたコスト、繰り返し・再発した障害、未解決のアクション）を supervisor 自身の総合分析とは分けて記し、読み取れなかったものはゼロではなく不明として示します。詳しくは [references/report.md](skills/autopilot/references/report.md#the-cross-task-report) を参照してください。
+- **アーカイブ**。すべてのウィンドウから外れた完了タスクの元の記録は、`~/.local/state/autopilot/supervisor/archive/`（既定のパス）の下に圧縮して保管され、すべてのファイルをハッシュで検証したあとにだけ元のファイルが削除されます。アーカイブ済みのタスクでも `autopilot ledger` と `autopilot report` はそのまま使え、`autopilot retro restore <task>` で記録を書き戻せます。
 - **教訓**。以後の実行のためのものです。[進化の仕組み](#進化の仕組み)を参照してください。
 
 実行に立ち会う人はいません。次の判断は、あなたのもとに残ります。
@@ -329,23 +329,24 @@ Devin のレシピは、まず CLI のヘルプとドキュメントから導き
 
 **リクエストのオプション**。`--agent <cli>`、`--model <model>`、`--effort <level>` で、内側のエージェントの CLI、モデル、effort を選びます。既定値は、いまのセッションの CLI とモデル、そして effort `medium` です。
 
-**Autopilot Home**。実行時の状態は `~/.autopilot` に置かれます。別の場所に置くには `AUTOPILOT_HOME` を設定します。
+**保存場所**。autopilot は XDG Base Directory のレイアウトに従います。autopilot が行ったことの記録は状態、タスクが作業するコードはデータ、あなたが追加する辞書は設定、取得し直せるものはキャッシュです。`XDG_STATE_HOME`、`XDG_DATA_HOME`、`XDG_CONFIG_HOME`、`XDG_CACHE_HOME` は、絶対パスを設定するとそれぞれ 1 つのルートを移し、`autopilot doctor` が 4 つすべてを表示します。バージョンに同梱されるもの（CLI、プレイブック、レポートのテンプレート、同梱の辞書）は、このどれにも当たりません。インストールされたスキル自身から読み込まれ、クローンがその代わりに使われることはありません。クローンは、教訓をコントリビュートするための作業場所です。
 
 ```
-~/.autopilot/
-  cache/                              共有キャッシュ
-  origin/<default-branch>/            このリポジトリのクローン（autopilot origin sync）
-  repositories/<owner>/<repository>/  タスクが作業するリポジトリの共有クローン
-  worktrees/<task-id>/<repository>/   タスクごとの worktree
+~/.local/state/autopilot/
   supervisor/<task-id>/               外側のエージェントの状態: task.json、ledger.jsonl、evidence/、prompts/
   supervisor/<task-id>/reports/index.html
-  supervisor/_retro/                  タスク横断レポート、日付付きスナップショット、そのインデックス
-  supervisor/_archive/                完了タスクの圧縮した元の記録と、そのマニフェスト
+  supervisor/retro/                   タスク横断レポート、日付付きスナップショット、そのインデックス
+  supervisor/archive/                 完了タスクの圧縮した元の記録と、そのマニフェスト
   supervisor/playbook/                試行中の教訓の候補
   tasks/<task-id>/                    内側のエージェントのディレクトリ: JOURNAL.md、scripts/
+~/.local/share/autopilot/             あなたのコード
+  repositories/<owner>/<repository>/  タスクが作業するリポジトリの共有クローン。このリポジトリのものは教訓を貢献する場所でもあります（autopilot origin sync）
+  worktrees/<task-id>/<repository>/   タスクごとの worktree
+~/.config/autopilot/locales/          あなたが追加するレポート辞書
+~/.cache/autopilot/                   共有キャッシュ
 ```
 
-リポジトリを指定しないタスクは `~/.autopilot/tasks/<task-id>/` で実行されます。クイックスタートのリクエストが書き込み先のフォルダーを指定しているのは、そのためです。
+リポジトリを指定しないタスクは `~/.local/state/autopilot/tasks/<task-id>/` で実行されます（いずれも既定のパスです）。クイックスタートのリクエストが書き込み先のフォルダーを指定しているのは、そのためです。
 
 **マシンの負荷**。`autopilot resources` は負荷、メモリ、ディスク、ネットワークを読み取り、`green`、`yellow`、`red` のいずれかのレベルを報告します。`autopilot launch` はまずそれを確認し、飽和したマシンでは内側のエージェントをもう 1 つ起動することを拒否します（supervisor は `--force` で上書きできます）。負荷が高いときは、停滞の検出が長めに待つようになり、実行中のエージェントには重い作業を直列で行うよう伝えられます。
 
@@ -388,7 +389,7 @@ supervisor がすべての基準を自分で確認します。満たされてい
 このリポジトリへのプルリクエストとしてだけ、しかもサインイン中の GitHub ユーザーがこのリポジトリへのプッシュ権限を持っている場合に限られます。そうでなければ、昇格した教訓はローカルのクローンにとどまります。デフォルトブランチにプッシュされるものは何もなく、フォークへのフォールバックもありません。
 
 **すべてはどこに保存されますか？**
-autopilot 自身の状態は `~/.autopilot` の下にあります。[設定](#設定)を参照してください。リポジトリを指定したタスクは、そこにある共有クローンの専用 worktree で作業します。
+autopilot 自身の状態は、既定では `~/.local/state/autopilot` の下にあります。[設定](#設定)を参照してください。リポジトリを指定したタスクは、`~/.local/share/autopilot` の下にある共有クローンの専用 worktree で作業します。
 
 ## コントリビュート
 

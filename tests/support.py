@@ -12,8 +12,9 @@ SKILL = ROOT / "skills" / "autopilot"
 sys.path.insert(0, str(SKILL / "lib"))
 
 from autopilot.cli import App, main  # noqa: E402
-from autopilot.home import Home  # noqa: E402
+from autopilot.home import BASES, Home  # noqa: E402
 from autopilot.runner import CommandError, Result, Runner  # noqa: E402
+from autopilot.skill import Origin, Skill  # noqa: E402
 
 IDLE = "\u276f \n  bypass permissions on (shift+tab to cycle)"
 BUSY = "\u2722 Working\n\u276f \n  esc to interrupt"
@@ -169,19 +170,34 @@ class TmuxSim:
         return Result(0)
 
 
+def home_env(user):
+    """The environment of a user home made for a test: HOME and the four XDG variables,
+    each at its default below it, so the layout is the one autopilot always has."""
+    env = {"HOME": str(user)}
+    env.update((variable, str(Path(user) / default)) for variable, default in BASES.values())
+    return env
+
+
 class Case(unittest.TestCase):
-    """A temp Autopilot Home plus an App wired to fakes."""
+    """A user home of its own, in a temporary directory, plus an App wired to fakes."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
-        self.home = Home(self.root / "home")
+        self.user = self.root / "user"
+        self.env = home_env(self.user)
+        self.home = Home.from_env(self.env)
+        self.clone = self.clone_of(Skill(SKILL).repository)
         self.clock = Clock()
         self.runner = FakeRunner()
         self.out = io.StringIO()
-        self.env = {"AUTOPILOT_HOME": str(self.home.root)}
         self.machine_set = False
+
+    def clone_of(self, repository):
+        """Where the shared clone of ``repository`` is in this test's home: the skill's own
+        repository has no other place (``self.clone`` is that of the skill under test)."""
+        return Origin.path(self.home, repository)
 
     def app(self, **overrides):
         options = dict(env=self.env, runner=self.runner, clock=self.clock, sleep=self.clock.sleep,

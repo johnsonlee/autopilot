@@ -4,6 +4,58 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- BREAKING: autopilot keeps its files in the XDG Base Directory layout, and the layout changed
+  without a migration: a home made by an earlier version is neither read nor moved. The shared
+  clones and the worktrees are the user's own code, unpushed commits included, so they are
+  data: `$XDG_DATA_HOME/autopilot/repositories/<owner>/<repository>/` and
+  `$XDG_DATA_HOME/autopilot/worktrees/<task-id>/<repository>/` (default
+  `~/.local/share/autopilot`). The clone of the skill's own repository is one of those shared
+  clones, the one a task that names the repository uses too, whatever the default branch is
+  called: there is no second clone of it. The supervisor's records, the cross-task report,
+  the archive, candidate lessons and the inner agents' task directories are under
+  `$XDG_STATE_HOME/autopilot` (default `~/.local/state/autopilot`) with the names they had,
+  except that the cross-task report and the archive are now `supervisor/retro/` and
+  `supervisor/archive/`, without the leading underscore; `playbook`, `retro` and `archive`
+  are therefore reserved and cannot be the id of a task.
+  The shared cache is `$XDG_CACHE_HOME/autopilot`. Report dictionaries a person adds are
+  configuration and are read from `$XDG_CONFIG_HOME/autopilot/locales/`. A variable that is
+  unset, empty or not an absolute path means its default; nothing is kept under
+  `XDG_RUNTIME_DIR`. `doctor` prints the four roots. `references/layout.md` has the mapping.
+- BREAKING: what a version ships is read from the skill that is running and from nowhere
+  else: the playbook, the report template and CSS, the bundled dictionaries, the index and the
+  lint. Before, a clone of the repository, when one existed, silently took the place of the
+  installed files, in whatever version it happened to be. The clone is now only the workspace
+  write-backs are contributed from, and `origin sync` no longer makes a second clone when the
+  default branch is renamed.
+- The candidates are the one override of the built-in playbook, and it shows: `playbook list`
+  labels each entry `[built-in]` or `[candidate]` and marks the one not in force, `prompt`
+  prints and records the source of every entry it carried, and a task report's lesson rows say
+  it too. A candidate with the id of a built-in entry stands in for it until `lesson remove`.
+- `playbook promote` keeps the candidate, which is what keeps the lesson applying until a
+  version that ships it is installed; `lesson list` then shows it as `SHIPPED` (the built-in
+  entry is in force), or says that it stands in place of a built-in entry that differs, with
+  both revisions. A write-back goes into the clone only, never into the running skill.
+- `release` and `playbook index` write the skill's own files and now refuse to run outside a
+  development checkout (a git work tree); `playbook lint` only reads, and lints the skill it
+  runs from.
+- `report` and `retro refresh` print which dictionary each language used: the built-in one, a
+  user's, or the built-in one with a user's strings over it.
+- A prompt names a playbook script only inside a directory a launch gives the inner session:
+  a built-in script in the running skill, a candidate's script in a copy `prompt` makes at
+  `<task directory>/playbook/scripts/`.
+- `autopilot_sandbox.py --home <dir>` takes a throwaway user home: it sets `HOME` and the four
+  XDG variables there and refuses a directory that is, holds or lies inside any of the four
+  real roots. The test suite runs the same way, in a temporary `HOME`.
+
+### Removed
+
+- `AUTOPILOT_HOME`. It named a second layout (one root, the clone at `origin/<default-
+  branch>/`); the variable is no longer read, and there is one layout.
+
 ## [0.9.0] - 2026-12-03
 
 ### Added

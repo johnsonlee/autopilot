@@ -28,6 +28,12 @@ class TaskTest(Case):
         self.assertEqual(task.journal, task.work_dir / "JOURNAL.md")
         self.assertEqual(task.prompt_path(2), task.dir / "prompts" / "round-2.md")
         self.assertEqual(Task.load(self.home, "demo").data["title"], "Demo")
+        self.assertEqual({path.name for path in (self.home.lessons, self.home.retro, self.home.archive)},
+                         set(self.home.RESERVED))
+        for reserved in self.home.RESERVED:
+            with self.assertRaisesRegex(ValueError, "is reserved"):
+                Task.create(self.home, "Demo", self.clock(), reserved)
+            self.assertFalse((self.home.supervision(reserved) / "task.json").exists())
         with self.assertRaisesRegex(ValueError, "already exists"):
             Task.create(self.home, "Demo", self.clock(), "demo")
         with self.assertRaises(KeyError):

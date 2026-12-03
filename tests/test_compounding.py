@@ -3,6 +3,7 @@ import shutil
 from tests.support import SKILL, Case
 
 from autopilot.playbook import Entry, LessonBook, Playbook
+from autopilot.repo import SharedRepository
 from autopilot.runner import CommandError, Result, Runner
 from autopilot.skill import Contribution, Contributions, Origin, Skill
 from autopilot.task import AVOIDED, BLOCKED, Task
@@ -354,11 +355,12 @@ class OriginTest(Case):
 
     def test_sync_clones_then_updates_and_commits_write_backs(self):
         git, source = self.upstream()
-        self.assertIsNone(Origin.local_skill(self.home))
+        self.assertIsNone(Origin.local_skill(self.home, str(source)))
+        self.assertIsNone(Origin.local_skill(self.home, ""))
         origin = Origin(self.home, git, str(source))
         skill = origin.sync()
-        self.assertEqual(skill.root, self.home.origin("trunk") / "skills" / "autopilot")
-        self.assertEqual(Origin.local_skill(self.home).version, "0.3.1")
+        self.assertEqual(skill.root, self.home.repository("local", "upstream") / "skills" / "autopilot")
+        self.assertEqual(Origin.local_skill(self.home, str(source)).version, "0.3.1")
         self.assertEqual(origin.sync().version, "0.3.1")
         for key, value in (("user.name", "t"), ("user.email", "t@t")):
             git.run(["git", "-C", str(skill.repo_root), "config", key, value], check=True)
@@ -379,9 +381,84 @@ class OriginTest(Case):
         self.assertTrue(origin.commit(skill, "test", "playbook/plain-commands"))
         self.assertEqual(origin.sync().version, "0.3.1")
 
+    def test_the_own_clone_and_a_tasks_clone_are_one_repository_and_neither_disturbs_the_other(self):
+        """Real git.  A task clones the skill's repository and works in a worktree; then the
+        skill's own operations (sync, a write-back, a sync that replays it) run in that same
+        clone.  The task's files, branch and unpushed commit are as they were."""
+        git, source = self.upstream()
+        shared = SharedRepository(self.home, git, str(source))
+        clone = shared.sync()
+        for key, value in (("user.name", "t"), ("user.email", "t@t")):
+            git.run(["git", "-C", str(clone), "config", key, value], check=True)
+        tree = shared.worktree("t1", "autopilot/t1")
+
+        def said(where, *args):
+            return git.run(["git", "-C", str(where)] + list(args), check=True).out.strip()
+
+        (tree / "done.txt").write_text("committed, not pushed")
+        said(tree, "add", "done.txt")
+        said(tree, "commit", "-q", "-m", "work of t1")
+        (tree / "wip.txt").write_text("not committed")
+        (tree / "staged.txt").write_text("in the index")
+        said(tree, "add", "staged.txt")
+        unpushed = said(tree, "rev-parse", "HEAD")
+
+        def the_task_is_untouched():
+            self.assertEqual(said(tree, "rev-parse", "--abbrev-ref", "HEAD"), "autopilot/t1")
+            self.assertEqual(said(clone, "rev-parse", "autopilot/t1"), unpushed)
+            self.assertEqual(said(tree, "status", "--porcelain"), "A  staged.txt\n?? wip.txt")
+            self.assertEqual((tree / "wip.txt").read_text(), "not committed")
+            self.assertEqual(said(tree, "log", "--format=%s", "-1"), "work of t1")
+            self.assertIn(str(tree), said(clone, "worktree", "list"))
+
+        origin = Origin(self.home, git, str(source))
+        skill = origin.sync()
+        self.assertEqual(skill.repo_root, clone, "the skill's own clone is the task's shared clone")
+        self.assertEqual(Origin.path(self.home, str(source)), shared.path)
+        self.assertEqual([path.name for path in (self.home.data / "repositories" / "local").iterdir()], ["upstream"],
+                         "one remote, one clone")
+        the_task_is_untouched()
+        skill.promote(entry(), ["a", "b"])
+        self.assertTrue(origin.commit(skill, "feat(playbook): add plain-commands", "playbook/plain-commands"))
+        the_task_is_untouched()
+        (source / "later.txt").write_text("upstream moved on")
+        said(source, "add", "later.txt")
+        said(source, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "later")
+        pending = said(clone, "rev-parse", "playbook/plain-commands")
+        self.assertEqual(origin.held(skill, "playbook/plain-commands"), "", "the clone's own checkout is no holder")
+        origin.sync()  # replays the write-back on the new default branch: that one branch is rewritten
+        shared.sync()  # the next task's fetch, with --prune
+        the_task_is_untouched()
+        self.assertNotEqual(said(clone, "rev-parse", "playbook/plain-commands"), pending)
+        self.assertEqual(said(clone, "diff", "--name-only", "origin/trunk", "playbook/plain-commands").split(),
+                         ["skills/autopilot/CHANGELOG.md", "skills/autopilot/playbook/INDEX.md",
+                          "skills/autopilot/playbook/entries/plain-commands.md"],
+                         "the unpushed write-back survived the replay whole")
+        self.assertEqual(said(clone, "rev-parse", "--abbrev-ref", "HEAD"), "playbook/plain-commands")
+        self.assertEqual(said(clone, "log", "--format=%s", "-2"), "feat(playbook): add plain-commands\nlater")
+        self.assertNotIn("later", said(clone, "log", "--format=%s", "autopilot/t1"))
+        # a branch that a task's worktree holds is refused as a write-back branch, not taken from it
+        self.assertEqual(origin.held(skill, "autopilot/t1"), str(tree))
+        self.assertEqual(origin.held(skill, "nobody/has-this"), "")
+        with self.assertRaises(CommandError):
+            origin.commit(skill, "x", "autopilot/t1")
+        the_task_is_untouched()
+        self.assertEqual(said(clone, "status", "--porcelain"), "", "the refusal left the shared checkout as it was")
+        self.assertEqual(said(clone, "rev-parse", "--abbrev-ref", "HEAD"), "playbook/plain-commands")
+        # a task that starts now branches from the default branch, not from the write-back the clone sits on
+        second = shared.worktree("t2", "autopilot/t2")
+        self.assertEqual(said(second, "rev-parse", "HEAD"), said(clone, "rev-parse", "origin/trunk"))
+        shared.remove_worktree("t2")
+        the_task_is_untouched()
+        self.assertEqual(said(clone, "log", "--format=%s", "-1", "playbook/plain-commands"),
+                         "feat(playbook): add plain-commands")
+        self.assertEqual(sorted(path.name for path in self.home.data.iterdir()), ["repositories", "worktrees"])
+        self.assertEqual([path.name for path in self.home.data.parent.iterdir()], ["autopilot"],
+                         "one directory of autopilot's below the data base")
+
     def test_sync_refuses_a_foreign_clone(self):
         git, source = self.upstream()
-        other = self.home.origin("trunk")
+        other = self.clone_of(str(source))
         other.mkdir(parents=True)
         with self.assertRaisesRegex(RuntimeError, r"holds a different repository \(none\)"):
             Origin(self.home, git, str(source)).sync()
@@ -401,9 +478,9 @@ class OriginTest(Case):
     def test_remote_urls_compare_by_identity(self):
         self.runner.on(["git", "ls-remote"], Result(0, "ref: refs/heads/main\tHEAD\n"))
         self.runner.on(["git", "-C"], Result(0, "git@GitHub.com:o/autopilot.git\n"))
-        self.home.origin("main").mkdir(parents=True)
+        self.home.repository("o", "autopilot").mkdir(parents=True)
         skill = Origin(self.home, self.runner, "https://github.com/o/autopilot").sync()
-        self.assertEqual(skill.root, self.home.origin("main") / "skills" / "autopilot")
+        self.assertEqual(skill.root, self.home.repository("o", "autopilot") / "skills" / "autopilot")
         self.assertIn("pull", self.runner.calls[-1][0])
 
     def github(self, push="true"):

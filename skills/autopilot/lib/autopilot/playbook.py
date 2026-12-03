@@ -22,6 +22,7 @@ from .home import Home
 from .task import AVOIDED, HITS, check_task_id
 
 KINDS = ("tip", "policy", "script")
+BUILT_IN, CANDIDATE = "built-in", "candidate"  # the two sources of a lesson in force
 AUDIENCES = ("inner", "outer")
 ALWAYS = "always"
 _LISTS = ("tags", "agents", "evidence")
@@ -127,6 +128,21 @@ class Entry:
         if script is not None and script.exists():
             digest.update(script.read_bytes())
         return digest.hexdigest()[:16]
+
+    def alike(self, root: Path, other: "Entry", other_root: Path) -> bool:
+        """Whether two entries are one lesson to the letter: what it says and does (the
+        revision) and where it applies (audience, tags, agents).
+
+        The revision alone does not say that, on purpose.  Evidence is counted
+        against it, and where a lesson is applied does not change whether it
+        works, so narrowing a lesson to one CLI leaves its revision and its
+        avoidances as they are.  But it does change which prompts carry it,
+        so an entry that applies elsewhere is a different entry.  ``title``,
+        ``since`` and ``evidence`` describe a lesson and decide nothing.
+        """
+        def scope(entry: "Entry") -> Any:
+            return entry.audience, sorted(entry.tags), sorted(entry.agents)
+        return self.revision(root) == other.revision(other_root) and scope(self) == scope(other)
 
     def line(self, root: Path) -> str:
         """The one-liner injected into a prompt."""
@@ -342,6 +358,26 @@ class LessonBook:
     def __init__(self, home: Home):
         self.home = home
         self.candidates = Playbook(home.lessons)
+
+    def in_force(self, built_in: "Playbook") -> Dict[str, Tuple[Entry, Path, str]]:
+        """Every lesson in force: ``id -> (entry, the playbook it is read from, its source)``.
+
+        The built-in playbook is what the running version ships.  The
+        candidates are the one overlay on it: a candidate applies beside the
+        built-in entries, and one with the id of a built-in entry stands in
+        for it.  It was written here on purpose and stays in force until it
+        is removed here (``lesson remove``), whatever a later version ships
+        under its id.  The exception is a candidate that is the built-in
+        entry to the letter (``Entry.alike``: the same revision, applied in
+        the same places): it changes nothing, so the entry in force is the
+        built-in one and is called that.
+        """
+        known = {entry.id: (entry, built_in.root, BUILT_IN) for entry in built_in.entries()}
+        for entry in self.candidates.entries():
+            shipped = known.get(entry.id)
+            if shipped is None or not entry.alike(self.candidates.root, shipped[0], built_in.root):
+                known[entry.id] = (entry, self.candidates.root, CANDIDATE)
+        return known
 
     def case(self, entry: Entry) -> Case:
         """The case for a candidate, with its evidence scoped the way ``verdict`` scopes it."""

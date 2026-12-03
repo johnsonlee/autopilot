@@ -1,4 +1,4 @@
-"""The cross-task report: ``supervisor/_retro/<scope>/index.html``.
+"""The cross-task report: ``supervisor/retro/<scope>/index.html``.
 
 One self-contained HTML file in the form of the per-task report (same
 template, stylesheet, languages and themes), rendered from what
@@ -26,7 +26,7 @@ ACTION_STATUS = ("proposed", "trial", "validated", "promoted")
 
 
 class CrossAnalysis:
-    """The supervisor's synthesis (``supervisor/_retro/analysis.json``), validated."""
+    """The supervisor's synthesis (``supervisor/retro/analysis.json``), validated."""
 
     KEYS = ("covers", "summary", "findings", "actions", "supervisor_errors")
     LISTS = ("findings", "actions", "supervisor_errors")
