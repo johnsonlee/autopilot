@@ -136,6 +136,13 @@ class BasicsTest(CliCase):
         self.ok("resources", "--sample", "0")
         self.ok("version")
 
+    def test_an_inner_session_may_lint_the_skill_but_not_change_the_playbook(self):
+        """`make check` runs the lint; an inner agent working on this repository needs it."""
+        self.env["AUTOPILOT_INNER"] = "t9"
+        self.assertIn("problems:", self.ok("playbook", "lint"))
+        for refused in (["playbook", "index"], ["playbook", "promote", "x"], ["lesson", "list"]):
+            self.assertEqual(self.run_cli(*refused)[0], 3)
+
     def test_errors_become_messages(self):
         code, out = self.run_cli("status", "nope")
         self.assertEqual((code, out), (2, "error: unknown task 'nope'\n"))
