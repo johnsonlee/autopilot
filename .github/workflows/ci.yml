@@ -23,8 +23,8 @@ jobs:
           - {os: ubuntu-latest, python: "3.10"}
           - {os: ubuntu-latest, python: "3.13"}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         if: ${{ !(matrix.os == 'ubuntu-latest' && matrix.python == '3.9') }}
         with:
           python-version: ${{ matrix.python }}
@@ -54,7 +54,7 @@ jobs:
       !(startsWith(github.head_ref, 'release/v') && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Fetch SKILL.md from the base branch
         run: |
           git fetch --depth=1 origin "${{ github.base_ref }}"
