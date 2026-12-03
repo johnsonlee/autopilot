@@ -1,6 +1,9 @@
-from tests.support import ADD_DIRECTORY, ASK, BUSY, DONE, IDLE, TRUST, TRUSTED, Case, TmuxSim
+from tests.support import (ADD_DIRECTORY, ASK, BUSY, DEVIN_ASK, DEVIN_BUSY, DEVIN_DONE, DEVIN_EXIT, DEVIN_IDLE,
+                           DEVIN_TOOLS, DEVIN_TRUST, DONE, IDLE, SKILL, TRUST, TRUSTED, Case, TmuxSim)
 
-from autopilot.observe import ATTENTION, ATTENTION_LINES, EXITED, QUIET, TIMEOUT, Menu, MenuDriver, Observation, Observer, Watcher
+from autopilot.observe import (ATTENTION, ATTENTION_LINES, CURSORS, EXITED, QUIET, TIMEOUT, Menu, MenuDriver,
+                               Observation, Observer, Watcher)
+from autopilot.skill import Skill
 from autopilot.prompt import NO_SUBAGENTS, GoalPrompt
 from autopilot.runner import CommandError, Result
 from autopilot.tmux import PaneStatus, TmuxSession, sessions
@@ -409,6 +412,110 @@ class ObserveTest(Case):
         sim.screens = [TRUST]
         self.assertFalse(driver.choose("Yes, I trust"))
         self.assertEqual(len(sim.sent), 2 + MenuDriver.MAX_MOVES)
+
+
+class DevinScreensTest(Case):
+    """Devin for Terminal's own screens, recorded live in task n13-devin-cli, against the
+    generic mechanisms and the two patterns its launch recipe passes."""
+    ATTENTION = "confirm · esc cancel"
+    WORKING = "esc twice to interrupt"
+    NO_PROMPT = (DEVIN_IDLE, DEVIN_BUSY, DEVIN_TOOLS, DEVIN_DONE, DEVIN_EXIT)
+
+    def test_the_recipe_passes_exactly_these_patterns(self):
+        recipe = Skill(SKILL).playbook.get("launch-devin").summary
+        self.assertIn('--attention "%s" --working "%s"' % (self.ATTENTION, self.WORKING), recipe)
+
+    def test_devins_mark_beside_an_option_is_a_cursor(self):
+        """Live: `choose "Yes, trust"` answered "no option matching" and `peek` saw no prompt,
+        because the mark beside Devin's selected option, U+276D, was not among the cursors."""
+        self.assertIn("❭", CURSORS)
+        before = [glyph for glyph in CURSORS if glyph != "❭"]
+        self.assertEqual((Menu(DEVIN_TRUST, before).standing(), Menu(DEVIN_TRUST, before).next_key("Yes, trust")),
+                         ("", None))
+        self.assertEqual(Menu(DEVIN_TRUST).standing(),
+                         " ❭ 1 Yes, trust\n   2 No, exit\n ↑↓ select · ↵ confirm · esc cancel")
+        self.assertEqual((Menu(DEVIN_TRUST).next_key("Yes, trust"), Menu(DEVIN_TRUST).next_key("No, exit")),
+                         ("Enter", "Down"))
+        # the question, the folder and the key hint are not options
+        for shown in ("Do you trust", "sandbox-home", "confirm"):
+            self.assertIsNone(Menu(DEVIN_TRUST).next_key(shown))
+        self.assertEqual(Menu(DEVIN_ASK).standing().splitlines()[0],
+                         "❭ Allow       ← ◼◼◼ → Once     Write(~/)")
+        self.assertEqual([Menu(DEVIN_ASK).next_key(option) for option in ("Allow ", "Bypass mode", "Deny", "Writing")],
+                         ["Enter", "Down", "Down", None])
+
+    def test_the_trust_dialog_is_answered_by_looking(self):
+        chosen = DEVIN_TRUST.replace(" ❭ 1 Yes, trust\n   2 No, exit", "   1 Yes, trust\n ❭ 2 No, exit")
+        sim = TmuxSim(self.runner, [chosen, DEVIN_TRUST])
+        driver = MenuDriver(TmuxSession.open(self.runner, "t", "/w", ["devin"]), self.clock.sleep)
+        self.assertTrue(driver.choose("Yes, trust"))
+        self.assertEqual(sim.sent, [["Up"], ["Enter"]])
+
+    def test_the_input_line_a_message_and_the_exit_are_no_dialog(self):
+        """Devin writes its mark in front of its input line and of every message in the
+        transcript too; none of them is a choice."""
+        for screen in self.NO_PROMPT:
+            seen = Observation(True, "", screen)
+            self.assertEqual((seen.dialog(), seen.standing(self.ATTENTION, self.WORKING)), ("", ""), screen)
+        pasted = ("❭ This message has three lines and is pasted in one piece.\n"
+                  "  Line two: answer with the number of lines this message has, as one digit.\n"
+                  "  Line three: use no tool.\n 3\n" + DEVIN_IDLE.split("\n", 2)[2])
+        self.assertEqual(Observation(True, "", pasted).dialog(), "")
+
+    def test_the_attention_pattern_stands_on_both_dialogs_and_nowhere_else(self):
+        hint = {DEVIN_TRUST: " ↑↓ select · ↵ confirm · esc cancel",
+                DEVIN_ASK: "↑↓ select · ←→ 1-3 scope · ↵ confirm · esc cancel"}
+        for screen, line in hint.items():
+            seen = Observation(True, "", screen)
+            self.assertEqual(seen.standing(self.ATTENTION, self.WORKING), line)
+            self.assertTrue(seen.prompt(self.ATTENTION, "", self.WORKING))
+            self.assertFalse(seen.working(self.WORKING))
+        self.assertNotEqual(Observation(True, "", DEVIN_TRUST).prompt(self.ATTENTION),
+                            Observation(True, "", DEVIN_ASK).prompt(self.ATTENTION))
+
+    def test_the_working_pattern_tells_a_turn_in_progress_from_one_that_ended(self):
+        """Live: `watch` called the screen quiet twice while the footer said "Running tools"."""
+        self.assertEqual([Observation(True, "", screen).working(self.WORKING)
+                          for screen in (DEVIN_BUSY, DEVIN_TOOLS, DEVIN_IDLE, DEVIN_DONE, DEVIN_EXIT)],
+                         [True, True, False, False, False])
+        self.assertNotEqual(Observation(True, "", DEVIN_BUSY).digest, Observation(True, "", DEVIN_IDLE).digest)
+
+    def test_a_timer_that_crosses_a_minute_is_still_not_progress(self):
+        """Live, Devin's working line went from `Running tools · 50s` to `· 10m 27s`.  A
+        counter of two parts left more blanks between the words than one of one part, so the
+        fingerprint changed at every minute and `quiet` started counting again."""
+        def digests(screen, old, others):
+            self.assertIn(old, screen)
+            return {Observation(True, "", screen.replace(old, new)).digest for new in (old,) + others}
+        self.assertEqual(len(digests(DEVIN_TOOLS, "⣄⠀ Running tools · 50s",
+                                     ("⠀⢰ Running tools · 58s", "⠀⢰ Running tools · 1m 0s",
+                                      "⣄⠀ Running tools · 10m 27s", "Running tools · 1h 2m 3s"))), 1)
+        self.assertEqual(len(digests(DEVIN_BUSY, "Thinking · 0s", ("Thinking · 59s", "Thinking · 13m 43s"))), 1)
+        # the other CLIs' recorded working lines, the same way
+        footer = "✳ Churning… (24s · ↓ 1.4k tokens · thinking with medium effort)\n  esc to interrupt"
+        self.assertEqual(len(digests(footer, "(24s · ↓ 1.4k tokens", ("(1m 07s · ↓ 17.7k tokens",
+                                                                             "(3m 17s · ↑ 290 tokens"))), 1)
+        self.assertEqual(len(digests(DONE, "(7s)", ("(1m 7s)", "(12m 0s)"))), 1)
+        # words still count: a new word, a word gone, and words in another order are progress
+        base = Observation(True, "", DEVIN_TOOLS).digest
+        for changed in (DEVIN_TOOLS.replace("Running tools", "Running more tools"),
+                        DEVIN_TOOLS.replace("Running tools", "Running"),
+                        DEVIN_TOOLS.replace("Running tools", "tools Running"),
+                        DEVIN_TOOLS + "\nstep"):
+            self.assertNotEqual(Observation(True, "", changed).digest, base, changed)
+
+    def test_watch_wakes_at_once_for_a_dialog_and_calls_a_finished_goal_quiet(self):
+        def watch(screens):
+            TmuxSim(self.runner, screens)
+            watcher = Watcher(Observer(TmuxSession.open(self.runner, "t", "/w", ["devin"])),
+                              self.clock, self.clock.sleep)
+            return watcher.watch(timeout=60, interval=2, quiet_after=10, attention=self.ATTENTION,
+                                 working=self.WORKING)
+        asked = watch([DEVIN_BUSY, DEVIN_ASK])
+        self.assertEqual((asked.event, asked.samples), (ATTENTION, 3))
+        self.assertEqual(watch([DEVIN_TRUST]).event, ATTENTION)
+        self.assertEqual(watch([DEVIN_BUSY, DEVIN_TOOLS, DEVIN_DONE]).event, QUIET)
+        self.assertEqual(watch([DEVIN_IDLE]).event, QUIET)
 
 
 class GoalPromptTest(Case):

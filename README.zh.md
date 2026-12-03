@@ -23,7 +23,7 @@ autopilot 不只是在于单次的任务交付，而是在多次的执行进程�
 ### 1. 检查所需环境
 
 - 一个 macOS 或 Linux 上的终端（CI 在 macOS 和 Ubuntu 上运行测试）。
-- **一个已安装并已登录的 agent CLI**。autopilot 自带 Claude Code（`claude`）和 Codex（`codex`）的启动配方；其他 CLI 见[支持的 CLI](#支持的-cli)。先启动一次，确认它能回复消息，再继续。
+- **一个已安装并已登录的 agent CLI**。autopilot 自带从受监督的会话中记录下来的 Claude Code（`claude`）、Codex（`codex`）和 Devin for Terminal（`devin`）启动配方；每条配方实际运行到了哪一步，以及其他 CLI，见[支持的 CLI](#支持的-cli)。先启动一次，确认它能回复消息，再继续。
 - **Python 3.9 或更高版本、tmux 和 git**。autopilot 自己的 CLI 只用到 Python 标准库。
 - **npx**，随 Node.js 和 npm 一起提供。只有第 2 步的安装程序需要它。
 
@@ -308,10 +308,13 @@ flowchart LR
 
 autopilot 没有针对各个 CLI 的适配器。supervisor 根据 CLI 的 `--help` 摸索出启动它的方式，而一条曾把任务带到终点的命令，会作为启动配方保存在 playbook 里。playbook 自带以下配方：
 
-| CLI | 配方 |
-|---|---|
-| Claude Code（`claude`） | [launch-claude](skills/autopilot/playbook/entries/launch-claude.md) |
-| Codex（`codex`） | [launch-codex](skills/autopilot/playbook/entries/launch-codex.md) |
+| CLI | 配方 | 实际运行到哪一步 |
+|---|---|---|
+| Claude Code（`claude`） | [launch-claude](skills/autopilot/playbook/entries/launch-claude.md) | 已把任务带到终点 |
+| Codex（`codex`） | [launch-codex](skills/autopilot/playbook/entries/launch-codex.md) | 到就绪提示符和 goal 交接为止 |
+| Devin for Terminal（`devin`） | [launch-devin](skills/autopilot/playbook/entries/launch-devin.md) | 在一次性的 home 里跑过一个冒烟任务和一轮评审检查点；还没有跑过带仓库的任务 |
+
+Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，随后由实际会话加以修正。它为每条说法标明了出处，凡是没有任何会话展示过的内容，仍然标为未验证。
 
 对于其他任何 CLI，用 `--agent` 指定它；supervisor 会按 [references/agents.md](skills/autopilot/references/agents.md) 的说明推导出启动命令。这些机制靠读取 tmux 屏幕和输入按键来工作，所以不依赖任何特定的 CLI。没有 goal 命令的 CLI 会以普通消息的形式收到提示词。
 

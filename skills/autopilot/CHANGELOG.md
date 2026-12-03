@@ -4,6 +4,37 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- A launch recipe for Devin for Terminal (`devin`, the local CLI of Cognition), `launch-devin`
+  in the playbook, listed by `playbook list --audience outer --agent devin`. Run live with
+  `devin 3000.16.11` in task n13-devin-cli: one smoke task from `task new` to `stop` and one
+  review checkpoint cycle, in a throwaway home; no task with a repository yet. It launches
+  with `--goal-command /goal --attention "confirm · esc cancel" --working "esc twice to
+  interrupt" -- devin --model <model> --permission-mode dangerous --process-model
+  in-process`. Each statement names its source (seen live, the installed help, a command's
+  output, the documentation) and what no session showed stays marked unverified. Recorded
+  among others: `/goal` exists although the documentation does not list it and took a goal of
+  12,000 characters; the effort is part of the model's uid; a checkpoint wait of 540 seconds
+  ran whole; Devin has no launch option that disables subagents and runs the hooks of the
+  user's other agent CLIs. The recorded screens are test fixtures. No library code is specific
+  to Devin. `references/agents.md` and the four READMEs say how far the recipe was run, and
+  `doctor --agent` and `task new --effort` name `devin` in their help.
+
+### Fixed
+
+- `choose` could not answer a dialog whose selected option is marked with `❭` (U+276D), and
+  `peek`, `send` and `dispatch` did not see such a dialog as a prompt: Devin's trust dialog
+  was met with "no option matching" (task n13-devin-cli). The mark is among the cursors now.
+- A timer that crosses a minute no longer counts as progress. `watch` and `send` judge
+  stillness by the words on screen with counters left out, but a counter of two parts
+  (`1m 0s`) left a different gap between the words than one of one part (`58s`), so the
+  screen's fingerprint changed at every minute and the wait for `quiet` began again. Seen on
+  Devin's `Running tools · 10m 27s`; the working lines recorded for the other CLIs are
+  checked the same way.
+
 ## [0.8.0] - 2026-12-03
 
 ### Added

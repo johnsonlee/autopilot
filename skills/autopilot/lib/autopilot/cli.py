@@ -907,7 +907,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--wait", type=float, default=900.0,
                      help="seconds to wait for the release pull request to merge")
     sub = add("doctor", "cmd_doctor", "check that this machine can run a supervised task")
-    sub.add_argument("--agent", required=True, help="the inner agent's CLI, e.g. claude")
+    sub.add_argument("--agent", required=True,
+                     help="the inner agent's CLI by its executable name, e.g. claude, codex or devin")
     sub.add_argument("--fix", action="store_true", help="install a missing tmux with Homebrew")
     origin = group("origin", "the skill's own repository clone")
     add("sync", "cmd_origin", "clone or update origin/<default-branch>/", origin)
@@ -922,7 +923,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--agent", required=True,
                      help="CLI for the inner agent: by default the one you are running in")
     sub.add_argument("--model", help="model for the inner agent (default: the CLI's)")
-    sub.add_argument("--effort", default=DEFAULT_EFFORT)
+    sub.add_argument("--effort", default=DEFAULT_EFFORT,
+                     help="effort for the inner agent (default: %s; \"\" for a CLI that has no "
+                          "effort option, such as devin)" % DEFAULT_EFFORT)
     sub.add_argument("--allow-subagents", action="store_true")
     sub.add_argument("--repo", action="append", default=[], metavar="SOURCE[@BRANCH]")
     sub.add_argument("--base", help="ref new branches start from")

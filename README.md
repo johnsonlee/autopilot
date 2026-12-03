@@ -31,9 +31,10 @@ marked **agent session** is typed inside your agent CLI, at its own prompt.
 ### 1. Check what you need
 
 - A terminal on macOS or Linux (CI runs the tests on macOS and Ubuntu).
-- **An agent CLI that is installed and signed in.** autopilot ships launch recipes for Claude
-  Code (`claude`) and Codex (`codex`); see [Supported CLIs](#supported-clis) for others. Start
-  it once and make sure it answers a message before you go on.
+- **An agent CLI that is installed and signed in.** autopilot ships launch recipes recorded
+  from supervised sessions for Claude Code (`claude`), Codex (`codex`) and Devin for Terminal
+  (`devin`); see [Supported CLIs](#supported-clis) for how far each has been run, and for
+  others. Start it once and make sure it answers a message before you go on.
 - **Python 3.9 or later, tmux and git.** autopilot's own CLI uses only the Python standard
   library.
 - **npx**, which comes with Node.js and npm. Only the installer in step 2 needs it.
@@ -461,10 +462,15 @@ autopilot has no per-CLI adapters. The supervisor works out how to launch a CLI 
 `--help`, and a command that has carried a task to the end is kept in the playbook as a launch
 recipe. The playbook ships recipes for:
 
-| CLI | Recipe |
-|---|---|
-| Claude Code (`claude`) | [launch-claude](skills/autopilot/playbook/entries/launch-claude.md) |
-| Codex (`codex`) | [launch-codex](skills/autopilot/playbook/entries/launch-codex.md) |
+| CLI | Recipe | How far it has been run |
+|---|---|---|
+| Claude Code (`claude`) | [launch-claude](skills/autopilot/playbook/entries/launch-claude.md) | Carried tasks to the end |
+| Codex (`codex`) | [launch-codex](skills/autopilot/playbook/entries/launch-codex.md) | Up to the ready prompt and the goal hand-off |
+| Devin for Terminal (`devin`) | [launch-devin](skills/autopilot/playbook/entries/launch-devin.md) | A smoke task and a review checkpoint cycle in a throwaway home; no task with a repository yet |
+
+The Devin recipe was first derived from the CLI's help and its documentation and then corrected
+by live sessions. It marks each statement with where it comes from, and what no session has
+shown stays marked as unverified.
 
 For any other CLI, name it with `--agent`; the supervisor derives the launch command as
 described in [references/agents.md](skills/autopilot/references/agents.md). The mechanisms

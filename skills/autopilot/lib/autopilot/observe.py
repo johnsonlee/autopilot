@@ -25,8 +25,10 @@ from .tmux import TmuxSession
 
 ACTIVE, QUIET, EXITED = "active", "quiet", "exited"
 ATTENTION, TIMEOUT = "attention", "timeout"
-_NOT_WORDS = re.compile(r"\d[\w.]*|[\W_]+")  # counters such as 12s, 1m, 1.2k, then symbols
-CURSORS = ("\u276f", "\u203a", ">")
+# Counters such as 12s, 1m, 1.2k and symbols, taken as one run however many of them stand
+# together: `· 58s (` and `· 1m 0s (` then leave the same single gap between the words.
+_NOT_WORDS = re.compile(r"(?:\d[\w.]*|[\W_])+")
+CURSORS = ("\u276f", "\u276d", "\u203a", ">")  # the marks CLIs put beside the selected option or the input
 RULE = "\u2500"  # the line a CLI draws above and below its input box
 # A blocking prompt is the last thing on the screen, so an attention pattern is
 # matched in this many of its last non-blank lines and nowhere else: text that
