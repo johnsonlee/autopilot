@@ -15,6 +15,7 @@ PR = "https://github.com/o/autopilot/pull/12"
 class ReleaserTest(Case):
     def releaser(self, version="0.3.1", unreleased=("Added", "A new thing.")):
         self.skill = make_skill(self.root, version)
+        (self.root / ".git").mkdir()  # `release` acts on a development checkout only
         if unreleased:
             self.skill.record(unreleased[0], [unreleased[1]])
         self.git = ["git", "-C", str(self.root)]

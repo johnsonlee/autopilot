@@ -19,7 +19,10 @@ external asset; its one inline script only remembers the reader's language and t
 English always. The user's locale language is added automatically (`LANG`, or the macOS
 preferred language); add more with `--lang <code>`, for example the language the user writes
 in. Bundled chrome dictionaries are in `assets/locales/`. For another language, translate
-`assets/locales/en.json` into `<AUTOPILOT_HOME>/supervisor/locales/<code>.json`.
+`assets/locales/en.json` into `$XDG_CONFIG_HOME/autopilot/locales/<code>.json` (by default
+`~/.config/autopilot/locales/<code>.json`): a file a person maintains is configuration
+([layout.md](layout.md)). It adds a language, or overrides strings of a bundled one, and
+`AP report` prints which dictionary each language used.
 
 ## Remembered language and theme
 
@@ -83,20 +86,20 @@ shows both, and "not recorded" where they are absent.
 
 ## The cross-task report
 
-`supervisor/_retro/all/index.html` is one more self-contained file in the same form: a
+`supervisor/retro/all/index.html` is one more self-contained file in the same form: a
 sliding window over the latest 10 closed tasks, ordered by closure time and then by task id.
 You do not run a command for it. Three lifecycle commands keep it current:
 
 | Command | What it triggers |
 |---|---|
-| `AP stop <task>` | queues the update in `_retro/state.json` (`pending`), then reconciles, archives what left every window, and renders; prints `retro: ...` |
+| `AP stop <task>` | queues the update in `retro/state.json` (`pending`), then reconciles, archives what left every window, and renders; prints `retro: ...` |
 | `AP report <task>` | reconciles and renders, so an analysis or report written after the task closed is picked up; archives nothing |
 | `AP doctor` | the preflight: carries out an update that was queued and cut short, and repairs whatever the cursors show as missed |
 
 A failure in the update never fails the command that triggered it: the result says
 `QUEUED`, the update stays in `pending`, and the next trigger carries it out.
 
-**Cursors.** `_retro/index.json` keeps, per task, one hash per source (`task.json`,
+**Cursors.** `retro/index.json` keeps, per task, one hash per source (`task.json`,
 `ledger.jsonl`, `ledger.head`, `analysis.json`, `reports/index.html`, the content of every
 evidence file, and the archive file when the task is archived) beside the facts read from
 them. A task is read again exactly when one of its cursors moved, so a missed update is
@@ -126,7 +129,7 @@ whole history of the scope, lesson validation still reads every `task.json`
 
 **Scopes and fixtures.** `AP retro refresh --scope <name> [--window N] [--repo <owner/repo>]
 [--lang <code>]` defines or changes a named scope with its own report under
-`_retro/<name>/`; `--drop` forgets one. `AP retro fixture <task>...` names disposable test
+`retro/<name>/`; `--drop` forgets one. `AP retro fixture <task>...` names disposable test
 fixtures: no window counts them, and the report states how many were excluded and that
 nothing is guessed from a name.
 
@@ -147,7 +150,7 @@ of any age still leads to them.
 
 **The synthesis.** A repeated obstacle (hit in more than one closed task), a relapse (hit
 after it was avoided) and a candidate lesson that newly validates each set `synthesis NEEDED`,
-with the reasons and an evidence id. Write `supervisor/_retro/analysis.json` with that id in
+with the reasons and an evidence id. Write `supervisor/retro/analysis.json` with that id in
 `covers`; the state returns to "not needed" until new evidence appears, and an analysis that
 covers earlier evidence is shown marked as such. Text follows the rules of the per-task file.
 
@@ -166,7 +169,7 @@ covers earlier evidence is shown marked as such. Text follows the rules of the p
 
 A closure also rolls over: the raw records of closed tasks that are outside every scope's
 window and not among the latest 10 closed tasks (`AP retro archive --keep N` changes that
-number) are compressed into `supervisor/_archive/<task>.<hash>.tar.gz`, one archive per task.
+number) are compressed into `supervisor/archive/<task>.<hash>.tar.gz`, one archive per task.
 What may be archived is decided for all scopes together, so narrowing or filtering one report
 archives nothing another scope still shows. Running tasks, the inner agent's directory and
 worktrees are never touched.
@@ -174,7 +177,7 @@ worktrees are never touched.
 - **Archived**: `ledger.jsonl`, `ledger.head`, `evidence/`, `prompts/`, `analysis.json`,
   `reports/`. **Kept raw**: `task.json`, the small index the task list and lesson validation
   read, and `records.html`.
-- **Manifest**: `_archive/manifest.json` names each archived task with its title, dates,
+- **Manifest**: `archive/manifest.json` names each archived task with its title, dates,
   outcome, agent, the archive's name, format, version and hash, and the path, size and
   SHA-256 of every file in it.
 - **Order**: the files are read once; the archive is packed, read back and compared byte for

@@ -115,7 +115,7 @@ What the session you typed into does from here. It has become the supervisor:
    ## Policy
    - Do not start subagents; do all the work in this session.
    - Never print, store, commit or send credentials or PII. [...]
-   - Keep a journal in ~/.autopilot/tasks/TASK-ID/JOURNAL.md: append one line per milestone, obstacle (`OBSTACLE: ...`) and workaround as they happen.
+   - Keep a journal in ~/.local/state/autopilot/tasks/TASK-ID/JOURNAL.md: append one line per milestone, obstacle (`OBSTACLE: ...`) and workaround as they happen.
    - [...]
 
    ## Tips
@@ -166,15 +166,17 @@ the report are there. Shell, to read the deliverable and to list the tasks on th
 
 ```sh
 cat ~/autopilot-demo/glossary.md
-ls ~/.autopilot/supervisor
+ls ~/.local/state/autopilot/supervisor
 ```
 
-The report is one HTML file per task, at
-`~/.autopilot/supervisor/TASK-ID/reports/index.html`. `TASK-ID` stands for the id of your
+The report is one HTML file per task, by default at
+`~/.local/state/autopilot/supervisor/TASK-ID/reports/index.html`. `TASK-ID` stands for the id of your
 task: do not type it as it is. Take the id, or the whole path, from what the supervisor
-reports, or from the list the second command prints (every folder there other than `playbook`
-is named after a task id). Open the file in a browser: `open` followed by the path on macOS,
-`xdg-open` on Linux.
+reports, or from the list the second command prints (every folder there other than `playbook`,
+`retro` and `archive` is named after a task id). These are the default paths: if you have
+set XDG variables of your own, use the paths the supervisor reports instead
+(`autopilot doctor` prints the four roots). Open the file in a browser: `open` followed by
+the path on macOS, `xdg-open` on Linux.
 
 If it goes another way, see [Help](#help).
 
@@ -345,14 +347,14 @@ What is left on disk when a task ends:
   chain's tip hash; keep it elsewhere and `autopilot ledger <task> --expect <hash>` proves
   later that the chain still contains it.
 - **A cross-task report**: one self-contained HTML file over the latest 10 closed tasks, at
-  `~/.autopilot/supervisor/_retro/all/index.html`, with a dated snapshot beside it for every
+  `~/.local/state/autopilot/supervisor/retro/all/index.html` by default, with a dated snapshot beside it for every
   state it has shown. Closing a task refreshes it. It states computed facts (outcomes, an
   obstacle-by-task matrix, recorded costs, repeated and relapsed obstacles, unresolved
   actions) apart from the supervisor's own synthesis, and shows what it could not read as
   unknown, never as zero. More:
   [references/report.md](skills/autopilot/references/report.md#the-cross-task-report).
 - **An archive**: the raw records of closed tasks that have left every window, compressed
-  under `~/.autopilot/supervisor/_archive/` and removed as raw files only after every file was
+  under `~/.local/state/autopilot/supervisor/archive/` (the default path) and removed as raw files only after every file was
   verified against its hash. `autopilot ledger` and `autopilot report` still work for an
   archived task, and `autopilot retro restore <task>` writes its records back.
 - **Lessons** for the executions that follow; see [How it evolves](#how-it-evolves).
@@ -492,24 +494,31 @@ installs a missing tmux with Homebrew.
 inner agent's CLI, model and effort. The defaults are the CLI and model of the session you are
 in, and effort `medium`.
 
-**Autopilot Home.** Runtime state lives in `~/.autopilot`; set `AUTOPILOT_HOME` to put it
-elsewhere.
+**Where things are kept.** autopilot follows the XDG Base Directory layout: the records of
+what it did are state, the code your tasks work on is data,
+dictionaries you add are configuration, and what can be fetched again is cache.
+`XDG_STATE_HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` each move one root
+when set to an absolute path, and `autopilot doctor` prints all four. What a version ships (the CLI, the playbook, the report
+template, the bundled dictionaries) is none of these: it is read from the installed skill
+itself, and a clone is never used in its place: it is where lessons are contributed from.
 
 ```
-~/.autopilot/
-  cache/                              shared cache
-  origin/<default-branch>/            clone of this repository (autopilot origin sync)
-  repositories/<owner>/<repository>/  shared clones of the repositories tasks work on
-  worktrees/<task-id>/<repository>/   per-task worktrees
+~/.local/state/autopilot/
   supervisor/<task-id>/               the outer agent's state: task.json, ledger.jsonl, evidence/, prompts/
   supervisor/<task-id>/reports/index.html
-  supervisor/_retro/                  the cross-task report, its dated snapshots and its index
-  supervisor/_archive/                compressed raw records of closed tasks, and their manifest
+  supervisor/retro/                   the cross-task report, its dated snapshots and its index
+  supervisor/archive/                 compressed raw records of closed tasks, and their manifest
   supervisor/playbook/                candidate lessons on trial
   tasks/<task-id>/                    the inner agent's directory: JOURNAL.md, scripts/
+~/.local/share/autopilot/             your code
+  repositories/<owner>/<repository>/  shared clones of the repositories tasks work on; this repository's is where lessons are contributed from (autopilot origin sync)
+  worktrees/<task-id>/<repository>/   per-task worktrees
+~/.config/autopilot/locales/          report dictionaries you add
+~/.cache/autopilot/                   shared cache
 ```
 
-A task that names no repository runs in `~/.autopilot/tasks/<task-id>/`, which is why the
+A task that names no repository runs in `~/.local/state/autopilot/tasks/<task-id>/` (these are
+the default paths), which is why the
 quick start's request names the folder to write to.
 
 **Machine load.** `autopilot resources` reads load, memory, disk and network and reports a
@@ -584,8 +593,9 @@ access to it. Otherwise a promoted lesson stays in the local clone. Nothing is p
 default branch, and there is no fork fallback.
 
 **Where is everything kept?**
-autopilot's own state is under `~/.autopilot`; see [Configuration](#configuration). A task
-that names a repository works in its own worktree of a shared clone there.
+autopilot's own state is under `~/.local/state/autopilot` by default; see [Configuration](#configuration). A task
+that names a repository works in its own worktree of a shared clone under
+`~/.local/share/autopilot`.
 
 ## Contributing
 

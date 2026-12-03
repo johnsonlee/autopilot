@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import charts
 from .ledger import iso
-from .playbook import LessonBook, Playbook
+from .playbook import BUILT_IN, LessonBook, Playbook
 from .runner import Runner
 from .task import AVOIDED, BLOCKED, CLEAR, HITS, INEFFICIENT, SCOPES, STATUSES, Task, Timeline
 
@@ -46,10 +46,22 @@ def local_language(env: Mapping[str, str], runner: Runner) -> str:
 
 
 class Locales:
-    """Chrome dictionaries: bundled ones first, the supervisor's own override."""
+    """Chrome dictionaries: the bundled ones of the running skill first, then a user's
+    own, which add a language or override strings of a bundled one."""
 
     def __init__(self, *directories: Path):
         self.directories = directories
+
+    def source(self, code: str) -> str:
+        """Which dictionary the strings of a loaded language come from, for a command to say."""
+        name = code + ".json"
+        extra = [directory / name for directory in self.directories[1:] if (directory / name).exists()]
+        if not extra:
+            return "built-in"
+        if not (self.directories[0] / name).exists():
+            return "user: %s" % extra[0]
+        return "built-in with %d string(s) from %s" % (
+            len(json.loads(extra[0].read_text(encoding="utf-8"))), extra[0])
 
     def available(self) -> List[str]:
         return sorted({path.stem for directory in self.directories
@@ -405,17 +417,18 @@ class Report:
 
     def _compounded(self) -> str:
         rows = []
+        in_force = self.lessons.in_force(self.playbook)  # each lesson with its source: built-in or candidate
         for item in self.task.obstacles.items:
             rounds = self._rounds_seen(item, (AVOIDED,))
             if not rounds:
                 continue
-            promoted = self.playbook.get(item["key"])
-            lesson = promoted or self.lessons.candidates.get(item["key"])
+            lesson, _root, source = in_force.get(item["key"], (None, None, ""))
             verdict = self.lessons.verdict(item["key"])
-            state = "promoted" if promoted else ("validated" if verdict.validated else "trial")
+            state = "promoted" if source == BUILT_IN else ("validated" if verdict.validated else "trial")
             rows.append(self._gain(escape(lesson.title) if lesson else self._title(item),
                                    self.w.t("compound.avoided", rounds=rounds),
-                                   escape(item["key"]), self.w.t("plan." + state)))
+                                   escape(item["key"]) + (" · " + self.w.t("source." + source) if source else ""),
+                                   self.w.t("plan." + state)))
         for entry in self.entries:
             data = entry["data"]
             what = {"lesson": self.w.t("compound.lesson"),

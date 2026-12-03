@@ -82,7 +82,7 @@ claude
    ## Policy
    - Do not start subagents; do all the work in this session.
    - Never print, store, commit or send credentials or PII. [...]
-   - Keep a journal in ~/.autopilot/tasks/TASK-ID/JOURNAL.md: append one line per milestone, obstacle (`OBSTACLE: ...`) and workaround as they happen.
+   - Keep a journal in ~/.local/state/autopilot/tasks/TASK-ID/JOURNAL.md: append one line per milestone, obstacle (`OBSTACLE: ...`) and workaround as they happen.
    - [...]
 
    ## Tips
@@ -118,10 +118,10 @@ supervisor가 작업을 달성했다고 보고하고, 결과물과 보고서가 
 
 ```sh
 cat ~/autopilot-demo/glossary.md
-ls ~/.autopilot/supervisor
+ls ~/.local/state/autopilot/supervisor
 ```
 
-보고서는 작업마다 HTML 파일 하나이며, `~/.autopilot/supervisor/TASK-ID/reports/index.html`에 있습니다. `TASK-ID`는 여러분의 작업 id를 뜻하므로 그대로 입력하지 마세요. id 또는 전체 경로는 supervisor가 보고한 내용에서, 또는 두 번째 명령이 출력하는 목록에서 가져옵니다(거기서 `playbook`을 제외한 모든 폴더는 작업 id가 이름입니다). 파일은 브라우저로 엽니다. macOS에서는 `open` 뒤에 경로를 붙이고, Linux에서는 `xdg-open`을 씁니다.
+보고서는 작업마다 HTML 파일 하나이며, 기본적으로 `~/.local/state/autopilot/supervisor/TASK-ID/reports/index.html`에 있습니다. `TASK-ID`는 여러분의 작업 id를 뜻하므로 그대로 입력하지 마세요. id 또는 전체 경로는 supervisor가 보고한 내용에서, 또는 두 번째 명령이 출력하는 목록에서 가져옵니다(거기서 `playbook`, `retro`, `archive`를 제외한 모든 폴더는 작업 id가 이름입니다). 이것은 기본 경로입니다. XDG 변수를 직접 설정했다면 supervisor가 보고하는 경로를 사용하세요(`autopilot doctor`가 네 개의 루트를 출력합니다). 파일은 브라우저로 엽니다. macOS에서는 `open` 뒤에 경로를 붙이고, Linux에서는 `xdg-open`을 씁니다.
 
 다르게 흘러간다면 [도움말](#도움말)을 참고하세요.
 
@@ -246,8 +246,8 @@ cat ~/autopilot-batch/out/03-speakers.md
 - **결과물.** 요청에서 지정한 위치에 있습니다.
 - **진화 보고서.** 작업마다 하나씩 만들어지는 자체 완결형 HTML 파일로, 자동, 라이트, 다크 테마를 지원합니다. 항상 영어로 작성되며, 로캘의 언어가 추가됩니다. 외부에서 아무것도 불러오지 않으며, 하나뿐인 인라인 스크립트는 선택한 언어와 테마를 기억하기만 합니다. 섹션은 핵심 요약, 장애물(여러 라운드 작업에서는 장애물 × 라운드 매트릭스), 공통 원인과 일시적 원인, 레버리지 순으로 정렬한 복리 계획, 실현된 복리, 그리고 라운드별 시간, 장애물 번다운, 증거 체인이 담긴 부록입니다. 자세한 내용: [references/report.md](skills/autopilot/references/report.md).
 - **증거 체인.** supervisor가 한 모든 일이, 민감 정보를 가린 증거 파일과 함께 해시 체인 원장에 남습니다. `autopilot ledger`가 이를 검증합니다. 체인은 수정되거나, 순서가 바뀌거나, 삭제된 항목을 감지하고, 헤드 레코드는 끝부분이 잘려 나간 것을 감지합니다. 모든 보고서는 체인 끝의 해시를 출력합니다. 이를 다른 곳에 보관해 두면 나중에 `autopilot ledger <task> --expect <hash>`로 체인이 여전히 그 해시를 포함하고 있음을 증명할 수 있습니다.
-- **교차 작업 보고서.** 최근 종료된 작업 10개를 다루는 자체 완결형 HTML 파일 하나로, `~/.autopilot/supervisor/_retro/all/index.html`에 있으며, 지금까지 보여 준 상태마다 날짜가 붙은 스냅샷이 그 옆에 남습니다. 작업을 닫을 때마다 갱신됩니다. 기계적으로 계산한 사실(결과, 장애물 × 작업 매트릭스, 기록된 비용, 반복되거나 재발한 장애물, 미해결 조치)을 supervisor 자신의 종합 분석과 구분해 기술하고, 읽을 수 없었던 것은 0이 아니라 알 수 없음으로 표시합니다. 자세한 내용: [references/report.md](skills/autopilot/references/report.md#the-cross-task-report).
-- **아카이브.** 모든 창에서 벗어난 종료된 작업의 원본 기록은 `~/.autopilot/supervisor/_archive/` 아래에 압축해 보관하며, 모든 파일을 해시로 검증한 뒤에만 원본 파일을 삭제합니다. 보관된 작업에도 `autopilot ledger`와 `autopilot report`는 그대로 동작하고, `autopilot retro restore <task>`는 그 기록을 되돌려 씁니다.
+- **교차 작업 보고서.** 최근 종료된 작업 10개를 다루는 자체 완결형 HTML 파일 하나로, 기본적으로 `~/.local/state/autopilot/supervisor/retro/all/index.html`에 있으며, 지금까지 보여 준 상태마다 날짜가 붙은 스냅샷이 그 옆에 남습니다. 작업을 닫을 때마다 갱신됩니다. 기계적으로 계산한 사실(결과, 장애물 × 작업 매트릭스, 기록된 비용, 반복되거나 재발한 장애물, 미해결 조치)을 supervisor 자신의 종합 분석과 구분해 기술하고, 읽을 수 없었던 것은 0이 아니라 알 수 없음으로 표시합니다. 자세한 내용: [references/report.md](skills/autopilot/references/report.md#the-cross-task-report).
+- **아카이브.** 모든 창에서 벗어난 종료된 작업의 원본 기록은 `~/.local/state/autopilot/supervisor/archive/`(기본 경로) 아래에 압축해 보관하며, 모든 파일을 해시로 검증한 뒤에만 원본 파일을 삭제합니다. 보관된 작업에도 `autopilot ledger`와 `autopilot report`는 그대로 동작하고, `autopilot retro restore <task>`는 그 기록을 되돌려 씁니다.
 - **교훈.** 이후의 실행을 위한 것입니다. [진화 방식](#진화-방식)을 참고하세요.
 
 실행을 지켜보는 사람은 없습니다. 다음 결정은 여전히 여러분의 몫입니다.
@@ -329,23 +329,24 @@ Devin 레시피는 처음에 CLI의 도움말과 문서에서 도출한 뒤, 실
 
 **요청 옵션.** `--agent <cli>`, `--model <model>`, `--effort <level>`은 안쪽 에이전트의 CLI, 모델, effort를 선택합니다. 기본값은 현재 세션의 CLI와 모델, 그리고 effort `medium`입니다.
 
-**Autopilot Home.** 런타임 상태는 `~/.autopilot`에 있습니다. 다른 곳에 두려면 `AUTOPILOT_HOME`을 설정하세요.
+**보관 위치.** autopilot은 XDG Base Directory 레이아웃을 따릅니다. autopilot이 한 일의 기록은 상태, 작업이 다루는 코드는 데이터, 여러분이 추가하는 사전은 설정, 다시 가져올 수 있는 것은 캐시입니다. `XDG_STATE_HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`은 절대 경로로 설정하면 각각 루트 하나를 옮기며, `autopilot doctor`가 네 개를 모두 출력합니다. 버전과 함께 제공되는 것(CLI, 플레이북, 보고서 템플릿, 기본 사전)은 이 중 어느 것에도 속하지 않습니다. 설치된 스킬 자체에서 읽으며, 클론이 그 자리를 대신하는 일은 없습니다. 클론은 교훈을 기여하기 위한 작업 공간입니다.
 
 ```
-~/.autopilot/
-  cache/                              공유 캐시
-  origin/<default-branch>/            이 저장소의 클론 (autopilot origin sync)
-  repositories/<owner>/<repository>/  작업이 다루는 저장소의 공유 클론
-  worktrees/<task-id>/<repository>/   작업별 worktree
+~/.local/state/autopilot/
   supervisor/<task-id>/               바깥쪽 에이전트의 상태: task.json, ledger.jsonl, evidence/, prompts/
   supervisor/<task-id>/reports/index.html
-  supervisor/_retro/                  교차 작업 보고서, 날짜가 붙은 스냅샷, 그 인덱스
-  supervisor/_archive/                종료된 작업의 압축된 원본 기록과 그 매니페스트
+  supervisor/retro/                   교차 작업 보고서, 날짜가 붙은 스냅샷, 그 인덱스
+  supervisor/archive/                 종료된 작업의 압축된 원본 기록과 그 매니페스트
   supervisor/playbook/                시험 중인 교훈 후보
   tasks/<task-id>/                    안쪽 에이전트의 디렉터리: JOURNAL.md, scripts/
+~/.local/share/autopilot/             여러분의 코드
+  repositories/<owner>/<repository>/  작업이 다루는 저장소의 공유 클론. 이 저장소의 클론은 교훈을 기여하는 곳이기도 합니다 (autopilot origin sync)
+  worktrees/<task-id>/<repository>/   작업별 worktree
+~/.config/autopilot/locales/          여러분이 추가하는 보고서 사전
+~/.cache/autopilot/                   공유 캐시
 ```
 
-저장소를 지정하지 않은 작업은 `~/.autopilot/tasks/<task-id>/`에서 실행됩니다. 빠른 시작의 요청이 파일을 쓸 폴더를 지정하는 이유가 이것입니다.
+저장소를 지정하지 않은 작업은 `~/.local/state/autopilot/tasks/<task-id>/`에서 실행됩니다(모두 기본 경로입니다). 빠른 시작의 요청이 파일을 쓸 폴더를 지정하는 이유가 이것입니다.
 
 **머신 부하.** `autopilot resources`는 부하, 메모리, 디스크, 네트워크를 읽고 `green`, `yellow`, `red` 중 하나의 수준을 보고합니다. `autopilot launch`는 이를 먼저 확인하고, 포화 상태인 머신에서는 안쪽 에이전트를 하나 더 시작하기를 거부합니다(supervisor가 `--force`로 무시할 수 있습니다). 부하가 높으면 멈춤 감지가 더 오래 기다리고, 실행 중인 에이전트는 무거운 작업을 순차적으로 하라는 안내를 받습니다.
 
@@ -388,7 +389,7 @@ supervisor가 모든 기준을 직접 확인합니다. 충족되지 않은 기�
 이 저장소에 대한 풀 리퀘스트로만, 그리고 로그인한 GitHub 사용자에게 이 저장소의 푸시 권한이 있을 때만 나갑니다. 그렇지 않으면 승격된 교훈은 로컬 클론에 남습니다. 기본 브랜치에는 아무것도 푸시되지 않으며, 포크로 대체하는 경로도 없습니다.
 
 **모든 것은 어디에 보관되나요?**
-autopilot 자체의 상태는 `~/.autopilot` 아래에 있습니다. [설정](#설정)을 참고하세요. 저장소를 지정한 작업은 그곳에 있는 공유 클론의 자기 worktree에서 작업합니다.
+autopilot 자체의 상태는 기본적으로 `~/.local/state/autopilot` 아래에 있습니다. [설정](#설정)을 참고하세요. 저장소를 지정한 작업은 `~/.local/share/autopilot` 아래에 있는 공유 클론의 자기 worktree에서 작업합니다.
 
 ## 기여하기
 

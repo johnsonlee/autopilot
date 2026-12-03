@@ -85,7 +85,7 @@ class BasicsTest(CliCase):
         self.assertIn("origin: (not cloned)", out)
         released = make_skill(self.root / "released")
         self.assertEqual(self.ok("version", "--notes", skill_root=released.root), "### Added\n\n- First.\n")
-        shutil.copytree(SKILL, self.home.origin("main") / "skills" / "autopilot")
+        shutil.copytree(SKILL, self.clone / "skills" / "autopilot")
         self.assertIn("origin_version: " + Skill(SKILL).version, self.ok("version"))
 
     def test_a_pull_request_that_changes_the_version_fails_the_check(self):
@@ -103,6 +103,12 @@ class BasicsTest(CliCase):
 
     def test_release_is_what_sets_a_version(self):
         skill = make_skill(self.root / "merged")
+        code, out = self.run_cli("release", skill_root=skill.root)
+        self.assertEqual((code, out), (2, "error: release writes the skill's own files and %s is not a development "
+                                          "checkout (no .git in %s): run it from a checkout of the repository\n"
+                                          % (skill.root, skill.repo_root)))
+        self.assertNotIn("0.4.0", skill.manifest.read_text() + skill.changelog.read_text())
+        (skill.repo_root / ".git").mkdir()
         self.assertEqual(self.ok("release", skill_root=skill.root), "version: 0.3.1\nreleased: False\n")
         skill.record("Added", ["A new thing."])
         self.assertEqual(self.ok("release", "--date", "2026-05-05", skill_root=skill.root),
@@ -115,6 +121,9 @@ class BasicsTest(CliCase):
     def test_the_release_workflow_proposes_the_release_as_a_pull_request(self):
         skill = make_skill(self.root / "merged")
         skill.record("Added", ["A new thing."])
+        self.assertEqual(self.run_cli("release", "--propose", skill_root=skill.root)[0], 2, "not a checkout")
+        self.assertEqual(self.runner.argvs("gh"), [])
+        (skill.repo_root / ".git").mkdir()
         self.runner.on(["git", "-C", str(skill.repo_root), "ls-remote"], Result(2))
         self.runner.on(["gh", "pr", "list"], Result(0, "[]"))
         self.runner.on(["gh", "pr", "create"], Result(0, "https://github.com/o/autopilot/pull/12\n"))
@@ -247,7 +256,7 @@ class TaskFlowTest(CliCase):
         self.new_task()
         scripts = SKILL / "playbook" / "scripts"
         lines = {name: "- `python3 %s`: %s" % (scripts / name, says) for name, says in (
-            ("autopilot_sandbox.py", "runs a checkout's own `autopilot` against a throwaway"),
+            ("autopilot_sandbox.py", "runs a checkout's own `autopilot` in a throwaway"),
             ("gh_fields.py", "runs a `gh` command that prints JSON and prints the fields"))}
         for tags, named in (([], ["gh_fields.py"]),
                             (["--tag", "changes-autopilot"], ["autopilot_sandbox.py", "gh_fields.py"])):
@@ -587,20 +596,20 @@ class CompoundingCliTest(CliCase):
         self.avoided_in("a", "b")
         self.assertIn("plain  VALIDATED", self.ok("lesson", "list"))
         listing = self.ok("playbook", "list")
-        self.assertIn("[trial] plain (inner tip): Run plain commands.", listing)
+        self.assertIn("[candidate] plain (inner tip): Run plain commands.", listing)
         self.assertIn("(no entries)", self.ok("playbook", "list", "--audience", "outer", "--tag", "zzz"))
         # an agent with no entry of its own and a tag nobody uses: only what applies to every agent and task
         anyone = self.ok("playbook", "list", "--agent", "devin", "--tag", "zzz").splitlines()[1:]
-        self.assertEqual([line.split(":")[0] for line in anyone], ["  [skill] gh-fields (inner script)"])
+        self.assertEqual([line.split(":")[0] for line in anyone], ["  [built-in] gh-fields (inner script)"])
         self.assertIn("plain", self.ok("playbook", "list", "--audience", "inner", "--agent", "claude"))
         # step 1 of the procedure: a CLI's launch recipe is tagged `launch`, and no tag is asked for
         for agent, others in (("claude", ("codex", "devin")), ("codex", ("claude", "devin")),
                               ("devin", ("claude", "codex"))):
             recipes = self.ok("playbook", "list", "--audience", "outer", "--agent", agent)
-            self.assertIn("[skill] launch-%s (outer tip)" % agent, recipes)
+            self.assertIn("[built-in] launch-%s (outer tip)" % agent, recipes)
             for other in others:
                 self.assertNotIn("launch-" + other, recipes)
-        self.assertNotIn("[trial] plain", self.ok("playbook", "list", "--agent", "codex"))
+        self.assertNotIn("[candidate] plain", self.ok("playbook", "list", "--agent", "codex"))
         self.assertNotIn("launch-claude", self.ok("playbook", "list", "--agent", "claude", "--tag", "zzz"))
         self.assertIn("removed: plain", self.ok("lesson", "remove", "plain"))
         self.assertEqual(self.run_cli("lesson", "remove", "plain"), (2, "error: no candidate lesson 'plain'\n"))
@@ -616,18 +625,29 @@ class CompoundingCliTest(CliCase):
         self.assertTrue((self.home.lessons / "scripts" / "tool.py").exists())
         self.assertTrue((self.home.lessons / "tests" / "test_tool.py").exists())
 
-    def test_lint_and_index_work_on_the_active_skill(self):
-        skill = make_skill(self.home.origin("main"))
-        self.assertIn("problems:\n  none", self.ok("playbook", "lint"))
+    def test_lint_and_index_work_on_the_running_skill_and_index_only_in_a_checkout(self):
+        skill = make_skill(self.root / "running")
+        clone = make_skill(self.clone)
+        clone.playbook.index_path.write_text("a clone is not what runs")
+        self.assertEqual(self.ok("playbook", "lint", skill_root=skill.root),
+                         "skill: %s\nproblems:\n  none\n" % skill.root)
         skill.playbook.index_path.write_text("stale")
-        code, out = self.run_cli("playbook", "lint")
+        code, out = self.run_cli("playbook", "lint", skill_root=skill.root)
         self.assertEqual(code, 1)
         self.assertIn("INDEX.md is stale", out)
-        self.assertIn(str(skill.playbook.index_path), self.ok("playbook", "index"))
-        self.ok("playbook", "lint")
+        self.assertEqual(skill.playbook.index_path.read_text(), "stale", "lint reads only")
+        code, out = self.run_cli("playbook", "index", skill_root=skill.root)
+        self.assertEqual((code, out), (2, "error: playbook index writes the skill's own files and %s is not a "
+                                          "development checkout (no .git in %s): run it from a checkout of the "
+                                          "repository\n" % (skill.root, skill.repo_root)))
+        self.assertEqual(skill.playbook.index_path.read_text(), "stale", "an installed copy is never rewritten")
+        (skill.repo_root / ".git").write_text("gitdir: elsewhere\n")  # a worktree's .git is a file
+        self.assertIn(str(skill.playbook.index_path), self.ok("playbook", "index", skill_root=skill.root))
+        self.ok("playbook", "lint", skill_root=skill.root)
+        self.assertEqual(clone.playbook.index_path.read_text(), "a clone is not what runs")
 
     def test_promote_writes_back_commits_and_records(self):
-        skill = make_skill(self.home.origin("main"))
+        skill = make_skill(self.clone)
         code, out = self.run_cli("playbook", "promote", "plain")
         self.assertEqual((code, out), (2, "error: no candidate lesson 'plain'\n"))
         self.ok("lesson", "add", "plain", "--title", "Plain", "--body", "Run plain commands.")
@@ -650,7 +670,9 @@ class CompoundingCliTest(CliCase):
         self.assertIn("- `a` by claude (model CLI default, effort CLI default)", body)
         self.assertIn("Contributed by autopilot %s." % Skill(SKILL).version, body)
         self.assertNotIn("without cross-task validation", body)
-        self.assertIsNone(self.app().lessons.candidates.get("plain"))
+        self.assertIsNotNone(self.app().lessons.candidates.get("plain"), "the candidate stays in force")
+        self.assertRegex(self.ok("lesson", "list"), r"plain  VALIDATED  Plain \(.*\); in force; promoted: open "
+                                                     r"https://github.com/o/autopilot/pull/3\n")
         entries = (self.home.supervision("a") / "ledger.jsonl").read_text()
         self.assertIn('"kind": "promotion"', entries)
         self.runner.on(["gh", "pr", "view"], Result(0, '{"url": "https://github.com/o/autopilot/pull/3", '
@@ -661,28 +683,52 @@ class CompoundingCliTest(CliCase):
         self.assertEqual(self.runner.argvs("gh"), [])
 
     def upstream(self, push):
-        clone = ["git", "-C", str(self.home.origin("main"))]
+        clone = ["git", "-C", str(self.clone)]
         self.runner.on(clone + ["diff"], Result(1))
         self.runner.on(["git", "ls-remote"], Result(0, "ref: refs/heads/main\tHEAD\n"))
-        self.runner.on(["gh", "api", "repos/o/autopilot"], Result(0, push + "\n"))
+        self.runner.on(["gh", "api", "repos/johnsonlee/autopilot"], Result(0, push + "\n"))
         self.runner.on(["gh", "pr", "view"], Result(1, "", "no pull requests found"))
         self.runner.on(["gh", "pr", "create"], Result(0, "https://github.com/o/autopilot/pull/3\n"))
         return clone
 
+    def test_a_write_back_branch_that_a_tasks_worktree_holds_is_refused_before_anything_is_written(self):
+        skill = make_skill(self.clone)
+        clone = self.upstream(push="true")
+        self.ok("lesson", "add", "plain", "--title", "Plain", "--body", "Run plain commands.")
+        held = self.home.worktree("t1", "autopilot")
+        listing = "worktree %s\nHEAD abc\nbranch refs/heads/%s\n\nworktree %s\nHEAD def\nbranch refs/heads/%s\n\n"
+        self.runner.on(clone + ["worktree", "list"], Result(0, listing % (self.clone, "main", held, "playbook/plain")))
+        before = {str(path): path.read_bytes() for path in self.clone.rglob("*") if path.is_file()}
+        code, out = self.run_cli("playbook", "promote", "plain", "--force", "reviewed")
+        self.assertEqual((code, out), (2, "error: the branch playbook/plain is checked out in the worktree %s, so "
+                                          "the write-back cannot be committed on it and nothing was written: finish "
+                                          "or remove that worktree, or pass --no-commit. The candidate stays in "
+                                          "force as it is\n" % held))
+        self.assertEqual({str(path): path.read_bytes() for path in self.clone.rglob("*") if path.is_file()}, before,
+                         "the shared checkout is as it was")
+        for step in ("switch", "add", "commit", "push"):
+            self.assertEqual(self.runner.argvs(*clone, step), [], step)
+        self.assertIsNotNone(self.app().lessons.candidates.get("plain"))
+        self.assertNotIn("promoted", self.ok("lesson", "list"))
+        # the clone's own checkout on that branch is no holder: a retry of a write-back goes on
+        self.runner.on(clone + ["worktree", "list"], Result(0, listing % (self.clone, "playbook/plain", held, "x")))
+        self.assertIn("committed: True", self.ok("playbook", "promote", "plain", "--force", "reviewed"))
+        self.assertIsNotNone(skill.playbook.get("plain"))
+
     def test_a_write_back_stays_local_without_push_access_and_can_be_retried(self):
-        skill = make_skill(self.home.origin("main"))
+        skill = make_skill(self.clone)
         clone = self.upstream(push="false")
         self.assertIn("(none)", self.ok("playbook", "publish"))
         self.ok("lesson", "add", "plain", "--title", "Plain", "--body", "Run plain commands.")
         out = self.ok("playbook", "promote", "plain", "--force", "reviewed")
-        self.assertIn("contribution: local no push access to https://github.com/o/autopilot", out)
+        self.assertIn("contribution: local no push access to https://github.com/johnsonlee/autopilot", out)
         self.assertEqual(self.runner.argvs(*clone, "push"), [])
         self.assertIsNotNone(skill.playbook.get("plain"))
         self.assertIn("plain: local no push access", self.ok("playbook", "publish"))
         self.ok("lesson", "add", "other", "--title", "Other", "--body", "b")
         out = self.ok("playbook", "promote", "other", "--force", "reviewed", "--no-publish")
         self.assertIn("contribution: local adopted locally; contribution not attempted", out)
-        self.runner.on(["gh", "api", "repos/o/autopilot"], Result(0, "true\n"))
+        self.runner.on(["gh", "api", "repos/johnsonlee/autopilot"], Result(0, "true\n"))
         out = self.ok("playbook", "publish")
         self.assertIn("plain: open https://github.com/o/autopilot/pull/3", out)
         self.assertIn("other: open https://github.com/o/autopilot/pull/3", out)
@@ -693,7 +739,7 @@ class CompoundingCliTest(CliCase):
         self.assertIn("plain: open https://github.com/o/autopilot/pull/3", self.ok("playbook", "publish"))
 
     def test_forced_promotion_of_a_script_without_committing(self):
-        skill = make_skill(self.home.origin("main"))
+        skill = make_skill(self.clone)
         script, test = self.root / "tool.py", self.root / "check_tool.py"
         script.write_text("X = 1\n")
         test.write_text("# t\n")
@@ -707,17 +753,28 @@ class CompoundingCliTest(CliCase):
         self.assertTrue((skill.repo_root / "tests" / "playbook" / "test_tool.py").exists())
         self.assertEqual(self.runner.argvs("git"), [])
 
-    def test_write_back_needs_a_clone_or_a_checkout(self):
+    def test_a_write_back_goes_to_the_clone_and_never_into_the_running_skill(self):
         self.ok("lesson", "add", "plain", "--title", "Plain", "--body", "b")
-        plain = make_skill(self.root / "installed")
-        code, out = self.run_cli("playbook", "promote", "plain", "--force", "x", skill_root=plain.root)
-        self.assertEqual(code, 2)
+        running = make_skill(self.root / "running")
+        (running.repo_root / ".git").mkdir()  # even a development checkout is not written into
+        before = sorted(str(path) for path in running.root.rglob("*"))
+        code, out = self.run_cli("playbook", "promote", "plain", "--force", "x", skill_root=running.root)
+        self.assertEqual((code, out), (2, "error: no clone of the skill to write into: run `origin sync` first. "
+                                          "The candidate stays in force as it is\n"))
+        code, out = self.run_cli("playbook", "publish", skill_root=running.root)
         self.assertIn("run `origin sync` first", out)
-        code, out = self.run_cli("playbook", "publish", skill_root=plain.root)
+        self.assertEqual(sorted(str(path) for path in running.root.rglob("*")), before)
+        self.assertIn("plain  trial  Plain", self.ok("lesson", "list", skill_root=running.root))
+        self.assertIn("[candidate] plain (inner tip): b", self.ok("playbook", "list", skill_root=running.root))
+        make_skill(self.clone)  # the clone of another repository is not this skill's
+        code, out = self.run_cli("playbook", "promote", "plain", "--force", "x", skill_root=running.root)
         self.assertIn("run `origin sync` first", out)
-        (plain.repo_root / ".git").mkdir()
-        out = self.ok("playbook", "promote", "plain", "--force", "x", "--no-commit", skill_root=plain.root)
-        self.assertIn("skill: %s" % plain.root, out)
+        clone = make_skill(self.clone_of(running.repository))
+        out = self.ok("playbook", "promote", "plain", "--force", "x", "--no-commit", skill_root=running.root)
+        self.assertIn("skill: %s" % clone.root, out)
+        self.assertIsNotNone(clone.playbook.get("plain"))
+        self.assertIn("| [plain](entries/plain.md) |", clone.playbook.index_path.read_text(), "the clone's index is part of the write-back")
+        self.assertEqual(sorted(str(path) for path in running.root.rglob("*")), before)
 
     def test_origin_sync(self):
         self.runner.on(["git", "ls-remote"], Result(0, "ref: refs/heads/main\tHEAD\n"))
@@ -728,7 +785,7 @@ class CompoundingCliTest(CliCase):
             return Result(0)
         self.runner.on(["git", "clone"], clone)
         out = self.ok("origin", "sync", skill_root=installed.root)
-        self.assertIn("origin: %s" % self.home.origin("main"), out)
+        self.assertIn("origin: %s\n" % self.home.repository("o", "autopilot"), out)
         self.assertEqual(self.runner.argvs("git", "clone")[0][-2], "https://github.com/o/autopilot")
 
 
@@ -935,7 +992,7 @@ class DevinRecipeTest(CliCase):
         out = self.ok("prompt", "d1", "--goal", "Write hello.txt", "--accept", "hello.txt holds hello",
                       "--pr", "--checkpoint")
         # of the shipped inner entries only the one for every CLI applies; the tips are another CLI's
-        self.assertIn("playbook:\n  gh-fields\nmachine: green", out)
+        self.assertIn("playbook:\n  gh-fields: built-in %s\nmachine: green" % Skill(SKILL).version, out)
         task = Task.load(self.home, "d1")
         text = task.prompt_path(1).read_text(encoding="utf-8")
         for policy in (NO_SUBAGENTS,) + BASE_POLICIES:

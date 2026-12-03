@@ -88,7 +88,8 @@ and only the release workflow changes it.
 ## Contributing lessons back
 
 `autopilot playbook promote` commits a validated lesson on its own `playbook/<key>` branch in
-the clone at `~/.autopilot/origin/<default-branch>/`. If the signed-in GitHub user has push
+the shared clone of this repository (`~/.local/share/autopilot/repositories/johnsonlee/autopilot` by
+default; `autopilot origin sync` makes it). If the signed-in GitHub user has push
 access to this repository, it then opens a pull request from that branch, naming the tasks,
 CLI and model that produced the evidence; otherwise the write-back stays local. Nothing is
 ever pushed to the default branch directly, and there is no fork fallback.
