@@ -74,18 +74,18 @@ there is one; otherwise read `<cli> --help` and build it, covering:
 - the model, and effort `medium` unless told otherwise (a CLI with no effort option usually
   takes it in the model name, such as `<model>-medium`)
 - **permissions bypassed** (`--dangerously-skip-permissions` or the CLI's equivalent), so the
-  inner agent never stops to ask; use the CLI's automatic-review mode instead when the user
-  asks for a more conservative run
+  inner agent never stops to ask; its automatic-review mode when the user asks for caution
 - subagents disabled, where the CLI can switch them off or deny the tool
+- **the user's global instructions and global skills readable from the start**, always: find
+  where this CLI keeps them at launch, never from memory ([how](references/agents.md))
 - `--goal-command`: the CLI's goal command if it has one (`/goal`), else the prompt is a plain
   message; `--goal-limit <characters>` if it limits a goal's length (longer goes as a file)
 - `--attention`: the text of its blocking prompts (approval, trust), which need you at once
 - `--unset`: your own CLI's session variables (`env | grep -i <cli>`), so the inner CLI does
   not behave as a child of your session
 
-After the first task with a CLI that has no recipe, record one with `AP lesson add
-launch-<cli> --audience outer --tag launch --only-agent <cli> ...`: it is how the next task
-starts right.
+After the first task with a CLI that has no recipe, record one (`AP lesson add launch-<cli>
+--audience outer --tag launch --only-agent <cli> ...`): the next task starts from it.
 
 `prompt` writes `supervisor/<task>/prompts/round-N.md`: your goal, then `## Policy`, `## Tips`
 and `## Acceptance criteria`, already carrying the standing rules and every playbook entry
@@ -196,5 +196,5 @@ can watch it with `tmux attach -t <session>`.
 - [references/compounding.md](references/compounding.md): obstacles, lessons, validation, write-back
 - [references/report.md](references/report.md): `analysis.json` schema, languages, themes
 - [references/security.md](references/security.md): credentials, PII, secure input, screenshots
-- [references/agents.md](references/agents.md): driving any agent CLI, its launch recipe, running `AP` without approvals
+- [references/agents.md](references/agents.md): driving any agent CLI, its launch recipe, global instructions and skills, running `AP` without approvals
 - [playbook/INDEX.md](playbook/INDEX.md): every validated lesson and script

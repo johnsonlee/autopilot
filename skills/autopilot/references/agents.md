@@ -28,8 +28,7 @@ allowing every Python script.
 
 - **You (the outer agent).** The user stops the prompts for good with one allow rule for the
   executable. Claude Code: `Bash(<skill directory>/bin/autopilot *)` under `permissions.allow`
-  in the project's `.claude/settings.json` or the user's `~/.claude/settings.json`, with the
-  path written the way you type it. That rule trusts everything the CLI does, and `launch`
+  in the project's or the user's settings file, with the path written the way you type it. That rule trusts everything the CLI does, and `launch`
   starts arbitrary commands in tmux: it is as broad as allowing the inner agent itself.
   Offer it to the user; do not add it yourself.
 - **The inner agent.** Its prompt names the CLI that composed it (`pr status`, `pr body`):
@@ -42,6 +41,36 @@ allowing every Python script.
   the only place that form belongs; the repository's Makefile and CI keep an explicit
   interpreter only to choose which Python version runs the tests.
 
+## Global instructions and skills
+
+**An inner session must be able to read its CLI's global instructions and global skills from
+the start, whatever the task.** They are the user's standing orders: the instructions file,
+the files it points to (conventions, style guides) and the skills with the files they ship.
+A CLI may load the instructions by itself and still be unable to open a file they point to
+when its reads are confined to its working directories; the inner agent then works without
+the user's conventions, or stops for an approval each time.
+
+Where they live is a fact about the CLI and about this machine. It is never written in this
+skill, in a recipe or in a lesson, and never taken from memory. Find it at every launch:
+
+1. **The CLI's override.** Its `--help` or documentation names the user-level configuration
+   directory and the environment variable that moves it. If that variable is set (`env`),
+   its value is the directory.
+2. **Otherwise the CLI's default**, as its documentation states it. When the inner CLI is
+   the one you run in, your own session shows it too: it is the directory of the user-level
+   instructions file your session loaded.
+3. **Skills may live elsewhere.** Some CLIs keep user skills in a directory of their own;
+   look that up the same way. `ls` each directory: one that does not exist is left out.
+
+Pass each directory on the launch command line with the CLI's extra-directory option, whole:
+the instructions sit at its root and point to files beside them, and a skill is a folder of
+files. A CLI whose bypass mode has no read boundary at all needs no option; say so in its
+recipe. An added directory may bring a confirmation dialog of its own, sometimes more than
+once: these directories are the user's own, so answer yes with `AP choose`, before
+`AP dispatch`. A recipe records how the location is found and the dialog's wording, with a
+placeholder such as `<the user's configuration directory>`, never the path that was found.
+What this access covers: [security.md](security.md).
+
 ## Deriving a launch command
 
 1. `<cli> --help` (and `<cli> <subcommand> --help` where needed). Find:
@@ -53,7 +82,8 @@ allowing every Python script.
    - extra directories. A task with worktrees runs in a worktree, so give the CLI the task
      directory (`work_dir`) too: the journal, the scripts and an over-long goal's file live
      there, and a CLI that only reads inside its working directory stops without it. Add the
-     other worktrees when there are several, and the skill directory the prompt names (above).
+     other worktrees when there are several, the skill directory the prompt names, and always
+     the directories of the user's global instructions and global skills (both above).
 2. Does it have a goal command? Check its slash commands (`/help` in a throwaway session, or
    its docs). If not, leave `--goal-command` out. If it limits the goal's length (Claude
    Code: 4000 characters), pass `--goal-limit`; a prompt with `--pr` is longer than that.
@@ -91,4 +121,5 @@ task to the end.
   as `quiet` a little later. For such a CLI, or one that shows other changing text beside its
   prompts, name what identifies them with `--prompt-identity`.
 - Bypassing permissions does not disable a user's own hard blocks (for example a read block
-  outside the working directory): such prompts still appear and still need an answer.
+  outside the working directory): such prompts still appear and still need an answer. A read
+  of the user's global instructions or skills must never be one of them (above).
