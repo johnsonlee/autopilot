@@ -18,10 +18,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 
+from .archive import Archive, revive
 from .checkpoint import ACKNOWLEDGED, ENTERED, POLL, RELEASE, REVISE, WAIT, WAITING, Checkpoints
-from .doctor import Doctor
+from .crossreport import CrossAnalysis, CrossReport
+from .doctor import Check, Doctor
 from .home import Home
 from .ledger import RECOVERY, Ledger, iso
+from .lock import task_lock
 from .playbook import AUDIENCES, KINDS, Entry, LessonBook, Playbook
 from .pr import PullRequest
 from .pr_template import PullRequestTemplate
@@ -31,6 +34,7 @@ from .release import Releaser
 from .report import Analysis, Locales, Report, Words, local_language
 from .repo import SharedRepository
 from .resources import Capacity, ResourceProbe
+from .retro import DEFAULT_SCOPE, ORIGINS, Retro
 from .runner import CommandError, Runner
 from .skill import LOCAL, PUSHED, SETTLED, Contribution, Contributions, Origin, Skill
 from .supervisor import SEND_WAIT, Refused, Supervisor
@@ -99,6 +103,90 @@ class App:
         return Supervisor(Task.load(self.home, task_id), self.runner, self.probe,
                           self.clock, self.sleep, lessons)
 
+    # -- the archive and the cross-task retrospective -----------------------
+
+    @property
+    def archive(self) -> Archive:
+        return Archive(self.home, self.clock)
+
+    @property
+    def retro(self) -> Retro:
+        return Retro(self.home, self.clock, self.archive, self.lessons)
+
+    def _write_record(self, task: Task, path: Path, text: str) -> bool:
+        """Write one of a task's records the way every writer must: under the task's
+        lock, after restoring the task if it is archived.  Returns whether it was."""
+        with task_lock(task.dir):
+            revived = revive(task.dir, self.clock)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        return revived
+
+    def _ledger(self, task: Task) -> Ledger:
+        """A task's ledger for reading, wherever its records are: raw, or in the archive."""
+        return Ledger(task.dir, self.clock, cold=self.archive.cold(task.id))
+
+    def _locales(self) -> Locales:
+        return Locales(self.skill.root / "assets" / "locales", self.home.supervisor / "locales")
+
+    def _refresh(self, retro: Retro, rollover: bool, rebuild: bool = False) -> Dict[str, Any]:
+        """Reconcile the retrospective and render every scope whose input changed."""
+        locales = self._locales()
+        assets = self.skill.root / "assets" / "report"
+
+        def render(summary: Dict[str, Any], analysis: Dict[str, Any], codes: List[str],
+                   at: str) -> str:
+            loaded = [(code, locales.load(code)) for code in codes]
+            words = Words([(code, strings) for code, strings in loaded if strings])
+            problems = CrossAnalysis(analysis).problems(words.codes)
+            if problems:
+                raise ValueError("%s needs fixing: %s" % (retro.analysis_path, "; ".join(problems)))
+            report = CrossReport(summary, analysis, words, self.installed.version, at)
+            return Redactor().redact(report.render(
+                (assets / "template.html").read_text(encoding="utf-8"),
+                (assets / "report.css").read_text(encoding="utf-8")))
+
+        return retro.refresh(render, languages=[local_language(self.env, self.runner)],
+                             version=self.installed.version, rollover=rollover, rebuild=rebuild)
+
+    def _retro_payload(self, retro: Retro, result: Dict[str, Any]) -> Dict[str, Any]:
+        synthesis = result["synthesis"]
+        return {
+            "report": str(retro.root / DEFAULT_SCOPE / "index.html"),
+            "rendered": result["rendered"] or ["(nothing changed: no new snapshot)"],
+            "moved": result["moved"] or ["(no source changed)"],
+            "archived": result["archived"] or ["(nothing)"],
+            "failed": result["failed"] or ["(nothing)"],
+            "kept": result["kept"] or ["(nothing)"],
+            "repaired": result["repaired"] or ["(nothing)"],
+            "bytes": "%d before, %d after (raw records, archives and indexes)" % (
+                result["before"], result["after"]),
+            "synthesis": "NEEDED (evidence %s): %s. Write %s with \"covers\": \"%s\"" % (
+                synthesis["id"], ", ".join(synthesis["reasons"]), retro.analysis_path,
+                synthesis["id"]) if synthesis["needed"] else "not needed",
+        }
+
+    def _retro_trigger(self, reason: str, task_id: str, rollover: bool) -> str:
+        """The lifecycle trigger: called by `stop`, `report` and `doctor`, never by hand.
+
+        The update is put on record first and then attempted.  Whatever goes
+        wrong, the command that triggered it has done its own work and must
+        say so; the update stays queued and the next trigger (`doctor` at the
+        next preflight, the next closure) carries it out.
+        """
+        try:
+            retro = self.retro
+            rollover = rollover or (retro.state["pending"] or {"rollover": False})["rollover"]
+            if task_id:  # a preflight queues nothing: it carries out what is queued
+                retro.queue(reason, task_id, rollover)
+            result = self._refresh(retro, rollover)
+        except Exception as error:  # noqa: BLE001 - see above: reported, queued, never raised
+            return "QUEUED, not refreshed (%s): `autopilot doctor` or the next closure retries" % error
+        synthesis = result["synthesis"]
+        return "refreshed %s; archived %d; synthesis %s" % (
+            ", ".join(result["rendered"]) or "nothing (no input changed)", len(result["archived"]),
+            "NEEDED (`autopilot retro status`)" if synthesis["needed"] else "not needed")
+
     def today(self) -> str:
         return datetime.fromtimestamp(self.clock(), timezone.utc).strftime("%Y-%m-%d")
 
@@ -163,6 +251,10 @@ class App:
         doctor = Doctor(self.runner, self.home, sys.version_info[:2])
         fixed = doctor.fix() if args.fix else []
         checks = doctor.checks(args.agent)
+        if self.home.task_ids():  # the preflight is where a cross-task update cut short is resumed
+            state = self._retro_trigger("preflight", "", False)
+            checks.append(Check("retro", not state.startswith("QUEUED"), state, False,
+                                "`autopilot retro status` says what is wrong"))
         failed = [check for check in checks if check.required and not check.ok]
         return (1 if failed else 0), {"agent": args.agent, "fixed": fixed,
                                       "checks": [check.line() for check in checks]}
@@ -223,7 +315,7 @@ class App:
             return 0, {"tasks": rows or ["(none)"]}
         task = Task.load(self.home, args.task)
         data = task.data
-        ledger = Ledger(task.dir, self.clock)
+        ledger = self._ledger(task)
         alive = bool(data["session"]) and TmuxSession(self.runner, data["session"]).exists()
         hits = sum(1 for item in data["obstacles"]
                    if item["resolved_at"] is None
@@ -237,6 +329,8 @@ class App:
             "phase": data["marks"][-1]["phase"] if data["marks"] else "-",
             "open_obstacles": hits, "obstacles": len(data["obstacles"]),
             "evidence": len(ledger.entries()), "report": str(self.home.report(task.id)),
+            "records": "archived (`autopilot retro restore %s` brings them back)" % task.id
+                       if ledger.cold else "raw",
         }
 
     # -- the round: prompt, launch, dispatch ------------------------------
@@ -262,8 +356,7 @@ class App:
             load_reasons=capacity.reasons, author=task.author,
             checkpoint=shlex.quote(str(task.work_dir)) if args.checkpoint else "")
         path = task.prompt_path(task.round + 1)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(prompt.render(), encoding="utf-8")
+        self._write_record(task, path, prompt.render())
         task.apply(task.round + 1, {entry.id: {"revision": entry.revision(root), "entry": entry.dump()}
                                     for entry, root in chosen})
         task.save()
@@ -407,9 +500,12 @@ class App:
                                     title=args.title or "", scope=args.scope or "",
                                     cause=cause, cost=args.cost, note=note,
                                     revision=task.applied(round_no).get(args.key, {}).get("revision", ""))
+        if args.origin:
+            item["origin"] = args.origin
         task.save()
         supervisor.record("obstacle", {"key": args.key, "status": args.status, "round": round_no,
                                        "title": item["title"], "scope": item["scope"],
+                                       "origin": item.get("origin", ""),
                                        "cost": args.cost, "note": note})
         lesson = self.skill.playbook.get(args.key) or self.lessons.candidates.get(args.key)
         return 0, {"obstacle": args.key, "status": args.status, "round": round_no,
@@ -431,11 +527,18 @@ class App:
         return 0, {"noted": "#%05d" % entry["seq"]}
 
     def cmd_ledger(self, args: argparse.Namespace) -> Outcome:
-        ledger = Ledger(Task.load(self.home, args.task).dir, self.clock)
+        task = Task.load(self.home, args.task)
+        ledger = self._ledger(task)  # an archived chain is verified where it is, in memory
         if args.recover:
             entry = ledger.recover(args.recover)
             return 0, {"recovered": "#%05d" % entry["seq"], "problem": entry["data"]["problem"]}
-        problems = ledger.verify(anchor=args.expect or "")
+        conflicts = self.archive.conflict_problems(task.id, self.archive.entries().get(task.id))
+        if conflicts:
+            # A raw append-only record contradicts the archive.  The archived chain is the
+            # one that was verified when it was archived, so that is the one shown, read
+            # through a directory that holds nothing raw; the raw file is not even parsed.
+            ledger = Ledger(self.archive.root / task.id, self.clock, cold=ledger.cold)
+        problems = conflicts + ledger.verify(anchor=args.expect or "")
         entries = ledger.entries()
         lines = ["#%05d %s %-11s %s" % (entry["seq"], entry["ts"], entry["kind"],
                                         json.dumps(entry["data"], ensure_ascii=False)[:120])
@@ -443,6 +546,10 @@ class App:
         recoveries = ["#%05d %s" % (entry["seq"], entry["data"]["reason"])
                       for entry in entries if entry["kind"] == RECOVERY]
         return (1 if problems else 0), {"entries": len(entries),
+                                        "records": "CONFLICT: raw append-only records stand beside the "
+                                                   "archive and contradict it; the archived chain is "
+                                                   "shown" if conflicts else
+                                                   ("archived" if ledger.cold else "raw"),
                                         "chain": "intact" if not problems else "BROKEN",
                                         "tip": ledger.tip(), "problems": problems,
                                         "recoveries": recoveries, "tail": lines}
@@ -453,6 +560,8 @@ class App:
         if args.remove_worktrees:
             for repo in supervisor.task.data["repos"]:
                 SharedRepository(self.home, self.runner, repo["slug"]).remove_worktree(args.task)
+        # A closure moves the window: refresh the cross-task report, archive what left it.
+        result["retro"] = self._retro_trigger("closure", args.task, True)
         return 0, result
 
     # -- compounding -------------------------------------------------------
@@ -582,7 +691,7 @@ class App:
 
     def cmd_report(self, args: argparse.Namespace) -> Outcome:
         task = Task.load(self.home, args.task)
-        locales = Locales(self.skill.root / "assets" / "locales", self.home.supervisor / "locales")
+        locales = self._locales()
         codes = ["en"]
         for code in [local_language(self.env, self.runner)] + list(args.lang):
             if code not in codes:
@@ -594,11 +703,13 @@ class App:
                        "hint": "translate %s into %s and retry" % (
                            self.skill.root / "assets" / "locales" / "en.json",
                            self.home.supervisor / "locales" / "<code>.json")}
+        with task_lock(task.dir):  # the report is made from, and written into, the raw records
+            recalled = revive(task.dir, self.clock)
         analysis = Analysis.load(task.dir / "analysis.json")
         problems = analysis.problems(codes)
         if problems:
             return 2, {"error": "analysis.json needs fixing", "problems": problems}
-        ledger = Ledger(task.dir, self.clock)
+        ledger = self._ledger(task)
         chain = ledger.verify()
         assets = self.skill.root / "assets" / "report"
         report = Report(task, ledger.entries(), chain, analysis,
@@ -607,14 +718,85 @@ class App:
         html = report.render((assets / "template.html").read_text(encoding="utf-8"),
                              (assets / "report.css").read_text(encoding="utf-8"))
         path = self.home.report(task.id)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(Redactor().redact(html), encoding="utf-8")
+        recalled = self._write_record(task, path, Redactor().redact(html)) or recalled
         ledger.append("report", {"file": str(path), "languages": codes})
         if args.open:
             self.runner.run(["open" if self.system == "Darwin" else "xdg-open", str(path)])
+        # An analysis or a report written after the task closed moves its cursors:
+        # the cross-task aggregates pick it up here, without archiving anything.
         return 0, {"report": str(path), "languages": codes,
                    "chain": "intact" if not chain else "BROKEN",
-                   "analysis": "present" if analysis.data else "missing (sections 1, 3, 4 are placeholders)"}
+                   "analysis": "present" if analysis.data else "missing (sections 1, 3, 4 are placeholders)",
+                   "records": "restored from the archive; the next closure archives them again"
+                              if recalled else "raw",
+                   "retro": self._retro_trigger("report", task.id, False)}
+
+    # -- the cross-task retrospective ---------------------------------------
+
+    def cmd_retro_refresh(self, args: argparse.Namespace) -> Outcome:
+        """Reconcile now; with options, define or change the scope named by --scope first."""
+        retro = self.retro
+        if args.drop or args.window is not None or args.repo is not None or args.lang \
+                or args.scope != DEFAULT_SCOPE:
+            retro.scope(args.scope, args.window, args.repo, args.lang, args.drop)
+        result = self._refresh(retro, rollover=False, rebuild=args.rebuild)
+        path = retro.root / (DEFAULT_SCOPE if args.drop else args.scope) / "index.html"
+        if args.open:
+            self.runner.run(["open" if self.system == "Darwin" else "xdg-open", str(path)])
+        return 0, dict(self._retro_payload(retro, result), report=str(path))
+
+    def cmd_retro_status(self, args: argparse.Namespace) -> Outcome:
+        """Where the retrospective stands, without changing anything."""
+        retro = self.retro
+        entries = retro.archive.entries()
+        stale = [task_id for task_id in self.home.task_ids()
+                 if retro.cursor(task_id, entries) != retro.index["cursors"].get(task_id)]
+        synthesis, pending = retro.state["synthesis"], retro.state["pending"]
+        scopes = []
+        for name, scope in sorted(retro.state["scopes"].items()):
+            window = [task["id"] for task in retro.closed(scope["repo"])[-scope["window"]:]]
+            scopes.append("%s: latest %d closed%s, %d in the window (%s)" % (
+                name, scope["window"], " of %s" % scope["repo"] if scope["repo"] else "",
+                len(window), ", ".join(window) or "none yet"))
+        return 0, {
+            "scopes": scopes,
+            "fixtures": retro.state["fixtures"] or ["(none)"],
+            "synthesis": "NEEDED since %s (evidence %s): write %s with \"covers\": \"%s\"" % (
+                synthesis["since"], synthesis["id"], retro.analysis_path, synthesis["id"])
+            if synthesis["needed"] else "not needed",
+            "reasons": synthesis["reasons"] or ["(none)"],
+            "pending": "%s of %s, queued %s: `autopilot doctor` or the next closure carries it out"
+                       % (pending["reason"], pending["task"], pending["at"]) if pending else "nothing",
+            "unreconciled": stale or ["(none: every source cursor is current)"],
+            "archive": "%d task(s) in %s; the latest %d closed tasks and every window stay raw" % (
+                len(entries), retro.archive.root, retro.state["keep"]),
+            "archivable": retro.archivable() or ["(none)"],
+            "problems": retro.archive.problems(deep=args.verify) or ["none"],
+        }
+
+    def cmd_retro_fixture(self, args: argparse.Namespace) -> Outcome:
+        retro = self.retro
+        fixtures = retro.fixture(args.tasks, args.remove)
+        retro.save()
+        return 0, {"fixtures": fixtures or ["(none)"],
+                   "rule": "a task named here is counted in no window; the report says how many"}
+
+    def cmd_retro_archive(self, args: argparse.Namespace) -> Outcome:
+        """Roll over now: archive what left every window, and say what it measured."""
+        retro = self.retro
+        if args.keep is not None:
+            retro.keep(args.keep)
+        if args.dry_run:
+            retro.reconcile()
+            return 0, {"archivable": retro.archivable() or ["(none)"], "keep": retro.state["keep"]}
+        return 0, self._retro_payload(retro, self._refresh(retro, rollover=True))
+
+    def cmd_retro_restore(self, args: argparse.Namespace) -> Outcome:
+        Task.load(self.home, args.task)
+        restored = self.archive.restore(args.task)
+        return 0, dict(restored, next="its records are raw again; the next closure, or `retro "
+                                      "archive`, archives them again while the task is outside "
+                                      "every window")
 
     # -- helpers the inner agent may use too -------------------------------
 
@@ -890,6 +1072,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--cause")
     sub.add_argument("--cause-file", metavar="FILE", help=FROM_FILE % "the cause")
     sub.add_argument("--cost", type=float, default=0.0, help="seconds lost")
+    sub.add_argument("--origin", choices=ORIGINS,
+                     help="where the obstacle came from; the cross-task report lists those that "
+                          "originated with the supervisor and counts the rest as not recorded")
     sub.add_argument("--note")
     sub.add_argument("--note-file", metavar="FILE", help=FROM_FILE % "the note")
     sub.add_argument("--round", type=int)
@@ -953,10 +1138,50 @@ def build_parser() -> argparse.ArgumentParser:
     add("publish", "cmd_playbook_publish",
         "retry pending write-backs and report how far upstream each one is (needs push access)", playbook)
 
-    sub = add("report", "cmd_report", "render the evolution report")
+    sub = add("report", "cmd_report", "render the evolution report (an archived task is restored "
+                                      "first; the cross-task report picks the result up)")
     sub.add_argument("task")
     sub.add_argument("--lang", action="append", default=[], help="extra report language")
     sub.add_argument("--open", action="store_true")
+
+    retro = group("retro", "the cross-task retrospective: a window over the latest closed tasks, "
+                           "its report, and the archive of what left the window (`stop`, `report` "
+                           "and `doctor` keep it current: nothing here has to be run by hand)")
+    sub = add("refresh", "cmd_retro_refresh",
+              "reconcile the aggregates with every task's records and render the cross-task "
+              "report of each scope whose input changed (supervisor/_retro/<scope>/index.html); "
+              "unchanged input writes nothing", retro)
+    sub.add_argument("--scope", default=DEFAULT_SCOPE, metavar="NAME",
+                     help="the scope the options below define or change (default: %s)" % DEFAULT_SCOPE)
+    sub.add_argument("--window", type=int, metavar="N",
+                     help="how many of the latest closed tasks the scope's window holds (default 10)")
+    sub.add_argument("--repo", metavar="OWNER/REPO",
+                     help="only tasks of this repository (\"\" lifts the filter)")
+    sub.add_argument("--lang", action="append", default=[], help="extra report language for the scope")
+    sub.add_argument("--drop", action="store_true", help="forget the scope; its reports stay on disk")
+    sub.add_argument("--rebuild", action="store_true",
+                     help="read every task again, archived ones from their archives in memory")
+    sub.add_argument("--open", action="store_true")
+    sub = add("status", "cmd_retro_status",
+              "the windows, whether a synthesis is needed and why, a queued update, sources not "
+              "reconciled yet, and the archive; changes nothing", retro)
+    sub.add_argument("--verify", action="store_true",
+                     help="also decompress every archive and check each file's hash")
+    sub = add("fixture", "cmd_retro_fixture",
+              "name disposable test fixtures: tasks no window counts", retro)
+    sub.add_argument("tasks", nargs="+")
+    sub.add_argument("--remove", action="store_true", help="count them again")
+    sub = add("archive", "cmd_retro_archive",
+              "roll over now: compress the raw records of closed tasks that are outside every "
+              "scope's window and not among the latest --keep, verify, then remove the raw "
+              "files; prints measured bytes before and after", retro)
+    sub.add_argument("--keep", type=int, metavar="N",
+                     help="how many of the latest closed tasks stay raw whatever the scopes say "
+                          "(default 10; remembered)")
+    sub.add_argument("--dry-run", action="store_true", help="only list what would be archived")
+    sub = add("restore", "cmd_retro_restore",
+              "write an archived task's raw records back, verified, and drop its archive", retro)
+    sub.add_argument("task")
 
     sub = commands.add_parser("pr", help="pull-request gate")
     sub.set_defaults(handler="cmd_pr")

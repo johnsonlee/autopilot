@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from .lock import task_lock
 from .redact import Redactor
 
 GENESIS = "0" * 64
@@ -51,18 +52,30 @@ def _digest(entry: Dict[str, Any]) -> str:
 
 class Ledger:
     def __init__(self, directory: Path, clock: Callable[[], float],
-                 redactor: Optional[Redactor] = None):
+                 redactor: Optional[Redactor] = None,
+                 cold: Optional[Callable[[str], Optional[bytes]]] = None):
+        """``cold`` reads a file of an archived task by its path in the task
+        directory (``Archive.cold``): with it the chain of a task whose raw
+        records were archived is read and verified exactly like a raw one."""
         self.directory = Path(directory)
         self.path = self.directory / "ledger.jsonl"
         self.head = self.directory / "ledger.head"
         self.clock = clock
         self.redactor = redactor or Redactor()
+        self.cold = cold
+
+    def _bytes(self, relative: str) -> Optional[bytes]:
+        """A file of the task: the raw one when it is there, else its archived copy."""
+        path = self.directory / relative
+        if path.exists():
+            return path.read_bytes()
+        return self.cold(relative) if self.cold else None
 
     def entries(self) -> List[Dict[str, Any]]:
-        if not self.path.exists():
+        raw = self._bytes("ledger.jsonl")
+        if raw is None:
             return []
-        lines = self.path.read_text(encoding="utf-8").splitlines()
-        return [json.loads(line) for line in lines if line.strip()]
+        return [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
 
     def append(self, kind: str, data: Optional[Dict[str, Any]] = None,
                evidence: Optional[str] = None) -> Dict[str, Any]:
@@ -72,28 +85,33 @@ class Ledger:
         from the shortened chain and erase the only trace of the cut, so a
         mismatch stops everything until ``recover`` puts it on record.
         """
-        entries = self.entries()
-        mismatch = self._verify_head(entries)
-        if mismatch:
-            raise LedgerMismatch(
-                "%s: %s. Nothing was appended, so the mismatch stays visible. Find out what "
-                "happened, then put it on record and continue with "
-                "`autopilot ledger <task> --recover \"<what happened>\"`" % (self.path, mismatch[0]))
-        return self._write(entries, kind, data, evidence)
+        with task_lock(self.directory):
+            self._revive()
+            entries = self.entries()
+            mismatch = self._verify_head(entries)
+            if mismatch:
+                raise LedgerMismatch(
+                    "%s: %s. Nothing was appended, so the mismatch stays visible. Find out what "
+                    "happened, then put it on record and continue with `autopilot ledger <task> "
+                    "--recover \"<what happened>\"`" % (self.path, mismatch[0]))
+            return self._write(entries, kind, data, evidence)
 
     def recover(self, reason: str) -> Dict[str, Any]:
         """Continue a ledger that does not match its head, keeping the mismatch in the chain."""
-        entries = self.entries()
-        mismatch = self._verify_head(entries)
-        if not mismatch:
-            raise ValueError("the ledger matches its head record: there is nothing to recover")
-        head = json.loads(self.head.read_text(encoding="utf-8")) if self.head.exists() else {}
-        return self._write(entries, RECOVERY, {
-            "reason": reason, "problem": mismatch[0], "head_seq": head.get("seq"),
-            "head_hash": head.get("hash", ""), "entries_found": len(entries)})
+        with task_lock(self.directory):
+            self._revive()
+            entries = self.entries()
+            mismatch = self._verify_head(entries)
+            if not mismatch:
+                raise ValueError("the ledger matches its head record: there is nothing to recover")
+            head = json.loads(self._bytes("ledger.head") or b"{}")
+            return self._write(entries, RECOVERY, {
+                "reason": reason, "problem": mismatch[0], "head_seq": head.get("seq"),
+                "head_hash": head.get("hash", ""), "entries_found": len(entries)})
 
     def _write(self, entries: List[Dict[str, Any]], kind: str, data: Optional[Dict[str, Any]],
                evidence: Optional[str] = None) -> Dict[str, Any]:
+        """Write one entry.  The caller holds the task's lock and has called ``_revive``."""
         now = self.clock()
         entry: Dict[str, Any] = {
             "seq": len(entries) + 1,
@@ -113,6 +131,20 @@ class Ledger:
         scratch.write_text(json.dumps({"seq": entry["seq"], "hash": entry["hash"]}), encoding="utf-8")
         os.replace(scratch, self.head)
         return entry
+
+    def _revive(self) -> None:
+        """Bring this task's records back if they were archived; the caller holds its lock.
+
+        Archiving holds the same lock from reading a task's files until it has
+        removed them, so a writer either wrote before that or arrives here
+        after it.  Arriving after it, the chain is in the archive and a new
+        ``ledger.jsonl`` would start a second chain over it.  Every writer
+        therefore checks here, inside the lock, whatever it knew when it was
+        created, and continues the restored chain.  An archive that cannot be
+        read raises: nothing is appended to a chain that is unknown.
+        """
+        from .archive import revive  # archive builds on this module
+        revive(self.directory, self.clock)
 
     def tip(self) -> str:
         """The hash of the last entry: the value to keep elsewhere as an anchor."""
@@ -155,9 +187,10 @@ class Ledger:
         return problems
 
     def _verify_head(self, entries: List[Dict[str, Any]]) -> List[str]:
-        if not self.head.exists():
+        raw = self._bytes("ledger.head")
+        if raw is None:
             return ["head record is missing: truncation cannot be ruled out"] if entries else []
-        head = json.loads(self.head.read_text(encoding="utf-8"))
+        head = json.loads(raw)
         if head.get("seq") != len(entries):
             return ["ledger has %d entries but its head records %s: entries were removed or added "
                     "behind it" % (len(entries), head.get("seq"))]
@@ -166,10 +199,9 @@ class Ledger:
         return []
 
     def _verify_evidence(self, label: str, evidence: Dict[str, str]) -> List[str]:
-        target = self.directory / evidence["file"]
-        if not target.exists():
+        stored = self._bytes(evidence["file"])
+        if stored is None:
             return ["%s: evidence %s is missing" % (label, evidence["file"])]
-        actual = hashlib.sha256(target.read_bytes()).hexdigest()
-        if actual != evidence["sha256"]:
+        if hashlib.sha256(stored).hexdigest() != evidence["sha256"]:
             return ["%s: evidence %s was modified" % (label, evidence["file"])]
         return []

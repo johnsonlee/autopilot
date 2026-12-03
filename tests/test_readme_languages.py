@@ -275,6 +275,21 @@ class ReadmeLanguagesTest(unittest.TestCase):
                     self.assertNotEqual(below[name], below[SOURCE])
                     self.assertFalse(below[name].isascii())
 
+    def test_the_quick_start_shows_the_message_as_it_is_submitted(self):
+        """The illustration begins with the goal command the supervisor types before it
+        pastes the composed prompt, in every language version, and is the same block."""
+        blocks = {}
+        for name in LANGUAGES:
+            found = [item[2] for item in outline(read(name))
+                     if item[0] == "code" and "   ## Acceptance criteria" in item[2]]
+            self.assertEqual(len(found), 1, name)
+            self.assertTrue(found[0][0].startswith("   /goal Create the folder ~/autopilot-demo"), name)
+            blocks[name] = found[0]
+        self.assertEqual(len(set(blocks.values())), 1)
+        from tests.support import SKILL  # the composer itself still writes no goal command
+        composed = (SKILL / "lib" / "autopilot" / "prompt.py").read_text(encoding="utf-8")
+        self.assertIn("is not part of the rendered text", composed)
+
     def test_every_relative_link_and_anchor_resolves(self):
         for name in LANGUAGES:
             text = read(name)

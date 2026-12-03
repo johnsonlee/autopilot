@@ -104,12 +104,12 @@ What the session you typed into does from here. It has become the supervisor:
 2. It turns your request into a goal with measurable acceptance criteria, and composes the
    prompt for the working agent from a fixed template: the goal, followed by the sections
    that have content, in the order Policy, Tips, Acceptance criteria. If a criterion cannot
-   be made measurable, it asks you before it starts. For the request above, the prompt looks
-   like this. The block is an abridged illustration: not the capture of a run and not the
-   complete standing policy, and `[...]` marks what is left out.
+   be made measurable, it asks you before it starts. For the request above, the message
+   submitted to Claude Code looks like this. The block is an abridged illustration: not the
+   capture of a run and not the complete standing policy, and `[...]` marks what is left out.
 
    ```
-   Create the folder ~/autopilot-demo and write glossary.md in it: 20 terms a first-time sailor should know, in alphabetical order, each defined in one sentence of at most 25 words.
+   /goal Create the folder ~/autopilot-demo and write glossary.md in it: 20 terms a first-time sailor should know, in alphabetical order, each defined in one sentence of at most 25 words.
 
    ## Policy
    - Do not start subagents; do all the work in this session.
@@ -130,6 +130,11 @@ What the session you typed into does from here. It has become the supervisor:
    - No definition is longer than 25 words.
    - Keep watching the deliverable until every criterion above holds; prove each one with evidence, not expectation.
    ```
+
+   This is the message as it is submitted: the supervisor enters `/goal` itself and then
+   pastes the composed text (the goal and the sections that have content). Another CLI uses
+   the goal entry its launch recipe names
+   ([the mechanics](skills/autopilot/references/agents.md#what-the-mechanisms-need-from-you)).
 
    You only state the intent. You do not have to write acceptance criteria: when your request
    states none, the supervisor derives measurable ones from your intent, and asks you before
@@ -337,6 +342,17 @@ What is left on disk when a task ends:
   and removed entries, and a head record detects a cut-off tail. Every report prints the
   chain's tip hash; keep it elsewhere and `autopilot ledger <task> --expect <hash>` proves
   later that the chain still contains it.
+- **A cross-task report**: one self-contained HTML file over the latest 10 closed tasks, at
+  `~/.autopilot/supervisor/_retro/all/index.html`, with a dated snapshot beside it for every
+  state it has shown. Closing a task refreshes it. It states computed facts (outcomes, an
+  obstacle-by-task matrix, recorded costs, repeated and relapsed obstacles, unresolved
+  actions) apart from the supervisor's own synthesis, and shows what it could not read as
+  unknown, never as zero. More:
+  [references/report.md](skills/autopilot/references/report.md#the-cross-task-report).
+- **An archive**: the raw records of closed tasks that have left every window, compressed
+  under `~/.autopilot/supervisor/_archive/` and removed as raw files only after every file was
+  verified against its hash. `autopilot ledger` and `autopilot report` still work for an
+  archived task, and `autopilot retro restore <task>` writes its records back.
 - **Lessons** for the executions that follow; see [How it evolves](#how-it-evolves).
 
 Nobody attends the run. These decisions stay yours:
@@ -390,7 +406,8 @@ The outer agent does all of this through the `autopilot` CLI, in six steps:
    `autopilot send` for guidance, `autopilot secret` when a secret is needed.
 5. **Verify and report.** The supervisor checks each criterion, records the outcome with
    `autopilot round`, closes the task with `autopilot stop` and renders the report with
-   `autopilot report`.
+   `autopilot report`. Closing a task also refreshes the cross-task report and archives the
+   raw records of tasks that have left its window.
 6. **Compound.** Obstacles and their remedies are recorded as they happen; the next section
    is about what becomes of them.
 
@@ -479,6 +496,8 @@ elsewhere.
   worktrees/<task-id>/<repository>/   per-task worktrees
   supervisor/<task-id>/               the outer agent's state: task.json, ledger.jsonl, evidence/, prompts/
   supervisor/<task-id>/reports/index.html
+  supervisor/_retro/                  the cross-task report, its dated snapshots and its index
+  supervisor/_archive/                compressed raw records of closed tasks, and their manifest
   supervisor/playbook/                candidate lessons on trial
   tasks/<task-id>/                    the inner agent's directory: JOURNAL.md, scripts/
 ```

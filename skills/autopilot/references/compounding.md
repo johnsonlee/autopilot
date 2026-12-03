@@ -10,6 +10,8 @@ The aim: an obstacle costs time once. After that, every task starts with its rem
    - `avoided`: it would have happened, and a lesson applied up front prevented it
    - no sighting in a round means not encountered
    - `--scope common` when it will recur in other tasks, `transient` when it is particular to this run
+   - `--origin supervisor|inner|environment` when you know where it came from: the cross-task
+     report lists what originated with you and counts the rest as not recorded, never as "not yours"
 2. **Capture the remedy** as a candidate lesson with the same key: `AP lesson add <key> ...`
    - `tip`: a method (goes under `## Tips`)
    - `policy`: a constraint (goes under `## Policy`)
@@ -71,6 +73,16 @@ avoidances stated as facts, and any saving for later tasks marked as an estimate
 
 Sightings carry `by: detector` or `by: supervisor`. Prefer detectors. An avoidance you
 report by hand needs `--note` saying what showed that the obstacle would have occurred.
+
+## Across tasks
+
+Validation above is unchanged by the cross-task report and by archiving: it reads every
+task's `task.json`, which is never archived, over the whole history and not over a window.
+The report ([report.md](report.md#the-cross-task-report)) adds the view across tasks: which
+obstacles repeat, which relapsed, what each lesson revision met in each task (exposed,
+avoided, not encountered, unknown) and which plans are still unresolved. When that evidence
+changes it asks for your synthesis (`synthesis NEEDED` in the result of `AP stop`); it never
+promotes, validates or rewrites a lesson by itself.
 
 ## Rules of the playbook
 

@@ -74,10 +74,10 @@ claude
 이제부터 요청을 입력한 세션이 supervisor(감독자)가 됩니다. supervisor가 하는 일은 다음과 같습니다.
 
 1. 머신을 점검하고(`autopilot doctor`) 빠진 것이 있으면 알려 줍니다. 사용 중인 CLI가 supervisor 자신의 `autopilot` 명령을 승인해 달라고 요청할 수 있습니다. supervisor는 그런 프롬프트를 없애는 허용 규칙 하나를 제안합니다([자세히](skills/autopilot/references/agents.md#running-the-cli-without-approvals)).
-2. 요청을 측정 가능한 인수 기준이 있는 목표로 바꾸고, 작업을 수행하는 에이전트에게 줄 프롬프트를 정해진 템플릿에 따라 구성합니다. 템플릿은 목표 다음에, 내용이 있는 섹션을 Policy, Tips, Acceptance criteria 순으로 둡니다. 측정 가능하게 만들 수 없는 기준이 있으면 시작하기 전에 여러분에게 묻습니다. 위 요청의 경우 프롬프트는 다음과 같은 모습입니다. 이 블록은 축약한 예시입니다. 실제 실행을 캡처한 것도, 상시 정책의 전문도 아니며, `[...]`는 생략한 부분을 나타냅니다.
+2. 요청을 측정 가능한 인수 기준이 있는 목표로 바꾸고, 작업을 수행하는 에이전트에게 줄 프롬프트를 정해진 템플릿에 따라 구성합니다. 템플릿은 목표 다음에, 내용이 있는 섹션을 Policy, Tips, Acceptance criteria 순으로 둡니다. 측정 가능하게 만들 수 없는 기준이 있으면 시작하기 전에 여러분에게 묻습니다. 위 요청의 경우 Claude Code에 제출되는 메시지는 다음과 같은 모습입니다. 이 블록은 축약한 예시입니다. 실제 실행을 캡처한 것도, 상시 정책의 전문도 아니며, `[...]`는 생략한 부분을 나타냅니다.
 
    ```
-   Create the folder ~/autopilot-demo and write glossary.md in it: 20 terms a first-time sailor should know, in alphabetical order, each defined in one sentence of at most 25 words.
+   /goal Create the folder ~/autopilot-demo and write glossary.md in it: 20 terms a first-time sailor should know, in alphabetical order, each defined in one sentence of at most 25 words.
 
    ## Policy
    - Do not start subagents; do all the work in this session.
@@ -98,6 +98,8 @@ claude
    - No definition is longer than 25 words.
    - Keep watching the deliverable until every criterion above holds; prove each one with evidence, not expectation.
    ```
+
+   이것은 실제로 제출되는 메시지입니다. supervisor가 `/goal`을 직접 입력한 다음 구성한 텍스트(목표와 내용이 있는 섹션)를 붙여 넣습니다. 다른 CLI는 그 실행 레시피가 지정하는 목표 입력 방식을 사용합니다([동작 방식](skills/autopilot/references/agents.md#what-the-mechanisms-need-from-you)).
 
    이 예시는 README의 모든 언어 버전에서 동일하도록 영어 그대로 실었습니다. 각 부분은 차례로 목표(여러분의 요청), Policy(작업을 수행하는 에이전트가 지켜야 하는 규칙), Tips(이전 실행에서 얻은, 이 작업에 해당하는 교훈), Acceptance criteria(인수 기준)입니다. 여기서 인수 기준은 폴더와 파일이 요청에서 지정한 경로에 있을 것, 용어가 중복 없이 정확히 20개일 것, 모든 용어가 요트를 처음 타는 사람이 알아야 할 용어일 것, 알파벳순일 것, 각 정의가 정확히 한 문장일 것, 25단어를 넘는 정의가 없을 것입니다. 여러분은 의도만 말하면 됩니다. 인수 기준을 직접 쓸 필요가 없습니다. 요청에 기준이 적혀 있지 않으면 supervisor가 여러분의 의도에서 측정 가능한 기준을 도출하고, 도출할 수 없으면 시작하기 전에 여러분에게 묻습니다. `autopilot prompt`는 목표, 정책, 팁, 기준을 하나로 모을 뿐이며, 그것들을 생각해 내지는 않습니다. 여러분이 그 명령을 실행하거나 어떤 항목을 채울 필요도 없습니다. 여기에 보인 Tips 한 줄은 이 작업에 해당한 플레이북 안내의 한 예입니다. 해당하는 것이 없으면 프롬프트에 Tips 섹션이 없습니다. 그 뒤 supervisor는 각 기준을 자신의 명령으로 직접 확인합니다.
 
@@ -244,6 +246,8 @@ cat ~/autopilot-batch/out/03-speakers.md
 - **결과물.** 요청에서 지정한 위치에 있습니다.
 - **진화 보고서.** 작업마다 하나씩 만들어지는 자체 완결형 HTML 파일로, 스크립트가 없고 자동, 라이트, 다크 테마를 지원합니다. 항상 영어로 작성되며, 로캘의 언어가 추가됩니다. 섹션은 핵심 요약, 장애물(여러 라운드 작업에서는 장애물 × 라운드 매트릭스), 공통 원인과 일시적 원인, 레버리지 순으로 정렬한 복리 계획, 실현된 복리, 그리고 라운드별 시간, 장애물 번다운, 증거 체인이 담긴 부록입니다. 자세한 내용: [references/report.md](skills/autopilot/references/report.md).
 - **증거 체인.** supervisor가 한 모든 일이, 민감 정보를 가린 증거 파일과 함께 해시 체인 원장에 남습니다. `autopilot ledger`가 이를 검증합니다. 체인은 수정되거나, 순서가 바뀌거나, 삭제된 항목을 감지하고, 헤드 레코드는 끝부분이 잘려 나간 것을 감지합니다. 모든 보고서는 체인 끝의 해시를 출력합니다. 이를 다른 곳에 보관해 두면 나중에 `autopilot ledger <task> --expect <hash>`로 체인이 여전히 그 해시를 포함하고 있음을 증명할 수 있습니다.
+- **교차 작업 보고서.** 최근 종료된 작업 10개를 다루는 자체 완결형 HTML 파일 하나로, `~/.autopilot/supervisor/_retro/all/index.html`에 있으며, 지금까지 보여 준 상태마다 날짜가 붙은 스냅샷이 그 옆에 남습니다. 작업을 닫을 때마다 갱신됩니다. 기계적으로 계산한 사실(결과, 장애물 × 작업 매트릭스, 기록된 비용, 반복되거나 재발한 장애물, 미해결 조치)을 supervisor 자신의 종합 분석과 구분해 기술하고, 읽을 수 없었던 것은 0이 아니라 알 수 없음으로 표시합니다. 자세한 내용: [references/report.md](skills/autopilot/references/report.md#the-cross-task-report).
+- **아카이브.** 모든 창에서 벗어난 종료된 작업의 원본 기록은 `~/.autopilot/supervisor/_archive/` 아래에 압축해 보관하며, 모든 파일을 해시로 검증한 뒤에만 원본 파일을 삭제합니다. 보관된 작업에도 `autopilot ledger`와 `autopilot report`는 그대로 동작하고, `autopilot retro restore <task>`는 그 기록을 되돌려 씁니다.
 - **교훈.** 이후의 실행을 위한 것입니다. [진화 방식](#진화-방식)을 참고하세요.
 
 실행을 지켜보는 사람은 없습니다. 다음 결정은 여전히 여러분의 몫입니다.
@@ -278,7 +282,7 @@ flowchart LR
 2. **정의.** `autopilot task new`가 작업을 만듭니다. 저장소를 지정한 작업은 공유 클론에서 자신만의 worktree를 받습니다.
 3. **시작.** `autopilot prompt`가 목표를 구성합니다. 여러분의 목표, 이어서 Policy, Tips, Acceptance criteria 순이며, 해당하는 교훈이 이미 들어 있습니다. `autopilot launch`는 `autopilot resources`로 머신이 포화 상태가 아닌지 확인한 뒤 tmux에서 안쪽 CLI를 시작하고, `autopilot dispatch`가 목표를 넘겨주면서 라운드가 시작됩니다.
 4. **감독.** `autopilot watch`는 안쪽 에이전트에 주의가 필요해질 때까지 대기합니다. 진행을 막는 프롬프트가 뜨거나, 한동안 화면에 새 단어가 나오지 않을 때입니다(타이머나 스피너는 진행으로 치지 않습니다). supervisor는 화면을 읽고 행동합니다. 대화 상자에는 `autopilot choose`, 안내에는 `autopilot send`, 시크릿이 필요할 때는 `autopilot secret`을 씁니다.
-5. **검증과 보고.** supervisor는 각 기준을 확인하고, `autopilot round`로 결과를 기록하고, `autopilot stop`으로 작업을 닫고, `autopilot report`로 보고서를 생성합니다.
+5. **검증과 보고.** supervisor는 각 기준을 확인하고, `autopilot round`로 결과를 기록하고, `autopilot stop`으로 작업을 닫고, `autopilot report`로 보고서를 생성합니다. 작업을 닫으면 교차 작업 보고서도 갱신되고, 그 창에서 벗어난 작업의 원본 기록이 보관됩니다.
 6. **복리.** 장애물과 그 해결책은 발생하는 즉시 기록됩니다. 그것들이 이후 어떻게 되는지는 다음 섹션에서 다룹니다.
 
 이 명령들은 여러분이 입력하지 않습니다. 바깥쪽 에이전트가 입력합니다. 바깥쪽 에이전트가 따르는 절차는 [skills/autopilot/SKILL.md](skills/autopilot/SKILL.md)이고, 세션을 어떻게 읽고 언제 개입하기로 판단하는지는 [references/supervision.md](skills/autopilot/references/supervision.md)에 있습니다.
@@ -332,6 +336,8 @@ autopilot에는 CLI별 어댑터가 없습니다. supervisor는 CLI의 `--help`�
   worktrees/<task-id>/<repository>/   작업별 worktree
   supervisor/<task-id>/               바깥쪽 에이전트의 상태: task.json, ledger.jsonl, evidence/, prompts/
   supervisor/<task-id>/reports/index.html
+  supervisor/_retro/                  교차 작업 보고서, 날짜가 붙은 스냅샷, 그 인덱스
+  supervisor/_archive/                종료된 작업의 압축된 원본 기록과 그 매니페스트
   supervisor/playbook/                시험 중인 교훈 후보
   tasks/<task-id>/                    안쪽 에이전트의 디렉터리: JOURNAL.md, scripts/
 ```
