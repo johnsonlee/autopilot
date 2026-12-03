@@ -4,6 +4,7 @@ title: Pick fields from the JSON a gh command prints
 kind: script
 audience: inner
 tags: [always]
+since: 0.7.0
 evidence: [n15-release-wait]
 script: scripts/gh_fields.py
 ---
