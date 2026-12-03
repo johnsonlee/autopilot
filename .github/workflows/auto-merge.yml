@@ -7,10 +7,12 @@ name: Auto-merge
 # them would let anyone merge by passing CI, and their token is read-only
 # anyway.
 #
-# This runs on `pull_request`, not `pull_request_target`: GitHub refused to
-# start the `pull_request_target` version ("workflow file issue", with no
-# further detail), and this one can be seen working on the pull request that
-# changes it.
+# This runs on `pull_request`, not `pull_request_target`: this repository
+# starts no `pull_request_target` workflow at all. A probe with nothing but
+# the event and an `echo` failed at startup too ("workflow file issue", #14
+# and #15), so the cause is not in a workflow's content; which setting refuses
+# the event is not visible through the API. Do not add workflows on that event
+# here: they fail silently for every pull request.
 
 on:
   pull_request:
