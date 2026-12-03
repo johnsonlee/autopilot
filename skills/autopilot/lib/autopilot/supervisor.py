@@ -28,6 +28,18 @@ GOAL_IN_FILE = ("Read the file %s in full, then achieve the goal it describes. I
 QUIET_AFTER = 15.0
 SAMPLE_EVERY = 2.0
 SEND_WAIT = 540.0  # how long `send` waits for the turn to end, like one `watch`
+LOOK_AGAIN = 1.5  # seconds between two looks at a screen that may hold a prompt
+BY_PATTERN = "your --attention pattern"
+BY_DIALOG = "a selection dialog: a cursor on one of several options"
+AT_PROMPT = ("a prompt stands on the screen (from the line \"%s\" down: %s), so the %s would be "
+             "typed into it: %s. Answer it first (`choose`, `keys`); %s")
+# what follows a refusal to `send` and to `dispatch`: the one way past the guard, and when it is right
+SEND_ANSWER = ("if the text is the answer that prompt asks for, or you looked (`peek`) and the "
+               "line is displayed text and no prompt, pass --answer")
+DISPATCH_UNGUARDED = ("if you looked (`peek`) and the line is displayed text and no prompt, "
+                      "pass --no-guard")
+DIALOG_ONLY = ("a selection dialog only: the task was launched without --attention, so a prompt "
+               "that is not a cursor on one of several options is not seen")
 
 
 class Refused(RuntimeError):
@@ -220,7 +232,57 @@ class Supervisor:
 
     # -- acting on the session -------------------------------------------
 
-    def dispatch(self, prompt: Path, label: str) -> Dict[str, Any]:
+    def _standing(self, seen: Observation, working: str) -> Tuple[str, str]:
+        """``(the screen from its first line down, how it was told)`` for the
+        prompt that stands at the bottom of ``seen``; empty text when none does.
+
+        One judgement for everything that looks before it types (``send``,
+        ``dispatch``) and for ``peek``, which is how the supervisor looks: the
+        task's ``--attention`` pattern where ``watch`` looks for it
+        (``Observation.standing``), or else the selection dialog ``choose``
+        would drive (``Observation.dialog``).  The second needs no pattern, so
+        a task launched without one is still guarded against the dialog whose
+        selected option Enter confirms.  Neither sees every prompt: a question
+        that is neither named by the pattern nor a cursor on a list of options
+        is not told from any other text.
+        """
+        if not seen.alive:
+            return "", ""
+        below = seen.standing(self.task.data.get("attention", ""), working)
+        if below:
+            return below, BY_PATTERN
+        return seen.dialog(working), BY_DIALOG
+
+    def _keep_out(self, seen: Observation, working: str, what: str, nothing: str, past: str,
+                  again: bool = True) -> None:
+        """Refuse to type when a prompt stands at the bottom of ``seen``.
+
+        Every key counts, not only Enter: a dialog can act on a character, so
+        this runs before the first one.  With ``again`` a second look is
+        taken a moment later, and only a look that finds no prompt at all
+        lets the text through: a quoted dialog that output has pushed up from
+        the bottom is gone by then, and guidance for a working agent is not
+        held up by it.  A prompt found on both looks keeps the text out
+        whatever changed between them: another question, or the same one
+        with the cursor on another option, is no safer a place for it, so
+        unlike ``watch`` and ``peek`` this does not ask that it stand
+        unchanged.  The refusal names the prompt last seen by its first line
+        and by how it was told, and says what to do instead.
+        """
+        standing = self._standing(seen, working)
+        if standing[0] and again:
+            self.sleep(LOOK_AGAIN)
+            standing = self._standing(self._observer().look(), working)
+        if standing[0]:
+            line = self.redactor.redact(standing[0].splitlines()[0].strip())
+            raise Refused(AT_PROMPT % (line, standing[1], what, nothing, past))
+
+    def _refused(self, action: str, started: float, refusal: Refused, **data: Any) -> None:
+        """A refusal to type is an observation of the session: keep it, never as the action."""
+        self.ledger.append("refused", {"action": action, **data, "reason": str(refusal),
+                                       "waited": round(self.clock() - started, 1)})
+
+    def dispatch(self, prompt: Path, label: str, guard: bool = True) -> Dict[str, Any]:
         """Start a round: hand the goal prompt to the inner agent.
 
         The CLI's goal command, when it has one, is typed first and the prompt
@@ -229,6 +291,13 @@ class Supervisor:
         over ``goal_limit`` is written into the task's own directory and the
         goal handed over is a pointer to that file.  Submission is confirmed
         by the screen changing after Enter.
+
+        A goal is typed and confirmed with Enter like any other text, so a
+        prompt that stands (a start-up dialog nobody answered, an approval
+        left over from the round before) gets none of it (``_keep_out``):
+        nothing is typed, no round is started, and the refusal is written to
+        the ledger as ``refused``.  ``guard`` off is for the supervisor who
+        looked and found displayed text where the guard reads a prompt.
         """
         if self.task.round_open:
             raise Refused("round %d has no verified outcome yet: check its acceptance criteria "
@@ -238,8 +307,17 @@ class Supervisor:
             raise Refused("no prompt at %s: run `prompt` first" % prompt)
         body = prompt.read_text(encoding="utf-8").strip()
         observer = self._observer()
-        if not observer.look().alive:
+        started = self.clock()
+        seen = observer.look()
+        if not seen.alive:
             raise Refused("the inner session is not running: `launch` it again")
+        if guard:
+            try:
+                self._keep_out(seen, self.task.data.get("working", ""), "goal",
+                               "nothing was typed and no round was started", DISPATCH_UNGUARDED)
+            except Refused as refusal:
+                self._refused("dispatch", started, refusal, prompt=str(prompt))
+                raise
         session = self.session
         goal_command = self.task.data.get("goal_command", "")
         limit = int(self.task.data.get("goal_limit") or 0)
@@ -274,7 +352,7 @@ class Supervisor:
                 "screen": self.redactor.redact(seen.tail(12))}
 
     def send(self, text: str, enter: bool = True, now: bool = False,
-             timeout: float = SEND_WAIT, working: str = "") -> Dict[str, Any]:
+             timeout: float = SEND_WAIT, working: str = "", answer: bool = False) -> Dict[str, Any]:
         """Say something to the inner agent mid-round (guidance, an answer, a nudge).
 
         Text typed into a turn in progress can cost the agent the work it is
@@ -282,8 +360,17 @@ class Supervisor:
         text is held until the turn has ended (``_await_turn``) and nothing is
         typed when that is not seen within ``timeout``.  ``working`` names the
         CLI's working text for this call when the launch did not.  ``now`` is
-        the other path, for guidance that must not wait: it types at once,
-        whatever the agent is doing.
+        the other path, for guidance that must not wait: it does not wait for
+        the turn to end and types into the work in progress.
+
+        Neither path types into a prompt that waits for a choice: there Enter
+        confirms the selected option and the text is lost (task n15, obstacle
+        send-into-dialog: ``send --now`` approved a command nobody had
+        judged).  Both look first and refuse when a prompt stands
+        (``_keep_out``), before any key and whether Enter would follow or
+        not.  ``answer`` is the one deliberate way in: the supervisor states
+        that the text is the answer the prompt asks for, and it is typed at
+        once without a look.  Options are answered with ``choose`` and ``keys``.
 
         A refusal to type is an observation too (the session was busy, gone,
         or at a prompt), so it is written to the ledger as ``refused``, with
@@ -293,21 +380,30 @@ class Supervisor:
             raise Refused("nothing to send: pass the text, or a file that holds it")
         session = self.session
         started = self.clock()
+        working = working or self.task.data.get("working", "")
         try:
-            waited = 0.0 if now else self._await_turn(
-                timeout, working or self.task.data.get("working", ""))
+            waited = 0.0
+            if now and not answer:
+                seen = self._observer().look()
+                if not seen.alive:
+                    raise Refused("the inner session has exited (%s): nothing was sent" % seen.detail)
+                self._keep_out(seen, working, "text", "nothing was sent", SEND_ANSWER)
+            elif not answer:
+                waited = self._await_turn(timeout, working)
         except Refused as refusal:
-            self.ledger.append("refused", {"action": "send", "text": text, "reason": str(refusal),
-                                           "waited": round(self.clock() - started, 1)})
+            self._refused("send", started, refusal, text=text)
             raise
         session.paste(text)
         if enter:
             self.sleep(0.5)
             session.keys("Enter")
         self._resumed()
-        self.ledger.append("send", {"text": text, "enter": enter, "now": now,
+        self.ledger.append("send", {"text": text, "enter": enter, "now": now, "answer": answer,
                                     "waited": round(waited, 1)})
-        return {"sent": len(text), "waited": "%.0fs" % waited}
+        result = {"sent": len(text), "waited": "%.0fs" % waited}
+        if not answer and not self.task.data.get("attention", ""):
+            result["looked_for"] = DIALOG_ONLY
+        return result
 
     def _await_turn(self, timeout: float, working: str) -> float:
         """Block until the inner agent can take input; return the seconds waited.
@@ -320,10 +416,13 @@ class Supervisor:
         answer is a refusal that says what to configure, never a guess.  A
         session that exits, a prompt standing where the text would land and a
         turn not seen to end within ``timeout`` are refusals too: the deadline
-        is checked before readiness counts, and no sleep runs past it.
+        is checked before readiness counts, and no sleep runs past it.  A
+        prompt is looked for even when no working text is named, so that the
+        refusal names the prompt and not the missing option: its advice
+        (``--now``) would otherwise send the caller on to the next refusal.
         """
-        attention = self.task.data.get("attention", "")
         if not working:
+            self._keep_out(self._observer().look(), working, "text", "nothing was sent", SEND_ANSWER)
             raise Refused("this task names no text its CLI shows only while it works, so a turn "
                           "that has ended cannot be told from a tool call that prints nothing: "
                           "nothing was sent. Pass --working \"<regex>\" (to `send`, or to `launch` "
@@ -341,10 +440,8 @@ class Supervisor:
                 digest, still_since = seen.digest, now
             ready = not seen.working(working) and now - still_since >= SAMPLE_EVERY
             if ready and elapsed <= timeout:
-                if seen.standing(attention, working):
-                    raise Refused("a prompt stands on the screen, so the text would be typed into "
-                                  "it: nothing was sent. Answer it first (`choose`, `keys`), or "
-                                  "pass --now if the text is the answer")
+                # the words stood still for two looks already: no second look is needed
+                self._keep_out(seen, working, "text", "nothing was sent", SEND_ANSWER, again=False)
                 return elapsed
             if elapsed >= timeout:
                 raise Refused("the turn was not seen to end within %.0fs: nothing was sent. Send "
@@ -397,26 +494,29 @@ class Supervisor:
         ``state`` is about the words only, so a dialog that waits is ``quiet``
         like a finished turn, and ``detected`` lists lesson obstacles, not
         prompts.  The prompt is therefore named by itself, judged as ``watch``
-        judges it: the launch ``--attention`` pattern at the bottom of the
-        screen, unchanged from its line down on both looks.
+        judges it and as ``send`` and ``dispatch`` do before they type
+        (``_standing``): the launch ``--attention`` pattern at the bottom of
+        the screen, or else a selection dialog there, unchanged from its line
+        down on both looks.
         """
         observer = self._observer()
         first = observer.look()
-        self.sleep(1.5)
+        self.sleep(LOOK_AGAIN)
         second = observer.look()
         state = EXITED if not second.alive else (QUIET if second.digest == first.digest else ACTIVE)
-        attention = self.task.data.get("attention", "")
         working = self.task.data.get("working", "")
-        standing = second.standing(attention, working) if second.alive else ""
-        if standing != first.standing(attention, working):
+        standing, told = self._standing(second, working)
+        if (standing, told) != self._standing(first, working):
             standing = ""
         if standing:
-            prompt = ("STANDING from the line \"%s\" down (your --attention pattern): answer it "
-                      "with `choose` or `keys`" % standing.splitlines()[0].strip())
-        elif attention:
-            prompt = "none (your --attention pattern does not stand at the bottom of the screen)"
+            prompt = ("STANDING from the line \"%s\" down (%s): answer it "
+                      "with `choose` or `keys`" % (standing.splitlines()[0].strip(), told))
+        elif self.task.data.get("attention", ""):
+            prompt = ("none (neither your --attention pattern nor a selection dialog stands at "
+                      "the bottom of the screen)")
         else:
-            prompt = "not looked for (the task was launched without --attention)"
+            prompt = ("none seen (no selection dialog stands at the bottom of the screen; the "
+                      "task was launched without --attention, so no other prompt is looked for)")
         seen = observer.look(history) if history else second
         self.task.observe(state, self.clock())
         self._scan(seen)
