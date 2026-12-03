@@ -1,10 +1,12 @@
+import contextlib
+import io
 import json
 import re
 
 from tests.support import ROOT, Case
 from tests.test_compounding import make_skill
 
-from autopilot.release import BRANCH_PREFIX, Releaser
+from autopilot.release import BRANCH_PREFIX, Outdated, Releaser
 from autopilot.runner import CommandError, Result
 
 PR = "https://github.com/o/autopilot/pull/12"
@@ -193,6 +195,280 @@ class ReleaserTest(Case):
         self.runner.on(["gh", "api", "repos/{owner}/{repo}/actions/runs?branch=release/v0.4.0&status=action_required"],
                        Result(1, "", "HTTP 500"))
         self.assertEqual(releaser.unblock("release/v0.4.0"), [])
+
+    # -- a release pull request that cannot merge as it stands ends the wait --
+
+    COMPARE = ["gh", "api", "repos/{owner}/{repo}/compare/main...release/v0.4.0"]
+    OPEN = {"state": "OPEN", "headRefName": "release/v0.4.0"}
+    MERGED = {"state": "MERGED", "mergeCommit": {"oid": "abc123"}}
+
+    def views(self, *states):
+        """The pull request as each look at it finds it; the last state stays."""
+        left = list(states)
+        self.runner.on(["gh", "pr", "view"],
+                       lambda argv, _: Result(0, json.dumps(left.pop(0) if len(left) > 1 else left[0])))
+
+    def checks(self, *found):
+        """Required checks as `gh pr checks --required --json` lists them: (name, state[, startedAt])."""
+        listing = [dict(zip(("name", "state", "startedAt"), check), workflow="CI", event="pull_request")
+                   for check in found]
+        self.runner.on(["gh", "pr", "checks"], Result(0, json.dumps(listing)))
+
+    def waiting(self):
+        """A releaser whose every case starts over: the base as it was, an open pull request, nothing known."""
+        releaser = self.releaser()
+        base = {path: path.read_text() for path in (self.skill.manifest, self.skill.changelog)}
+
+        def again():
+            for path, text in base.items():
+                path.write_text(text)
+            self.runner.calls.clear()
+            self.views(self.OPEN)
+            self.runner.on(self.COMPARE, Result(0, ""))
+            self.runner.on(["gh", "pr", "checks"], Result(0, ""))
+            return releaser
+        return again
+
+    def merges_on_reset(self, nth):
+        """The checkout holds the merged release from its ``nth`` reset to the base on."""
+        resets = []
+
+        def reset(argv, _):
+            resets.append(argv)
+            if len(resets) == nth:
+                self.skill.release("2026-06-06")
+            return Result(0)
+        self.runner.on(self.git + ["reset"], reset)
+
+    def published(self):
+        """Every tag, GitHub release and pull request closing the run made."""
+        git = [argv[3:] for argv in self.runner.argvs(*self.git)]
+        return ([argv for argv in git if argv[0] == "tag" or argv[:2] == ["push", "origin"]],
+                self.runner.argvs("gh", "release", "create"), self.runner.argvs("gh", "pr", "close"))
+
+    def test_a_current_release_pull_request_whose_checks_pass_or_are_pending_is_waited_for_and_reused(self):
+        releaser = self.releaser()
+        self.standing(parent="base-head")
+        self.views(self.OPEN, self.OPEN, self.MERGED)
+        self.runner.on(self.COMPARE, Result(0, "0\n"))
+        self.checks(("test (ubuntu-latest, python 3.9)", "SUCCESS"), ("test (macos-latest, python 3.9)", "IN_PROGRESS"),
+                    ("test (ubuntu-latest, python 3.13)", "QUEUED"), ("body follows the template", "SKIPPED"))
+        self.merges_on_reset(2)
+        result = releaser.run("2026-06-06", settle=0, wait=600)
+        self.assertEqual(result, {"version": "0.4.0", "released": True, "pull_request": PR, "tag": "v0.4.0",
+                                  "superseded": []})
+        self.assertEqual(self.clock.slept, [20.0, 20.0])
+        self.assertEqual((self.runner.argvs("gh", "pr", "create"), self.runner.argvs("gh", "pr", "close")), ([], []))
+        self.assertEqual(self.published()[0], [["tag", "v0.4.0", "abc123"], ["push", "origin", "v0.4.0"]])
+
+    def test_an_outdated_release_pull_request_ends_the_wait_and_the_next_run_supersedes_it(self):
+        """2026-12-03: run 47054239092 waited for pull request 46 while main moved from 733ca9e to
+        17659be, and held the workflow's concurrency group until it was cancelled by hand."""
+        releaser = self.releaser()
+        base = {path: path.read_text() for path in (self.skill.manifest, self.skill.changelog)}
+        self.runner.on(self.git + ["reset"],  # the checkout returns to the base, where nothing was stamped
+                       lambda argv, _: [path.write_text(text) for path, text in base.items()] and Result(0))
+        self.views(self.OPEN)
+        behind = ["0\n", "1\n"]
+        self.runner.on(self.COMPARE, lambda argv, _: Result(0, behind.pop(0)))
+        result = releaser.run("2026-06-06", settle=0, wait=900)
+        self.assertEqual(result, {
+            "version": "0.3.1", "released": False, "pull_request": PR, "tag": "(none)", "superseded": [],
+            "stopped": PR + " is outdated: main moved on after it was proposed. The next run of the "
+                            "release workflow supersedes it."})
+        self.assertEqual(self.clock.slept, [20.0])  # one interval after the base moved, not the 900 seconds
+        self.assertEqual(self.published(), ([], [], []))
+        # the following run finds it on a stale base, closes it and releases from the base as it is now
+        self.runner.calls.clear()
+        self.standing(parent="an-older-base")
+        self.views(self.MERGED)
+        self.merges_on_reset(2)
+        result = releaser.run("2026-06-06", settle=0, wait=900)
+        self.assertEqual((result["superseded"], result["released"], result["tag"]), (["release/v0.4.0"], True, "v0.4.0"))
+        self.assertEqual(self.runner.argvs("gh", "pr", "close"), [["gh", "pr", "close", "9", "--delete-branch"]])
+        self.assertEqual(len(self.runner.argvs("gh", "pr", "create")), 1)
+
+    def test_the_base_is_read_on_the_remote_and_a_merge_of_its_own_is_not_taken_for_a_moved_base(self):
+        releaser = self.releaser()
+        self.views(self.OPEN)
+        self.runner.on(self.COMPARE, Result(0, "1\n"))
+        with self.assertRaisesRegex(Outdated, "is outdated: main moved on after it was proposed"):
+            releaser.await_merge(PR, timeout=900)
+        self.assertEqual(self.clock.slept, [])
+        # asked of the remote, base branch against release branch: the checkout's HEAD is frozen at the run's start
+        self.assertEqual(self.runner.argvs("gh", "api")[-1][2:], [self.COMPARE[2], "--jq", ".behind_by"])
+        self.assertEqual(self.runner.argvs(*self.git), [])
+        # squash-merged between two looks: the base is ahead by the release itself
+        self.views(self.OPEN, self.MERGED)
+        self.assertEqual(releaser.await_merge(PR, timeout=900), "abc123")
+
+    def test_an_unknown_state_is_not_a_reason_to_stop_waiting(self):
+        """An error, an answer that cannot be read and a check that is not reported prove nothing."""
+        unknown = {
+            "the comparison fails": (self.COMPARE, Result(1, "", "HTTP 502")),
+            "the release branch is gone": (self.COMPARE, Result(1, "", "HTTP 404: Not Found")),
+            "the comparison is unreadable": (self.COMPARE, Result(0, "null\n")),
+            "the checks cannot be listed": (["gh", "pr", "checks"], Result(1, "", "HTTP 503")),
+            "no check is reported yet": (["gh", "pr", "checks"],
+                                         Result(1, "", "no required checks reported on the 'release/v0.4.0' branch")),
+            "the checks are unreadable": (["gh", "pr", "checks"], Result(0, "<html>")),
+            "no required check is listed": (["gh", "pr", "checks"], Result(0, "[]")),
+            "the checks are not a list": (["gh", "pr", "checks"], Result(0, '{"name": "test", "state": "FAILURE"}')),
+            "the checks are null": (["gh", "pr", "checks"], Result(0, "null")),
+            "a check is not an object": (["gh", "pr", "checks"], Result(0, '["FAILURE", null, 7, {"name": "test"}]')),
+        }
+        again = self.waiting()
+        for case, (prefix, answer) in unknown.items():
+            with self.subTest(case):
+                releaser = again()
+                self.runner.on(prefix, answer)
+                with self.assertRaisesRegex(RuntimeError, "is not merged yet. If its workflow runs are waiting"):
+                    releaser.await_merge(PR, timeout=45)
+                self.assertEqual(self.clock.slept[-3:], [20.0, 20.0, 20.0])
+
+    def test_only_a_check_that_ended_in_failure_ends_the_wait(self):
+        again = self.waiting()
+        for state in ("PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED", "ACTION_REQUIRED",
+                      "CANCELLED", "STALE", "SKIPPED", "NEUTRAL", "SUCCESS"):
+            with self.subTest(state):
+                releaser = again()
+                self.views(self.OPEN, self.OPEN, self.MERGED)
+                self.checks(("lint", "SUCCESS"), ("test", state))
+                self.assertEqual(releaser.failed(PR), [])
+                self.assertEqual(releaser.await_merge(PR, timeout=900), "abc123")
+        for state in ("FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE"):
+            with self.subTest(state):
+                releaser = again()
+                self.checks(("lint", "SUCCESS"), ("test (b)", state), ("test (a)", state), ("docs", "IN_PROGRESS"))
+                slept = len(self.clock.slept)
+                with self.assertRaisesRegex(RuntimeError, r"cannot merge as it stands: required checks ended in "
+                                                          r"failure \(test \(a\), test \(b\)\)\. Nothing was tagged"):
+                    releaser.await_merge(PR, timeout=900)
+                self.assertEqual(len(self.clock.slept), slept)
+
+    def test_held_runs_are_approved_before_a_failed_check_ends_the_wait(self):
+        releaser = self.releaser()
+        self.views(self.OPEN)
+        self.checks(("test", "FAILURE"))
+        self.runner.on(["gh", "api", "repos/{owner}/{repo}/actions/runs?branch=release/v0.4.0&status=action_required"],
+                       Result(0, "71\n"))
+        with self.assertRaisesRegex(RuntimeError, "cannot merge as it stands"):
+            releaser.await_merge(PR, timeout=900)
+        self.assertEqual([argv[4] for argv in self.runner.argvs("gh", "api", "-X", "POST")],
+                         ["repos/{owner}/{repo}/actions/runs/71/approve"])
+
+    def test_a_failed_attempt_that_ran_again_is_not_a_failure(self):
+        """`gh pr checks --json` lists a check once, as its latest attempt.  Observed on astral-sh/uv
+        pull request 23471 (head 786c3a9): 430 check runs over two attempts, 215 entries listed, and
+        for `test-integration / deadsnakes python3.9 on ubuntu` (check run 143577903814 failed, its
+        re-run 143594886450 passed) one entry, SUCCESS.  So the answer is taken as it is, and a
+        re-run that has not started yet (gh prints its start as year 1) is not outranked by the
+        attempt it replaces."""
+        again = self.waiting()
+        for state, started in (("QUEUED", "0001-01-01T00:00:00Z"), ("IN_PROGRESS", "2026-12-03T06:52:00Z"),
+                               ("SUCCESS", "2026-12-03T06:52:00Z")):
+            with self.subTest(state):
+                releaser = again()
+                self.views(self.OPEN, self.OPEN, self.MERGED)
+                self.checks(("lint", "SUCCESS", "2026-12-03T06:40:15Z"), ("test", state, started))
+                self.assertEqual(releaser.failed(PR), [])
+                self.assertEqual(releaser.await_merge(PR, timeout=900), "abc123")
+        releaser = again()  # the re-run failed too: that is the check as it stands
+        self.checks(("test", "FAILURE", "2026-12-03T06:52:00Z"))
+        with self.assertRaisesRegex(RuntimeError, r"required checks ended in failure \(test\)"):
+            releaser.await_merge(PR, timeout=900)
+
+    def test_a_failed_check_the_merge_does_not_require_is_not_a_failure(self):
+        """Only required checks are asked for, so an optional one that failed is never in the answer."""
+        releaser = self.releaser()
+        every = [{"name": "test", "state": "SUCCESS", "required": True},
+                 {"name": "optional link check", "state": "FAILURE", "required": False}]
+        self.runner.on(["gh", "pr", "checks"], lambda argv, _: Result(0, json.dumps(
+            [check for check in every if check["required"] or "--required" not in argv])))
+        self.views(self.OPEN, self.MERGED)
+        self.assertEqual(releaser.failed(PR), [])
+        self.assertEqual(releaser.await_merge(PR, timeout=900), "abc123")
+        self.assertEqual(self.runner.argvs("gh", "pr", "checks")[0],
+                         ["gh", "pr", "checks", PR, "--required", "--json", "name,state"])
+
+    def test_a_state_that_cannot_be_read_is_said_once_in_the_runs_output(self):
+        """Unknown keeps the wait, so a token that is refused would never show: the log has to say it."""
+        refused = "GraphQL: Resource not accessible by integration (repository.pullRequest.statusCheckRollup)"
+        again = self.waiting()
+        again()
+        answers = [Result(1, "", "no required checks reported on the 'release/v0.4.0' branch\n")]
+        self.runner.on(["gh", "pr", "checks"], lambda argv, _: answers.pop() if answers else Result(1, "", refused))
+        self.runner.on(self.COMPARE, Result(1, "", "gh: Not Found (HTTP 404)\n"))
+        propose = ("release", "--propose", "--settle", "0", "--wait", "60")
+        code, out = self.run_cli(*propose, skill_root=self.skill.root)
+        self.assertEqual(len(self.runner.argvs("gh", "pr", "checks")), 4)  # four looks, each reason said once
+        self.assertEqual([line for line in out.splitlines() if line.startswith("note: ")], [
+            "note: could not read whether main moved on since release/v0.4.0 was proposed (exit 1): "
+            "gh: Not Found (HTTP 404). Taken as unknown: the wait goes on.",
+            "note: could not read the required checks of %s (exit 1): no required checks reported on the "
+            "'release/v0.4.0' branch. Taken as unknown: the wait goes on." % PR,
+            "note: could not read the required checks of %s (exit 1): %s. Taken as unknown: the wait goes on."
+            % (PR, refused)])
+        self.assertEqual(code, 2)
+        self.assertIn("is not merged yet", out.splitlines()[-1])
+        # an answer that exits well and cannot be read is said too; as JSON, the result stays alone on the output
+        again()
+        self.runner.on(["gh", "pr", "checks"], Result(0, "<html>"))
+        self.runner.on(self.COMPARE, Result(0, ""))
+        log = io.StringIO()
+        with contextlib.redirect_stderr(log):
+            code, out = self.run_cli("--json", *propose, skill_root=self.skill.root)
+        self.assertEqual((code, list(json.loads(out))), (2, ["error"]))
+        self.assertEqual(log.getvalue().splitlines(), [
+            "note: could not read whether main moved on since release/v0.4.0 was proposed (exit 0): "
+            "an empty answer. Taken as unknown: the wait goes on.",
+            "note: could not read the required checks of %s (exit 0): <html>. Taken as unknown: the wait goes on."
+            % PR])
+        # every state read: nothing to say
+        again()
+        self.views(self.OPEN, self.MERGED)
+        self.runner.on(["gh", "pr", "checks"], Result(0, "[]"))
+        self.runner.on(self.COMPARE, Result(0, "0\n"))
+        code, out = self.run_cli(*propose, skill_root=self.skill.root)
+        self.assertEqual((code, "note: " in out, "released: True" in out), (0, False, True))
+
+    def test_the_workflows_token_may_read_what_the_wait_asks(self):
+        """The workflow names its token's permissions, so one it does not name is none: the checks
+        query would be refused, read as unknown, and a failed check would never end the wait."""
+        releaser = self.releaser()
+        releaser.failed(PR)
+        releaser.outdated("release/v0.4.0")
+        self.assertEqual(self.runner.argvs("gh")[-2:], [  # check runs and statuses; repository contents
+            ["gh", "pr", "checks", PR, "--required", "--json", "name,state"],
+            ["gh", "api", "repos/{owner}/{repo}/compare/main...release/v0.4.0", "--jq", ".behind_by"]])
+        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        block = re.search(r"\npermissions:\n((?:  .+\n)+)", workflow).group(1)
+        granted = dict(line.strip().split(": ") for line in block.splitlines() if not line.strip().startswith("#"))
+        self.assertEqual(granted, {"contents": "write", "pull-requests": "write", "actions": "write",
+                                   "checks": "read", "statuses": "read"})
+
+    def test_a_release_that_did_not_merge_is_neither_tagged_nor_published_nor_reported_released(self):
+        stops = {"outdated": lambda: self.runner.on(self.COMPARE, Result(0, "2\n")),
+                 "failed": lambda: self.checks(("test", "FAILURE")),
+                 "closed": lambda: self.views({"state": "CLOSED"}),
+                 "timed out": lambda: None}
+        again = self.waiting()
+        for case, arrange in stops.items():
+            with self.subTest(case):
+                again()
+                arrange()
+                code, out = self.run_cli("release", "--propose", "--settle", "0", "--wait", "60",
+                                         skill_root=self.skill.root)
+                self.assertEqual(self.published(), ([], [], []))
+                self.assertNotIn("released: True", out)
+                self.assertNotIn("tag: v", out)
+                if case == "outdated":  # nothing went wrong: the run ends well and says what it left to the next one
+                    self.assertEqual(code, 0)
+                    self.assertIn("released: False\n", out)
+                    self.assertIn("stopped: %s is outdated" % PR, out)
+                else:
+                    self.assertEqual(code, 2)
+                    self.assertIn("error: ", out)
 
     def test_the_workflow_also_starts_when_auto_merge_completes_and_not_for_its_own_release(self):
         """Pull request 44 waited for review as a draft: CI had ended, marking it ready started

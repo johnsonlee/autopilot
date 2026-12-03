@@ -114,6 +114,24 @@ with auto-merge on, waits for the merge, then tags `v<version>` and publishes th
 release with that changelog section as its notes. A release pull request that is still current
 is reused by later runs, never closed and reopened.
 
+The workflow runs one release at a time and does not cancel a run in progress, so a run that
+waits holds that place. Its wait (900 seconds at most, a look every 20) therefore ends as soon
+as the pull request cannot merge as it stands:
+
+- `main` moved on after the release was proposed: the run ends well, prints `released: False`
+  and a `stopped:` line, and the next run closes the outdated pull request and proposes anew.
+- A required check ended in failure: the run fails and names the checks; nothing is tagged or
+  published. Fix the cause on `main` and the next run supersedes the pull request; or re-run
+  the checks, and the next run waits for it again.
+
+A check that is pending, held for approval, cancelled or not required, and any state the run
+cannot read, keeps it waiting as before. A state it cannot read is said once per reason in the
+run's log, as `note: could not read ...` with the command's error: before the checks of a new
+release pull request exist, one such line ("no required checks reported") is normal; one that
+names a refusal (`Resource not accessible by integration`, an HTTP error) means the wait could
+not see what it asks for. The workflow's token has `checks: read` and `statuses: read` for
+that question, beside the write permissions the release itself needs.
+
 The workflow starts on a push to `main` that touches the skill, when CI or Auto-merge
 completes successfully on a pull request (the merge follows whichever ends last; Auto-merge on
 the release pull request itself starts nothing), hourly, and by hand.

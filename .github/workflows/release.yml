@@ -20,6 +20,12 @@ name: Release
 # branch starts nothing; and a run that finds nothing under [Unreleased]
 # opens no pull request (`autopilot release --propose` settles, then stops).
 #
+# One at a time: the concurrency group lets one run work and keeps the newest
+# other one pending, without cancelling. A run that waits for a merge holds
+# that place, so the wait ends as soon as the release pull request cannot merge
+# as it stands: the base moved on (the run ends well, the pending one supersedes
+# the pull request) or a required check failed (the run fails and says which).
+#
 # Needs: Settings > Actions > General > "Allow GitHub Actions to create and
 # approve pull requests", and "Allow auto-merge" on the repository.
 #
@@ -46,6 +52,10 @@ permissions:
   contents: write
   pull-requests: write
   actions: write
+  # read only, for the wait: `gh pr checks` reads the release pull request's
+  # check runs and commit statuses, and a permission not named here is none
+  checks: read
+  statuses: read
 
 concurrency:
   group: release

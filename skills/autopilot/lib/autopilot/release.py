@@ -18,11 +18,15 @@ Three facts about GitHub shape this:
   for a release that was merged while nobody was waiting.
 - A merge can land moments after the event that woke the workflow, so the
   run settles on the base branch before deciding there is nothing to release.
+
+The workflow runs one release at a time and a waiting run holds that place,
+so the wait ends as soon as the pull request cannot merge as it stands: the
+base moved on (the next run supersedes it), or a required check failed.
 """
 from __future__ import annotations
 
 import json
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Set
 
 from .runner import Result, Runner
 from .skill import INITIAL, UNRELEASED, Skill
@@ -30,11 +34,19 @@ from .skill import INITIAL, UNRELEASED, Skill
 BRANCH_PREFIX = "release/v"
 BOT_NAME = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
+# the states of a check that ended and will not pass by waiting
+FAILED = ("FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE")
+
+
+class Outdated(RuntimeError):
+    """The base branch moved on after the release pull request was proposed."""
 
 
 class Releaser:
     def __init__(self, skill: Skill, runner: Runner, clock: Callable[[], float],
-                 sleep: Callable[[float], None], base: str):
+                 sleep: Callable[[float], None], base: str, note: Callable[[str], None] = lambda line: None):
+        self.note = note  # a line for whoever reads the run's log
+        self._noted: Set[str] = set()
         self.skill = skill
         self.runner = runner
         self.clock = clock
@@ -148,17 +160,87 @@ class Releaser:
                 approved.append(run)
         return approved
 
+    def _view(self, url: str) -> Dict[str, Any]:
+        found: Dict[str, Any] = json.loads(self._gh("pr", "view", url, "--json", "state,mergeCommit,headRefName").out)
+        return found
+
+    def outdated(self, branch: str) -> bool:
+        """Whether the base branch, as it is on the remote now, holds a commit
+        the release branch was not proposed from.  Both ends are read on the
+        remote: the checkout is frozen at the start of the run.  No answer (an
+        error, a branch that is gone) is not a yes."""
+        behind = self._gh("api", "repos/{owner}/{repo}/compare/%s...%s" % (self.base, branch),
+                          "--jq", ".behind_by", check=False)
+        if behind.ok and behind.out.strip().isdigit():
+            return int(behind.out) > 0
+        self._unknown("whether %s moved on since %s was proposed" % (self.base, branch), behind)
+        return False
+
+    def _unknown(self, what: str, answer: Result) -> None:
+        """Say, once per reason, that a state could not be read and why: the
+        wait goes on, and a token that is refused must not go unseen."""
+        why = (answer.err or answer.out).strip()[:400] or "an empty answer"
+        line = "could not read %s (exit %d): %s. Taken as unknown: the wait goes on." % (what, answer.code, why)
+        if line not in self._noted:
+            self._noted.add(line)
+            self.note(line)
+
+    def failed(self, url: str) -> List[str]:
+        """The checks the merge requires that ended in failure.
+
+        Only that blocks for good: a check that is queued, running, held for
+        approval, cancelled, not reported yet or not required does not.
+        ``gh pr checks`` lists each check once, as its latest attempt, so a
+        failed attempt that was run again is not in the answer.  No answer,
+        or one that cannot be read, names none: unknown is not failed.
+
+        The command reads check runs and commit statuses, which the
+        workflow's token may only do with ``checks: read`` and
+        ``statuses: read`` among its permissions.
+        """
+        answer = self._gh("pr", "checks", url, "--required", "--json", "name,state", check=False)
+        checks = None
+        if answer.ok:
+            try:
+                checks = json.loads(answer.out)
+            except ValueError:
+                pass
+        if not isinstance(checks, list):
+            self._unknown("the required checks of %s" % url, answer)
+            return []
+        return sorted(str(check.get("name")) for check in checks
+                      if isinstance(check, dict) and check.get("state") in FAILED)
+
     def await_merge(self, url: str, timeout: float, interval: float = 20.0) -> str:
         """Wait for the release pull request to merge, approving its held runs
-        as they appear; returns the merged commit."""
+        as they appear; returns the merged commit.
+
+        The wait ends as soon as the pull request cannot merge as it stands,
+        so the run stops holding the workflow's concurrency group: ``Outdated``
+        when the base moved on, an error when a required check failed.
+        """
         deadline = self.clock() + timeout
         while True:
-            view = json.loads(self._gh("pr", "view", url, "--json", "state,mergeCommit,headRefName").out)
+            view = self._view(url)
             if view["state"] == "MERGED":
                 return view["mergeCommit"]["oid"]
             if view["state"] == "CLOSED":
                 raise RuntimeError("%s was closed without merging" % url)
-            self.unblock(view.get("headRefName") or "")
+            branch = view.get("headRefName") or ""
+            self.unblock(branch)
+            if self.outdated(branch):
+                # its own merge moves the base too: only a pull request still open after that is outdated
+                if self._view(url)["state"] != "OPEN":
+                    continue
+                raise Outdated("%s is outdated: %s moved on after it was proposed. The next run of the "
+                               "release workflow supersedes it." % (url, self.base))
+            failed = self.failed(url)
+            if failed:
+                raise RuntimeError(
+                    "%s cannot merge as it stands: required checks ended in failure (%s). Nothing was "
+                    "tagged or published. Fix the cause on %s, and the next run of the release workflow "
+                    "supersedes it; or re-run the checks, and the next run waits for it again."
+                    % (url, ", ".join(failed), self.base))
             if self.clock() >= deadline:
                 raise RuntimeError(
                     "%s is not merged yet. If its workflow runs are waiting for approval (GitHub "
@@ -179,7 +261,12 @@ class Releaser:
             if not url:
                 superseded = self.supersede()
                 url = self.propose(date)
-            commit = self.await_merge(url, wait)
+            try:
+                commit = self.await_merge(url, wait)
+            except Outdated as stopped:
+                self.refresh()
+                return {"version": self.skill.version, "released": False, "pull_request": url,
+                        "tag": tagged or "(none)", "superseded": superseded, "stopped": str(stopped)}
             self.refresh()
             tagged = self.tag(commit)
         return {"version": self.skill.version, "released": bool(url), "pull_request": url or "(none)",
