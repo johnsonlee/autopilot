@@ -4,6 +4,21 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- The CLI is run as a command, not as `python3 <path>`: `AP` in SKILL.md is the executable
+  `<skill directory>/bin/autopilot`, and the inner agent's prompt names it directly for
+  `pr status` and `pr body`. An agent CLI can allow an executable with one rule
+  (Claude Code: `Bash(<skill directory>/bin/autopilot *)`) but cannot allow
+  `python3 <path>` without allowing every script: 9 approvals in two tasks on 2026-12-03.
+  SKILL.md and `references/agents.md` say what that rule trusts and keep the `python3` form
+  as a documented fallback only.
+- The Claude Code launch recipe adds the skill directory the prompt names (`skill` in
+  `AP version`) with `--add-dir`, not the skill clone (`origin`): after an install the two
+  differ and the old advice missed.
+
 ## [0.2.4] - 2026-12-03
 
 ### Changed

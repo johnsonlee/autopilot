@@ -19,6 +19,29 @@ Everything else is generic: `watch` judges progress by the words on screen, `cho
 any selection dialog by reading it. Nothing stops the inner agent from using this skill
 itself: a nested supervisor's sessions are counted at `launch` like any other.
 
+## Running the CLI without approvals
+
+`AP` is an executable (`#!/usr/bin/env python3`, mode 755, kept by git and by
+`npx skills add`). Run it as a command, never as an argument to an interpreter: an agent CLI
+treats `python3 <file>` as arbitrary code, asks every time, and cannot allow it without
+allowing every Python script.
+
+- **You (the outer agent).** The user stops the prompts for good with one allow rule for the
+  executable. Claude Code: `Bash(<skill directory>/bin/autopilot *)` under `permissions.allow`
+  in the project's `.claude/settings.json` or the user's `~/.claude/settings.json`, with the
+  path written the way you type it. That rule trusts everything the CLI does, and `launch`
+  starts arbitrary commands in tmux: it is as broad as allowing the inner agent itself.
+  Offer it to the user; do not add it yourself.
+- **The inner agent.** Its prompt names the CLI that composed it (`pr status`, `pr body`):
+  the `skill` path printed by `AP version`, with symbolic links resolved, whether that is an
+  installed copy or a clone. Give the inner CLI that directory as an extra directory, so a
+  session that may only read inside its working directories runs those commands unasked.
+- **Fallback.** `python3 <skill directory>/bin/autopilot` is for a machine where the direct
+  form cannot work: `env` finds no `python3` on the `PATH` (name the interpreter that exists,
+  3.9 or later), or the copy lost its executable bit (`chmod +x` is the better fix). This is
+  the only place that form belongs; the repository's Makefile and CI keep an explicit
+  interpreter only to choose which Python version runs the tests.
+
 ## Deriving a launch command
 
 1. `<cli> --help` (and `<cli> <subcommand> --help` where needed). Find:
@@ -30,7 +53,7 @@ itself: a nested supervisor's sessions are counted at `launch` like any other.
    - extra directories. A task with worktrees runs in a worktree, so give the CLI the task
      directory (`work_dir`) too: the journal, the scripts and an over-long goal's file live
      there, and a CLI that only reads inside its working directory stops without it. Add the
-     other worktrees when there are several.
+     other worktrees when there are several, and the skill directory the prompt names (above).
 2. Does it have a goal command? Check its slash commands (`/help` in a throwaway session, or
    its docs). If not, leave `--goal-command` out. If it limits the goal's length (Claude
    Code: 4000 characters), pass `--goal-limit`; a prompt with `--pr` is longer than that.

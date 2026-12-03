@@ -60,4 +60,4 @@ jobs:
           git fetch --depth=1 origin "${{ github.base_ref }}"
           git show FETCH_HEAD:skills/autopilot/SKILL.md > base-SKILL.md 2>/dev/null || : > base-SKILL.md
       - name: A pull request must not change the version
-        run: python3 skills/autopilot/bin/autopilot version --base-manifest base-SKILL.md
+        run: skills/autopilot/bin/autopilot version --base-manifest base-SKILL.md
