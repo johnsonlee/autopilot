@@ -4,6 +4,20 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Fixed
+
+- An inner session can read its CLI's global instructions and global skills from the start.
+  The launch gave it only its worktree, its task directory and the skill directory, so with
+  a user's read block outside the working directories the conventions file the global
+  instructions point to was denied in 1 task and stopped for approval in 2 on 2026-12-03.
+  SKILL.md makes it a requirement of every launch command, `references/agents.md` says how
+  the supervisor finds the location for the CLI at hand at launch time (the CLI's override
+  variable, else its documented default) and how to answer the dialog that comes with it,
+  and `references/security.md` says what the access covers. No location is written in the
+  skill: the Claude Code and Codex launch recipes name the variable and a placeholder.
+
 ## [0.2.5] - 2026-12-03
 
 ### Changed
