@@ -244,7 +244,7 @@ cat ~/autopilot-batch/out/03-speakers.md
 任务结束时磁盘上留下的东西：
 
 - **交付物**，在你的请求指定的位置。
-- **一份进化报告**：每个任务一个自包含的 HTML 文件，不含脚本，有自动、浅色和深色三种主题。它总是包含英文，外加你的区域设置所对应的语言。它的章节有：执行摘要、障碍（多轮任务是一张“障碍 × 轮次”矩阵）、共性原因与临时原因、按杠杆排序的复利方案、已发生的复利，以及一个附录，内含每轮耗时、障碍燃尽图和证据链。更多内容见 [references/report.md](skills/autopilot/references/report.md)。
+- **一份进化报告**：每个任务一个自包含的 HTML 文件，有自动、浅色和深色三种主题。它总是包含英文，外加你的区域设置所对应的语言。它不从外部加载任何东西，唯一的一段内联脚本只用来记住你选择的语言和主题。它的章节有：执行摘要、障碍（多轮任务是一张“障碍 × 轮次”矩阵）、共性原因与临时原因、按杠杆排序的复利方案、已发生的复利，以及一个附录，内含每轮耗时、障碍燃尽图和证据链。更多内容见 [references/report.md](skills/autopilot/references/report.md)。
 - **一条证据链**：supervisor 做过的一切，都记在一条哈希链账本里，并附有脱敏后的证据文件。`autopilot ledger` 负责验证它：这条链能发现被修改、被调换顺序和被删除的记录，一条头部记录能发现尾部被截断。每份报告都会打印链尾的哈希；把它保存在别处，日后用 `autopilot ledger <task> --expect <hash>` 就能证明这条链仍然包含它。
 - **一份跨任务报告**：覆盖最近 10 个已关闭任务的一个自包含 HTML 文件，位于 `~/.autopilot/supervisor/_retro/all/index.html`，它展示过的每一个状态都在旁边留有一份带日期的快照。每关闭一个任务，它就刷新一次。它把机械计算出的事实（结果、“障碍 × 任务”矩阵、记录的成本、重复与复发的障碍、未解决的行动项）与 supervisor 自己的综合分析分开陈述，读不到的内容显示为未知，绝不显示为零。更多内容见 [references/report.md](skills/autopilot/references/report.md#the-cross-task-report)。
 - **一个归档**：已经离开所有窗口的已关闭任务，其原始记录被压缩存放在 `~/.autopilot/supervisor/_archive/` 下，只有在每个文件都按哈希校验通过之后，原始文件才会被删除。`autopilot ledger` 和 `autopilot report` 对已归档的任务照常可用，`autopilot retro restore <task>` 会把它的记录写回原处。

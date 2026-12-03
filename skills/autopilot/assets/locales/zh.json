@@ -88,7 +88,7 @@
   "phase.deliver": "交付",
   "phase.quiet": "等待或空闲",
   "phase.other": "其他",
-  "footer.generated": "由 autopilot {version} 生成于 {time}",
+  "footer.generated": "由 Autopilot {version} 生成于 {time}",
   "footer.redacted": "所有内容在落盘前均已对凭据与个人信息脱敏。",
   "track.title": "航迹",
   "verdict.label": "结果",

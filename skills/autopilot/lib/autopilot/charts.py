@@ -1,6 +1,6 @@
 """Static SVG charts for the evolution report.
 
-Drawn server-side so the report is one self-contained file with no script.
+Drawn server-side so the report is one self-contained file and no chart needs a script.
 Colours and type come from the page's CSS tokens (``--s1`` ... ``--s8``), so
 the charts follow the light and dark themes with the rest of the page.
 Marks follow one spec: bars at most 20px thick with a 2px surface gap between

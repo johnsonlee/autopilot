@@ -13,6 +13,13 @@ wrote them. Archiving deletes a raw file only after its archived copy was verifi
 of closed tasks; what protects a write from a rollover, and what does not, is in
 [report.md](report.md#the-archive).
 
+A rendered report is one file that loads nothing: no external asset, no network request. Its
+one inline script stores the reader's language and theme, two words, in the browser's
+`localStorage` under `autopilot.report.prefs`, and sends nothing anywhere; nothing from the
+task is stored there. On a `file:` origin a browser may share that key with every local page
+(Chrome 158 was observed to):
+[report.md](report.md#remembered-language-and-theme).
+
 ## What is not PII here
 
 Opaque system identifiers: UUIDs, ADID, IDFA, member, account, user, device, session, order
