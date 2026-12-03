@@ -5,6 +5,7 @@ kind: tip
 audience: outer
 tags: [launch]
 agents: [devin]
+since: 0.9.0
 evidence: [n13-devin-cli]
 ---
 Launch Devin for Terminal with `AP launch <task> --goal-command /goal --attention "confirm · esc cancel" --working "esc twice to interrupt" -- devin --model <model> --permission-mode dangerous --process-model in-process`. Run live on 2026-12-03 with `devin 3000.16.11` in task n13-devin-cli: one smoke task from `task new` to `stop` and one review checkpoint cycle, both in a throwaway home, on the model `swe-2-flash-medium`. Each note below says where it comes from: (live) seen in those sessions, (help) the installed `--help`, (command) the output of a read-only command, (docs) the documentation at docs.devin.ai/cli, (unverified) nobody has seen it. It has carried no task with a repository and no pull request yet.
