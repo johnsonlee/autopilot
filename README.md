@@ -1,5 +1,7 @@
 # autopilot
 
+English · [简体中文](README.zh.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+
 [![CI](https://github.com/johnsonlee/autopilot/actions/workflows/ci.yml/badge.svg)](https://github.com/johnsonlee/autopilot/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/johnsonlee/autopilot)](https://github.com/johnsonlee/autopilot/releases/latest)
 [![License](https://img.shields.io/github/license/johnsonlee/autopilot)](LICENSE)
@@ -99,10 +101,44 @@ What the session you typed into does from here. It has become the supervisor:
    may ask you to approve the supervisor's own `autopilot` commands; the supervisor offers one
    allow rule that ends those prompts
    ([details](skills/autopilot/references/agents.md#running-the-cli-without-approvals)).
-2. It turns your request into a goal with measurable acceptance criteria, here for example
-   that the file exists, holds exactly 20 terms, is in alphabetical order and has no
-   definition longer than 25 words. If a criterion cannot be made measurable, it asks you
-   before it starts.
+2. It turns your request into a goal with measurable acceptance criteria, and composes the
+   prompt for the working agent from a fixed template: the goal, followed by the sections
+   that have content, in the order Policy, Tips, Acceptance criteria. If a criterion cannot
+   be made measurable, it asks you before it starts. For the request above, the prompt looks
+   like this. The block is an abridged illustration: not the capture of a run and not the
+   complete standing policy, and `[...]` marks what is left out.
+
+   ```
+   Create the folder ~/autopilot-demo and write glossary.md in it: 20 terms a first-time sailor should know, in alphabetical order, each defined in one sentence of at most 25 words.
+
+   ## Policy
+   - Do not start subagents; do all the work in this session.
+   - Never print, store, commit or send credentials or PII. [...]
+   - Keep a journal in ~/.autopilot/tasks/TASK-ID/JOURNAL.md: append one line per milestone, obstacle (`OBSTACLE: ...`) and workaround as they happen.
+   - [...]
+
+   ## Tips
+   - Run one plain command per call from the working directory: [...]
+   - [...]
+
+   ## Acceptance criteria
+   - The folder ~/autopilot-demo exists and holds the file glossary.md.
+   - glossary.md holds exactly 20 terms, each with its definition, and no term twice.
+   - Every term is one a first-time sailor should know: parts of the boat, points of sail, basic manoeuvres or safety, not racing or celestial-navigation jargon.
+   - The terms are in alphabetical order.
+   - Each definition is exactly one sentence.
+   - No definition is longer than 25 words.
+   - Keep watching the deliverable until every criterion above holds; prove each one with evidence, not expectation.
+   ```
+
+   You only state the intent. You do not have to write acceptance criteria: when your request
+   states none, the supervisor derives measurable ones from your intent, and asks you before
+   it starts when it cannot. `autopilot prompt` only puts the goal, the policy, the tips and
+   the criteria together; it does not think them up, and you do not run it or fill in any
+   field. The tip shown is an example of playbook guidance that matched this task; when none
+   matches, the prompt has no Tips section. Afterwards the supervisor checks each criterion
+   itself, with its own commands.
+
 3. It starts a second agent in its own tmux session and hands it the goal. The session's name
    starts with `autopilot-`. Shell, in another terminal, to list the sessions:
 
@@ -203,6 +239,30 @@ What each line of the request settles:
 | How is each one checked? | In both directions: every action item of the source is in the output exactly once, and the output holds none that the source does not. Owner and date are as stated, and a missing one is marked "none stated". |
 | What if one fails? | No output for it, a row saying `failed` with the reason, no retry, and the next file is processed. |
 | How does it end? | No file remains: each one was attempted exactly once. The status file has one row per item and a count of succeeded, failed and remaining that adds up to the inventory. |
+
+**The acceptance checklist.** From that request the supervisor derives the acceptance
+criteria, and it verifies each of them itself. With the four sample files they come to the
+checklist below. It is derived from the request; it is not the capture of a run:
+
+- [ ] The inventory in `~/autopilot-batch/out/status.md` is the four input files, one row
+  per file. Which file names it holds, and that each has exactly one row, does not change
+  once the list is written; what is updated is the state and the reason of a row.
+- [ ] Every file of the inventory was attempted exactly once, and the files were processed in
+  alphabetical order of file name. The final counts prove neither: the supervisor checks both
+  against what the run recorded, for example the working agent's journal and the order in
+  which the rows of the status file changed.
+- [ ] Each row ends as `succeeded` or `failed` and agrees with what is on disk: a succeeded
+  row has its output, a failed row has a reason and no output.
+- [ ] Each of the three files with notes has its output of the same name under
+  `~/autopilot-batch/out/`: a one-sentence summary, then the list of action items.
+- [ ] In each output, every action item of the source notes appears exactly once, and none is
+  invented.
+- [ ] Each owner and each due date is as the notes state it; a missing one is marked "none
+  stated".
+- [ ] The empty file, `~/autopilot-batch/in/04-empty.txt`, is `failed` with a reason and has
+  no output: `~/autopilot-batch/out/04-empty.md` does not exist.
+- [ ] The summary line gives 3 succeeded, 1 failed, 0 remaining, and the three numbers add up
+  to the 4 files of the inventory.
 
 **The result the request asks for.** These two blocks illustrate the request's own rules with
 the four sample files. They are not the capture of a run, and the wording of a real output
@@ -360,8 +420,9 @@ The compounding system is this loop:
 4. **Collect the evidence.** A lesson with `--detect` and `--applies` screen patterns verifies
    itself: each round records from the screen whether the obstacle occurred or was avoided.
    Only a round whose outcome the supervisor verified counts as an avoidance.
-5. **Validate.** A lesson is validated when its current revision was avoided in two tasks with
-   no relapse.
+5. **Validate.** A lesson is validated when, with its current revision in the prompt, the
+   obstacle it addresses was avoided in two tasks and did not come back afterwards (no
+   relapse).
 6. **Write it back.** `autopilot playbook promote` writes a validated lesson into the skill's
    [playbook](skills/autopilot/playbook/INDEX.md) on its own branch and, with push access to
    this repository, opens a pull request. Once merged, it ships in the next versioned release,
@@ -489,7 +550,7 @@ Not by default. See [Security](#security).
 **What happens when the inner agent says it is done but is not?**
 The supervisor checks every criterion itself. If one does not hold, it tells the inner agent
 what is missing, or closes the round as `partial` or `failed`. Only a round closed as
-`achieved` lets a lesson count as avoided.
+`achieved` counts as an avoidance of the obstacle for its lesson.
 
 **Do my lessons leave my machine?**
 Only as a pull request to this repository, and only if the signed-in GitHub user has push
