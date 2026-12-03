@@ -5,8 +5,13 @@
 - **Credentials**: tokens, API keys, passwords, private keys, JWTs, URLs with embedded logins.
 - **PII**: what identifies a person: email addresses, phone numbers, names, home directories.
 
-Everything autopilot stores passes through the redactor first: the ledger, evidence captures
-and the report. `AP redact text < file` applies the same rules to anything else.
+Everything autopilot stores passes through the redactor first: the ledger, evidence captures,
+the report and the cross-task report. `AP redact text < file` applies the same rules to
+anything else. An archive (`supervisor/_archive/`) holds exactly the bytes that were stored,
+so what was redacted stays redacted; `analysis.json` files are yours and are archived as you
+wrote them. Archiving deletes a raw file only after its archived copy was verified, and only
+of closed tasks; what protects a write from a rollover, and what does not, is in
+[report.md](report.md#the-archive).
 
 ## What is not PII here
 

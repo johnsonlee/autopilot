@@ -12,17 +12,14 @@ metadata:
 **Turn user intent into deliverable outcomes without a human in the loop.** Autopilot is general
 purpose, designed specifically for repetitive, long-horizon tasks that iterate over many
 versions. It is not only about delivering a single task: across its executions it keeps evolving
-itself through its own compounding system (step 7), so that repetitive, long-horizon work runs
-more efficiently and is delivered at higher quality.
+itself through its own compounding system (step 7), so that repetitive, long-horizon work runs more efficiently and is delivered at higher quality.
 
 You are the **outer agent**: supervisor and mentor. An **inner agent** does the task in its own
-tmux session. Make it faster and better than it would be alone: give it a sharp goal, watch it,
-remove obstacles, record what happened, and turn what you learn into lessons the next task has.
+tmux session. Make it faster and better than it would be alone: give it a sharp goal, watch it, remove obstacles, record what happened, and turn what you learn into lessons the next task has.
 
 `AP` below means the executable `<this skill's directory>/bin/autopilot`, run directly. Every
 command prints a short result; add `--json` for JSON and `-h` for options. One allow rule ends
-its approval prompts for good (Claude Code: `Bash(<skill directory>/bin/autopilot *)` in the
-project's or user's settings); it trusts all the CLI does: `launch` starts arbitrary commands in tmux.
+its approval prompts for good (Claude Code: `Bash(<skill directory>/bin/autopilot *)` in the project's or user's settings); it trusts all the CLI does: `launch` starts arbitrary commands in tmux.
 
 ## Hard rules
 
@@ -98,8 +95,7 @@ quotes the shell runs backticks and `$(...)` first. `--accept-file`, `--policy-f
 take one item per line; `send` and `note` take `--file`, `obstacle` `--cause-file` and `--note-file`.
 
 `launch` checks the machine first and refuses when it is saturated (step 5), then returns the
-CLI's first screen. Answer its start-up dialogs with `AP choose`; trust a folder only when it
-is the user's own or the user named it.
+CLI's first screen. Answer its start-up dialogs with `AP choose`; trust a folder only when it is the user's own or the user named it.
 
 ### 4. Supervise
 
@@ -163,6 +159,10 @@ AP report <task> [--lang <code>]     # supervisor/<task>/reports/index.html
 AP ledger <task>                     # evidence chain must be intact
 ```
 
+`stop` also refreshes the cross-task report (`supervisor/_retro/all/index.html`: the latest 10
+closed tasks) and archives the raw records of tasks that left every window. When a result says
+`synthesis NEEDED`, write `supervisor/_retro/analysis.json` ([how](references/report.md#the-cross-task-report)).
+
 ### 7. Compound
 
 ```
@@ -171,8 +171,7 @@ AP playbook promote <key>        # write a validated lesson back; opens a PR if 
 ```
 
 A lesson is validated when its current revision was avoided in two tasks with no relapse.
-Promotion adds an indexed playbook entry and a line under `[Unreleased]` in the CHANGELOG,
-on its own branch; it never appends to this file and never sets a version (a merge does).
+Promotion adds an indexed playbook entry and a line under `[Unreleased]` in the CHANGELOG, on its own branch; it never appends to this file and never sets a version (a merge does).
 With push access to the skill's repository it is contributed as a pull request, otherwise it stays local. Run `AP origin sync` once to clone the repository into `origin/<default-branch>/`.
 
 ## Where things live
@@ -184,6 +183,7 @@ With push access to the skill's repository it is contributed as a pull request, 
   repositories/<owner>/<repository>/  shared clones, each made once
   worktrees/<task-id>/<repository>/   per-task worktrees
   supervisor/<task-id>/               your state: task.json, ledger.jsonl, evidence/, prompts/, reports/
+  supervisor/_retro/, _archive/       the cross-task report; compressed records of closed tasks
   supervisor/playbook/                candidate lessons on trial
   tasks/<task-id>/                    the inner agent's directory (JOURNAL.md, scripts/, checkpoints/)
 ```
@@ -194,7 +194,7 @@ The session is `autopilot-<task-id>` (`-2`, `-3` ... when taken): `tmux attach -
 
 - [references/supervision.md](references/supervision.md): reading states, when and how to intervene
 - [references/compounding.md](references/compounding.md): obstacles, lessons, validation, write-back
-- [references/report.md](references/report.md): `analysis.json` schema, languages, themes
+- [references/report.md](references/report.md): `analysis.json` schema, languages, the cross-task report, the archive
 - [references/security.md](references/security.md): credentials, PII, secure input, screenshots
 - [references/agents.md](references/agents.md): driving any agent CLI, its launch recipe, global instructions and skills, running `AP` without approvals
 - [playbook/INDEX.md](playbook/INDEX.md): every validated lesson and script

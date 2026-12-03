@@ -4,6 +4,60 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- A cross-task retrospective. `supervisor/_retro/all/index.html` is a self-contained report
+  (English plus the locale's language, same form as the per-task report) over a sliding window
+  of the latest 10 closed tasks, ordered by closure time and then task id: window, scope and
+  provenance; tasks and outcomes; an obstacle-by-task matrix; recorded costs with their data
+  coverage; repeated and relapsed obstacles; lesson revisions as exposed, avoided, not
+  encountered or unknown; errors recorded with origin supervisor; the preceding
+  non-overlapping window as a baseline, named "insufficient sample" when it is smaller;
+  unresolved actions with status, owner and next verification; evidence and integrity
+  warnings. Computed sections are tagged as such and the supervisor's synthesis
+  (`supervisor/_retro/analysis.json`) has a section of its own: without one the report adds no
+  narrative and no claim of improvement. Missing or corrupt sources are shown as unknown,
+  never as zero. Every state shown is kept as a dated, gzip-compressed snapshot with a row in
+  `history.jsonl`.
+- The update is part of the lifecycle, not a command to remember: `stop` queues it in
+  `_retro/state.json` and carries it out, `report` reconciles (so an analysis or report
+  written after a task closed is picked up), and `doctor` resumes an update that was cut
+  short. Per-source cursors in `_retro/index.json` (a hash per source, per evidence file and
+  per archive) decide what is read again; unchanged input writes nothing. A repeated or
+  relapsed obstacle and a lesson that newly validates set `synthesis NEEDED` once per
+  evidence, until an analysis names that evidence in `covers`.
+- A cold archive. At a closure the raw records (ledger, evidence, prompts, analysis, report)
+  of closed tasks outside every scope's window and outside the latest 10 closed tasks are
+  compressed into `supervisor/_archive/<task>.<hash>.tar.gz` with a searchable
+  `manifest.json` (task, dates, outcome, format, version, per-file SHA-256). An archive is
+  read back and compared before the manifest names it, and a raw file is removed only after
+  that and only if it still holds the archived bytes; an interruption, a failed write, a full
+  disk, a corrupt archive or a source that changes leave every record recoverable. Archiving
+  and every command that writes a task's records take one per-task lock, and a writer that
+  finds its task archived restores it first, so the evidence chain continues. A raw ledger,
+  head or evidence file that contradicts its archived copy never replaces it: only a ledger
+  that begins with the archived bytes supersedes it, and anything else is a conflict in which
+  nothing is archived, restored or removed and both versions stay, reported by `retro status`,
+  `ledger <task>` and the report. `task.json` stays raw, so lesson validation is unchanged. `ledger <task>` verifies an archived chain in
+  memory; `report <task>` restores the task first.
+- Commands: `retro refresh [--scope --window --repo --lang --drop --rebuild]`, `retro status
+  [--verify]`, `retro fixture <task>... [--remove]`, `retro archive [--keep N] [--dry-run]`
+  (prints measured bytes before and after) and `retro restore <task>`; `obstacle --origin
+  supervisor|inner|environment`. `status <task>` and `ledger <task>` say whether a task's
+  records are raw or archived. Described in references/report.md.
+
+### Changed
+
+- The README's quick start shows the message as it is submitted to Claude Code: it begins
+  with `/goal`, which the supervisor types before it pastes the composed prompt. The composed
+  prompt and `dispatch` are unchanged.
+- Reports link a task through `supervisor/<task>/records.html`, a page that is never archived
+  and is rewritten whenever the task's records are archived or restored.
+- Lines of five paragraphs in SKILL.md were joined, with no change of wording, to keep the
+  file at 200 lines.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added

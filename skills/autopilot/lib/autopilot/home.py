@@ -8,7 +8,12 @@
       supervisor/                         the outer agent's home
         <task-id>/                        its per-task state and evidence
         <task-id>/reports/index.html      the task's evolution report
+        _retro/                           the cross-task retrospective: state, index, reports
+        _archive/                         compressed raw records of closed tasks, and their manifest
       tasks/<task-id>/                    the inner agent's per-task directory
+
+A name that starts with ``_`` is not a valid task id, so neither directory can
+collide with a task.
 
 ``Home`` is the only place that knows these paths.
 """
@@ -47,6 +52,16 @@ class Home:
     def lessons(self) -> Path:
         """Candidate playbook entries that are not validated yet."""
         return self.supervisor / "playbook"
+
+    @property
+    def retro(self) -> Path:
+        """The cross-task retrospective: its state, its index and its reports."""
+        return self.supervisor / "_retro"
+
+    @property
+    def archive(self) -> Path:
+        """Compressed raw records of closed tasks that left every window."""
+        return self.supervisor / "_archive"
 
     def origin(self, branch: str) -> Path:
         return self.root / "origin" / branch
