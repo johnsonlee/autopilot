@@ -24,4 +24,4 @@ jobs:
           BODY: ${{ github.event.pull_request.body }}
         run: printf '%s' "$BODY" > pr-body.md
       - name: Check it against the template
-        run: python3 skills/autopilot/bin/autopilot pr body --template .github/pull_request_template.md --file pr-body.md
+        run: skills/autopilot/bin/autopilot pr body --template .github/pull_request_template.md --file pr-body.md

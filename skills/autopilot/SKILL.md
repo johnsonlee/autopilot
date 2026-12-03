@@ -13,8 +13,10 @@ tmux session. Your job is to make it faster and better than it would be alone: g
 goal, watch it, remove obstacles, record what happened, and turn what you learn into lessons
 that the next task starts with.
 
-`AP` below means `python3 <this skill's directory>/bin/autopilot`. Every command prints a short
-result; add `--json` for JSON and `-h` for options.
+`AP` below means the executable `<this skill's directory>/bin/autopilot`, run directly. Every
+command prints a short result; add `--json` for JSON and `-h` for options. One allow rule ends
+its approval prompts for good (Claude Code: `Bash(<skill directory>/bin/autopilot *)` in the
+project's or user's settings); it trusts all the CLI does: `launch` starts arbitrary commands in tmux.
 
 ## Hard rules
 
@@ -194,5 +196,5 @@ can watch it with `tmux attach -t <session>`.
 - [references/compounding.md](references/compounding.md): obstacles, lessons, validation, write-back
 - [references/report.md](references/report.md): `analysis.json` schema, languages, themes
 - [references/security.md](references/security.md): credentials, PII, secure input, screenshots
-- [references/agents.md](references/agents.md): driving any agent CLI and writing its launch recipe
+- [references/agents.md](references/agents.md): driving any agent CLI, its launch recipe, running `AP` without approvals
 - [playbook/INDEX.md](playbook/INDEX.md): every validated lesson and script

@@ -49,7 +49,7 @@ without the figure it asks for fails. The template is the schema: change it and 
 changes with it. Check a description before you open the pull request:
 
 ```sh
-python3 skills/autopilot/bin/autopilot pr body --file <file>
+skills/autopilot/bin/autopilot pr body --file <file>
 ```
 
 Every pull request from a branch of this repository, which takes write access to push, gets

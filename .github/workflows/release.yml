@@ -55,4 +55,4 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
           BASE: ${{ github.event.repository.default_branch }}
           SETTLE: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && '120' || '0' }}
-        run: python3 skills/autopilot/bin/autopilot release --propose --base "$BASE" --settle "$SETTLE"
+        run: skills/autopilot/bin/autopilot release --propose --base "$BASE" --settle "$SETTLE"

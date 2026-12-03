@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import shutil
 from pathlib import Path
 from unittest import mock
@@ -41,7 +42,14 @@ class BasicsTest(CliCase):
         app = App()
         self.assertEqual((app.installed.root, SKILL_ROOT), (SKILL, SKILL))
         self.assertIsInstance(app.runner, Runner)
-        self.assertTrue(app.launcher.endswith("bin/autopilot"))
+        self.assertEqual(app.launcher, str(SKILL / "bin" / "autopilot"))
+
+    def test_the_cli_is_a_command_not_an_argument_to_an_interpreter(self):
+        executable = SKILL / "bin" / "autopilot"
+        self.assertTrue(os.access(executable, os.X_OK))
+        self.assertEqual(executable.read_text().splitlines()[0], "#!/usr/bin/env python3")
+        spaced = self.app(skill_root=self.root / "my skills" / "autopilot").launcher
+        self.assertEqual(spaced, "'%s'" % (self.root / "my skills" / "autopilot" / "bin" / "autopilot"))
 
     def test_main_reads_the_process_arguments(self):
         with mock.patch("sys.argv", ["autopilot", "version"]):
@@ -187,8 +195,10 @@ class TaskFlowTest(CliCase):
         for expected in ("Write the docs", "- Stay in docs/", "- Be brief.", "- Use make docs",
                          "- Run plain commands.", "under load (load 15.0 on 16 cores)", "until it is merged",
                          "says what produced it: `claude (model CLI default, effort medium)`",
-                         "bin/autopilot pr status <pr>"):
+                         "`%s pr status <pr>`" % self.app().launcher,
+                         "`%s pr body --file <body>`" % self.app().launcher):
             self.assertIn(expected, text)
+        self.assertNotIn("python3 %s" % SKILL, text)
         self.assertNotIn("Watch.", text)
         applied = Task.load(self.home, "t1").applied(1)
         self.assertTrue({"be-brief", "plain"} <= set(applied))

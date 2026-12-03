@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 import platform
+import shlex
 import sys
 import time
 from datetime import datetime, timezone
@@ -71,7 +72,12 @@ class App:
 
     @property
     def launcher(self) -> str:
-        return "python3 %s" % (self.installed.root / "bin" / "autopilot")
+        """The CLI as the inner agent's prompt names it: the executable itself.
+
+        Not ``python3 <path>``: an agent CLI treats an interpreter invocation as
+        arbitrary code, which no allow rule can cover short of allowing every script.
+        """
+        return shlex.quote(str(self.installed.root / "bin" / "autopilot"))
 
     def known_lessons(self) -> Dict[str, Tuple[Entry, Path]]:
         """Every lesson in force, with the playbook it lives in: the skill's
