@@ -2,17 +2,21 @@ import contextlib
 import io
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
 from unittest import mock
 
-from tests.support import ASK, BUSY, DONE, IDLE, ROOT, SKILL, Case, TmuxSim
+from tests.support import (ASK, BUSY, DEVIN_ASK, DEVIN_BUSY, DEVIN_DONE, DEVIN_IDLE, DEVIN_TOOLS, DEVIN_TRUST,
+                           DONE, IDLE, ROOT, SKILL, Case, TmuxSim)
 from tests.test_compounding import make_skill
 from tests.test_foundations import png
 
 from autopilot.cli import SKILL_ROOT, App, _arguments_first, build_parser, emit, main
 from autopilot.pr_template import PullRequestTemplate
+from autopilot.prompt import BASE_POLICIES, NO_SUBAGENTS
 from autopilot.redact import PngImage
 from autopilot.runner import Result, Runner
 from autopilot.skill import Skill
@@ -134,6 +138,13 @@ class BasicsTest(CliCase):
         out = self.ok("doctor", "--agent", "claude")
         self.assertIn("agent: claude", out)
         self.assertIn("ok       mcp: github", out)
+        # Devin for Terminal 3000.16.11, with what its two commands printed on 2026-12-03
+        self.runner.on(["devin", "--version"], Result(0, "devin 3000.16.11 (75828d707425)\n"))
+        self.runner.on(["devin", "mcp", "list"],
+                       Result(0, "No MCP servers configured. Use 'devin mcp add' to add servers.\n"))
+        out = self.ok("doctor", "--agent", "devin")
+        self.assertIn("ok       devin: devin 3000.16.11 (75828d707425)", out)
+        self.assertIn("absent   mcp: no MCP servers; fall back to scripts and API calls", out)
         self.runner.missing = {"tmux"}
         code, out = self.run_cli("doctor", "--agent", "codex", "--fix")
         self.assertEqual(code, 1)
@@ -583,10 +594,12 @@ class CompoundingCliTest(CliCase):
         self.assertEqual([line.split(":")[0] for line in anyone], ["  [skill] gh-fields (inner script)"])
         self.assertIn("plain", self.ok("playbook", "list", "--audience", "inner", "--agent", "claude"))
         # step 1 of the procedure: a CLI's launch recipe is tagged `launch`, and no tag is asked for
-        for agent, other in (("claude", "codex"), ("codex", "claude")):
+        for agent, others in (("claude", ("codex", "devin")), ("codex", ("claude", "devin")),
+                              ("devin", ("claude", "codex"))):
             recipes = self.ok("playbook", "list", "--audience", "outer", "--agent", agent)
             self.assertIn("[skill] launch-%s (outer tip)" % agent, recipes)
-            self.assertNotIn("launch-" + other, recipes)
+            for other in others:
+                self.assertNotIn("launch-" + other, recipes)
         self.assertNotIn("[trial] plain", self.ok("playbook", "list", "--agent", "codex"))
         self.assertNotIn("launch-claude", self.ok("playbook", "list", "--agent", "claude", "--tag", "zzz"))
         self.assertIn("removed: plain", self.ok("lesson", "remove", "plain"))
@@ -838,3 +851,98 @@ class HelpersTest(CliCase):
             code, out = self.run_cli(*bad)
             self.assertEqual(code, 2)
             self.assertIn("usage: redact image", out)
+
+
+class DevinRecipeTest(CliCase):
+    """Devin for Terminal as the inner CLI, driven by the shipped recipe and by nothing else.
+
+    The recipe was run live in task n13-devin-cli; the screens are the ones those sessions
+    showed (tests/support.py), and each step below is one the live smoke task took.
+    """
+    IN_HELP = ["--model", "--permission-mode", "--process-model"]  # options of `devin --help`, 3000.16.11
+
+    def recipe(self):
+        return Skill(SKILL).playbook.get("launch-devin")
+
+    def launch_line(self):
+        return shlex.split(re.search(r"`AP launch <task> ([^`]+)`", self.recipe().summary).group(1))
+
+    def test_the_recipe_says_what_was_run_and_where_each_statement_comes_from(self):
+        recipe = self.recipe()
+        self.assertEqual((recipe.kind, recipe.audience, recipe.tags, recipe.agents, recipe.evidence),
+                         ("tip", "outer", ["launch"], ["devin"], ["n13-devin-cli"]))
+        self.assertTrue(recipe.summary.startswith("Launch Devin for Terminal with `AP launch <task> --goal-command"))
+        line = self.launch_line()
+        split = line.index("--")
+        self.assertEqual(line[:split], ["--goal-command", "/goal", "--attention", "confirm · esc cancel",
+                                        "--working", "esc twice to interrupt"])  # no --goal-limit: none was met
+        self.assertEqual(line[split + 1], "devin")
+        self.assertEqual([word for word in line[split + 1:] if word.startswith("-")], self.IN_HELP)
+        for stated in ("Run live on 2026-12-03 with `devin 3000.16.11` in task n13-devin-cli",
+                       "It has carried no task with a repository and no pull request yet",
+                       "(live)", "(help)", "(command)", "(docs)", "unverified",
+                       "is an instruction, not an enforcement", "so one expired wait cost 3 tool calls"):
+            self.assertIn(stated, recipe.body)
+
+    def test_the_recipe_line_carries_a_task_past_devins_own_screens(self):
+        """The steps of the live smoke task, on the screens recorded there."""
+        self.ok("task", "new", "--title", "Smoke", "--id", "s1", "--agent", "devin", "--model",
+                "swe-2-flash-medium", "--effort", "")
+        self.ok("prompt", "s1", "--goal", "Write hello.txt", "--accept", "hello.txt holds hello")
+        text = Task.load(self.home, "s1").prompt_path(1).read_text(encoding="utf-8")
+        self.sim.screens = [DEVIN_TRUST]
+        out = self.ok("launch", "s1", *[word.replace("<model>", "swe-2-flash-medium") for word in self.launch_line()])
+        self.assertIn("Do you trust the authors of this directory?", out)
+        self.assertIn("env devin --model swe-2-flash-medium --permission-mode dangerous --process-model in-process",
+                      self.runner.argvs("tmux", "new-session")[0])
+        data = Task.load(self.home, "s1").data
+        self.assertEqual((data["goal_command"], data["goal_limit"], data["attention"], data["working"]),
+                         ("/goal", 0, "confirm · esc cancel", "esc twice to interrupt"))
+        # the goal is not typed into the trust dialog
+        code, out = self.run_cli("dispatch", "s1")
+        self.assertEqual((code, self.sim.sent), (2, []))
+        self.assertIn("a prompt stands on the screen", out)
+        self.assertIn("STANDING", self.ok("peek", "s1"))
+        self.assertIn("chosen: Yes, trust", self.ok("choose", "s1", "Yes, trust"))
+        self.assertEqual(self.sim.sent, [["Enter"]])
+        self.sim.screens = [DEVIN_IDLE, "pasted", DEVIN_BUSY]
+        out = self.ok("dispatch", "s1", "--label", "hello")
+        self.assertIn("submitted: True", out)
+        self.assertIn("goal: inline", out)
+        self.assertEqual(self.sim.sent[1:], [["/goal "], ["<paste>", text.strip()], ["Enter"]])
+        # while Devin works, guidance waits; when the goal is complete, it goes in
+        self.sim.screens = [DEVIN_TOOLS]
+        code, out = self.run_cli("send", "s1", "use the cache", "--timeout", "20")
+        self.assertEqual((code, len(self.sim.sent)), (2, 4))
+        self.assertIn("the turn was not seen to end within 20s", out)
+        self.sim.screens = [DEVIN_TOOLS, DEVIN_DONE]
+        self.assertTrue(self.ok("send", "s1", "use the cache").startswith("sent: 13\n"))
+        self.assertEqual(self.sim.sent[4:], [["<paste>", "use the cache"], ["Enter"]])
+        self.sim.screens = [DEVIN_DONE]
+        self.assertIn("event: quiet", self.ok("watch", "s1", "--timeout", "60", "--quiet", "4"))
+        # an approval dialog wakes the supervisor at once and takes no text
+        self.sim.screens = [DEVIN_ASK]
+        self.assertIn("event: attention", self.ok("watch", "s1", "--timeout", "60"))
+        code, out = self.run_cli("send", "s1", "not for the dialog", "--now")
+        self.assertEqual((code, len(self.sim.sent)), (2, 6))
+        self.assertIn("a prompt stands on the screen", out)
+        self.assertIn("agent: devin (model swe-2-flash-medium, effort CLI default)", self.ok("status", "s1"))
+
+    def test_a_prompt_for_devin_carries_the_standing_policies(self):
+        self.ok("task", "new", "--title", "Demo", "--id", "d1", "--agent", "devin", "--model", "swe", "--effort", "")
+        self.ok("lesson", "add", "other-cli", "--title", "Other", "--body", "For Claude Code only.",
+                "--only-agent", "claude")
+        out = self.ok("prompt", "d1", "--goal", "Write hello.txt", "--accept", "hello.txt holds hello",
+                      "--pr", "--checkpoint")
+        # of the shipped inner entries only the one for every CLI applies; the tips are another CLI's
+        self.assertIn("playbook:\n  gh-fields\nmachine: green", out)
+        task = Task.load(self.home, "d1")
+        text = task.prompt_path(1).read_text(encoding="utf-8")
+        for policy in (NO_SUBAGENTS,) + BASE_POLICIES:
+            self.assertIn("- " + policy, text)
+        for expected in ("checkpoint enter --dir %s" % task.work_dir, "Keep a journal in %s" % task.journal,
+                         "says what produced it: `devin (model swe, effort CLI default)`"):
+            self.assertIn(expected, text)
+        # the goal command is typed at dispatch, never composed into the prompt
+        for absent in ("For Claude Code only.", "Run one plain command per call", "/goal"):
+            self.assertNotIn(absent, text)
