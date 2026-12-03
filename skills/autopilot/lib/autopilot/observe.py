@@ -85,6 +85,12 @@ class Observation:
         below = bottom[bottom.rfind("\n", 0, found[-1].start()) + 1:]
         return "" if working and re.search(working, below) else below
 
+    def working(self, pattern: str) -> bool:
+        """Whether the text a CLI shows only while it works (``pattern``, a
+        regex) is at the bottom of this screen, in the lines a prompt would
+        stand in.  Without a pattern nothing can be told, so the answer is no."""
+        return bool(pattern) and re.search(pattern, self.tail(ATTENTION_LINES)) is not None
+
     def prompt(self, attention: str, identity: str = "", working: str = "") -> str:
         """Identity of the prompt ``attention`` (a regex) finds at the bottom
         of this screen (see ``standing``), empty when it finds none.

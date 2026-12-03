@@ -62,8 +62,8 @@ AP task new --title "<title>" --agent <cli> [--model <model>] [--effort <level>]
 ### 3. Compose the prompt, launch, dispatch
 
 ```
-AP prompt <task> --goal-file <file> --accept "<criterion>"... [--policy "..."]... \
-          [--tip "..."]... [--tag <tag>]... [--pr]
+AP prompt <task> --goal-file <file> --accept-file <file> [--policy-file <file>] \
+          [--tip-file <file>] [--tag <tag>]... [--pr]
 AP launch <task> [--goal-command /goal] [--attention "<regex>"] [--working "<regex>"] \
           [--unset <VAR>]... -- <cli> <arguments>
 AP dispatch <task> [--label <round label>]
@@ -72,8 +72,7 @@ AP dispatch <task> [--label <round label>]
 **The launch command is yours to compose.** Use the CLI's launch recipe from the playbook when
 there is one; otherwise read `<cli> --help` and build it, covering:
 
-- the model, and effort `medium` unless told otherwise (a CLI with no effort option usually
-  takes it in the model name, such as `<model>-medium`)
+- the model, and effort `medium` unless told otherwise (no effort option: try `<model>-medium`)
 - **permissions bypassed** (`--dangerously-skip-permissions` or the CLI's equivalent), so the
   inner agent never stops to ask; its automatic-review mode when the user asks for caution
 - subagents disabled, where the CLI can switch them off or deny the tool
@@ -93,6 +92,9 @@ and `## Acceptance criteria`, already carrying the standing rules and every play
 matching the tags and the CLI. Read it before dispatching and edit it if needed. Pass `--pr`
 when a pull request is the deliverable: the inner agent must then keep watching it until it is
 merged (clean, up to date, no conflicts, no unresolved comments, mergeable).
+**Text that names a command goes in through a file** you write with your file tool: in double
+quotes the shell runs backticks and `$(...)` first. `--accept-file`, `--policy-file` and `--tip-file`
+take one item per line; `send` and `note` take `--file`, `obstacle` `--cause-file` and `--note-file`.
 
 `launch` checks the machine first and refuses when it is saturated (step 5), then returns the
 CLI's first screen. Answer its start-up dialogs with `AP choose`; trust a folder only when it
@@ -115,7 +117,7 @@ tail and the journal tail; you decide what the screen means. Act, then watch aga
 |---|---|
 | a dialog or permission prompt | decide; `AP choose <task> "<option pattern>"` or `AP keys` |
 | it needs a secret | `AP secret <task> --keychain <service>` (or `--env`, `--file`), or ask the user to `tmux attach` and type it |
-| it is going the wrong or slow way | `AP send <task> "<specific guidance>"` |
+| it is going the wrong or slow way | `AP send <task> "<specific guidance>"`: typed when its turn ends; `--now` if it cannot wait (that can interrupt its work) |
 | it stopped early | check the criteria yourself, then `AP send` what is missing |
 | a new phase began | `AP phase <task> <explore\|implement\|verify\|deliver\|...>` |
 | anything worth keeping | `AP note <task> "<finding or decision>"` |
@@ -134,9 +136,8 @@ AP resolve <task> <key>
 ```
 
 Give a lesson `--detect` and `--applies` patterns whenever they show on screen: such lessons
-verify themselves (hits, and avoidances backed by evidence, are recorded automatically). How to think about obstacles,
-interventions and lessons: [references/supervision.md](references/supervision.md) and
-[references/compounding.md](references/compounding.md).
+verify themselves (hits, and avoidances backed by evidence, are recorded automatically). More:
+[references/supervision.md](references/supervision.md), [references/compounding.md](references/compounding.md).
 
 ### 5. Respect the machine
 
@@ -148,12 +149,12 @@ decision, counting every autopilot session alive, a nested supervisor's included
 
 ### 6. Verify, report, close
 
-Verify every criterion with your own commands (`AP pr status <pr>` for pull requests), then
-record what you found: `AP round <task> achieved|partial|failed "<what you checked>"`. A round
-has no outcome until you give it one; the next round cannot start without it, and only
-`achieved` lets a lesson count as avoided. After the last round write
-`supervisor/<task>/analysis.json` (schema in [references/report.md](references/report.md)) in
-English and in the user's language, and:
+Verify every criterion with your own commands (`AP pr status --task <task> <pr>` for a pull
+request: the task names the repository, wherever you run it), then record what you found:
+`AP round <task> achieved|partial|failed "<what you checked>"`. A round has no outcome until
+you give it one; the next round cannot start without it, and only `achieved` lets a lesson
+count as avoided. After the last round write `supervisor/<task>/analysis.json` (schema in
+[references/report.md](references/report.md)) in English and in the user's language, and:
 
 ```
 AP stop <task> --outcome achieved|partial|failed
@@ -187,8 +188,7 @@ stays local. Run `AP origin sync` once to clone the repository into `origin/<def
   tasks/<task-id>/                    the inner agent's directory (JOURNAL.md, scripts/)
 ```
 
-The inner agent's tmux session is `autopilot-<task-id>` (`-2`, `-3` ... when taken); the user
-can watch it with `tmux attach -t <session>`.
+The session is `autopilot-<task-id>` (`-2`, `-3` ... when taken): `tmux attach -t <session>` shows it.
 
 ## References
 

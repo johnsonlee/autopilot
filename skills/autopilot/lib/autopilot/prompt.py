@@ -30,7 +30,9 @@ BASE_POLICIES = (
 JOURNAL_POLICY = ("Keep a journal in {journal}: append one line per milestone, obstacle "
                   "(`OBSTACLE: ...`) and workaround as they happen.")
 SCRIPT_POLICY = ("Script what you repeat: keep reusable, general scripts in {scripts}/ and "
-                 "reuse what Tips lists before writing new ones.")
+                 "reuse what Tips lists before writing new ones. A file written with the file "
+                 "tools is not executable: run a script through its interpreter "
+                 "(`python3 {scripts}/<name>.py`), not as a command by its path.")
 WATCH_CRITERION = ("Keep watching the deliverable until every criterion above holds; "
                    "prove each one with evidence, not expectation.")
 PR_CRITERION = ("The pull request is a deliverable: keep watching it until it is merged, and "

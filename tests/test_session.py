@@ -169,6 +169,64 @@ class ObserveTest(Case):
         unnamed = self.watch(screens(), **options)
         self.assertEqual((unnamed.event, unnamed.samples, unnamed.waited), (ATTENTION, 2, 1))
 
+    # The screen of a session that supervises (task d1-self-update, 2026-12-03): its own
+    # launch command line, which spells out the attention phrases, and a dialog it read
+    # from its inner session, both above its own working footer.
+    RECIPE = r"Do you want to proceed\?|Yes, I trust this folder|Yes, add it"
+    LAUNCH_LINE = ("⏺ Launching the inner Claude session for task A in tmux\n"
+                   "  ⎿  $ ~/.claude/skills/autopilot/bin/autopilot launch n1-run-cli-directly --goal-command\n"
+                   "     /goal --goal-limit 4000 --attention 'Do you want to proceed\\?|Yes, I trust this folder|Yes, add it'\n"
+                   "     --unset CLAUDECODE --unset CLAUDE_CODE_CHILD_SESSION …")
+    READ_DIALOG = ("⏺ Reading the inner session's first screen\n"
+                   "  ⎿  --- screen ---\n"
+                   "        Yes, I trust this folder\n"
+                   "      Enter to confirm · Esc to cancel")
+    FOOTER = ("✳ Churning… (24s · ↓ 1.4k tokens · thinking with medium effort)\n"
+              "─────────────────────────\n❯\n─────────────────────────\n"
+              "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt")
+    APPROVAL = (" │ Reads outside the working directories are blocked.\n"
+                " Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel · Tab to amend")
+
+    def test_a_supervising_session_displays_dialogs_without_being_at_one(self):
+        launching = self.LAUNCH_LINE + "\n" + self.FOOTER
+        reading = self.READ_DIALOG + "\n" + self.FOOTER
+        for screen in (launching, reading):
+            self.assertRegex(Observation(True, "", screen).tail(ATTENTION_LINES), self.RECIPE)
+            named = self.watch([screen], attention=self.RECIPE, working="esc to interrupt")
+            self.assertEqual((named.event, named.prompt), (QUIET, ""))
+            # as that session was launched then, with no working text named: woken at once
+            unnamed = self.watch([screen], attention=self.RECIPE)
+            self.assertEqual((unnamed.event, unnamed.samples), (ATTENTION, 2))
+        asking = self.LAUNCH_LINE + "\n" + self.READ_DIALOG + "\n" + self.APPROVAL
+        real = self.watch([asking], attention=self.RECIPE, working="esc to interrupt")
+        self.assertEqual((real.event, real.samples), (ATTENTION, 2))
+        self.assertTrue(real.observation.standing(self.RECIPE).startswith(" Do you want to proceed?"))
+
+    def test_guidance_that_quotes_a_dialog_and_sits_queued_is_not_a_prompt(self):
+        """Task n2-attention: text sent with `send` waited in the CLI's queue, on screen."""
+        queued = ("❯ Supervisor: the fixture must quote Yes, I trust this folder as the dialog shows it.\n"
+                  "  ⎿  Queued · ctrl+x ctrl+s to send now\n"
+                  "✶ Julienning… (running PreToolUse hook · 3m 17s · ↓ 17.7k tokens)\n"
+                  "─────────────────────────\n❯ Press up to edit queued messages\n─────────────────────────\n"
+                  "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt")
+        self.assertTrue(Observation(True, "", queued).working("esc to interrupt"))
+        result = self.watch([queued], attention=self.RECIPE, working="esc to interrupt")
+        self.assertEqual((result.event, result.prompt), (QUIET, ""))
+
+    def test_a_pattern_anchored_to_the_dialog_line_tells_a_quote_from_the_dialog(self):
+        """What a working footer cannot clear: the supervising session has ended its turn
+        and its last lines quote the question.  The dialog's own line starts the line."""
+        idle = ("⏺ The inner session asked:\n     Do you want to proceed?\n  I chose 1. Yes.\n"
+                "✻ Cooked for 7m 29s\n─────────────────────────\n❯\n─────────────────────────\n"
+                "  ⏵⏵ bypass permissions on (shift+tab to cycle)")
+        anchored = r"(?m)^ ?Do you want to proceed\?$"
+        self.assertFalse(Observation(True, "", idle).working("esc to interrupt"))
+        self.assertFalse(Observation(True, "", idle).working(""))
+        self.assertEqual(self.watch([idle], attention=self.RECIPE, working="esc to interrupt").event, ATTENTION)
+        self.assertEqual(self.watch([idle], attention=anchored, working="esc to interrupt").event, QUIET)
+        asking = self.watch([idle + "\n" + self.APPROVAL], attention=anchored, working="esc to interrupt")
+        self.assertEqual((asking.event, asking.samples), (ATTENTION, 2))
+
     def test_working_text_counts_only_from_the_matched_line_down(self):
         asking = "+ footer: esc to interrupt\n" + TRUST
         result = self.watch([asking], attention=self.TRUSTS, working="esc to interrupt")
@@ -286,6 +344,10 @@ class GoalPromptTest(Case):
         self.assertIn("- " + NO_SUBAGENTS, text)
         self.assertNotIn("nested", text)
         self.assertIn("/j/JOURNAL.md", text)
+        # task n1-run-cli-directly: scripts/prompt_names_cli.py, run by its path, gave "Permission denied"
+        self.assertIn("scripts in /j/scripts/ and reuse what Tips lists before writing new ones. A file "
+                      "written with the file tools is not executable: run a script through its "
+                      "interpreter (`python3 /j/scripts/<name>.py`), not as a command by its path.", text)
         self.assertIn("member, account, user", text)
         self.assertIn("## Tips\n- Use make\n", text)
         self.assertIn("## Acceptance criteria\n- tests pass\n- Keep watching the deliverable", text)

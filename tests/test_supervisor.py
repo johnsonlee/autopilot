@@ -181,8 +181,8 @@ class RoundTest(SupervisorCase):
         self.assertEqual(Task.load(self.home, "t1").data["state"], "active")
         with self.assertRaisesRegex(Refused, "no option matching"):
             supervisor.choose("Nope")
-        supervisor.send("try the other way")
-        supervisor.send("draft", enter=False)
+        supervisor.send("try the other way", now=True)
+        supervisor.send("draft", enter=False, now=True)
         supervisor.keys(["Escape"])
         token = "ghp_" + "k" * 36
         supervisor.secret("env:TOKEN", token, enter=True)
@@ -268,6 +268,125 @@ class RoundTest(SupervisorCase):
         detached = self.supervisor(session="", status="open")
         detached.task.start_round("R2", self.clock())
         self.assertEqual(detached.stop("partial")["avoided"], [])
+
+
+class SendTest(SupervisorCase):
+    """Guidance must not cost the agent its work in progress (task d1-self-update,
+    obstacle send-interrupts-work: the screen showed "Interrupted · What should
+    Claude do instead?" and the running commands were dropped, twice)."""
+
+    SILENT = "⏺ Running tests\n  ⎿  $ make check (1s)\n❯ \n  esc to interrupt"
+    GUIDANCE = "use the cache"
+
+    def looks_before_typing(self):
+        """How many times the screen was read before anything was typed into the session."""
+        calls = [argv for argv, _ in self.runner.calls]
+        typed = [index for index, argv in enumerate(calls)
+                 if argv[:2] in (["tmux", "load-buffer"], ["tmux", "send-keys"])]
+        first = typed[0] if typed else len(calls)
+        return sum(1 for argv in calls[:first] if argv[:2] == ["tmux", "capture-pane"])
+
+    def turn(self):
+        """A tool call that prints nothing for 20 seconds, output that resumes, then the prompt."""
+        return [self.SILENT] * 10 +[self.SILENT + "\nstep %s" % ("x" * n) for n in range(1, 6)] + [IDLE]
+
+    def test_guidance_waits_for_a_silent_tool_call_to_end(self):
+        supervisor = self.running(self.turn(), working="esc to interrupt", state="active")
+        result = supervisor.send(self.GUIDANCE)
+        self.assertEqual(result, {"sent": len(self.GUIDANCE), "waited": "32s"})
+        # 15 looks at the turn in progress, then the ready screen twice: nothing typed before that
+        self.assertEqual(self.looks_before_typing(), 17)
+        self.assertEqual(self.sim.sent, [["<paste>", self.GUIDANCE], ["Enter"]])
+        entry = supervisor.ledger.entries()[-1]
+        self.assertEqual((entry["kind"], entry["data"]), ("send", {
+            "text": self.GUIDANCE, "enter": True, "now": False, "waited": 32.0}))
+
+    def test_stillness_alone_is_not_readiness(self):
+        """A reviewer's case: `Running tests 1s / esc to interrupt` does not change for
+        minutes, so a quiet screen proves nothing while the working text stands."""
+        supervisor = self.running([self.SILENT], working="esc to interrupt")
+        with self.assertRaisesRegex(Refused, r"not seen to end within 120s: nothing was sent.*--now"):
+            supervisor.send(self.GUIDANCE, timeout=120)
+        self.assertEqual((self.sim.sent, self.kinds(supervisor)), ([], []))
+
+    def test_an_expired_timeout_never_authorizes_typing(self):
+        """A reviewer's case: a ready-looking screen and a timeout shorter than the two
+        looks readiness takes.  The deadline comes first, and no sleep runs past it."""
+        supervisor = self.running([IDLE], working="busy")
+        started = self.clock()
+        with self.assertRaisesRegex(Refused, "not seen to end within 1s: nothing was sent"):
+            supervisor.send(self.GUIDANCE, timeout=1)
+        self.assertEqual((self.sim.sent, self.kinds(supervisor), self.clock() - started), ([], [], 1))
+        with self.assertRaisesRegex(Refused, "not seen to end within 0s"):
+            supervisor.send(self.GUIDANCE, timeout=0)
+        self.assertEqual(self.sim.sent, [])
+        self.assertEqual(supervisor.send(self.GUIDANCE, timeout=2)["waited"], "2s")
+
+    def test_silent_work_under_a_cli_with_no_working_text_named_is_not_typed_into(self):
+        """A reviewer's case: the Codex recipe names no working text.  A screen that says
+        `Running tests / esc to interrupt` and never changes is quiet, and quiet proves
+        nothing, so nothing is typed: the refusal says what to configure."""
+        supervisor = self.running([self.SILENT])
+        with self.assertRaisesRegex(Refused, r"names no text its CLI shows only while it works.*"
+                                             r"nothing was sent\. Pass --working .*or --now"):
+            supervisor.send(self.GUIDANCE, timeout=600)
+        self.assertEqual((self.sim.sent, self.kinds(supervisor), self.looks_before_typing()), ([], [], 0))
+        # named for this one call, the same screen is a turn in progress, and its end is seen
+        with self.assertRaisesRegex(Refused, "not seen to end within 60s"):
+            supervisor.send(self.GUIDANCE, timeout=60, working="esc to interrupt")
+        self.assertEqual(self.sim.sent, [])
+        self.sim.screens = self.turn()
+        self.assertEqual(supervisor.send(self.GUIDANCE, working="esc to interrupt")["waited"], "32s")
+        self.assertEqual(self.sim.sent, [["<paste>", self.GUIDANCE], ["Enter"]])
+
+    def test_an_exit_is_not_readiness(self):
+        supervisor = self.running([IDLE], working="esc to interrupt")
+        self.sim.dead = 1
+        with self.assertRaisesRegex(Refused, r"has exited \(exit code 1\): nothing was sent"):
+            supervisor.send(self.GUIDANCE)
+        self.assertEqual((self.sim.sent, self.kinds(supervisor)), ([], []))
+
+    def test_text_is_not_typed_into_a_prompt_that_stands(self):
+        supervisor = self.running([ASK], attention=r"proceed\?", working="esc to interrupt")
+        with self.assertRaisesRegex(Refused, "a prompt stands on the screen.*nothing was sent"):
+            supervisor.send(self.GUIDANCE)
+        self.assertEqual(self.sim.sent, [])
+
+    def test_now_is_the_explicit_path_that_does_not_wait(self):
+        supervisor = self.running([self.SILENT], working="esc to interrupt")
+        self.assertEqual(supervisor.send("stop: wrong branch", now=True),
+                         {"sent": 18, "waited": "0s"})
+        self.assertEqual(self.looks_before_typing(), 0)
+        self.assertEqual(self.sim.sent, [["<paste>", "stop: wrong branch"], ["Enter"]])
+        self.assertTrue(supervisor.ledger.entries()[-1]["data"]["now"])
+        with self.assertRaisesRegex(Refused, "nothing to send"):
+            supervisor.send(" \n", now=True)
+
+
+class NestedSupervisorWatchTest(SupervisorCase):
+    """A session that supervises displays dialogs it only reads (task d1-self-update:
+    four `attention` wake-ups in a row with `waited: 0s`; task n2-attention: six)."""
+
+    RECIPE = r"Do you want to proceed\?|Yes, I trust this folder|Yes, add it"
+    REPORT = ("⏺ The inner session is waiting at its approval prompt:\n"
+              "     Do you want to proceed?\n"
+              "  I approved it with `autopilot choose`.\n" + IDLE)
+
+    def test_one_call_can_replace_or_mute_the_attention_pattern(self):
+        supervisor = self.running([self.REPORT], attention=self.RECIPE, working="esc to interrupt")
+        muted = supervisor.watch(60, 2, 10, attention="")
+        self.assertEqual((muted["event"], supervisor.task.data.get("reported", "")), ("quiet", ""))
+        anchored = supervisor.watch(60, 2, 10, attention=r"(?m)^ ?Do you want to proceed\?$")
+        self.assertEqual(anchored["event"], "quiet")
+        # the launch pattern still reads the quoted question as a prompt, once
+        self.assertEqual(supervisor.watch(60, 2, 10)["event"], "attention")
+        reported = supervisor.task.data["reported"]
+        self.assertTrue(reported)
+        self.assertEqual(supervisor.watch(60, 2, 10, attention="")["event"], "quiet")
+        self.assertEqual(supervisor.task.data["reported"], reported)
+        self.sim.screens = [ASK]
+        self.assertEqual(supervisor.watch(60, 2, 10, attention=r"(?m)^ ?Do you want to proceed\?$")["event"],
+                         "attention")
 
 
 class SelfVerifyingLessonTest(SupervisorCase):

@@ -35,6 +35,21 @@ lower lines in `--attention`.
 `AP peek` looks twice a moment apart and reports `active`, `quiet` or `exited` with the screen.
 A hung agent is interrupted with `AP keys <task> Escape`.
 
+### A session that itself supervises
+
+A nested supervisor's screen keeps showing dialog text that is not a dialog: its own
+`AP launch` line spells out the attention phrases, and it prints the screens it reads from its
+inner session. While it works, `--working` clears all of that (launch it with the recipe's
+pattern). Two things remain, each with its own remedy:
+
+- Its turn has ended and its last lines quote a dialog: no working text stands, so the quote is
+  reported once as `attention`. Launch such a session with phrases anchored to the dialog's own
+  line, which a quote indented inside a report or a tool result does not match:
+  `(?m)^ ?Do you want to proceed\?$` instead of `Do you want to proceed\?`.
+- For one call, `AP watch <task> --attention "<regex>"` replaces the launch pattern, and
+  `--attention ""` mutes it, so only `quiet`, `exited` and `timeout` wake you. The prompt last
+  reported under the launch pattern is not forgotten by such a call.
+
 ## When to intervene
 
 Intervene on evidence, not on impatience. Good reasons:
@@ -48,10 +63,55 @@ Intervene on evidence, not on impatience. Good reasons:
 Say exactly what to do differently and why, in one message. Prefer one precise `AP send` to
 several vague ones. If the fix is general, it is a lesson: record it (see compounding.md).
 
+### Guidance must not cost work in progress
+
+Text typed into a turn in progress is handled differently by every CLI, and by one CLI at
+different moments: the same Claude Code version queued a message sent during a file edit and
+took it up afterwards, and dropped the running shell commands ("Interrupted · What should
+Claude do instead?") for one sent while they ran. So `AP send` does not type at once:
+
+- By default it waits until the turn has ended, then pastes and presses Enter. Ended means the
+  session is alive, the words on its screen are the same on two looks in a row, and the
+  `--working` text is not at the bottom of the screen. It prints how long it waited.
+- If the turn is not seen to end within `--timeout` (540 seconds by default), the session
+  exits, or a prompt stands where the text would land, nothing is typed and the command fails
+  saying which. Send again to keep waiting, or answer the prompt first. An expired timeout
+  never types: the deadline is checked before readiness counts.
+- `--now` is the other path, for guidance that must not wait (it is going the wrong way, or
+  the text is the answer to what is on screen): typed at once, whatever the agent is doing.
+  Use it knowing that it can interrupt.
+
+A still screen alone is no proof that a turn has ended: a tool call can run for minutes without
+printing. So for a task launched without `--working`, `AP send` types nothing and says what to
+configure: pass `--working "<regex>"` to `send` for that call (and put it in the launch
+recipe), or `--now`. It never guesses from quiet.
+
+### Text that names a command
+
+Never put it on a command line. Between double quotes the shell runs backticks and `$(...)`
+and passes their output on, so `--accept "`make check` exits 0"` would run `make check` and
+hand over what it printed. Write the text to a file with your file tool (not with `echo` or a
+heredoc, which are shell too) and pass the file:
+
+| Command | From a file |
+|---|---|
+| `AP prompt` | `--accept-file`, `--policy-file`, `--tip-file`: one item per line, repeatable, a leading `- ` dropped; `--goal-file` |
+| `AP send`, `AP note` | `--file <file>` in place of the text |
+| `AP obstacle` | `--cause-file`, `--note-file` |
+| `AP round` | `--note-file` |
+| `AP lesson add` | `--body-file` |
+
+`-` in place of a file name reads standard input. Plain words with no backtick, `$` or quote
+may still be passed as arguments, in single quotes.
+
 ## Rounds and phases
 
 A round is one dispatched goal, and it stays open until you close it with the outcome you
-verified: `AP round <task> achieved|partial|failed "<what you checked>"`. Unknown is not
+verified: `AP round <task> achieved|partial|failed "<what you checked>"`. For a pull request
+that is `AP pr status --task <task> <pr>`: the task names the repository to `gh`, which
+otherwise takes the one of the directory you are in, and a supervisor's directory can be
+inside another repository altogether (without `<pr>`, it is the branch the task's worktree is
+on at that moment, never the one recorded when the task was created). Unknown is not
 success: the next round cannot be dispatched over an open one, and `AP stop` asks for an
 outcome too. Multi-round tasks (a batch of tickets, a review cycle) get one `AP prompt` +
 `AP dispatch --label <id>` per round; the report then shows obstacles as a matrix of obstacle

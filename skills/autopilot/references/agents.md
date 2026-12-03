@@ -2,7 +2,8 @@
 
 Autopilot has no per-CLI adapters. Its mechanisms are the same for every agent CLI;
 what differs between CLIs is knowledge, and knowledge lives in the playbook as a launch recipe
-(`AP playbook list --audience outer --agent <cli>`). For a CLI with no recipe, derive one.
+(`AP playbook list --audience outer --agent <cli>`: each filter narrows by itself, so the
+recipe shows without naming its tag). For a CLI with no recipe, derive one.
 
 ## What the mechanisms need from you
 
@@ -12,7 +13,7 @@ what differs between CLIs is knowledge, and knowledge lives in the playbook as a
 | `--goal-command` | typed before each prompt so the CLI treats the prompt as a goal; a pasted `/goal` arrives as text, so it cannot be part of the prompt itself |
 | `--goal-limit <characters>` | the longest goal the goal command accepts. A longer prompt is written to `goals/round-<n>.md` in the task's directory and the goal handed over is a pointer to that file. Without it, an over-long goal is rejected and nothing starts, while `dispatch` still reports `submitted`: that only means the screen changed |
 | `--attention "<regex>"` | blocking prompts that must wake you at once (approval, trust, questions). It is matched where a prompt stands, in the last 8 non-blank lines of the screen, so choose a phrase from the dialog's last lines. Not text that stays at the bottom, such as a "goal achieved" line: it would keep waking you |
-| `--working "<regex>"` | what the CLI shows only while it works (its interrupt hint, for example). Where it stands from the `--attention` match down, the match is displayed text, not a prompt. Without it, a quote near the bottom above a CLI that works without changing the screen wakes you |
+| `--working "<regex>"` | what the CLI shows only while it works (its interrupt hint, for example). Where it stands from the `--attention` match down, the match is displayed text, not a prompt. Without it, a quote near the bottom above a CLI that works without changing the screen wakes you. `send` needs it: while it stands in the last 8 non-blank lines the turn has not ended and guidance waits, and without it `send` types nothing unless given `--working` or `--now` |
 | `--prompt-identity "<regex>"` | optional: the text that tells one such prompt from another, for a CLI whose prompt screens are misjudged |
 | `--unset <VAR>` | hides your own session's variables from the inner CLI |
 
@@ -132,3 +133,17 @@ task to the end.
 - Bypassing permissions does not disable a user's own hard blocks (for example a read block
   outside the working directory): such prompts still appear and still need an answer. A read
   of the user's global instructions or skills must never be one of them (above).
+- Such a read block may judge a command by its arguments before anything runs, links
+  resolved. Claude Code 2.1.331 asked for `make -n check PYTHON=.venv/bin/python`, which
+  executes nothing, and for `ls -l .venv/bin/python`: the interpreter of a virtual
+  environment is a symbolic link to one outside the working directories, and the value of a
+  `NAME=value` argument is checked as a path too. It did not ask when the value was `python3`
+  or a regular file inside the worktree. A check a goal prescribes should therefore name no
+  such path: let the build file choose the interpreter (this repository's `make check` does)
+  rather than adding the interpreter's directory to the session.
+- Text sent into a turn in progress is queued by some CLIs and interrupts the running tool
+  call in others, or either, depending on the moment. `AP send` waits for the turn to end
+  unless told `--now` ([supervision.md](supervision.md)); record in the recipe what the CLI
+  shows for a queued message when you see it.
+- A file the inner agent writes with its file tools is not executable, so a script it keeps
+  is run through its interpreter (`python3 <file>`); the prompt's standing policy says so.
