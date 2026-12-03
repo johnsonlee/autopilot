@@ -330,7 +330,7 @@ repository works in its own worktree of a shared clone there.
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install coverage
-make check PYTHON=.venv/bin/python     # tests with the coverage gate, then the skill lint
+make check     # tests with the coverage gate, then the skill lint; uses .venv when it exists
 ```
 
 - **Tests** are in [tests/](tests) and run with `unittest`. The coverage gate is 100% line
