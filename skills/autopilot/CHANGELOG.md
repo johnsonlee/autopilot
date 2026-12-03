@@ -4,6 +4,15 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [0.2.11] - 2026-12-03
+
+### Changed
+
+- Republish the unchanged 0.2.10 implementation from the cleaned repository history.
+  Historical Claude attribution trailers and session links were removed; github-actions[bot]
+  attribution was retained. Immutable releases v0.2.0 through v0.2.10 and their tags were
+  retired during this maintenance and cannot be reused.
+
 ## [0.2.10] - 2026-12-03
 
 ### Changed
