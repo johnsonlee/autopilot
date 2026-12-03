@@ -10,7 +10,8 @@ So progress is judged on the screen's words alone:
              an attention pattern supplied by the supervisor stands at the
              bottom of the screen, the session exits, or the timeout passes.
              The supervisor, who can read, then decides what the screen means.
-``Menu``     drives a selection dialog by looking, never by counting.
+``Menu``     drives a selection dialog by looking, never by counting, and
+             tells whoever is about to type that one is up.
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ ACTIVE, QUIET, EXITED = "active", "quiet", "exited"
 ATTENTION, TIMEOUT = "attention", "timeout"
 _NOT_WORDS = re.compile(r"\d[\w.]*|[\W_]+")  # counters such as 12s, 1m, 1.2k, then symbols
 CURSORS = ("\u276f", "\u203a", ">")
+RULE = "\u2500"  # the line a CLI draws above and below its input box
 # A blocking prompt is the last thing on the screen, so an attention pattern is
 # matched in this many of its last non-blank lines and nowhere else: text that
 # is only displayed higher up (a diff, a file that quotes a dialog) is not a
@@ -83,6 +85,16 @@ class Observation:
         if not found:
             return ""
         below = bottom[bottom.rfind("\n", 0, found[-1].start()) + 1:]
+        return "" if working and re.search(working, below) else below
+
+    def dialog(self, working: str = "") -> str:
+        """The screen from the first option of the selection dialog at its
+        bottom down to the bottom, empty when no such dialog is up
+        (``Menu.standing``).  Like ``standing`` it is what a prompt would be,
+        told without any pattern: a cursor on one of several options.  Where
+        the CLI's ``working`` text stands in it, the CLI is not blocked and
+        the options are displayed text."""
+        below = Menu(self.screen).standing()
         return "" if working and re.search(working, below) else below
 
     def working(self, pattern: str) -> bool:
@@ -238,6 +250,35 @@ class Menu:
     def _indented(self, index: int, column: int) -> bool:
         line = self.lines[index]
         return bool(line.strip()) and len(line) - len(line.lstrip()) >= column
+
+    def standing(self) -> str:
+        """The screen from the dialog's first option down to the bottom, empty
+        when no dialog is up.  This is for whoever must not type into a
+        dialog, and a CLI's own input line is a cursor with text beside it
+        too, when it holds a draft or a placeholder (``Press up to edit
+        queued messages``).  Two things tell them apart, and no more is
+        claimed than the recorded screens show:
+
+        - a choice has at least two lines, so a single one is the input line;
+        - an input box is drawn between two rules (Claude Code's is), while a
+          dialog's options are followed by its key hint: lines that stand
+          directly between two rules are a draft, however many they are.
+
+        Indentation alone does not make lines options, and nothing else on a
+        screen does for certain: two or more lines beside and below a cursor,
+        with no such frame, are an unnumbered dialog (``No, exit`` / ``Yes, I
+        trust this folder``) or a draft above an indented footer, and they
+        are taken for the dialog, because typing into one is the mistake that
+        cannot be undone."""
+        _cursor, options = self._dialog()
+        if len(options) < 2 or (self._rule(options[0] - 1) and self._rule(options[-1] + 1)):
+            return ""
+        return "\n".join(self.lines[options[0]:])
+
+    def _rule(self, index: int) -> bool:
+        """Whether line ``index`` is a horizontal rule, as a CLI draws around its input box."""
+        line = self.lines[index].strip() if 0 <= index < len(self.lines) else ""
+        return len(line) > 2 and not line.strip(RULE)
 
     def next_key(self, pattern: str) -> Optional[str]:
         """``Enter`` when the cursor is on the wanted option, else the arrow

@@ -95,7 +95,7 @@ quotes the shell runs backticks and `$(...)` first. `--accept-file`, `--policy-f
 take one item per line; `send` and `note` take `--file`, `obstacle` `--cause-file` and `--note-file`.
 
 `launch` checks the machine first and refuses when it is saturated (step 5), then returns the
-CLI's first screen. Answer its start-up dialogs with `AP choose`; trust a folder only when it is the user's own or the user named it.
+CLI's first screen. Answer its start-up dialogs with `AP choose` (`dispatch` types nothing while one stands); trust a folder only when it is the user's own or the user named it.
 
 ### 4. Supervise
 
@@ -112,9 +112,9 @@ tail and the journal tail; you decide what the screen means. Act, then watch aga
 
 | You see | Do |
 |---|---|
-| a dialog or permission prompt | decide; `AP choose <task> "<option pattern>"` or `AP keys` |
+| a dialog or permission prompt | decide; `AP choose <task> "<option pattern>"` or `AP keys`; free text it asks for: `AP send --answer` |
 | it needs a secret | `AP secret <task> --keychain <service>` (or `--env`, `--file`), or ask the user to `tmux attach` and type it |
-| it is going the wrong or slow way | `AP send <task> "<specific guidance>"`: typed when its turn ends; `--now` if it cannot wait (that can interrupt its work) |
+| it is going the wrong or slow way | `AP send <task> "<specific guidance>"`: typed when its turn ends; `--now` if it cannot wait (that can interrupt its work). At a prompt that stands (your `--attention` pattern, or a selection dialog) both type nothing and say so: look first (`AP peek`), [limits](references/supervision.md#nothing-is-typed-into-a-prompt) |
 | it stopped early | check the criteria yourself, then `AP send` what is missing |
 | it must wait for your review (`prompt --checkpoint`) | `AP checkpoint watch <task>`, review, `AP checkpoint deliver <task> --revise\|--release --file <review>`: [how](references/supervision.md#review-checkpoints) |
 | a new phase began | `AP phase <task> <explore\|implement\|verify\|deliver\|...>` |

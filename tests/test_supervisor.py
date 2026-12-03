@@ -1,10 +1,11 @@
-from tests.support import ADD_DIRECTORY, ASK, BUSY, DONE, IDLE, TRUST, Case, TmuxSim
+from tests.support import ADD_DIRECTORY, ASK, BUSY, DONE, IDLE, TRUST, TRUSTED, Case, TmuxSim
 
 from autopilot.doctor import Check, Doctor
 from autopilot.playbook import Entry
 from autopilot.resources import ResourceProbe
 from autopilot.runner import Result
-from autopilot.supervisor import Refused, Supervisor
+from autopilot.observe import ATTENTION_LINES
+from autopilot.supervisor import DIALOG_ONLY, Refused, Supervisor
 from autopilot.task import AVOIDED, BLOCKED, INEFFICIENT, Task
 
 APPROVAL = Entry(id="needs-approval", title="Plain commands", tags=["always"], agents=["claude"],
@@ -184,8 +185,9 @@ class RoundTest(SupervisorCase):
         # the question is on screen, and it is not an option
         with self.assertRaisesRegex(Refused, "nothing was confirmed"):
             supervisor.choose("Do you want to proceed")
-        supervisor.send("try the other way", now=True)
-        supervisor.send("draft", enter=False, now=True)
+        # the dialog is still up on this screen: text goes into it only as a stated answer
+        supervisor.send("try the other way", answer=True)
+        supervisor.send("draft", enter=False, answer=True)
         supervisor.keys(["Escape"])
         token = "ghp_" + "k" * 36
         supervisor.secret("env:TOKEN", token, enter=True)
@@ -229,7 +231,8 @@ class RoundTest(SupervisorCase):
         self.assertEqual(self.sim.sent, [["Down"], ["Enter"]])
 
     def test_peek_says_when_no_prompt_stands_and_when_none_was_looked_for(self):
-        none = "none (your --attention pattern does not stand at the bottom of the screen)"
+        none = ("none (neither your --attention pattern nor a selection dialog stands at the bottom "
+                "of the screen)")
         # displayed above a CLI that works, and at the bottom of a screen that is still moving
         quoted = self.running(["   Yes, add it\n" + BUSY], attention=self.ATTENTION, working="esc to interrupt")
         self.assertEqual(quoted.peek(5, 0, True)["prompt"], none)
@@ -239,9 +242,15 @@ class RoundTest(SupervisorCase):
         gone = self.running([ADD_DIRECTORY], attention=self.ATTENTION)
         self.sim.dead = 0
         self.assertEqual(gone.peek(5, 0, False)["prompt"], none)
+        # launched without --attention: a selection dialog is still told, by its cursor and options
         unnamed = self.running([ADD_DIRECTORY], attention="")
         self.assertEqual(unnamed.peek(5, 0, False)["prompt"],
-                         "not looked for (the task was launched without --attention)")
+                         "STANDING from the line \"❯ No, exit\" down (a selection dialog: a cursor on "
+                         "one of several options): answer it with `choose` or `keys`")
+        self.sim.screens = ["Overwrite build/? [y/N]"]
+        self.assertEqual(unnamed.peek(5, 0, False)["prompt"],
+                         "none seen (no selection dialog stands at the bottom of the screen; the task "
+                         "was launched without --attention, so no other prompt is looked for)")
 
     def test_watch_logs_the_wake_up_and_scales_patience_with_load(self):
         supervisor = self.running([BUSY, BUSY + "\nstep", DONE], state="active")
@@ -331,13 +340,13 @@ class SendTest(SupervisorCase):
     def test_guidance_waits_for_a_silent_tool_call_to_end(self):
         supervisor = self.running(self.turn(), working="esc to interrupt", state="active")
         result = supervisor.send(self.GUIDANCE)
-        self.assertEqual(result, {"sent": len(self.GUIDANCE), "waited": "32s"})
+        self.assertEqual(result, {"sent": len(self.GUIDANCE), "waited": "32s", "looked_for": DIALOG_ONLY})
         # 15 looks at the turn in progress, then the ready screen twice: nothing typed before that
         self.assertEqual(self.looks_before_typing(), 17)
         self.assertEqual(self.sim.sent, [["<paste>", self.GUIDANCE], ["Enter"]])
         entry = supervisor.ledger.entries()[-1]
         self.assertEqual((entry["kind"], entry["data"]), ("send", {
-            "text": self.GUIDANCE, "enter": True, "now": False, "waited": 32.0}))
+            "text": self.GUIDANCE, "enter": True, "now": False, "answer": False, "waited": 32.0}))
 
     def test_stillness_alone_is_not_readiness(self):
         """A reviewer's case: `Running tests 1s / esc to interrupt` does not change for
@@ -385,7 +394,8 @@ class SendTest(SupervisorCase):
         with self.assertRaisesRegex(Refused, r"names no text its CLI shows only while it works.*"
                                              r"nothing was sent\. Pass --working .*or --now"):
             supervisor.send(self.GUIDANCE, timeout=600)
-        self.assertEqual((self.sim.sent, self.kinds(supervisor), self.looks_before_typing()), ([], ["refused"], 0))
+        # one look, for a prompt: that refusal would come first, and it names the prompt
+        self.assertEqual((self.sim.sent, self.kinds(supervisor), self.looks_before_typing()), ([], ["refused"], 1))
         self.assertEqual(supervisor.ledger.entries()[-1]["data"]["waited"], 0.0)
         # named for this one call, the same screen is a turn in progress, and its end is seen
         with self.assertRaisesRegex(Refused, "not seen to end within 60s"):
@@ -412,13 +422,249 @@ class SendTest(SupervisorCase):
 
     def test_now_is_the_explicit_path_that_does_not_wait(self):
         supervisor = self.running([self.SILENT], working="esc to interrupt")
+        started = self.clock()
         self.assertEqual(supervisor.send("stop: wrong branch", now=True),
-                         {"sent": 18, "waited": "0s"})
-        self.assertEqual(self.looks_before_typing(), 0)
+                         {"sent": 18, "waited": "0s", "looked_for": DIALOG_ONLY})
+        # one look, for a prompt, and no wait: only the pause between the paste and Enter passed
+        self.assertEqual((self.looks_before_typing(), self.clock() - started), (1, 0.5))
         self.assertEqual(self.sim.sent, [["<paste>", "stop: wrong branch"], ["Enter"]])
         self.assertTrue(supervisor.ledger.entries()[-1]["data"]["now"])
         with self.assertRaisesRegex(Refused, "nothing to send"):
             supervisor.send(" \n", now=True)
+
+
+class SendGuardTest(SupervisorCase):
+    """Text meant for the agent is never typed into a prompt that waits for a choice.
+
+    Task n15-release-wait, 2026-12-03, obstacle send-into-dialog: an approval dialog was up
+    with the cursor on `1. Yes`, the supervisor ran `send --file <guidance> --now` without
+    looking, and the Enter after the paste confirmed the option.  A command nobody had judged
+    was approved, the guidance never reached the agent, `send` printed `sent: 450, waited: 0s`
+    and the ledger holds a `send` entry for it."""
+
+    GUIDANCE = "wait for the release pull request, do not open another"
+    ATTENTION = r"Do you want to proceed\?"
+    # the dialog as Claude Code drew it: the tool call above, the question, three options, a hint
+    DIALOG = ("⏺ Bash(gh pr list --state open)\n"
+              "─────────────────────────\n"
+              " Bash command\n"
+              "   gh pr list --state open\n"
+              " Do you want to proceed?\n"
+              " ❯ 1. Yes\n"
+              "   2. Yes, and don't ask again for gh pr list commands\n"
+              "   3. No, and tell Claude what to do differently (esc)")
+    NAMED = (r"^a prompt stands on the screen \(from the line \"Do you want to proceed\?\" down: "
+             r"your --attention pattern\), so the text would be typed into it: nothing was sent\. "
+             r"Answer it first \(`choose`, `keys`\); .* pass --answer$")
+    DRAWN = (r"^a prompt stands on the screen \(from the line \"❯ 1\. Yes\" down: a selection dialog: "
+             r"a cursor on one of several options\), so the text would be typed into it: nothing "
+             r"was sent\. Answer it first \(`choose`, `keys`\); .* pass --answer$")
+
+    def typed(self):
+        """Every key and every paste the session received, and every buffer loaded for one."""
+        loaded = [argv for argv, _ in self.runner.calls if argv[:2] == ["tmux", "load-buffer"]]
+        return self.sim.sent + loaded
+
+    def refused(self, supervisor, reason, **how):
+        """`send` is refused for ``reason``, nothing reached the session, the ledger says so."""
+        before, typed = len(supervisor.ledger.entries()), self.typed()
+        with self.assertRaisesRegex(Refused, reason) as refusal:
+            supervisor.send(self.GUIDANCE, **how)
+        self.assertEqual(self.typed()[len(typed):], [], how)
+        entries = supervisor.ledger.entries()[before:]
+        self.assertEqual([entry["kind"] for entry in entries], ["refused"], how)
+        data = entries[0]["data"]
+        self.assertEqual((data["action"], data["text"], data["reason"]),
+                         ("send", self.GUIDANCE, str(refusal.exception)), how)
+        return data
+
+    def test_send_types_nothing_into_a_standing_prompt_with_or_without_now(self):
+        supervisor = self.running([self.DIALOG], attention=self.ATTENTION, working="esc to interrupt",
+                                  state="quiet")
+        self.assertEqual(self.refused(supervisor, self.NAMED, now=True)["waited"], 1.5)  # the second look
+        self.assertEqual(self.refused(supervisor, self.NAMED)["waited"], 2.0)  # two looks of the turn's end
+        # every key counts, not only Enter: a dialog can act on a character
+        self.refused(supervisor, self.NAMED, now=True, enter=False)
+        self.refused(supervisor, self.NAMED, enter=False)
+        self.assertNotIn("send", self.kinds(supervisor))
+        self.assertEqual(Task.load(self.home, "t1").data["state"], "quiet")  # nothing resumed
+
+    def test_a_task_launched_without_an_attention_pattern_is_guarded_against_a_selection_dialog(self):
+        """No pattern is needed to tell a cursor on one of several options, which is the
+        prompt whose selected option Enter confirms."""
+        for screen in (self.DIALOG, ASK, TRUST, ADD_DIRECTORY, "› 1. Update\n  2. Skip"):
+            supervisor = self.running([screen], working="esc to interrupt")
+            self.refused(supervisor, "a selection dialog: a cursor on one of several options", now=True)
+            self.refused(supervisor, "a selection dialog: a cursor on one of several options")
+        self.refused(self.running([self.DIALOG], working="esc to interrupt"), self.DRAWN, now=True)
+        # no working text named either: the refusal is about the prompt, not about the option
+        unnamed = self.running([self.DIALOG])
+        self.refused(unnamed, self.DRAWN)
+        self.refused(unnamed, self.DRAWN, working="")
+
+    def test_what_is_not_seen_is_said_and_typed_into(self):
+        """Detection is not universal: a question that neither the pattern names nor a cursor
+        marks is text like any other.  `send` says what it looked for instead of claiming more."""
+        asking = "Overwrite build/? [y/N]"
+        blind = self.running([asking], working="esc to interrupt")
+        self.assertEqual(blind.send(self.GUIDANCE, now=True)["looked_for"], DIALOG_ONLY)
+        self.assertEqual(blind.send(self.GUIDANCE)["looked_for"], DIALOG_ONLY)
+        named = self.running([asking], working="esc to interrupt", attention=r"\[y/N\]")
+        self.refused(named, r"from the line \"Overwrite build/\? \[y/N\]\" down: your --attention pattern",
+                     now=True)
+        self.sim.screens = [IDLE]
+        self.assertEqual(named.send(self.GUIDANCE, now=True), {"sent": len(self.GUIDANCE), "waited": "0s"})
+
+    def test_text_that_only_quotes_a_prompt_does_not_stop_guidance(self):
+        """A journal line, a diff and an earlier answer are displayed, not asked."""
+        quote = ("⏺ Update(JOURNAL.md)\n"
+                 "  ⎿  + OBSTACLE: the session asked `Do you want to proceed?` and I chose\n"
+                 "     + ❯ 1. Yes\n"
+                 "     +   2. No\n")
+        filler = "".join("⏺ step %d\n" % number for number in range(ATTENTION_LINES))
+        earlier = " Do you want to proceed?\n ❯ 1. Yes\n   2. No\n⏺ Approved: 1. Yes\n"
+        working = "✻ Churning… (12s)\n─────\n❯ \n─────\n  ⏵⏵ bypass permissions on · esc to interrupt"
+        idle = "─────\n❯ \n─────\n  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+        for shown in (quote + filler + working,   # above the bottom, the agent working
+                      quote + working,            # at the bottom, above the working footer
+                      earlier + filler + idle,    # an earlier answer, the turn ended
+                      quote + filler + idle):
+            supervisor = self.running([shown], attention=self.ATTENTION, working="esc to interrupt")
+            supervisor.send(self.GUIDANCE, now=True)
+            self.assertEqual(self.sim.sent, [["<paste>", self.GUIDANCE], ["Enter"]], shown)
+            self.assertEqual(self.kinds(supervisor)[-1], "send")
+        for shown in (earlier + filler + idle, quote + filler + idle):
+            supervisor = self.running([shown], attention=self.ATTENTION, working="esc to interrupt")
+            self.assertEqual(supervisor.send(self.GUIDANCE)["waited"], "2s")
+            self.assertEqual(self.sim.sent, [["<paste>", self.GUIDANCE], ["Enter"]], shown)
+
+    def test_a_quote_that_passes_by_does_not_stop_guidance_that_cannot_wait(self):
+        """No working text is named, so the first look reads a quoted dialog at the bottom as
+        a prompt.  On the second look output has pushed it up and no prompt is found."""
+        quoted = "+ ❯ 1. Yes\n+   2. No\nRunning tests"
+        output = "".join("\nstep %d" % number for number in range(ATTENTION_LINES))
+        supervisor = self.running([quoted, quoted + output], attention=r"1\. Yes")
+        self.assertEqual(supervisor.send(self.GUIDANCE, now=True)["waited"], "0s")
+        self.assertEqual(self.sim.sent, [["<paste>", self.GUIDANCE], ["Enter"]])
+        # still at the bottom on the second look, moved or not: held to be a prompt
+        for screens in ([quoted], [quoted, quoted + "\nstep 2"]):
+            still = self.running(screens, attention=r"1\. Yes")
+            self.refused(still, r"from the line \"\+ ❯ 1\. Yes\" down: your --attention pattern", now=True)
+
+    def test_a_prompt_that_changed_between_the_two_looks_is_still_a_prompt(self):
+        """A second reviewer's case: the first look saw one recognised prompt and the second
+        another, and comparing the two for equality let the text through.  Another question,
+        or the same one with the cursor on another option, is no safer a place for text."""
+        other = self.DIALOG.replace("gh pr list --state open", "rm -rf build")
+        moved = self.DIALOG.replace(" ❯ 1. Yes\n   2. Yes", "   1. Yes\n ❯ 2. Yes")
+        for second, line in ((other, "Do you want to proceed\\?"), (moved, "Do you want to proceed\\?")):
+            self.assertNotEqual(second, self.DIALOG)
+            named = self.running([self.DIALOG, second], attention=self.ATTENTION, working="esc to interrupt")
+            self.refused(named, r"from the line \"%s\" down: your --attention pattern" % line, now=True)
+            self.sim.screens = [self.DIALOG, second]
+            self.refused(named, self.NAMED, now=True, enter=False)
+        for second, line in ((other, r"❯ 1\. Yes"), (moved, r"1\. Yes"), (ASK, r"❯ 1\. Yes")):
+            drawn = self.running([self.DIALOG, second], attention="", working="esc to interrupt")
+            self.refused(drawn, r"from the line \"%s\" down: a selection dialog" % line, now=True)
+            # no working text: the same guard, without --now
+            unnamed = self.running([self.DIALOG, second], attention="", working="")
+            self.refused(unnamed, r"from the line \"%s\" down: a selection dialog" % line)
+        # told by the pattern on one look and as a dialog on the other: a prompt on both
+        mixed = self.running([self.DIALOG, TRUST], attention=self.ATTENTION)
+        self.refused(mixed, r"from the line \"❯ No, exit\" down: a selection dialog", now=True)
+
+    def test_an_input_line_with_a_draft_or_a_placeholder_is_not_a_dialog(self):
+        """A cursor with text beside it is also what a CLI's own input line looks like: Claude
+        Code's `Press up to edit queued messages` (task n2-attention), a draft typed without
+        Enter, of one line or several.  The box they stand in is drawn between two rules."""
+        queued = ("❯ Supervisor: use the cache.\n  ⎿  Queued · ctrl+x ctrl+s to send now\n"
+                  "✶ Julienning… (3m 17s)\n─────\n❯ Press up to edit queued messages\n─────\n"
+                  "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt")
+        draft = "─────\n❯ use the\n─────\n  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+        long_draft = draft.replace("use the", "Explain this function\n  and add tests\n  please")
+        for screen in (queued, draft, long_draft):
+            supervisor = self.running([screen], working="esc to interrupt")
+            supervisor.send(self.GUIDANCE, now=True)
+            self.assertEqual(self.sim.sent, [["<paste>", self.GUIDANCE], ["Enter"]], screen)
+            self.sim.sent.clear()
+            self.assertEqual(supervisor.send(self.GUIDANCE, working="no such text")["waited"], "2s")
+            self.assertEqual(self.sim.sent, [["<paste>", self.GUIDANCE], ["Enter"]], screen)
+        # the same lines with no frame are laid out as an unnumbered dialog is: the safe side
+        for ambiguous in ("❯ Explain this function\n  and add tests\n  please",
+                          "❯ Press up to edit queued messages\n  ⏵⏵ bypass permissions on"):
+            self.refused(self.running([ambiguous], working="esc to interrupt"), self.UNFRAMED, now=True)
+
+    UNFRAMED = r"a selection dialog: a cursor on one of several options\), .* pass --answer$"
+
+    def test_a_deliberate_answer_is_typed_into_the_prompt_and_recorded_as_one(self):
+        """After `3. No, and tell Claude what to do differently` the dialog takes free text."""
+        supervisor = self.running([self.DIALOG], attention=self.ATTENTION, working="esc to interrupt")
+        result = supervisor.send("list only the open ones", answer=True)
+        self.assertEqual(result, {"sent": 23, "waited": "0s"})
+        self.assertEqual(self.sim.sent, [["<paste>", "list only the open ones"], ["Enter"]])
+        self.assertEqual(self.runner.argvs("tmux", "capture-pane"), [])  # stated, not looked for
+        self.assertEqual(supervisor.ledger.entries()[-1]["data"], {
+            "text": "list only the open ones", "enter": True, "now": False, "answer": True, "waited": 0.0})
+        supervisor.send("y", answer=True, now=True, enter=False)
+        self.assertEqual(self.sim.sent[2:], [["<paste>", "y"]])
+
+    def test_now_into_a_session_that_has_exited_is_refused(self):
+        supervisor = self.running([IDLE], working="esc to interrupt")
+        self.sim.dead = 1
+        self.refused(supervisor, r"^the inner session has exited \(exit code 1\): nothing was sent$", now=True)
+
+    def test_a_secret_on_screen_is_not_repeated_in_the_refusal(self):
+        token = "ghp_" + "k" * 36
+        supervisor = self.running(["Use %s?\n❯ 1. Yes\n  2. No" % token], attention=r"Use \S+\?")
+        data = self.refused(supervisor, r"from the line \"Use \[REDACTED:[^\]]+\]\?\" down", now=True)
+        self.assertNotIn(token, data["reason"])
+
+
+class DispatchGuardTest(SupervisorCase):
+    """`dispatch` types the goal command, pastes the goal and presses Enter: the same keys."""
+
+    def test_dispatch_types_nothing_into_a_standing_prompt_and_starts_no_round(self):
+        for screen, told in ((TRUST, "a selection dialog: a cursor on one of several options"),
+                             (ASK, "your --attention pattern")):
+            supervisor = self.running([screen], goal_command="/goal", attention=r"proceed\?", rounds=[])
+            path = self.prompt(supervisor)
+            with self.assertRaisesRegex(Refused, r"%s\), so the goal would be typed into it: nothing was "
+                                                 r"typed and no round was started\. Answer it first "
+                                                 r"\(`choose`, `keys`\); .* pass --no-guard$" % told) as refusal:
+                supervisor.dispatch(path, "R1")
+            self.assertEqual((self.sim.sent, self.runner.argvs("tmux", "load-buffer")), ([], []))
+            self.assertFalse(supervisor.task.round_open)
+            entry = supervisor.ledger.entries()[-1]
+            self.assertEqual((entry["kind"], entry["data"]), ("refused", {
+                "action": "dispatch", "prompt": entry["data"]["prompt"], "reason": str(refusal.exception),
+                "waited": 1.5}))
+            self.assertNotIn("dispatch", self.kinds(supervisor))
+
+    def test_dispatch_after_the_dialog_is_answered_and_past_text_that_is_only_displayed(self):
+        supervisor = self.running([TRUST], goal_command="/goal")
+        path = self.prompt(supervisor)
+        with self.assertRaises(Refused):
+            supervisor.dispatch(path, "R1")
+        self.sim.screens = [IDLE, "pasted text", "pasted text", BUSY]
+        self.assertTrue(supervisor.dispatch(path, "R1")["submitted"])
+        self.assertEqual(self.sim.sent[0], ["/goal "])
+        # the last round's closing lines quote the question, and stay: the supervisor looked
+        quoting = "⏺ The inner session asked:\n     Do you want to proceed?\n" + IDLE
+        displayed = self.running([quoting], attention=r"proceed\?", rounds=[])
+        with self.assertRaisesRegex(Refused, "your --attention pattern"):
+            displayed.dispatch(path, "R2")
+        self.assertEqual(self.sim.sent, [])
+        self.assertEqual(displayed.dispatch(path, "R2", guard=False)["round"], 1)
+        self.assertEqual([sent[0] for sent in self.sim.sent], ["/goal ", "<paste>", "Enter"])
+
+    def test_dispatch_is_kept_out_by_a_prompt_that_changed_between_the_two_looks(self):
+        supervisor = self.running([TRUST, TRUSTED], goal_command="/goal")
+        with self.assertRaisesRegex(Refused, r"from the line \"No, exit\" down: a selection dialog"):
+            supervisor.dispatch(self.prompt(supervisor), "R1")
+        self.assertEqual((self.sim.sent, self.kinds(supervisor)), ([], ["refused"]))
+        # gone on the second look: it was passing by
+        self.sim.screens = [TRUST, IDLE, "pasted text", "pasted text", BUSY]
+        self.assertTrue(supervisor.dispatch(self.prompt(supervisor), "R1")["submitted"])
 
 
 class NestedSupervisorWatchTest(SupervisorCase):

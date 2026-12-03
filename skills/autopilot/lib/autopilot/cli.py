@@ -389,7 +389,7 @@ class App:
     def cmd_dispatch(self, args: argparse.Namespace) -> Outcome:
         supervisor = self.supervisor(args.task)
         prompt = Path(args.file) if args.file else supervisor.task.prompt_path(supervisor.task.round + 1)
-        result = supervisor.dispatch(prompt, args.label or "")
+        result = supervisor.dispatch(prompt, args.label or "", guard=not args.no_guard)
         return (0 if result["submitted"] else 5), result
 
     # -- intervening ------------------------------------------------------
@@ -397,7 +397,8 @@ class App:
     def cmd_send(self, args: argparse.Namespace) -> Outcome:
         text = self._text(args.text, args.file, "--file")
         return 0, self.supervisor(args.task).send(text, enter=not args.no_enter, now=args.now,
-                                                  timeout=args.timeout, working=args.working or "")
+                                                  timeout=args.timeout, working=args.working or "",
+                                                  answer=args.answer)
 
     def cmd_keys(self, args: argparse.Namespace) -> Outcome:
         return 0, self.supervisor(args.task).keys(args.keys)
@@ -971,6 +972,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("task")
     sub.add_argument("--label", help="round label, e.g. a ticket id")
     sub.add_argument("--file", help="prompt file (default: the one `prompt` wrote)")
+    sub.add_argument("--no-guard", action="store_true",
+                     help="type the goal although a prompt is read at the bottom of the screen "
+                          "(the --attention pattern, or a selection dialog), where dispatch "
+                          "otherwise types nothing: only after you looked and it is displayed "
+                          "text. A dialog that is up is answered first, with choose or keys")
     sub = add("round", "cmd_round", "record the outcome you verified for the open round")
     sub.add_argument("task")
     sub.add_argument("outcome", choices=OUTCOMES)
@@ -978,13 +984,22 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--note-file", metavar="FILE", help=FROM_FILE % "what you checked")
 
     sub = add("send", "cmd_send",
-              "send guidance to the inner agent once its turn has ended (--now: at once)")
+              "send guidance to the inner agent once its turn has ended (--now: at once); "
+              "nothing is typed into a prompt that stands (answer it: choose, keys, send --answer)")
     sub.add_argument("task")
     sub.add_argument("text", nargs="*")
     sub.add_argument("--file", metavar="FILE", help=FROM_FILE % "the text")
     sub.add_argument("--now", action="store_true",
-                     help="do not wait for the turn to end: type it at once, which can "
-                          "interrupt the work in progress")
+                     help="do not wait for the turn to end: type it into the work in progress, "
+                          "which can interrupt it. Like plain send it types nothing when a "
+                          "prompt stands at the bottom of the screen")
+    sub.add_argument("--answer", action="store_true",
+                     help="the text is your answer to the prompt on screen (a question that "
+                          "takes free text): typed at once, without looking for a prompt. The "
+                          "only way send types into one; options are answered with choose or "
+                          "keys. A prompt is told by the launch --attention pattern or as a "
+                          "selection dialog (a cursor on one of several options): no other "
+                          "prompt is seen, so look (peek) before you send")
     sub.add_argument("--timeout", type=float, default=SEND_WAIT,
                      help="seconds to wait for the turn to end before giving up, nothing sent")
     sub.add_argument("--working", metavar="REGEX",

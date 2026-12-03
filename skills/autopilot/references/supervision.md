@@ -35,7 +35,10 @@ lower lines in `--attention`.
 `AP peek` looks twice a moment apart and reports `active`, `quiet` or `exited` with the screen.
 That state is about the words only, so a dialog that waits is `quiet` too, and `detected` lists
 lesson obstacles, not prompts: the line `prompt:` says whether your launch `--attention` pattern
-stands at the bottom of the screen, unchanged on both looks, as `watch` would report it.
+stands at the bottom of the screen, unchanged on both looks, as `watch` would report it, or
+else a selection dialog does (a cursor on one of several options, told without a pattern). It is
+the judgement `send` and `dispatch` make before they type
+([below](#nothing-is-typed-into-a-prompt)), so look with `peek` before you send.
 A hung agent is interrupted with `AP keys <task> Escape`.
 
 ### A session that itself supervises
@@ -81,14 +84,58 @@ Claude do instead?") for one sent while they ran. So `AP send` does not type at 
   saying which. Send again to keep waiting, or answer the prompt first. An expired timeout
   never types: the deadline is checked before readiness counts. The refusal is on record: a
   ledger entry `refused` with the text, the reason and the seconds waited, never a `send`.
-- `--now` is the other path, for guidance that must not wait (it is going the wrong way, or
-  the text is the answer to what is on screen): typed at once, whatever the agent is doing.
-  Use it knowing that it can interrupt.
+- `--now` is the other path, for guidance that must not wait (it is going the wrong way): it
+  does not wait for the turn to end and types into the work in progress. Use it knowing that it
+  can interrupt. It is not a way to answer what is on screen: at a prompt that stands it types
+  nothing, like plain `send`.
 
 A still screen alone is no proof that a turn has ended: a tool call can run for minutes without
 printing. So for a task launched without `--working`, `AP send` types nothing and says what to
 configure: pass `--working "<regex>"` to `send` for that call (and put it in the launch
 recipe), or `--now`. It never guesses from quiet.
+
+### Nothing is typed into a prompt
+
+A dialog that waits for a choice takes the Enter that follows your text as its answer: the
+selected option is confirmed, the text is lost, and nobody judged what was approved (task
+n15-release-wait: `send --now` at an approval dialog with the cursor on `1. Yes`). So `AP send`,
+with and without `--now`, and `AP dispatch` look before the first key, and `--no-enter` changes
+nothing, because a dialog can act on a character too. When a prompt stands they type nothing,
+press nothing, fail naming the prompt's first line, and leave a ledger entry `refused`.
+
+What counts as a prompt that stands, for them and for `peek`:
+
+- your launch `--attention` pattern in the last 8 non-blank lines, with no `--working` text
+  from its line down, as `watch` looks for it; or else
+- a selection dialog at the bottom of the screen, as `choose` reads it: a cursor (`❯`, `›`, `>`)
+  on one of at least two options. This needs no pattern, so a task launched without
+  `--attention` is guarded against it too. A CLI's input line with a draft or a placeholder is
+  a cursor with text beside it as well: one line is never a dialog, and neither are lines
+  directly between two rules (`────`), which is how Claude Code draws its input box.
+
+`send --now` and `dispatch` look twice, 1.5 seconds apart, when the first look finds one. Only
+a second look that finds no prompt lets the text through (a quoted dialog that output has
+pushed up). A prompt on both looks keeps it out, whatever changed between them: another
+question, or the cursor on another option, is no safer.
+
+Answering on purpose stays possible, each way explicit:
+
+| The prompt wants | Use |
+|---|---|
+| one of its options | `AP choose <task> "<option pattern>"`, or `AP keys <task> <key> ...` |
+| free text (a question, "tell it what to do differently") | `AP send <task> --answer "<text>"`: typed at once, without a look; the ledger entry says `answer: true` |
+| a secret | `AP secret` |
+
+What they cannot know: a prompt that is neither named by `--attention` nor a cursor on several
+options (a `[y/N]` question, a single `❯ Yes`, a password line) is text like any other, and so
+is a dialog that appears after the look. On a task launched without `--attention`, `send`
+prints `looked_for: a selection dialog only` to say so. Put every blocking phrase of the CLI in
+the recipe's `--attention`, and `peek` before `send --now`. The other way round, text that
+quotes a dialog in the last lines of an idle screen is read as a prompt: after you looked,
+`send --answer` and `dispatch --no-guard` type anyway. So is an input line that is not framed
+by rules and holds two or more lines (a multi-line draft, a placeholder directly above an
+indented footer): it is laid out exactly as an unnumbered dialog is, so it is taken for one,
+and `send` refuses for as long as it shows. Look, then `send --answer`, and note it in the recipe.
 
 ### Text that names a command
 
