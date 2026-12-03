@@ -4,6 +4,18 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- Nesting is allowed: an inner agent may use the autopilot skill and supervise inner agents
+  of its own. The CLI no longer refuses commands inside an inner session, the standing
+  policy against nested sessions is gone from the goal prompt, and the Claude Code launch
+  recipe no longer denies `Skill(autopilot)`. The `AUTOPILOT_INNER` variable is no longer
+  set: nothing read it but the guard. Resource admission at `launch` is unchanged and is
+  what bounds nesting: it counts every `autopilot-*` session alive on the machine, whoever
+  started it. "No subagents by default" stays as it was.
+
 ## [0.2.3] - 2026-12-03
 
 ### Changed
