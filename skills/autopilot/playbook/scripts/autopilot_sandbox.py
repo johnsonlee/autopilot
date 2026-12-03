@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a checkout's own autopilot against a throwaway Autopilot Home.
+"""Run a checkout's own autopilot in a throwaway user home.
 
 usage: python3 autopilot_sandbox.py --checkout <dir> --home <dir>
            [--set NAME=VALUE]... [--cwd <dir>] [--save <file>]
@@ -8,21 +8,28 @@ usage: python3 autopilot_sandbox.py --checkout <dir> --home <dir>
   --checkout <dir>   the repository checkout whose CLI runs:
                      <dir>/skills/autopilot/bin/autopilot, under the interpreter
                      that runs this script
-  --home <dir>       the throwaway home; made when it is missing
+  --home <dir>       the throwaway user home; made when it is missing
   --set NAME=VALUE   one more variable for the CLI's environment (repeatable)
   --cwd <dir>        where the CLI runs (default: the current directory)
   --save <file>      also keep the command, its exit status and its output there
 
-AUTOPILOT_HOME is set here, so the command line carries no assignment, and the
-arguments after `--` reach the CLI as they are: no shell reads them.  The output
-is shown when the CLI ends, and the exit status is the CLI's.
+HOME is set to that directory and the four XDG variables to their defaults
+below it (XDG_STATE_HOME=<dir>/.local/state, XDG_DATA_HOME=<dir>/.local/share,
+XDG_CONFIG_HOME=<dir>/.config, XDG_CACHE_HOME=<dir>/.cache), so the CLI runs
+the layout it always has, in a home of its own: autopilot has no other layout.
+The command line carries no assignment, and the arguments after `--` reach the
+CLI as they are: no shell reads them.  The output is shown when the CLI ends,
+and the exit status is the CLI's.
 
 What is refused, before the CLI starts (exit status 2, nothing run):
-  - a home that is a real one (~/.autopilot, or the AUTOPILOT_HOME this session
-    inherited): given with --home, or the default because --home is left out,
-    or reached through a symbolic link
-  - a home that holds a real one, or lies inside one anywhere but below
-    tasks/<task-id>/ (the inner agent's own directory)
+  - a home that is a root of the real one: autopilot's directory below
+    XDG_STATE_HOME, XDG_DATA_HOME, XDG_CONFIG_HOME or XDG_CACHE_HOME (each
+    variable of this session when it is an absolute path, else its default
+    below HOME: .local/state, .local/share, .config, .cache): given with
+    --home, or reached through a symbolic link
+  - a home that holds such a root (the real HOME does, so it is refused, also
+    when --home is left out), or lies inside one anywhere but below
+    tasks/<task-id>/ of the state root (the inner agent's own directory)
   - a home with content that an earlier run of this script did not make
   - a home in which any symbolic link, at any depth, leads out of the home,
     wherever to: a home is accepted only as a closed tree, so no path the CLI
@@ -36,6 +43,9 @@ What is not: this is a check made once, not an operating-system sandbox.
     or a path that a record inside the home holds (a task's worktree, say)
   - only the home is throwaway: a tmux session the CLI starts, a branch it
     pushes and a pull request it opens are real
+  - whatever the CLI starts sees that HOME too: an agent CLI, git or gh finds
+    no login and no configuration of yours there unless --set passes the
+    variable that names it
 """
 import argparse
 import os
@@ -46,6 +56,8 @@ from pathlib import Path
 
 MARKER = ".autopilot-sandbox"
 USAGE = 2
+BASES = {"data": ("XDG_DATA_HOME", ".local/share"), "config": ("XDG_CONFIG_HOME", ".config"),
+         "state": ("XDG_STATE_HOME", ".local/state"), "cache": ("XDG_CACHE_HOME", ".cache")}
 
 
 def resolved(path):
@@ -53,26 +65,33 @@ def resolved(path):
     return Path(os.path.realpath(str(path)))
 
 
-def real_homes(env):
-    """Every directory that is somebody's real Autopilot Home in this session."""
-    homes = [Path(env.get("HOME") or os.path.expanduser("~")) / ".autopilot"]
-    if env.get("AUTOPILOT_HOME"):
-        homes.append(Path(env["AUTOPILOT_HOME"]))
-    return [resolved(home) for home in homes]
+def real_roots(env):
+    """``(what it is, directory, whether it holds the inner agents' task directories)`` for
+    every root of the real home in this session: the four XDG roots as the CLI resolves
+    them (a variable that is no absolute path means its default below HOME)."""
+    user = Path(env.get("HOME") or os.path.expanduser("~"))
+    roots = []
+    for kind, (variable, default) in sorted(BASES.items()):
+        value = env.get(variable, "")
+        base = Path(value) if os.path.isabs(value) else user / default
+        roots.append(("real %s root of autopilot" % kind, resolved(base / "autopilot"), kind == "state"))
+    return roots
 
 
 def protected(target, env):
     """Why the resolved path ``target`` belongs to a real home, empty when it does not."""
-    for real in real_homes(env):
+    for what, real, tasks in real_roots(env):
         if target == real:
-            return "is the real Autopilot Home"
+            return "is the %s" % what
         if target in real.parents:
-            return "holds the real Autopilot Home %s" % real
+            return "holds the %s %s" % (what, real)
         if real in target.parents:
             inside = target.relative_to(real).parts
+            if not tasks:
+                return "lies inside the %s %s" % (what, real)
             if inside[0] != "tasks" or len(inside) < 3:
-                return ("lies inside the real Autopilot Home %s: only a folder below "
-                        "tasks/<task-id>/ may be a throwaway home there" % real)
+                return ("lies inside the %s %s: only a folder below tasks/<task-id>/ may be a "
+                        "throwaway home there" % (what, real))
     return ""
 
 
@@ -113,14 +132,16 @@ def refusal(home, env):
 def environment(env, home, pairs):
     """The CLI's environment, or the message that says which --set is unusable."""
     child = dict(env)
+    layout = {"HOME": str(home)}
+    layout.update((variable, str(home / default)) for variable, default in BASES.values())
     for pair in pairs:
         name, separator, value = pair.partition("=")
         if not separator or not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name):
             return None, "--set takes NAME=VALUE, not %r" % pair
-        if name == "AUTOPILOT_HOME":
-            return None, "--set cannot name AUTOPILOT_HOME: the home is what --home says"
+        if name in layout:
+            return None, "--set cannot name %s: the home is what --home says" % name
         child[name] = value
-    child["AUTOPILOT_HOME"] = str(home)
+    child.update(layout)
     return child, ""
 
 
@@ -143,7 +164,7 @@ def main(argv=None, env=None, out=None, err=None):
     if not cli.is_file():
         err.write("error: %s is not a checkout of autopilot: no %s\n" % (args.checkout, cli))
         return USAGE
-    home = args.home or env.get("AUTOPILOT_HOME") or str(real_homes(env)[0])
+    home = args.home or env.get("HOME") or os.path.expanduser("~")
     reason = refusal(home, env)
     if reason:
         err.write("refused: %s%s\n" % ("" if args.home else "no --home was given, and ", reason))
@@ -154,7 +175,7 @@ def main(argv=None, env=None, out=None, err=None):
         err.write("error: %s\n" % problem)
         return USAGE
     home.mkdir(parents=True, exist_ok=True)
-    (home / MARKER).write_text("made by autopilot_sandbox.py: a throwaway Autopilot Home\n",
+    (home / MARKER).write_text("made by autopilot_sandbox.py: a throwaway user home\n",
                                encoding="utf-8")
     done = subprocess.run([sys.executable, str(cli.resolve())] + command, cwd=args.cwd or None,
                           env=child, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

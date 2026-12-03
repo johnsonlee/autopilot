@@ -43,7 +43,7 @@ its approval prompts for good (Claude Code: `Bash(<skill directory>/bin/autopilo
 ### 1. Preflight
 
 ```
-AP doctor --agent <cli>          # tools, auth, MCP servers, home layout
+AP doctor --agent <cli>          # tools, auth, MCP servers, the four roots
 AP playbook list --audience outer --agent <cli>   # lessons and the launch recipe; read them now
 ```
 
@@ -159,9 +159,9 @@ AP report <task> [--lang <code>]     # supervisor/<task>/reports/index.html
 AP ledger <task>                     # evidence chain must be intact
 ```
 
-`stop` also refreshes the cross-task report (`supervisor/_retro/all/index.html`: the latest 10
+`stop` also refreshes the cross-task report (`supervisor/retro/all/index.html`: the latest 10
 closed tasks) and archives the raw records of tasks that left every window. When a result says
-`synthesis NEEDED`, write `supervisor/_retro/analysis.json` ([how](references/report.md#the-cross-task-report)).
+`synthesis NEEDED`, write `supervisor/retro/analysis.json` ([how](references/report.md#the-cross-task-report)).
 
 ### 7. Compound
 
@@ -171,24 +171,24 @@ AP playbook promote <key>        # write a validated lesson back; opens a PR if 
 ```
 
 A lesson is validated when two tasks avoided its obstacle with its current revision applied, with no relapse.
-Promotion adds an indexed playbook entry and a line under `[Unreleased]` in the CHANGELOG, on its own branch; it never appends to this file and never sets a version (a merge does).
-With push access to the skill's repository it is contributed as a pull request, otherwise it stays local. Run `AP origin sync` once to clone the repository into `origin/<default-branch>/`.
+Promotion adds an indexed playbook entry and a line under `[Unreleased]` in the CHANGELOG, on its own branch of the repository's clone (`AP origin sync` makes it: the shared clone of that repository); it never appends to this file and never sets a version (a merge does).
+With push access it is contributed as a pull request. The clone is never used in place of this skill's own files: the candidate keeps applying until a release that ships it is installed; `AP lesson list` then says `SHIPPED` and `AP lesson remove <key>` retires it.
 
 ## Where things live
 
 ```
-<AUTOPILOT_HOME:~/.autopilot>
-  cache/                              shared cache
-  origin/<default-branch>/            clone of this skill's repository
-  repositories/<owner>/<repository>/  shared clones, each made once
-  worktrees/<task-id>/<repository>/   per-task worktrees
+~/.local/state/autopilot/             $XDG_STATE_HOME/autopilot: `supervisor/...` in this file is below it
   supervisor/<task-id>/               your state: task.json, ledger.jsonl, evidence/, prompts/, reports/
-  supervisor/_retro/, _archive/       the cross-task report; compressed records of closed tasks
-  supervisor/playbook/                candidate lessons on trial
+  supervisor/retro/, archive/         the cross-task report; compressed records of closed tasks
+  supervisor/playbook/                candidate lessons on trial: the one overlay on the built-in playbook
   tasks/<task-id>/                    the inner agent's directory (JOURNAL.md, scripts/, checkpoints/)
+~/.local/share/autopilot/             $XDG_DATA_HOME/autopilot: the user's code
+  repositories/<owner>/<repository>/  shared clones, each made once (the skill's own repository is one: write-backs); worktrees/<task-id>/<repository>/ per task
+~/.config/autopilot/locales/          $XDG_CONFIG_HOME/autopilot: report dictionaries a person adds
+~/.cache/autopilot/                   $XDG_CACHE_HOME/autopilot: shared cache
 ```
 
-The session is `autopilot-<task-id>` (`-2`, `-3` ... when taken): `tmux attach -t <session>` shows it.
+The session is `autopilot-<task-id>` (`-2`, `-3` ... when taken): `tmux attach -t <session>` shows it. What is built in (read from this skill's own directory only), what is made at run time and what a user adds: [references/layout.md](references/layout.md).
 
 ## References
 

@@ -60,6 +60,8 @@
   "compound.avoided": "교훈을 미리 적용해 {rounds}에서 회피",
   "compound.lesson": "이후 작업을 위해 교훈 기록",
   "compound.promoted": "스킬에 반영됨. 다음 릴리스에 포함됩니다",
+  "source.built-in": "기본 제공: 이 버전에 포함됨",
+  "source.candidate": "후보: 시험 중인 로컬 교훈",
   "appendix.time": "라운드별 시간",
   "appendix.time.hint": "각 라운드의 실제 시간이 단계별로 어디에 쓰였는지",
   "appendix.burndown": "장애물 번다운",

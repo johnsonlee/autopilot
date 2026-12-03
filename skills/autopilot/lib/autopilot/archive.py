@@ -1,7 +1,7 @@
 """The cold archive: the raw records of closed tasks, compressed.
 
-    supervisor/_archive/manifest.json            what is archived, searchable without opening anything
-    supervisor/_archive/<task-id>.<hash>.tar.gz  one task's records: ledger, evidence, prompts, analysis, report
+    supervisor/archive/manifest.json             what is archived, searchable without opening anything
+    supervisor/archive/<task-id>.<hash>.tar.gz   one task's records: ledger, evidence, prompts, analysis, report
 
 ``task.json`` is never archived.  It is the small index the rest of autopilot
 reads (the task list, lesson validation across tasks), so it stays where it is.
@@ -57,7 +57,6 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional
 from urllib.parse import quote
 
-from .home import Home
 from .ledger import iso
 from .lock import LOCK, locked, task_lock
 
@@ -157,9 +156,7 @@ def revive(directory: Path, clock: Callable[[], float]) -> bool:
     not held up by it.
     """
     directory = Path(directory)
-    archive = Archive(Home(directory.parent.parent), clock)
-    if directory.parent != archive.home.supervisor:
-        return False
+    archive = Archive(directory.parent, clock)
     try:
         archived = archive.entry(directory.name) is not None
     except ArchiveError:
@@ -172,10 +169,12 @@ def revive(directory: Path, clock: Callable[[], float]) -> bool:
 
 
 class Archive:
-    def __init__(self, home: Home, clock: Callable[[], float]):
-        self.home = home
+    def __init__(self, supervisor: Path, clock: Callable[[], float]):
+        """``supervisor`` is the directory that holds the tasks' directories
+        (``Home.supervisor``); the archive is its ``archive``."""
+        self.supervisor = Path(supervisor)
         self.clock = clock
-        self.root = home.archive
+        self.root = self.supervisor / "archive"
         self.index = self.root / "manifest.json"
 
     # -- the manifest ------------------------------------------------------
@@ -211,7 +210,7 @@ class Archive:
         """The task's lock, which every writer of its records holds while it writes
         (``lock``), then the archive's own (one change to the manifest at a time).
         Always in this order: a writer that revives its task takes them the same way."""
-        with task_lock(self.home.supervision(task_id)), locked(self.root / LOCK):
+        with task_lock((self.supervisor / task_id)), locked(self.root / LOCK):
             yield
 
     # -- reading -----------------------------------------------------------
@@ -254,7 +253,7 @@ class Archive:
 
     def cold_files(self, task_id: str) -> List[str]:
         """The raw files of a task that belong in the archive, as paths in its directory."""
-        root = self.home.supervision(task_id)
+        root = (self.supervisor / task_id)
         names = [path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()]
         return sorted(name for name in names
                       if name not in RETAINED and not name.endswith((SCRATCH, QUARANTINE, ".tmp"))
@@ -270,7 +269,7 @@ class Archive:
         """
         with self._locked(task_id):
             self._recover(task_id)
-            root = self.home.supervision(task_id)
+            root = (self.supervisor / task_id)
             manifest = self.manifest()
             entry = manifest["tasks"].get(task_id)
             snapshot = {name: (root / name).read_bytes() for name in self.cold_files(task_id)}
@@ -346,7 +345,7 @@ class Archive:
           found elsewhere is left alone and reported by ``problems``.
         """
         done = []
-        root = self.home.supervision(task_id)
+        root = (self.supervisor / task_id)
         for gone in sorted(root.rglob(".*" + QUARANTINE)):
             path = gone.with_name(gone.name[1:].rsplit(".", 2)[0])
             with contextlib.suppress(FileExistsError):
@@ -387,10 +386,10 @@ class Archive:
             entry = manifest["tasks"].get(task_id)
             if entry is None:
                 raise ArchiveError("task %s is not archived: its records are in %s"
-                                   % (task_id, self.home.supervision(task_id)))
+                                   % (task_id, (self.supervisor / task_id)))
             members = self._load(task_id, entry)
             self._refuse_conflicts(task_id, entry)
-            root = self.home.supervision(task_id)
+            root = (self.supervisor / task_id)
             for name, data in members.items():
                 if not (root / name).exists():
                     write_atomic(root / name, data)
@@ -430,7 +429,7 @@ class Archive:
         hashes and sizes in the manifest: nothing is decompressed.
         """
         files = (entry or {"files": {}})["files"]
-        root = self.home.supervision(task_id)
+        root = (self.supervisor / task_id)
 
         def differs(name: str) -> bool:
             path = root / name
@@ -453,7 +452,7 @@ class Archive:
                 "both are kept (raw: %s; archived: in %s, which opens with `tar xzf`). Nothing is "
                 "archived, restored or removed for this task until you have compared them and "
                 "moved the wrong one away" % (
-                    task_id, name, self.home.supervision(task_id) / name,
+                    task_id, name, (self.supervisor / task_id) / name,
                     self.root / entry["archive"])  # type: ignore[index]
                 for name in self.conflicts(task_id, entry)]
 
@@ -473,7 +472,7 @@ class Archive:
         another name).  Reports link to it and never to a raw file or to an
         archive, so a link in a report of any age still leads to the records.
         """
-        root = self.home.supervision(task_id)
+        root = (self.supervisor / task_id)
         name = escape(task_id)
         if entry is None:
             state = "The records of this task are raw files in this directory."
@@ -502,7 +501,7 @@ class Archive:
 
     def locate(self, task_id: str) -> None:
         """Bring a task's locator page up to date with where its records are now."""
-        with task_lock(self.home.supervision(task_id)):
+        with task_lock((self.supervisor / task_id)):
             self._locate(task_id, self.entries().get(task_id))
 
     # -- honesty -----------------------------------------------------------
@@ -529,7 +528,7 @@ class Archive:
         found += ["quarantined file %s: a source that changed while it was being archived and whose "
                   "name was taken by a newer file meanwhile. It holds bytes that are in no archive: "
                   "merge it by hand, then remove it" % path
-                  for path in sorted(self.home.supervisor.rglob(".*" + QUARANTINE))]
+                  for path in sorted(self.supervisor.rglob(".*" + QUARANTINE))]
         named = {entry["archive"] for entry in tasks.values()}
         for path in sorted(self.root.glob("*" + PACKED)):
             if path.name not in named:

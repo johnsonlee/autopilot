@@ -6,7 +6,7 @@ import zlib
 from pathlib import Path
 from unittest import mock
 
-from tests.support import SKILL, Case, Clock, FakeRunner
+from tests.support import SKILL, Case, Clock, FakeRunner, home_env
 
 from autopilot.home import Home
 from autopilot.ledger import GENESIS, Ledger, LedgerMismatch, iso
@@ -43,24 +43,8 @@ class RunnerTest(Case):
 
 
 class HomeTest(Case):
-    def test_layout(self):
-        home = self.home.ensure()
-        for name in ("cache", "repositories", "worktrees", "supervisor", "tasks"):
-            self.assertTrue((home.root / name).is_dir())
-        self.assertEqual(home.cache, home.root / "cache")
-        self.assertEqual(home.origin("main"), home.root / "origin" / "main")
-        self.assertEqual(home.repository("o", "r"), home.root / "repositories" / "o" / "r")
-        self.assertEqual(home.worktree("t", "r"), home.root / "worktrees" / "t" / "r")
-        self.assertEqual(home.report("t"), home.root / "supervisor" / "t" / "reports" / "index.html")
-        self.assertEqual(home.task_dir("t"), home.root / "tasks" / "t")
-        self.assertEqual(home.lessons, home.root / "supervisor" / "playbook")
-
-    def test_root_comes_from_the_environment_or_defaults_to_dot_autopilot(self):
-        self.assertEqual(Home.from_env({"AUTOPILOT_HOME": "/x"}).root, Path("/x"))
-        self.assertEqual(Home.from_env({}).root, Path.home() / ".autopilot")
-
     def test_task_ids_lists_only_tasks(self):
-        self.assertEqual(Home(self.root / "nowhere").task_ids(), [])
+        self.assertEqual(Home.from_env(home_env(self.root / "nobody")).task_ids(), [])
         self.home.ensure()
         (self.home.supervision("b")).mkdir()
         (self.home.supervision("b") / "task.json").write_text("{}")

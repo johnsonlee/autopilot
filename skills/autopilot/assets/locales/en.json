@@ -60,6 +60,8 @@
   "compound.avoided": "Avoided in {rounds} because the lesson was applied up front",
   "compound.lesson": "Lesson recorded for later tasks",
   "compound.promoted": "Written back into the skill; it ships with the next release",
+  "source.built-in": "built-in: shipped with this version",
+  "source.candidate": "candidate: a local lesson on trial",
   "appendix.time": "Time per round",
   "appendix.time.hint": "Where each round's wall-clock time went, by phase",
   "appendix.burndown": "Obstacle burn-down",

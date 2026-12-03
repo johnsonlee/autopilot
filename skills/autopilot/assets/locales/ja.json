@@ -60,6 +60,8 @@
   "compound.avoided": "教訓を事前に適用したため {rounds} で回避",
   "compound.lesson": "後続タスクのために教訓を記録",
   "compound.promoted": "スキルに書き戻し済み。次のリリースに含まれます",
+  "source.built-in": "組み込み: このバージョンに同梱",
+  "source.candidate": "候補: 試行中のローカルの教訓",
   "appendix.time": "ラウンドごとの時間",
   "appendix.time.hint": "各ラウンドの実時間のフェーズ別内訳",
   "appendix.burndown": "障害バーンダウン",

@@ -1,9 +1,10 @@
 """Shared clones and per-task worktrees.
 
-One clone per repository lives in ``repositories/<owner>/<repository>/`` and
-is shared by every task; each task works in its own worktree under
+One clone per repository lives in ``repositories/<owner>/<repository>/`` and is
+shared by every task; each task works in its own worktree under
 ``worktrees/<task-id>/<repository>/``, so parallel tasks never fight over a
-checkout and a repository is downloaded once.
+checkout and a repository is downloaded once.  Both are below the data root:
+they hold the user's code.  A task never works in the clone's own checkout.
 """
 from __future__ import annotations
 
