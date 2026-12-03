@@ -4,6 +4,15 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- The Claude Code launch recipe adds the skill clone with `--add-dir` when the user's settings
+  block reads outside the working directory, and answers the dialog that comes with it
+  (`Yes, add it`) before `dispatch`: 0 read approvals in p2-actions-node24 and p3-prt-cause,
+  against 4 in p1-dev-lint without it.
+
 ## [0.2.2] - 2026-12-03
 
 ### Fixed
