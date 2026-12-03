@@ -366,6 +366,17 @@ class GoalPromptTest(Case):
         self.assertIn("under load (load 30.0 on 16 cores)", text)
         self.assertEqual(prompt.tips.count("Use make"), 1)
 
+    def test_every_prompt_forbids_co_author_trailers_and_session_links(self):
+        # task n10-prompt-signature-policy: commits of earlier tasks carried a co-author trailer
+        rule = ("- Do not add a `Co-Authored-By` trailer or a session link to a commit message or a "
+                "pull request body: neither of the two, in either place.")
+        for options in ({}, {"pull_request": True}, {"allow_subagents": True},
+                        {"pull_request": True, "author": "codex (model x, effort medium)"}):
+            text = self.compose(**options).render()
+            policy = text.split("## Policy\n")[1].split("\n\n## ")[0]
+            self.assertEqual(policy.count(rule), 1, options)
+            self.assertNotIn("Co-Authored-By", text.replace(policy, ""), options)
+
     def test_tips_section_is_omitted_when_empty(self):
         self.assertNotIn("## Tips", self.compose().render())
 
