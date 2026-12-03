@@ -15,12 +15,13 @@ and record ids. They mean nothing outside their system, and work such as test au
 cannot proceed without the complete value. They are never redacted and never truncated.
 
 Redaction applies to what autopilot stores, never to what flows to the inner agent: prompts,
-`AP send` text and the commands the inner agent runs are passed through unmodified.
+`AP send` text, a checkpoint review (a file in the task directory, kept as you wrote it) and
+the commands the inner agent runs are passed through unmodified.
 
 ## Secrets
 
 - Never read a secret into your own context, and never put one in a prompt, `AP send`,
-  a command line or a file.
+  a checkpoint review, a command line or a file.
 - Prefer tools that are already signed in (`gh`, cloud CLIs, the keychain).
 - To type a secret into the inner session: `AP secret <task> --keychain <service>`
   (`--env <VAR>` or `--file <path>` also work). The value goes from its source to the session

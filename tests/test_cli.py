@@ -10,7 +10,7 @@ from tests.support import ASK, BUSY, DONE, IDLE, ROOT, SKILL, Case, TmuxSim
 from tests.test_compounding import make_skill
 from tests.test_foundations import png
 
-from autopilot.cli import SKILL_ROOT, App, _pr_arguments_first, build_parser, emit, main
+from autopilot.cli import SKILL_ROOT, App, _arguments_first, build_parser, emit, main
 from autopilot.pr_template import PullRequestTemplate
 from autopilot.redact import PngImage
 from autopilot.runner import Result, Runner
@@ -711,12 +711,12 @@ class HelpersTest(CliCase):
     def test_pr_arguments_may_follow_its_options_on_every_python(self):
         """Before Python 3.12 argparse answered `pr status --task t1 24` with
         "unrecognized arguments: 24" (CI of this change, Python 3.9 and 3.10)."""
-        self.assertEqual(_pr_arguments_first(["--json", "pr", "status", "--task", "t1", "--timeout=5", "24"]),
+        self.assertEqual(_arguments_first(["--json", "pr", "status", "--task", "t1", "--timeout=5", "24"]),
                          ["--json", "pr", "status", "24", "--task", "t1", "--timeout=5"])
-        self.assertEqual(_pr_arguments_first(["pr", "body", "--file", "-", "--repo"]),
+        self.assertEqual(_arguments_first(["pr", "body", "--file", "-", "--repo"]),
                          ["pr", "body", "--file", "-", "--repo"])
         for other in (["note", "pr", "--kind", "decision", "text"], ["--json", "status"], []):
-            self.assertEqual(_pr_arguments_first(other), other)
+            self.assertEqual(_arguments_first(other), other)
 
     def test_pr_status_needs_a_pull_request(self):
         self.assertEqual(self.run_cli("pr", "status"),

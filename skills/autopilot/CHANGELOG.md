@@ -4,6 +4,38 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Review checkpoints: an inner agent with an unfinished goal can wait for its supervisor's
+  review in one blocking command instead of in turns. Told to wait under an open goal, an
+  agent answered its CLI's goal check again and again with the same status line (task
+  n9-readme-onboarding, 2026-12-03: 38 such continuations in 15 minutes, `send` refused twice
+  because no turn was seen to end, the goal paused by the CLI after 9 blocked endings, and an
+  approval prompt left standing while the supervisor waited on a journal line). New commands,
+  all on files in the task directory, none typing into the session: `checkpoint enter` and
+  `checkpoint wait` for the inner agent (`wait` looks at the directory every 5 seconds, prints
+  the review when it is there, and ends with `waiting`, exit 4, after 540 seconds);
+  `checkpoint watch`, `checkpoint deliver --revise|--release` and `checkpoint status` for the
+  supervisor; `checkpoint review` prints a received review again. A checkpoint takes one
+  review, written for it alone: a delivery is refused when no checkpoint is entered or it has
+  its review, a second wait is handed nothing, and a file left where a review belongs is
+  ignored. `delivered`, `consumed` (a wait wrote its receipt) and `acknowledged` (the agent's
+  journal line quoting the review's id) are separate states, and `deliver` succeeds only on
+  the last. `checkpoint watch` keeps looking at the screen, so a prompt, a quiet screen, an
+  exit and the timeout are reported as themselves. `prompt --checkpoint` adds the protocol to
+  the inner agent's policies. Described in references/supervision.md; limits: one model
+  request per expired wait, live-tested on Claude Code only.
+
+### Fixed
+
+- A session that no longer exists is reported as `exited`. tmux 3.4 answers
+  `display-message` for a missing session with exit status 0 and empty fields, which was read
+  as a living pane: after `tmux kill-session`, a watch started with `--quiet 100`
+  kept waiting and returned `quiet` after 115 seconds (seen live in task
+  n11-review-checkpoint). Empty fields now mean gone.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added

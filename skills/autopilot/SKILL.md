@@ -64,7 +64,7 @@ AP task new --title "<title>" --agent <cli> [--model <model>] [--effort <level>]
 
 ```
 AP prompt <task> --goal-file <file> --accept-file <file> [--policy-file <file>] \
-          [--tip-file <file>] [--tag <tag>]... [--pr]
+          [--tip-file <file>] [--tag <tag>]... [--pr] [--checkpoint]
 AP launch <task> [--goal-command /goal] [--attention "<regex>"] [--working "<regex>"] \
           [--unset <VAR>]... -- <cli> <arguments>
 AP dispatch <task> [--label <round label>]
@@ -120,6 +120,7 @@ tail and the journal tail; you decide what the screen means. Act, then watch aga
 | it needs a secret | `AP secret <task> --keychain <service>` (or `--env`, `--file`), or ask the user to `tmux attach` and type it |
 | it is going the wrong or slow way | `AP send <task> "<specific guidance>"`: typed when its turn ends; `--now` if it cannot wait (that can interrupt its work) |
 | it stopped early | check the criteria yourself, then `AP send` what is missing |
+| it must wait for your review (`prompt --checkpoint`) | `AP checkpoint watch <task>`, review, `AP checkpoint deliver <task> --revise\|--release --file <review>`: [how](references/supervision.md#review-checkpoints) |
 | a new phase began | `AP phase <task> <explore\|implement\|verify\|deliver\|...>` |
 | anything worth keeping | `AP note <task> "<finding or decision>"` |
 
@@ -172,8 +173,7 @@ AP playbook promote <key>        # write a validated lesson back; opens a PR if 
 A lesson is validated when its current revision was avoided in two tasks with no relapse.
 Promotion adds an indexed playbook entry and a line under `[Unreleased]` in the CHANGELOG,
 on its own branch; it never appends to this file and never sets a version (a merge does).
-With push access to the skill's repository it is contributed as a pull request, otherwise it
-stays local. Run `AP origin sync` once to clone the repository into `origin/<default-branch>/`.
+With push access to the skill's repository it is contributed as a pull request, otherwise it stays local. Run `AP origin sync` once to clone the repository into `origin/<default-branch>/`.
 
 ## Where things live
 
@@ -185,7 +185,7 @@ stays local. Run `AP origin sync` once to clone the repository into `origin/<def
   worktrees/<task-id>/<repository>/   per-task worktrees
   supervisor/<task-id>/               your state: task.json, ledger.jsonl, evidence/, prompts/, reports/
   supervisor/playbook/                candidate lessons on trial
-  tasks/<task-id>/                    the inner agent's directory (JOURNAL.md, scripts/)
+  tasks/<task-id>/                    the inner agent's directory (JOURNAL.md, scripts/, checkpoints/)
 ```
 
 The session is `autopilot-<task-id>` (`-2`, `-3` ... when taken): `tmux attach -t <session>` shows it.

@@ -60,6 +60,14 @@ class TmuxSessionTest(Case):
         self.runner.on(["tmux", "display-message"], Result(0, "1\n"))
         self.assertEqual(TmuxSession(self.runner, "x").status(), PaneStatus(False, None))
 
+    def test_a_session_that_is_gone_is_not_alive_when_tmux_answers_with_empty_fields(self):
+        """Task n11-review-checkpoint, live: after `tmux kill-session`, tmux 3.4 answered
+        `display-message -p -t =<session>:` with exit status 0 and empty fields, the session
+        read as alive, and a watch went on for a session that no longer existed."""
+        self.runner.on(["tmux", "display-message"], Result(0, " \n"))
+        self.assertEqual(TmuxSession(self.runner, "gone").status(), PaneStatus(False, None))
+        self.assertEqual(Observer(TmuxSession(self.runner, "gone")).look().detail, "session gone")
+
 
 class ObserveTest(Case):
     def observer(self, screens):

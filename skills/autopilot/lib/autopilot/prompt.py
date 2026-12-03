@@ -49,6 +49,19 @@ PR_TEMPLATE = ("The pull request description fills in every section of the repos
                "request template, when it has one: `{autopilot} pr body --file <body>` run in the "
                "repository reports what is missing.")
 PR_TIP = "`{autopilot} pr status <pr>` says whether a pull request is clean and, if not, why."
+CHECKPOINT_POLICY = (
+    "Review checkpoint: your supervisor reviews the deliverable before it is released, and you "
+    "wait for that review in one command, not in turns. When the deliverable is ready for review "
+    "(a pull request: opened as a draft), write what to review into a file and run "
+    "`{autopilot} checkpoint enter --dir {directory} --note-file <file>`, then run "
+    "`{autopilot} checkpoint wait --dir {directory}` with the longest timeout your shell tool "
+    "allows: the wait ends by itself after 540 seconds, and `--timeout <seconds>` shortens it for "
+    "a tool that allows less. If it answers `waiting`, run the same command again and do nothing "
+    "else meanwhile: no status message, no polling of your own, no ending of your turn. When it "
+    "prints a review, append the acknowledgement line it gives you to the journal, then act on "
+    "it: `revise` means make the changes, enter the checkpoint again and wait again; only "
+    "`release` lets you take the step the review held back (a pull request: marking it ready). "
+    "A timeout, a message that is not a review and your own judgement never release a checkpoint.")
 LOAD_TIP = ("This machine is under load ({reasons}): run heavy steps one at a time and cap "
             "parallel workers.")
 
@@ -65,11 +78,14 @@ class GoalPrompt:
                 policies: Sequence[str] = (), tips: Sequence[str] = (),
                 acceptance: Sequence[str] = (), pull_request: bool = False,
                 allow_subagents: bool = False, load_reasons: Sequence[str] = (),
-                author: str = "") -> "GoalPrompt":
+                author: str = "", checkpoint: str = "") -> "GoalPrompt":
         """Merge the caller's lists with the rules every inner agent gets.
 
         ``author`` names the CLI, model and effort doing the work, so that a
-        pull request it opens can say what produced it.
+        pull request it opens can say what produced it.  ``checkpoint`` is
+        the task directory of a task whose deliverable waits for the
+        supervisor's review before it is released; it adds the protocol for
+        that wait.
         """
         if not goal.strip():
             raise ValueError("the goal is empty")
@@ -79,6 +95,8 @@ class GoalPrompt:
         if not allow_subagents:
             all_policies.append(NO_SUBAGENTS)
         all_policies.extend(BASE_POLICIES)
+        if checkpoint:
+            all_policies.append(CHECKPOINT_POLICY.format(autopilot=autopilot, directory=checkpoint))
         all_policies.append(SCRIPT_POLICY.format(scripts=scripts))
         all_policies.append(JOURNAL_POLICY.format(journal=journal))
         all_tips = list(tips)

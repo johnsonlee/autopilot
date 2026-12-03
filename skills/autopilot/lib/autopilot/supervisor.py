@@ -12,6 +12,7 @@ import shlex
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
+from .checkpoint import ACKNOWLEDGED, DELIVERED, ENTERED, Checkpoints
 from .ledger import Ledger
 from .observe import ACTIVE, ATTENTION, EXITED, QUIET, MenuDriver, Observation, Observer, Watcher
 from .playbook import Entry
@@ -396,7 +397,8 @@ class Supervisor:
                 "screen": screen, "journal": self.journal_tail()}
 
     def watch(self, timeout: float, interval: Optional[float],
-              quiet_after: Optional[float], attention: Optional[str] = None) -> Dict[str, Any]:
+              quiet_after: Optional[float], attention: Optional[str] = None,
+              until: Optional[Callable[[], str]] = None) -> Dict[str, Any]:
         """Block until the inner agent needs attention; patience scales with machine load.
 
         ``attention`` replaces the task's pattern for this call only (empty:
@@ -404,7 +406,8 @@ class Supervisor:
         is for a screen the launch pattern misreads, such as a session that
         itself supervises and keeps displaying dialogs it reads.  What such a
         call sees says nothing about the prompt last reported under the
-        task's own pattern, so that record is left alone.
+        task's own pattern, so that record is left alone.  ``until`` names an
+        event of its own to return with (see ``Watcher.watch``).
         """
         _shot, capacity = self.capacity()
         result = Watcher(self._observer(), self.clock, self.sleep).watch(
@@ -413,7 +416,7 @@ class Supervisor:
             attention=self.task.data.get("attention", "") if attention is None else attention,
             seen_before=self.task.data.get("reported", "") if attention is None else "",
             identity=self.task.data.get("identity", ""),
-            working=self.task.data.get("working", ""), on_sample=self._scan)
+            working=self.task.data.get("working", ""), on_sample=self._scan, until=until)
         seen = result.observation
         state = {ATTENTION: QUIET, QUIET: QUIET, EXITED: EXITED}.get(result.event, ACTIVE)
         if attention is None:
@@ -428,6 +431,105 @@ class Supervisor:
         return {"event": result.event, "detail": seen.detail, "waited": "%.0fs" % result.waited,
                 "machine": capacity.level, "machine_reasons": list(capacity.reasons),
                 "detected": detected, "screen": screen, "journal": self.journal_tail()}
+
+    # -- review checkpoints -------------------------------------------------
+
+    @property
+    def checkpoints(self) -> Checkpoints:
+        return Checkpoints(self.task.work_dir, self.clock, self.sleep)
+
+    def _checkpoint(self, number: int = 0) -> Dict[str, Any]:
+        """Where a checkpoint stands, for a result: ``number``, or the task's latest."""
+        book = self.checkpoints
+        latest, journal = book.current(), book.journal()
+        if latest is None:
+            return {"checkpoint": "(none entered)"}
+        shown = book.get(number) if number else latest
+        fields = {"checkpoint": shown.line(journal), "note": self.redactor.redact(shown.note),
+                  "acknowledgement": self.redactor.redact(shown.acknowledgement(journal))
+                  or "(none in the journal)"}
+        if latest.number != shown.number:
+            fields["latest"] = latest.line(journal)
+        return fields
+
+    def checkpoint_status(self) -> Dict[str, Any]:
+        book = self.checkpoints
+        journal = book.journal()
+        return {"checkpoints": [item.line(journal) for item in book.all()] or ["(none entered)"]}
+
+    def checkpoint_watch(self, timeout: float, interval: Optional[float],
+                         quiet_after: Optional[float], number: int = 0) -> Dict[str, Any]:
+        """Block until a checkpoint needs the supervisor, or the session does.
+
+        It returns ``acknowledged`` when the review of one particular
+        checkpoint has been read and acknowledged in the journal, and
+        ``entered`` when the inner agent stands at a checkpoint that has no
+        review yet (at once, when it already does).  The checkpoint whose
+        acknowledgement is awaited is ``number``: the one a delivery was just
+        made to, or else the latest one that has a review whose
+        acknowledgement was not reported yet.  It is fixed for the whole
+        call, and its acknowledgement is looked for first, so an agent that
+        acknowledges early (even before this call), or acknowledges and
+        enters its next checkpoint at once, is still reported as having
+        acknowledged this one.  Each acknowledgement is reported once.
+
+        The session is watched all the while exactly as ``watch`` watches
+        it: a prompt (``attention``), an exit and the timeout return as
+        themselves, and none of them is a checkpoint reached.  While a review
+        awaits its acknowledgement the screen is expected to stand still, so
+        ``quiet`` is reported only when none does.
+        """
+        book = self.checkpoints
+        start = book.current()
+        reported = int(self.task.data.get("acknowledged") or 0)
+        if not number and start is not None and start.decision and start.number > reported:
+            number = start.number
+
+        def reached() -> str:
+            journal = book.journal()
+            if number and book.get(number).state(journal) == ACKNOWLEDGED:
+                return ACKNOWLEDGED
+            current = book.current()
+            return ENTERED if current and current.state(journal) == ENTERED else ""
+
+        result = self.watch(timeout, interval, float("inf") if number else quiet_after,
+                            until=reached)
+        if result["event"] == ACKNOWLEDGED:
+            self.task.data["acknowledged"] = number
+            self.task.save()
+        result.update(self._checkpoint(number))
+        return result
+
+    def checkpoint_deliver(self, decision: str, text: str, timeout: float) -> Dict[str, Any]:
+        """Give the checkpoint the inner agent waits at its review, and see it consumed.
+
+        Nothing is typed into the session: the review is a file the agent's
+        own wait picks up, so no work can be interrupted, and it is refused
+        unless the agent has entered a checkpoint, which is its own statement
+        that it is waiting.  A session that has exited gets nothing.  The
+        delivery is then followed (``checkpoint_watch``, bound to the
+        checkpoint that was delivered to) until the journal acknowledges it;
+        anything else that ends the wait is reported as what it is, never as a
+        delivery that succeeded.
+        """
+        seen = self._observer().look()
+        if not seen.alive:
+            raise Refused("the inner session has exited (%s): nothing was delivered. The "
+                          "checkpoint and the task's state are still on disk (`checkpoint "
+                          "status`); launch the session again, let it wait at the checkpoint, "
+                          "then deliver" % seen.detail)
+        delivered = self.checkpoints.deliver(decision, text)
+        self.ledger.append("checkpoint", {"event": DELIVERED, "number": delivered.number,
+                                          "decision": decision, "review": delivered.token},
+                           evidence=delivered.text)
+        result = self.checkpoint_watch(timeout, None, None, number=delivered.number)
+        final = self.checkpoints.get(delivered.number)
+        if final.consumed_at is not None:
+            result["consumed_after"] = "%.1fs" % (final.consumed_at - delivered.delivered_at)
+        self.ledger.append("checkpoint", {"event": result["event"], "number": final.number,
+                                          "state": final.state(self.checkpoints.journal()),
+                                          "review": final.token})
+        return result
 
     def stop(self, outcome: str) -> Dict[str, Any]:
         """End the task.  A round still open is closed with the task's outcome,
