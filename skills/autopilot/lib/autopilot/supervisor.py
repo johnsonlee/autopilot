@@ -63,7 +63,8 @@ class Supervisor:
     # -- launch ----------------------------------------------------------
 
     def launch(self, command: Sequence[str], *, unset: Sequence[str] = (), goal_command: str = "",
-               goal_limit: int = 0, attention: str = "", identity: str = "", force: bool = False,
+               goal_limit: int = 0, attention: str = "", identity: str = "", working: str = "",
+               force: bool = False,
                cwd: str = "", ready_timeout: float = 30.0) -> Dict[str, Any]:
         """Start ``command`` (the inner CLI with its arguments) in its own session.
 
@@ -74,7 +75,8 @@ class Supervisor:
         it, so nested supervisors share one budget.  ``attention`` is a regex for
         screens that need the supervisor at once (the CLI's blocking
         prompts); ``identity`` optionally names the text that tells one such
-        prompt from another.  ``goal_limit`` is the longest goal the CLI's
+        prompt from another, and ``working`` what the CLI shows while it works,
+        under which the same text is no prompt.  ``goal_limit`` is the longest goal the CLI's
         goal command accepts, in characters; ``dispatch`` hands over a longer
         one as a file.
         """
@@ -102,7 +104,7 @@ class Supervisor:
         argv += list(command)
         session = TmuxSession.open(self.runner, self.task.id, cwd, argv)
         data.update(session=session.name, cwd=cwd, goal_command=goal_command, goal_limit=goal_limit,
-                    attention=attention, identity=identity)
+                    attention=attention, identity=identity, working=working)
         self.task.save()
         self.ledger.append("launch", {"session": session.name, "cwd": cwd,
                                       "command": shlex.join(argv), "goal_command": goal_command})
@@ -342,7 +344,8 @@ class Supervisor:
             quiet_after=quiet_after if quiet_after is not None else QUIET_AFTER * capacity.stall_factor,
             attention=self.task.data.get("attention", ""),
             seen_before=self.task.data.get("reported", ""),
-            identity=self.task.data.get("identity", ""), on_sample=self._scan)
+            identity=self.task.data.get("identity", ""),
+            working=self.task.data.get("working", ""), on_sample=self._scan)
         seen = result.observation
         state = {ATTENTION: QUIET, QUIET: QUIET, EXITED: EXITED}.get(result.event, ACTIVE)
         self.task.data["reported"] = result.prompt

@@ -4,6 +4,30 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Fixed
+
+- `watch` no longer wakes the supervisor for dialog text that is only displayed. It returned
+  `attention` when the `--attention` pattern matched anywhere on the captured screen, so an
+  inner agent editing files that quote a dialog (`Yes, I trust this folder` in a test fixture
+  and in the launch recipe) woke the supervisor twice on 2026-12-03 in 1 task, 40 seconds
+  of dead time, with the risk of answering a dialog that was not there. The pattern is now
+  matched only in the last 8 non-blank lines of the screen (`ATTENTION_LINES` in
+  `observe.py`), and `attention` is returned only when the screen from the matched line
+  down is identical on two looks in a row: a prompt that blocks stands still, a working CLI
+  below a quote animates its status or adds text. A CLI can also work without changing the
+  screen, which two looks cannot tell from a prompt, so `launch` takes a new option,
+  `--working "<regex>"`: the text the CLI shows only while it works. Where it stands from
+  the matched line down there is no prompt. The option is supplied by the launch recipe
+  (Claude Code's now passes `esc to interrupt`); the library names no CLI's footer. A real
+  prompt is therefore reported one sample (2 seconds by default) after it appears, not at
+  once. A prompt's identity is still its whole screen, so two prompts whose last lines are
+  the same are still two. Limits, stated in `references/supervision.md`: without
+  `--working` (the Codex recipe has none yet), a quote in the last 8 lines that stays
+  unchanged for two looks is still reported, and a prompt that is taller than 8 lines
+  below its phrase or animates below it is reported as `quiet`.
+
 ## [0.2.7] - 2026-12-03
 
 ### Changed

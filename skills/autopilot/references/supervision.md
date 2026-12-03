@@ -6,7 +6,7 @@
 
 | Event | Meaning | Your move |
 |---|---|---|
-| `attention` | your `--attention` pattern is on screen | answer the prompt now; this is dead time |
+| `attention` | your `--attention` pattern stands still at the bottom of the screen | answer the prompt now; this is dead time |
 | `quiet` | no new text for a while | read the tail: waiting for input, finished, or hung? |
 | `exited` | the session ended | read the last output; relaunch if needed |
 | `timeout` | still producing text | nothing to do; watch again, or `AP peek` if you want a look |
@@ -14,6 +14,23 @@
 Progress is judged on words: a ticking timer or a spinner is not progress, so a prompt that
 keeps animating is still reported. A long silent build also goes `quiet`; when you see one,
 watch again with a larger `--quiet`.
+
+A prompt that blocks is the last thing on the screen and does not change while it waits, so
+`attention` asks for both. The pattern is matched in the last 8 non-blank lines only, and
+the screen from the matched line down must be identical on two looks in a row (one sample,
+2 seconds by default). Dialog text that is only displayed does not wake you: a diff or a file
+that quotes it sits higher up, or above the status of a CLI that is still working, which
+animates or moves the quote up with new text. A timer above the prompt does not hide it.
+
+A CLI can also work for seconds without changing the screen, and two identical looks cannot
+tell that from a prompt. `--working "<regex>"` at launch names what the CLI shows only while
+it works (the recipe has it): where that text stands from the matched line down, there is no
+prompt, however long the screen stays the same. Two limits. Without `--working`, or under a
+CLI that shows no such text, a quote within those 8 lines that stays unchanged for two looks
+is still reported: read the screen before you answer, and never answer a dialog that is not
+there. A prompt taller than 8 lines below its phrase, or one that
+animates below it, is reported as `quiet` instead, a little later; put a phrase from its
+lower lines in `--attention`.
 
 `AP peek` looks twice a moment apart and reports `active`, `quiet` or `exited` with the screen.
 A hung agent is interrupted with `AP keys <task> Escape`.

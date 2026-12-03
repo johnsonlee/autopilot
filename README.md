@@ -187,8 +187,9 @@ What you then see:
 ### Supervision
 
 `autopilot watch` returns one of four events: `attention` (a blocking prompt the supervisor
-named is on screen), `quiet` (no new text for a while; 15 seconds by default, longer under
-load), `exited` or `timeout`. Progress is judged on words, so a ticking timer or a spinner
+named stands still at the bottom of the screen; the same text only displayed higher up, in a
+diff for example, is not one), `quiet` (no new text for a while; 15 seconds by default, longer
+under load), `exited` or `timeout`. Progress is judged on words, so a ticking timer or a spinner
 does not count as progress. `autopilot peek` and `autopilot status` show the current picture
 at any time. More: [references/supervision.md](skills/autopilot/references/supervision.md).
 

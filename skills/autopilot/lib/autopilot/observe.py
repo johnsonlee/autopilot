@@ -7,9 +7,9 @@ So progress is judged on the screen's words alone:
 
 ``Observer`` reads the session into an ``Observation``.
 ``Watcher``  blocks until the words have stood still long enough to matter,
-             an attention pattern supplied by the supervisor appears, the
-             session exits, or the timeout passes.  The supervisor, who can
-             read, then decides what the screen means.
+             an attention pattern supplied by the supervisor stands at the
+             bottom of the screen, the session exits, or the timeout passes.
+             The supervisor, who can read, then decides what the screen means.
 ``Menu``     drives a selection dialog by looking, never by counting.
 """
 from __future__ import annotations
@@ -26,6 +26,13 @@ ACTIVE, QUIET, EXITED = "active", "quiet", "exited"
 ATTENTION, TIMEOUT = "attention", "timeout"
 _NOT_WORDS = re.compile(r"\d[\w.]*|[\W_]+")  # counters such as 12s, 1m, 1.2k, then symbols
 CURSORS = ("\u276f", "\u203a", ">")
+# A blocking prompt is the last thing on the screen, so an attention pattern is
+# matched in this many of its last non-blank lines and nowhere else: text that
+# is only displayed higher up (a diff, a file that quotes a dialog) is not a
+# prompt.  The dialogs the tests and the launch recipes know put their phrase
+# at most five lines from the bottom (a question, three options, a key hint);
+# eight still holds such a dialog when each of its options wraps onto a second line.
+ATTENTION_LINES = 8
 # Clockwork: an elapsed time (12s, 1m 07s), a clock time (10:26 PM) or a token
 # counter (1.2k tokens), standing on its own.  The optional first group catches
 # the same shapes written as a value (`: 30s`, `=5m`), which are kept.
@@ -57,9 +64,30 @@ class Observation:
         words = _NOT_WORDS.sub(" ", self.screen)
         return hashlib.sha256(words.encode("utf-8")).hexdigest()
 
-    def prompt(self, attention: str, identity: str = "") -> str:
-        """Identity of the prompt ``attention`` (a regex) finds on this screen,
-        empty when it finds none.
+    def standing(self, attention: str, working: str = "") -> str:
+        """The screen from the line where ``attention`` (a regex) last matches
+        down to the bottom, empty when it does not match within the last
+        ``ATTENTION_LINES`` non-blank lines.
+
+        This is what a prompt would be if the match is one, and nothing in it
+        is dropped: a prompt that blocks stands exactly as it is from one look
+        to the next, while a working CLI below a quoted dialog animates its
+        status or pushes the quote up with new text.  A CLI can also work
+        without showing anything change; no screen tells that from a prompt,
+        so the supervisor may name what the CLI shows while it works
+        (``working``, a regex): where that stands from the matched line down,
+        the CLI is not blocked and there is no prompt.
+        """
+        bottom = self.tail(ATTENTION_LINES)
+        found = list(re.finditer(attention, bottom)) if attention else []
+        if not found:
+            return ""
+        below = bottom[bottom.rfind("\n", 0, found[-1].start()) + 1:]
+        return "" if working and re.search(working, below) else below
+
+    def prompt(self, attention: str, identity: str = "", working: str = "") -> str:
+        """Identity of the prompt ``attention`` (a regex) finds at the bottom
+        of this screen (see ``standing``), empty when it finds none.
 
         A prompt is the whole screen it stands on: the command it asks about
         may be many lines away, and every figure in it matters, so nothing is
@@ -69,7 +97,7 @@ class Observation:
         a CLI, ``identity`` (a regex) names exactly the text that identifies
         its prompts, and only what it matches is compared.
         """
-        if not attention or not re.search(attention, self.screen):
+        if not self.standing(attention, working):
             return ""
         if identity:
             named = [found.group(0) for found in re.finditer(identity, self.screen)]
@@ -113,25 +141,31 @@ class Watcher:
         self.sleep = sleep
 
     def watch(self, *, timeout: float, interval: float, quiet_after: float,
-              attention: str = "", seen_before: str = "", identity: str = "",
+              attention: str = "", seen_before: str = "", identity: str = "", working: str = "",
               on_sample: Optional[Callable[[Observation], None]] = None) -> WatchResult:
         """Return when the words have not changed for ``quiet_after`` seconds,
         or as soon as ``attention`` (a regex) shows a prompt other than the
         one already reported (``seen_before``, a prompt identity; see
-        ``Observation.prompt`` for ``identity``).  ``on_sample`` sees every
+        ``Observation.prompt`` for ``identity``).  A prompt is a match at the
+        bottom of the screen that stands unchanged, from its line down, on two
+        looks in a row (``Observation.standing``): text that is only displayed
+        sits higher up, or above a CLI that is still working.  Two looks cannot
+        clear a CLI that works without showing anything change: ``working``
+        (a regex for what it shows meanwhile) does.  ``on_sample`` sees every
         screen looked at, so nothing between two wake-ups is missed."""
         start = self.clock()
-        digest, still_since, samples = "", start, 0
+        digest, still_since, samples, stood = "", start, 0, ""
         while True:
             seen = self.observer.look()
             samples += 1
             now = self.clock()
             if on_sample:
                 on_sample(seen)
-            prompt = seen.prompt(attention, identity)
+            prompt = seen.prompt(attention, identity, working)
+            standing, stood = stood, seen.standing(attention, working)
             if not seen.alive:
                 return WatchResult(EXITED, seen, now - start, samples, now, prompt)
-            if prompt and prompt != seen_before:
+            if prompt and prompt != seen_before and stood == standing:
                 return WatchResult(ATTENTION, seen, now - start, samples, now, prompt)
             if seen.digest != digest:
                 digest, still_since = seen.digest, now

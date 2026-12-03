@@ -236,7 +236,7 @@ class App:
     def cmd_launch(self, args: argparse.Namespace) -> Outcome:
         supervisor = self.supervisor(args.task)
         result = supervisor.launch(args.extra, unset=args.unset, goal_command=args.goal_command or "",
-                                   goal_limit=args.goal_limit, attention=args.attention or "", identity=args.prompt_identity or "",
+                                   goal_limit=args.goal_limit, attention=args.attention or "", identity=args.prompt_identity or "", working=args.working or "",
                                    force=args.force, cwd=args.cwd or "",
                                    ready_timeout=args.ready_timeout)
         return 0, result
@@ -633,7 +633,10 @@ def build_parser() -> argparse.ArgumentParser:
                           "over as a file (0: no limit)")
     sub.add_argument("--attention", metavar="REGEX",
                      help="screen text of a blocking prompt that needs you at once, e.g. the "
-                          "CLI's approval question")
+                          "CLI's approval question; matched in the last lines of the screen")
+    sub.add_argument("--working", metavar="REGEX",
+                     help="screen text the CLI shows only while it works; --attention text "
+                          "above it is displayed, not a prompt")
     sub.add_argument("--prompt-identity", metavar="REGEX",
                      help="the text that tells one such prompt from another, when comparing the "
                           "whole screen misjudges this CLI")
