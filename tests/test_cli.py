@@ -127,22 +127,6 @@ class BasicsTest(CliCase):
         self.assertIn("example.com unreachable", out)
         self.assertIn("level: red", out)
 
-    def test_inner_sessions_cannot_supervise(self):
-        self.env["AUTOPILOT_INNER"] = "t9"
-        code, out = self.run_cli("task", "new", "--title", "Nested", "--agent", "claude")
-        self.assertEqual(code, 3)
-        self.assertIn("inner agent of task t9: autopilot does not nest", out)
-        self.assertEqual(self.home.task_ids(), [])
-        self.ok("resources", "--sample", "0")
-        self.ok("version")
-
-    def test_an_inner_session_may_lint_the_skill_but_not_change_the_playbook(self):
-        """`make check` runs the lint; an inner agent working on this repository needs it."""
-        self.env["AUTOPILOT_INNER"] = "t9"
-        self.assertIn("problems:", self.ok("playbook", "lint"))
-        for refused in (["playbook", "index"], ["playbook", "promote", "x"], ["lesson", "list"]):
-            self.assertEqual(self.run_cli(*refused)[0], 3)
-
     def test_errors_become_messages(self):
         code, out = self.run_cli("status", "nope")
         self.assertEqual((code, out), (2, "error: unknown task 'nope'\n"))
@@ -229,7 +213,7 @@ class TaskFlowTest(CliCase):
         self.assertEqual(Task.load(self.home, "t1").data["goal_limit"], 4000)
         self.assertIn("session: autopilot-t1", out)
         self.assertIn("state: ready", out)
-        self.assertIn("env -u CLAUDECODE AUTOPILOT_INNER=t1 claude --model fable --dangerously-skip-permissions",
+        self.assertIn("env -u CLAUDECODE claude --model fable --dangerously-skip-permissions",
                       self.runner.argvs("tmux", "new-session")[0])
         self.sim.screens = [IDLE, "pasted", BUSY]
         self.assertIn("submitted: True", self.ok("dispatch", "t1", "--label", "ENG-1"))

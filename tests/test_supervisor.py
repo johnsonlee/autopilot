@@ -60,7 +60,7 @@ class LaunchTest(SupervisorCase):
         self.assertIn("Yes, I trust this folder", result["screen"])
         command = self.runner.argvs("tmux", "new-session")[0]
         self.assertEqual(command[command.index("-c") + 2],
-                         "env -u AI_AGENT -u CLAUDECODE AUTOPILOT_INNER=t1 claude --model fable "
+                         "env -u AI_AGENT -u CLAUDECODE claude --model fable "
                          "--dangerously-skip-permissions")
         self.assertEqual(self.sim.sent, [])
         self.assertEqual(self.kinds(supervisor), ["resources", "launch"])
@@ -103,10 +103,12 @@ class LaunchTest(SupervisorCase):
         self.assertEqual(supervisor.ledger.entries()[-2]["data"]["decision"], "forced")
 
     def test_a_strained_machine_admits_only_the_first_session(self):
+        """Every autopilot session counts, whichever supervisor started it: a nested
+        supervisor runs inside one, so it is never the first."""
         supervisor = self.supervisor()
         self.machine(load=15.0)
         self.sim.sessions["autopilot-other"] = []
-        with self.assertRaisesRegex(Refused, "machine is yellow"):
+        with self.assertRaisesRegex(Refused, r"machine is yellow .* with 1 session\(s\) running"):
             supervisor.launch(COMMAND)
         self.machine(load=1.0, free_pages=900_000)
         with self.assertRaisesRegex(Refused, "no free slot"):

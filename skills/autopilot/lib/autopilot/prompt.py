@@ -16,8 +16,6 @@ from dataclasses import dataclass, field
 from typing import List, Sequence
 
 NO_SUBAGENTS = "Do not start subagents; do all the work in this session."
-NO_NESTING = ("Do not use the autopilot skill or start nested autopilot sessions: "
-              "you are the inner agent of one.")
 BASE_POLICIES = (
     "Prefer an MCP tool when one fits; when MCP is unavailable fall back to scripts or "
     "direct API calls.",
@@ -75,7 +73,6 @@ class GoalPrompt:
         all_policies = list(policies)
         if not allow_subagents:
             all_policies.append(NO_SUBAGENTS)
-        all_policies.append(NO_NESTING)
         all_policies.extend(BASE_POLICIES)
         all_policies.append(SCRIPT_POLICY.format(scripts=scripts))
         all_policies.append(JOURNAL_POLICY.format(journal=journal))

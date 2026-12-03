@@ -18,8 +18,8 @@ result; add `--json` for JSON and `-h` for options.
 
 ## Hard rules
 
-- **No nesting.** If `AUTOPILOT_INNER` is set in your environment you are an inner agent:
-  do not use this skill. The CLI refuses supervision commands there.
+- **Nesting is allowed.** An inner agent may use this skill and supervise inner agents of
+  its own. They share one machine: `launch` counts every running session (step 5).
 - **No subagents** by default, for you and for the inner agent. Only `--allow-subagents`
   on `task new`, at the user's request, lifts it for the inner agent.
 - **Same CLI, same model** as you by default. `--agent <cli>` picks another CLI, `--model`
@@ -74,7 +74,7 @@ there is one; otherwise read `<cli> --help` and build it, covering:
 - **permissions bypassed** (`--dangerously-skip-permissions` or the CLI's equivalent), so the
   inner agent never stops to ask; use the CLI's automatic-review mode instead when the user
   asks for a more conservative run
-- subagents disabled, and this skill denied where the CLI can deny a tool or skill
+- subagents disabled, where the CLI can switch them off or deny the tool
 - `--goal-command`: the CLI's goal command if it has one (`/goal`), else the prompt is a plain
   message; `--goal-limit <characters>` if it limits a goal's length (longer goes as a file)
 - `--attention`: the text of its blocking prompts (approval, trust), which need you at once
@@ -141,7 +141,7 @@ The shared machine is the efficiency ceiling. `AP resources` shows load, memory,
 network and what they allow. When the level is `yellow` or `red`: do not start more inner
 agents, tell the running one to serialize heavy work, and expect slower progress (`watch`
 already waits longer before calling the screen quiet). `launch` records each admit/defer
-decision.
+decision, counting every autopilot session alive, a nested supervisor's included.
 
 ### 6. Verify, report, close
 

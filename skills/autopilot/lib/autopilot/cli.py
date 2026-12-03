@@ -29,13 +29,11 @@ from .repo import SharedRepository
 from .resources import Capacity, ResourceProbe
 from .runner import CommandError, Runner
 from .skill import LOCAL, PUSHED, SETTLED, Contribution, Contributions, Origin, Skill
-from .supervisor import INNER_ENV, Refused, Supervisor
+from .supervisor import Refused, Supervisor
 from .task import OUTCOMES, SCOPES, STATUSES, Task
 from .tmux import TmuxSession
 
 Outcome = Tuple[int, Dict[str, Any]]
-INNER_ALLOWED = ("pr", "resources", "redact", "version")
-INNER_ALLOWED_HANDLERS = ("cmd_playbook_lint",)  # read-only, and what `make check` runs
 DEFAULT_EFFORT = "medium"
 SKILL_ROOT = Path(__file__).resolve().parents[2]
 
@@ -796,11 +794,6 @@ def main(argv: Optional[Sequence[str]] = None, app: Optional[App] = None) -> int
         argv, extra = argv[:split], argv[split + 1:]
     args = build_parser().parse_args(argv)
     args.extra = extra
-    inner = app.env.get(INNER_ENV)
-    if inner and args.command not in INNER_ALLOWED and args.handler not in INNER_ALLOWED_HANDLERS:
-        emit({"error": "this session is the inner agent of task %s: autopilot does not nest, "
-                       "so supervising from inside it is refused" % inner}, args.json, app.out)
-        return 3
     try:
         code, payload = getattr(app, args.handler)(args)
     except (Refused, CommandError, KeyError, ValueError, RuntimeError, OSError) as error:

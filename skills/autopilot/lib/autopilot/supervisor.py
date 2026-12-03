@@ -21,7 +21,6 @@ from .runner import Runner
 from .task import ACHIEVED, AVOIDED, BLOCKED, CLEAR, HITS, INEFFICIENT, Task
 from .tmux import TmuxSession, sessions
 
-INNER_ENV = "AUTOPILOT_INNER"
 GOAL_IN_FILE = ("Read the file %s in full, then achieve the goal it describes. It holds the task, "
                 "the policies, the tips and the acceptance criteria. This goal is achieved only "
                 "when every acceptance criterion in that file is met and proven.")
@@ -70,8 +69,9 @@ class Supervisor:
 
         ``unset`` names the outer CLI's own session variables: an inner CLI
         that inherits them can behave as a child of the outer session.  The
-        session is marked with ``AUTOPILOT_INNER`` so that the autopilot CLI
-        refuses to supervise from inside it.  ``attention`` is a regex for
+        inner agent may itself supervise: admission below counts every
+        autopilot session alive on the machine, whichever supervisor started
+        it, so nested supervisors share one budget.  ``attention`` is a regex for
         screens that need the supervisor at once (the CLI's blocking
         prompts); ``identity`` optionally names the text that tells one such
         prompt from another.  ``goal_limit`` is the longest goal the CLI's
@@ -99,7 +99,7 @@ class Supervisor:
         argv = ["env"]
         for name in sorted(set(unset)):
             argv += ["-u", name]
-        argv += ["%s=%s" % (INNER_ENV, self.task.id)] + list(command)
+        argv += list(command)
         session = TmuxSession.open(self.runner, self.task.id, cwd, argv)
         data.update(session=session.name, cwd=cwd, goal_command=goal_command, goal_limit=goal_limit,
                     attention=attention, identity=identity)

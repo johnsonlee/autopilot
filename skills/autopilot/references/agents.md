@@ -16,7 +16,8 @@ what differs between CLIs is knowledge, and knowledge lives in the playbook as a
 | `--unset <VAR>` | hides your own session's variables from the inner CLI |
 
 Everything else is generic: `watch` judges progress by the words on screen, `choose` drives
-any selection dialog by reading it, `AUTOPILOT_INNER` blocks nesting whatever the CLI.
+any selection dialog by reading it. Nothing stops the inner agent from using this skill
+itself: a nested supervisor's sessions are counted at `launch` like any other.
 
 ## Deriving a launch command
 
@@ -25,7 +26,7 @@ any selection dialog by reading it, `AUTOPILOT_INNER` blocks nesting whatever th
      with the effort appended (`<model>-medium`).
    - the permission bypass flag. This is the default for inner agents. Note the
      automatic-review mode as the conservative alternative.
-   - how to disable subagents or deny a tool or skill (a flag, or a config key).
+   - how to disable subagents (a flag, a config key, or denying the tool).
    - extra directories. A task with worktrees runs in a worktree, so give the CLI the task
      directory (`work_dir`) too: the journal, the scripts and an over-long goal's file live
      there, and a CLI that only reads inside its working directory stops without it. Add the

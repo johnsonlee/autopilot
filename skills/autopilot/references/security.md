@@ -43,8 +43,9 @@ This blacks out the rectangles and strips metadata (EXIF, text chunks, colour pr
 
 - The inner agent runs with permissions bypassed by default: an unattended agent that stops
   to ask is not being supervised, it is waiting. What contains it is the rest of the setup:
-  its own task directory and worktrees, the no-subagent and no-nesting rules, the policy in
-  its prompt, and a supervisor that watches and records everything. Use the CLI's
+  its own task directory and worktrees, the no-subagent rule, the policy in its prompt,
+  resource admission at `launch` (which counts the sessions of nested supervisors too), and
+  a supervisor that watches and records everything. Use the CLI's
   automatic-review mode instead when the user asks for a conservative run or the task
   touches production systems.
 - Answer a CLI's trust-this-folder dialog with yes only when the folder is the user's own or the user named it.

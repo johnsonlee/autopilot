@@ -1,7 +1,7 @@
 from tests.support import ASK, BUSY, DONE, IDLE, TRUST, TRUSTED, Case, TmuxSim
 
 from autopilot.observe import ATTENTION, EXITED, QUIET, TIMEOUT, Menu, MenuDriver, Observation, Observer, Watcher
-from autopilot.prompt import NO_NESTING, NO_SUBAGENTS, GoalPrompt
+from autopilot.prompt import NO_SUBAGENTS, GoalPrompt
 from autopilot.runner import CommandError, Result
 from autopilot.tmux import PaneStatus, TmuxSession, sessions
 
@@ -206,7 +206,7 @@ class GoalPromptTest(Case):
         text = self.compose(policies=["Stay in scope"], tips=["Use make"]).render()
         self.assertTrue(text.startswith("Ship it\n\n## Policy\n- Stay in scope\n"))
         self.assertIn("- " + NO_SUBAGENTS, text)
-        self.assertIn("- " + NO_NESTING, text)
+        self.assertNotIn("nested", text)
         self.assertIn("/j/JOURNAL.md", text)
         self.assertIn("member, account, user", text)
         self.assertIn("## Tips\n- Use make\n", text)
@@ -221,7 +221,6 @@ class GoalPromptTest(Case):
         text = prompt.render()
         self.assertIn("says what produced it: `claude (model fable, effort medium)`, supervised by autopilot", text)
         self.assertNotIn(NO_SUBAGENTS, text)
-        self.assertIn(NO_NESTING, text)
         self.assertIn("until it is merged", text)
         self.assertIn("`ap pr status <pr>`", text)
         self.assertIn("under load (load 30.0 on 16 cores)", text)
