@@ -26,6 +26,9 @@ BASE_POLICIES = (
     "Opaque system identifiers the task depends on (UUIDs, device and advertising ids such as "
     "ADID/IDFA, member, account, user, session, order and record ids) are not PII: use them "
     "complete and unmodified wherever the system needs them.",
+    "Do not add a `Co-Authored-By` trailer or a session link to a commit message or a pull "
+    "request body: neither of the two, in either place. Your CLI may add one by itself, so read "
+    "back each commit message and each pull request body you wrote and remove any you find.",
 )
 JOURNAL_POLICY = ("Keep a journal in {journal}: append one line per milestone, obstacle "
                   "(`OBSTACLE: ...`) and workaround as they happen.")
