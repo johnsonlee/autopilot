@@ -11,7 +11,8 @@ what differs between CLIs is knowledge, and knowledge lives in the playbook as a
 | the command after `--` | autopilot runs exactly this in the tmux session |
 | `--goal-command` | typed before each prompt so the CLI treats the prompt as a goal; a pasted `/goal` arrives as text, so it cannot be part of the prompt itself |
 | `--goal-limit <characters>` | the longest goal the goal command accepts. A longer prompt is written to `goals/round-<n>.md` in the task's directory and the goal handed over is a pointer to that file. Without it, an over-long goal is rejected and nothing starts, while `dispatch` still reports `submitted`: that only means the screen changed |
-| `--attention "<regex>"` | blocking prompts that must wake you at once (approval, trust, questions). Not text that stays on screen, such as a "goal achieved" line: it would keep waking you |
+| `--attention "<regex>"` | blocking prompts that must wake you at once (approval, trust, questions). It is matched where a prompt stands, in the last 8 non-blank lines of the screen, so choose a phrase from the dialog's last lines. Not text that stays at the bottom, such as a "goal achieved" line: it would keep waking you |
+| `--working "<regex>"` | what the CLI shows only while it works (its interrupt hint, for example). Where it stands from the `--attention` match down, the match is displayed text, not a prompt. Without it, a quote near the bottom above a CLI that works without changing the screen wakes you |
 | `--prompt-identity "<regex>"` | optional: the text that tells one such prompt from another, for a CLI whose prompt screens are misjudged |
 | `--unset <VAR>` | hides your own session's variables from the inner CLI |
 
@@ -92,7 +93,8 @@ What this access covers: [security.md](security.md).
    credentials and configuration variables alone.
 4. Launch, read the first screen, answer start-up dialogs with `AP choose`.
 5. Dispatch a trivial goal and note what the screen shows while working, when asking for
-   approval and when done: those phrases are your `--attention` pattern.
+   approval and when done: the approval phrases are your `--attention` pattern, and the
+   text shown only while working is your `--working` pattern.
 
 ## Recording the recipe
 
@@ -112,8 +114,15 @@ task to the end.
   keys in its own dialogs.
 - A long paste is shown collapsed (`[Pasted text +N lines]`); it is still submitted whole.
 - A dialog may keep a timer animating, so the screen never looks still: `watch` ignores
-  counters for that reason, and an `--attention` pattern removes the wait entirely.
-- A prompt is reported once. Two prompts are the same when their whole screens match apart
+  counters for that reason, and an `--attention` pattern removes the wait when the timer is
+  above the matched line. One that animates below it is reported as `quiet` instead.
+- Dialog text that is only displayed (a diff, a test fixture or a recipe that quotes it) is
+  not a prompt: `attention` needs the match in the last 8 non-blank lines, unchanged from
+  its line down on two looks in a row, with no `--working` text there. A CLI can work
+  without changing the screen, so only `--working` clears a quote near the bottom for
+  certain. Limits: [supervision.md](supervision.md).
+- A prompt is reported once. The match is looked for at the bottom, but the identity is the
+  whole screen: two prompts are the same when their whole screens match apart
   from clockwork (elapsed timers, clock times, token counters, spinner glyphs); a figure
   written as a value (`timeout: 30s`, `--replicas=9`) is part of the prompt. Known limit: a
   bare duration that is really a parameter (`sleep 30s`, with no `=` or `:`) is read as

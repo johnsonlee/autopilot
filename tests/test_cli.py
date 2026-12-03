@@ -234,9 +234,11 @@ class TaskFlowTest(CliCase):
         self.assertEqual((code, out), (2, "error: no command to launch: pass the inner CLI and its arguments "
                                           "after `--`\n"))
         out = self.ok("launch", "t1", "--goal-command", "/goal", "--goal-limit", "4000", "--unset", "CLAUDECODE",
-                      "--attention", "Goal achieved", "--prompt-identity", "Goal achieved.*", "--", "claude",
+                      "--attention", "Goal achieved", "--prompt-identity", "Goal achieved.*",
+                      "--working", "esc to interrupt", "--", "claude",
                       "--model", "fable", "--dangerously-skip-permissions")
         self.assertEqual(Task.load(self.home, "t1").data["identity"], "Goal achieved.*")
+        self.assertEqual(Task.load(self.home, "t1").data["working"], "esc to interrupt")
         self.assertEqual(Task.load(self.home, "t1").data["goal_limit"], 4000)
         self.assertIn("session: autopilot-t1", out)
         self.assertIn("state: ready", out)
