@@ -23,7 +23,7 @@ autopilot은 터미널의 에이전트 CLI에서 시작합니다. [빠른 시작
 ### 1. 필요한 것 확인하기
 
 - macOS 또는 Linux의 터미널(CI는 macOS와 Ubuntu에서 테스트를 실행합니다).
-- **설치되어 있고 로그인된 에이전트 CLI.** autopilot에는 Claude Code(`claude`)와 Codex(`codex`)의 시작 레시피가 들어 있습니다. 다른 CLI는 [지원하는 CLI](#지원하는-cli)를 참고하세요. 계속하기 전에 한 번 실행해서 메시지에 응답하는지 확인하세요.
+- **설치되어 있고 로그인된 에이전트 CLI.** autopilot에는 감독하에 진행한 세션에서 기록한 Claude Code(`claude`), Codex(`codex`), Devin for Terminal(`devin`)의 시작 레시피가 들어 있습니다. 각 레시피를 어디까지 실행했는지, 그리고 다른 CLI에 대해서는 [지원하는 CLI](#지원하는-cli)를 참고하세요. 계속하기 전에 한 번 실행해서 메시지에 응답하는지 확인하세요.
 - **Python 3.9 이상, tmux, git.** autopilot 자체의 CLI는 Python 표준 라이브러리만 사용합니다.
 - **npx.** Node.js와 npm에 함께 들어 있습니다. 2단계의 설치 프로그램에만 필요합니다.
 
@@ -308,10 +308,13 @@ flowchart LR
 
 autopilot에는 CLI별 어댑터가 없습니다. supervisor는 CLI의 `--help`에서 시작 방법을 알아내고, 작업을 끝까지 수행해 낸 명령은 시작 레시피로 플레이북에 남습니다. 플레이북에는 다음 레시피가 들어 있습니다.
 
-| CLI | 레시피 |
-|---|---|
-| Claude Code(`claude`) | [launch-claude](skills/autopilot/playbook/entries/launch-claude.md) |
-| Codex(`codex`) | [launch-codex](skills/autopilot/playbook/entries/launch-codex.md) |
+| CLI | 레시피 | 어디까지 실행했는가 |
+|---|---|---|
+| Claude Code(`claude`) | [launch-claude](skills/autopilot/playbook/entries/launch-claude.md) | 작업을 끝까지 수행함 |
+| Codex(`codex`) | [launch-codex](skills/autopilot/playbook/entries/launch-codex.md) | 준비 프롬프트와 goal 전달까지 |
+| Devin for Terminal(`devin`) | [launch-devin](skills/autopilot/playbook/entries/launch-devin.md) | 일회용 home에서 스모크 작업 하나와 리뷰 체크포인트 한 차례. 저장소가 있는 작업은 아직 실행하지 않음 |
+
+Devin 레시피는 처음에 CLI의 도움말과 문서에서 도출한 뒤, 실제 세션으로 바로잡은 것입니다. 각 서술마다 출처를 밝히며, 어떤 세션에서도 확인하지 못한 내용은 미검증으로 표시해 둡니다.
 
 그 밖의 CLI는 `--agent`로 지정합니다. supervisor는 [references/agents.md](skills/autopilot/references/agents.md)에 설명된 대로 시작 명령을 도출합니다. 이 메커니즘은 tmux 화면을 읽고 키를 입력하는 방식이므로 특정 CLI에 묶인 것이 없습니다. goal 명령이 없는 CLI는 프롬프트를 일반 메시지로 받습니다.
 

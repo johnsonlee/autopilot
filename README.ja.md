@@ -23,7 +23,7 @@ autopilot は、ターミナルのエージェント CLI から起動します�
 ### 1. 必要なものを確認する
 
 - macOS または Linux のターミナル（CI は macOS と Ubuntu でテストを実行しています）。
-- **インストール済みで、サインイン済みのエージェント CLI**。autopilot には Claude Code（`claude`）と Codex（`codex`）の起動レシピが同梱されています。それ以外は[対応 CLI](#対応-cli) を参照してください。先へ進む前に一度起動し、メッセージに応答することを確かめてください。
+- **インストール済みで、サインイン済みのエージェント CLI**。autopilot には、監督下のセッションで記録した Claude Code（`claude`）、Codex（`codex`）、Devin for Terminal（`devin`）の起動レシピが同梱されています。それぞれをどこまで実行したか、またそれ以外の CLI については、[対応 CLI](#対応-cli) を参照してください。先へ進む前に一度起動し、メッセージに応答することを確かめてください。
 - **Python 3.9 以降、tmux、git**。autopilot 自身の CLI は Python の標準ライブラリしか使いません。
 - **npx**。Node.js と npm に付属しています。必要とするのは手順 2 のインストーラーだけです。
 
@@ -308,10 +308,13 @@ flowchart LR
 
 autopilot には CLI ごとのアダプターがありません。supervisor は CLI の `--help` から起動方法を導き出し、タスクを最後までやり遂げたコマンドは、起動レシピとしてプレイブックに残されます。プレイブックには次のレシピが同梱されています。
 
-| CLI | レシピ |
-|---|---|
-| Claude Code（`claude`） | [launch-claude](skills/autopilot/playbook/entries/launch-claude.md) |
-| Codex（`codex`） | [launch-codex](skills/autopilot/playbook/entries/launch-codex.md) |
+| CLI | レシピ | どこまで実行したか |
+|---|---|---|
+| Claude Code（`claude`） | [launch-claude](skills/autopilot/playbook/entries/launch-claude.md) | タスクを最後までやり遂げた |
+| Codex（`codex`） | [launch-codex](skills/autopilot/playbook/entries/launch-codex.md) | 準備完了のプロンプトと goal の受け渡しまで |
+| Devin for Terminal（`devin`） | [launch-devin](skills/autopilot/playbook/entries/launch-devin.md) | 使い捨ての home で、スモークタスク 1 件とレビューチェックポイント 1 巡。リポジトリを伴うタスクは未実行 |
+
+Devin のレシピは、まず CLI のヘルプとドキュメントから導き出し、その後、実際のセッションで修正したものです。記述の一つひとつに出どころを明記しており、どのセッションでも確認できていない事柄は、未検証と記したままにしています。
 
 それ以外の CLI は `--agent` で指定します。supervisor は [references/agents.md](skills/autopilot/references/agents.md) に書かれた方法で起動コマンドを導き出します。これらの仕組みは tmux の画面を読み、キーを入力するものなので、特定の CLI に縛られる部分はありません。goal コマンドを持たない CLI には、プロンプトを通常のメッセージとして渡します。
 

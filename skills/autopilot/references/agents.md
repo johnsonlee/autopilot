@@ -3,7 +3,10 @@
 Autopilot has no per-CLI adapters. Its mechanisms are the same for every agent CLI;
 what differs between CLIs is knowledge, and knowledge lives in the playbook as a launch recipe
 (`AP playbook list --audience outer --agent <cli>`: each filter narrows by itself, so the
-recipe shows without naming its tag). For a CLI with no recipe, derive one.
+recipe shows without naming its tag). Recipes recorded from supervised sessions ship for Claude Code (`claude`),
+Codex (`codex`) and Devin for Terminal (`devin`), and each says how far it was run: the Devin
+one carried a smoke task and a review checkpoint cycle in a throwaway home, and no task with a
+repository yet. For a CLI with no recipe, derive one.
 
 ## What the mechanisms need from you
 
@@ -63,6 +66,9 @@ skill, in a recipe or in a lesson, and never taken from memory. Find it at every
    instructions file your session loaded.
 3. **Skills may live elsewhere.** Some CLIs keep user skills in a directory of their own;
    look that up the same way. `ls` each directory: one that does not exist is left out.
+4. **The CLI may list them itself.** Where it has commands for that (Devin: `devin rules list`
+   and `devin skills paths`), run them: they show what this installation loads, which can
+   include the instruction files and skills of other agent CLIs.
 
 Pass each directory on the launch command line with the CLI's extra-directory option, whole:
 the instructions sit at its root and point to files beside them, and a skill is a folder of
@@ -76,18 +82,30 @@ What this access covers: [security.md](security.md).
 ## Deriving a launch command
 
 1. `<cli> --help` (and `<cli> <subcommand> --help` where needed). Find:
+   - whether it is signed in, with its own status command (`devin auth status`, for example):
+     `AP doctor` checks that the CLI is installed, not that it has an account. A login is the
+     user's step; ask and wait.
    - model selection, and effort or reasoning level. No effort option: try the model name
-     with the effort appended (`<model>-medium`).
+     with the effort appended (`<model>-medium`; Devin's model list has such names). When the
+     model name already says it, or nothing sets it from outside, create the task with
+     `--effort ""`, so the author line says `effort CLI default`.
    - the permission bypass flag. This is the default for inner agents. Note the
      automatic-review mode as the conservative alternative.
-   - how to disable subagents (a flag, a config key, or denying the tool).
+   - how to disable subagents (a flag, a config key, or denying the tool). When the only
+     switch is a key in the user's own configuration file, leave that file alone, and do not
+     hand the CLI another configuration file in its place (that takes the user's settings
+     from the session): tell the user, and write in the recipe that the prompt's policy line
+     is the only guard.
+   - where the agent runs. A CLI that can run it in a shared background process takes the
+     mode that keeps it inside the command, so that it has the session's environment and ends
+     with the session.
    - extra directories. A task with worktrees runs in a worktree, so give the CLI the task
      directory (`work_dir`) too: the journal, the scripts and an over-long goal's file live
      there, and a CLI that only reads inside its working directory stops without it. Add the
      other worktrees when there are several, the skill directory the prompt names, and always
      the directories of the user's global instructions and global skills (both above).
-2. Does it have a goal command? Check its slash commands (`/help` in a throwaway session, or
-   its docs). If not, leave `--goal-command` out. If it limits the goal's length (Claude
+2. Does it have a goal command? Check its slash commands (`/help` in a throwaway session
+   rather than its docs: Devin's `/help` lists a `/goal` its documentation did not). If not, leave `--goal-command` out. If it limits the goal's length (Claude
    Code: 4000 characters), pass `--goal-limit`; a prompt with `--pr` is longer than that.
 3. `env | grep -i <your own cli>` gives the `--unset` list when the inner CLI is the same one
    you are running in. Session ids, sockets and "child session" flags are what matter; leave
@@ -109,11 +127,25 @@ per quirk (dialogs and the option to choose, the attention phrases, what failed)
 with `AP playbook promote launch-<cli> --force "verified in <task>"` once it has carried a
 task to the end.
 
+A recipe written before any live run says so in its first words and marks each statement
+with its source: the installed help, a command's output, the documentation, or unverified.
+It names no `--attention` and no `--working` pattern, since nobody has seen the screen, and
+the first live task replaces it with what was observed. `launch-devin` began as such a
+recipe; its first live sessions corrected it in two places the documentation had wrong or
+left out (a goal command, the mark beside a dialog's selected option).
+
 ## Known quirks worth checking on any CLI
 
 - An inner CLI that inherits the outer session's variables may act as its child and ignore
   keys in its own dialogs.
 - A long paste is shown collapsed (`[Pasted text +N lines]`); it is still submitted whole.
+- `choose`, and the guard that keeps `send` and `dispatch` out of a dialog, find a dialog by
+  the mark the CLI puts beside the selected option: `❯`, `❭`, `›` or `>`. A CLI with another
+  mark has a dialog they cannot see (`choose` answers "no option matching", `peek` says no
+  prompt stands): name the mark's code point and add it to the cursors in `observe.py`, with
+  the recorded dialog as a test. Until then answer such a dialog with `AP keys`.
+- A CLI may run the hooks and load the instructions of the user's other agent CLIs (Devin
+  does): an inner session then does what those hooks do at every tool call.
 - A dialog may keep a timer animating, so the screen never looks still: `watch` ignores
   counters for that reason, and an `--attention` pattern removes the wait when the timer is
   above the matched line. One that animates below it is reported as `quiet` instead.

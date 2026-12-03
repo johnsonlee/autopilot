@@ -290,6 +290,17 @@ class ReadmeLanguagesTest(unittest.TestCase):
         composed = (SKILL / "lib" / "autopilot" / "prompt.py").read_text(encoding="utf-8")
         self.assertIn("is not part of the rendered text", composed)
 
+    def test_every_shipped_launch_recipe_is_a_row_of_the_supported_clis(self):
+        recipes = sorted(path.stem for path in
+                         (ROOT / "skills" / "autopilot" / "playbook" / "entries").glob("launch-*.md"))
+        self.assertEqual(recipes, ["launch-claude", "launch-codex", "launch-devin"])
+        for name in LANGUAGES:
+            with self.subTest(name):
+                rows = [line for line in read(name).splitlines()
+                        if line.startswith("|") and "playbook/entries/launch-" in line]
+                self.assertEqual(sorted(re.search(r"\[(launch-[a-z0-9-]+)\]", row).group(1) for row in rows),
+                                 recipes)
+
     def test_every_relative_link_and_anchor_resolves(self):
         for name in LANGUAGES:
             text = read(name)

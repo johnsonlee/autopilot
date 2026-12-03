@@ -26,6 +26,49 @@ ADD_DIRECTORY = ("\u2500" * 40 + "\n Adding a new directory:\n ~/.claude\n"
                  " This session hasn't worked here before. Is this a directory you created or one you trust?\n"
                  " Security guide\n \u276f No, exit\n   Yes, add it\n Enter to confirm \u00b7 Esc to cancel")
 
+# Devin for Terminal 3000.16.11, as task n13-devin-cli's live sessions showed it on 2026-12-03:
+# the bottom lines of each recorded screen.  Three things are changed and nothing else: the
+# rules are cut to 40 characters, the run of spaces before the right-hand hint of the footer is
+# cut to two, and lines that only report the user's own hooks are left out.  Devin's mark
+# beside an option and at its input line is U+276D, and its rule above the input carries a title.
+_DEVIN_RULE = "─" * 40
+_DEVIN_FOLDER = "~/.autopilot/tasks/n13-devin-cli/sandbox-home/tasks/n13-devin-probe"
+DEVIN_TRUST = (" ✱ Do you trust the authors of this directory?\n"
+               "   For security, devin should not be run in directories with untrusted content.\n"
+               " " + _DEVIN_FOLDER + "\n"
+               " ❭ 1 Yes, trust\n   2 No, exit\n"
+               " ↑↓ select · ↵ confirm · esc cancel")
+DEVIN_IDLE = ("❭ Reply with the single word READY and nothing else. Do not use any tool.\n READY\n"
+              " ⏺ " + _DEVIN_FOLDER + "\n"
+              + _DEVIN_RULE + " Session initialization ─\n"
+              "❭ Ask Devin to build features, fix bugs, or work on your code\n" + _DEVIN_RULE + "\n"
+              "SWE-2 Flash Medium · bypass  ctrl+v to paste image")
+DEVIN_BUSY = ("❭ Reply with the single word READY and nothing else. Do not use any tool.\n"
+              "⠀⠙ Thinking · 0s (esc twice to interrupt) · (24c)\n"
+              + _DEVIN_RULE + " Reply with the single word READY and no… ─\n"
+              "❭ Guide Devin while it works\n" + _DEVIN_RULE + "\n"
+              "SWE-2 Flash Medium · bypass  ctrl+o details · opt+t thinking")
+DEVIN_TOOLS = (" ✓ sleep 45 · Running in background shell 4cc92d\n"
+               "❭ Also add a third line to probe.txt holding the single word queued.\n"
+               " ⏺ Reading shell 4cc92d\n"
+               "⣄⠀ Running tools · 50s (esc twice to interrupt)\n"
+               + _DEVIN_RULE + " Session initialization ─\n"
+               "❭ Guide Devin while it works\n" + _DEVIN_RULE + "\n"
+               "SWE-2 Flash Medium · bypass · 1 shell ↓  ctrl+v to paste image")
+DEVIN_DONE = (" ✓ Wrote ./hello.txt +1\n ✓ cat hello.txt && wc -l hello.txt\n ✓ Wrote ./JOURNAL.md +3\n"
+              " ✓ Goal complete\n"
+              " Done.  hello.txt  exists in the task directory and  cat  prints exactly  hello from devin . "
+              "Journal entry logged.\n"
+              " ⏺ ~/.autopilot/tasks/n13-devin-cli/sandbox-home/tasks/n13-devin-smoke\n"
+              + _DEVIN_RULE + " Create hello.txt with the exact request… ─\n"
+              "❭ Ask Devin to build features, fix bugs, or work on your code\n" + _DEVIN_RULE + "\n"
+              "SWE-2 Flash Medium · bypass · ✓ Goal complete  ctrl+v to paste image")
+DEVIN_ASK = (" ✓ echo approval-probe\n ⏺ Writing ./appr.txt\n └ 1 +  ok\n"
+             "❭ Allow       ← ◼◼◼ → Once     Write(~/)\n  Bypass mode\n  Deny\n"
+             "↑↓ select · ←→ 1-3 scope · ↵ confirm · esc cancel")
+DEVIN_EXIT = ("❭ /exit\n devin -r youthful-frill\n"
+              " resumes this session · devin -r lists recent sessions")
+
 
 class Clock:
     def __init__(self, now=1_800_000_000.0):
