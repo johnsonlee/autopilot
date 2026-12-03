@@ -1,9 +1,10 @@
 import json
+import re
 
-from tests.support import Case
+from tests.support import ROOT, Case
 from tests.test_compounding import make_skill
 
-from autopilot.release import Releaser
+from autopilot.release import BRANCH_PREFIX, Releaser
 from autopilot.runner import CommandError, Result
 
 PR = "https://github.com/o/autopilot/pull/12"
@@ -192,6 +193,26 @@ class ReleaserTest(Case):
         self.runner.on(["gh", "api", "repos/{owner}/{repo}/actions/runs?branch=release/v0.4.0&status=action_required"],
                        Result(1, "", "HTTP 500"))
         self.assertEqual(releaser.unblock("release/v0.4.0"), [])
+
+    def test_the_workflow_also_starts_when_auto_merge_completes_and_not_for_its_own_release(self):
+        """Pull request 44 waited for review as a draft: CI had ended, marking it ready started
+        Auto-merge and no CI run, the merge followed five seconds after Auto-merge ended, and
+        no release ran.  `workflow_run` finds a workflow by its `name:`, so the names listed
+        are checked against the workflow files: a rename would silently stop the trigger."""
+        workflows = ROOT / ".github" / "workflows"
+        texts = {path.name: path.read_text(encoding="utf-8") for path in workflows.glob("*.yml")}
+        names = {name: re.search(r"(?m)^name: (.+)$", text).group(1) for name, text in texts.items()}
+        release = texts["release.yml"]
+        listened = re.search(r"\n  workflow_run:\n    workflows: \[(.+)\]\n    types: \[completed\]\n", release)
+        self.assertEqual(listened.group(1).split(", "), [names["ci.yml"], names["auto-merge.yml"]])
+        condition = " ".join(re.search(r"\n    if: >-\n((?:      .+\n)+)", release).group(1).split())
+        self.assertEqual(condition, (
+            "${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && "
+            "!(github.event.workflow_run.name == '%s' && startsWith(github.event.workflow_run.head_branch, '%s'))) }}"
+            % (names["auto-merge.yml"], BRANCH_PREFIX)))
+        # the merge lands seconds after Auto-merge ends, so such a run settles as one after CI does
+        self.assertIn("SETTLE: ${{ github.event_name == 'workflow_run' && "
+                      "github.event.workflow_run.event == 'pull_request' && '120' || '0' }}", release)
 
     def test_a_refused_pull_request_fails_the_run_loudly(self):
         releaser = self.releaser()

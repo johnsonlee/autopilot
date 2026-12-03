@@ -18,7 +18,7 @@ import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Callable, List, Optional, Sequence
+from typing import Callable, List, Optional, Sequence, Tuple
 
 from .tmux import TmuxSession
 
@@ -193,30 +193,60 @@ class Watcher:
 
 
 class Menu:
-    """A selection dialog as it appears on screen."""
+    """The selection dialog at the bottom of the screen.
+
+    A screen also displays text that names an option without offering it: a
+    journal line, a diff, an earlier answer.  So an option is looked for in
+    the dialog and nowhere else, and the dialog is told by position, like a
+    prompt (``ATTENTION_LINES``):
+
+    - its cursor is the last line on screen that begins with a cursor.  When
+      that line holds nothing else it is the CLI's empty input line, and no
+      dialog is up;
+    - its options are the lines directly above and below the cursor line that
+      are indented at least as far as the option beside the cursor, which
+      leaves out the question above them and the key hint below;
+    - fewer than ``ATTENTION_LINES`` non-blank lines follow the options: more
+      than that is output, and the cursor line above it a quote.
+    """
 
     def __init__(self, screen: str, cursors: Sequence[str] = CURSORS):
         self.lines = screen.splitlines()
         self.cursors = tuple(cursors)
 
-    def _cursor_lines(self) -> List[int]:
-        return [index for index, line in enumerate(self.lines)
-                if line.strip().startswith(self.cursors) and len(line.strip()) > 1]
+    def _dialog(self) -> Tuple[int, List[int]]:
+        """``(cursor line, option lines)``; no option lines when no dialog is up."""
+        marked = [index for index, line in enumerate(self.lines)
+                  if line.strip().startswith(self.cursors)]
+        if not marked:
+            return -1, []
+        cursor = marked[-1]
+        line = self.lines[cursor]
+        mark = next(glyph for glyph in self.cursors if line.strip().startswith(glyph))
+        option = line.strip()[len(mark):].strip()
+        if not option:
+            return cursor, []
+        column = line.index(option, line.index(mark) + len(mark))
+        first = last = cursor
+        while first > 0 and self._indented(first - 1, column):
+            first -= 1
+        while last + 1 < len(self.lines) and self._indented(last + 1, column):
+            last += 1
+        below = sum(1 for other in self.lines[last + 1:] if other.strip())
+        return cursor, list(range(first, last + 1)) if below < ATTENTION_LINES else []
 
-    def _option_line(self, pattern: str) -> Optional[int]:
-        for index, line in enumerate(self.lines):
-            if re.search(pattern, line):
-                return index
-        return None
+    def _indented(self, index: int, column: int) -> bool:
+        line = self.lines[index]
+        return bool(line.strip()) and len(line) - len(line.lstrip()) >= column
 
     def next_key(self, pattern: str) -> Optional[str]:
         """``Enter`` when the cursor is on the wanted option, else the arrow
-        that moves toward it; ``None`` when the option is not on screen."""
-        target = self._option_line(pattern)
-        cursors = self._cursor_lines()
-        if target is None or not cursors:
+        that moves toward it; ``None`` when the dialog at the bottom of the
+        screen has no such option, or there is no dialog."""
+        cursor, options = self._dialog()
+        target = next((index for index in options if re.search(pattern, self.lines[index])), None)
+        if target is None:
             return None
-        cursor = min(cursors, key=lambda index: abs(index - target))
         if cursor == target:
             return "Enter"
         return "Down" if target > cursor else "Up"

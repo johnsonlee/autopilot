@@ -6,9 +6,19 @@ name: Release
 # on, waits for the merge, then tags the merged commit and publishes it.
 #
 # Triggers: a merge made by a person arrives as `push`; one made by auto-merge
-# for the Actions token starts no workflow, so the completion of CI on the
-# pull request (`workflow_run`) is the fast path and the hourly schedule the
-# safety net.
+# for the Actions token starts no workflow, so the completion of a workflow on
+# the pull request (`workflow_run`) is the fast path and the hourly schedule
+# the safety net. Two workflows are listened to, by their `name:`, because the
+# merge follows whichever ends last: CI, for a pull request that was open and
+# ready while its checks ran, and Auto-merge, for one that waited for review
+# as a draft (marking it ready starts Auto-merge and no CI run, and the merge
+# lands seconds after). A run of Auto-merge whose job was skipped (a draft, a
+# fork) concludes `skipped` and starts nothing here.
+#
+# No loop: the release pull request is opened by this workflow, which then
+# waits for its merge and tags it, so a run of Auto-merge on a `release/v*`
+# branch starts nothing; and a run that finds nothing under [Unreleased]
+# opens no pull request (`autopilot release --propose` settles, then stops).
 #
 # Needs: Settings > Actions > General > "Allow GitHub Actions to create and
 # approve pull requests", and "Allow auto-merge" on the repository.
@@ -26,7 +36,7 @@ on:
     branches: [main]
     paths: ["skills/autopilot/**"]
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Auto-merge]
     types: [completed]
   schedule:
     - cron: "17 * * * *"
@@ -43,7 +53,10 @@ concurrency:
 
 jobs:
   release:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: >-
+      ${{ github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      !(github.event.workflow_run.name == 'Auto-merge' && startsWith(github.event.workflow_run.head_branch, 'release/v'))) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

@@ -1204,12 +1204,19 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+# How a key reads in the plain result where the key alone misleads; the JSON
+# result keeps every key.  `round` and `stop` list lesson ids under `avoided`:
+# what was avoided is the obstacle, and the lesson is what was applied.
+LABELS = {"avoided": "obstacles avoided, by the lesson applied"}
+
+
 def emit(payload: Dict[str, Any], as_json: bool, out: TextIO) -> None:
     if as_json:
         out.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
         return
-    for key, value in payload.items():
-        if key == "notes":
+    for name, value in payload.items():
+        key = LABELS.get(name, name)
+        if name == "notes":
             out.write(str(value))
         elif isinstance(value, str) and "\n" in value:
             out.write("--- %s ---\n%s\n" % (key, value))

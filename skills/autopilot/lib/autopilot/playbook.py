@@ -363,8 +363,9 @@ class LessonBook:
         return entry.revision(self.candidates.root) if entry else ""
 
     def verdict(self, key: str) -> Verdict:
-        """Validated: the candidate's current revision was avoided in at least
-        two tasks and never hit again after the first avoidance.  Evidence
+        """Validated: the candidate's obstacle was avoided in at least two tasks
+        with its current revision applied, and never hit again after the first
+        avoidance.  Evidence
         gathered for an earlier revision does not count."""
         revision = self.revision(key)
         if not revision:

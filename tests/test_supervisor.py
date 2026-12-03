@@ -1,4 +1,4 @@
-from tests.support import ASK, BUSY, DONE, IDLE, TRUST, Case, TmuxSim
+from tests.support import ADD_DIRECTORY, ASK, BUSY, DONE, IDLE, TRUST, Case, TmuxSim
 
 from autopilot.doctor import Check, Doctor
 from autopilot.playbook import Entry
@@ -179,15 +179,19 @@ class RoundTest(SupervisorCase):
         supervisor = self.running([ASK], state="quiet")
         self.assertEqual(supervisor.choose(r"1\. Yes"), {"chosen": r"1\. Yes"})
         self.assertEqual(Task.load(self.home, "t1").data["state"], "active")
-        with self.assertRaisesRegex(Refused, "no option matching"):
+        with self.assertRaisesRegex(Refused, "no option matching 'Nope' is in a dialog at the bottom"):
             supervisor.choose("Nope")
+        # the question is on screen, and it is not an option
+        with self.assertRaisesRegex(Refused, "nothing was confirmed"):
+            supervisor.choose("Do you want to proceed")
         supervisor.send("try the other way", now=True)
         supervisor.send("draft", enter=False, now=True)
         supervisor.keys(["Escape"])
         token = "ghp_" + "k" * 36
         supervisor.secret("env:TOKEN", token, enter=True)
         supervisor.secret("env:TOKEN", token, enter=False)
-        self.assertEqual(self.kinds(supervisor), ["choose", "choose", "send", "send", "keys", "secret", "secret"])
+        self.assertEqual(self.kinds(supervisor),
+                         ["choose", "choose", "choose", "send", "send", "keys", "secret", "secret"])
         self.assertNotIn(token, supervisor.ledger.path.read_text())
         self.assertEqual(supervisor.ledger.entries()[-1]["data"], {"source": "env:TOKEN", "enter": False})
         self.assertEqual(self.sim.sent[-1], ["<paste>", token])
@@ -204,6 +208,40 @@ class RoundTest(SupervisorCase):
         self.assertEqual(self.kinds(supervisor), ["observation"])
         self.sim.dead = 0
         self.assertEqual(supervisor.peek(5, 0, False)["state"], "exited")
+
+    ATTENTION = r"Do you want to proceed\?|Yes, I trust this folder|Yes, add it"
+
+    def test_peek_names_a_standing_prompt(self):
+        """Task n13-devin-cli, at launch: Claude Code's "Adding a new directory" dialog was up,
+        the launch named `Yes, add it` in --attention, and `peek` answered `state: quiet` with
+        an empty `detected:`.  Both were right and neither is about prompts: the state is
+        whether the words moved, `detected` lists lesson obstacles.  Peek never looked for
+        the prompt, so now it does, as `watch` does."""
+        supervisor = self.running([ADD_DIRECTORY], attention=self.ATTENTION, working="esc to interrupt")
+        peek = supervisor.peek(lines=14, history=0, record=True)
+        self.assertEqual((peek["state"], peek["detected"]), ("quiet", []))
+        self.assertEqual(peek["prompt"], "STANDING from the line \"Yes, add it\" down (your --attention "
+                                         "pattern): answer it with `choose` or `keys`")
+        self.assertIs(supervisor.ledger.entries()[-1]["data"]["prompt"], True)
+        self.sim.screens = [ADD_DIRECTORY, ADD_DIRECTORY.replace(
+            " ❯ No, exit\n   Yes, add it", "   No, exit\n ❯ Yes, add it")]
+        self.assertEqual(supervisor.choose("Yes, add it"), {"chosen": "Yes, add it"})
+        self.assertEqual(self.sim.sent, [["Down"], ["Enter"]])
+
+    def test_peek_says_when_no_prompt_stands_and_when_none_was_looked_for(self):
+        none = "none (your --attention pattern does not stand at the bottom of the screen)"
+        # displayed above a CLI that works, and at the bottom of a screen that is still moving
+        quoted = self.running(["   Yes, add it\n" + BUSY], attention=self.ATTENTION, working="esc to interrupt")
+        self.assertEqual(quoted.peek(5, 0, True)["prompt"], none)
+        self.assertIs(quoted.ledger.entries()[-1]["data"]["prompt"], False)
+        moving = self.running(["   Yes, add it", "   Yes, add it\nmore"], attention=self.ATTENTION)
+        self.assertEqual(moving.peek(5, 0, False)["prompt"], none)
+        gone = self.running([ADD_DIRECTORY], attention=self.ATTENTION)
+        self.sim.dead = 0
+        self.assertEqual(gone.peek(5, 0, False)["prompt"], none)
+        unnamed = self.running([ADD_DIRECTORY], attention="")
+        self.assertEqual(unnamed.peek(5, 0, False)["prompt"],
+                         "not looked for (the task was launched without --attention)")
 
     def test_watch_logs_the_wake_up_and_scales_patience_with_load(self):
         supervisor = self.running([BUSY, BUSY + "\nstep", DONE], state="active")
@@ -307,7 +345,24 @@ class SendTest(SupervisorCase):
         supervisor = self.running([self.SILENT], working="esc to interrupt")
         with self.assertRaisesRegex(Refused, r"not seen to end within 120s: nothing was sent.*--now"):
             supervisor.send(self.GUIDANCE, timeout=120)
-        self.assertEqual((self.sim.sent, self.kinds(supervisor)), ([], []))
+        self.assertEqual((self.sim.sent, self.kinds(supervisor)), ([], ["refused"]))
+
+    def test_a_refused_send_is_on_record_and_not_as_sent(self):
+        """A day of supervising twelve tasks: every `send` refused because the turn was not
+        seen to end left no trace, so the ledger could not show that the session was busy."""
+        supervisor = self.running([self.SILENT], working="esc to interrupt", state="quiet")
+        with self.assertRaises(Refused) as refused:
+            supervisor.send(self.GUIDANCE, timeout=120)
+        entry = supervisor.ledger.entries()[-1]
+        self.assertEqual((entry["kind"], entry["data"]), ("refused", {
+            "action": "send", "text": self.GUIDANCE, "reason": str(refused.exception), "waited": 120.0}))
+        self.assertIn("the turn was not seen to end within 120s", entry["data"]["reason"])
+        self.assertEqual((self.sim.sent, self.kinds(supervisor)), ([], ["refused"]))
+        self.assertEqual(Task.load(self.home, "t1").data["state"], "quiet")  # nothing resumed
+        # nothing to say is no observation of the session: it leaves no entry
+        with self.assertRaisesRegex(Refused, "nothing to send"):
+            supervisor.send("  ")
+        self.assertEqual(self.kinds(supervisor), ["refused"])
 
     def test_an_expired_timeout_never_authorizes_typing(self):
         """A reviewer's case: a ready-looking screen and a timeout shorter than the two
@@ -316,7 +371,7 @@ class SendTest(SupervisorCase):
         started = self.clock()
         with self.assertRaisesRegex(Refused, "not seen to end within 1s: nothing was sent"):
             supervisor.send(self.GUIDANCE, timeout=1)
-        self.assertEqual((self.sim.sent, self.kinds(supervisor), self.clock() - started), ([], [], 1))
+        self.assertEqual((self.sim.sent, self.kinds(supervisor), self.clock() - started), ([], ["refused"], 1))
         with self.assertRaisesRegex(Refused, "not seen to end within 0s"):
             supervisor.send(self.GUIDANCE, timeout=0)
         self.assertEqual(self.sim.sent, [])
@@ -330,7 +385,8 @@ class SendTest(SupervisorCase):
         with self.assertRaisesRegex(Refused, r"names no text its CLI shows only while it works.*"
                                              r"nothing was sent\. Pass --working .*or --now"):
             supervisor.send(self.GUIDANCE, timeout=600)
-        self.assertEqual((self.sim.sent, self.kinds(supervisor), self.looks_before_typing()), ([], [], 0))
+        self.assertEqual((self.sim.sent, self.kinds(supervisor), self.looks_before_typing()), ([], ["refused"], 0))
+        self.assertEqual(supervisor.ledger.entries()[-1]["data"]["waited"], 0.0)
         # named for this one call, the same screen is a turn in progress, and its end is seen
         with self.assertRaisesRegex(Refused, "not seen to end within 60s"):
             supervisor.send(self.GUIDANCE, timeout=60, working="esc to interrupt")
@@ -344,13 +400,15 @@ class SendTest(SupervisorCase):
         self.sim.dead = 1
         with self.assertRaisesRegex(Refused, r"has exited \(exit code 1\): nothing was sent"):
             supervisor.send(self.GUIDANCE)
-        self.assertEqual((self.sim.sent, self.kinds(supervisor)), ([], []))
+        self.assertEqual((self.sim.sent, self.kinds(supervisor)), ([], ["refused"]))
+        self.assertRegex(supervisor.ledger.entries()[-1]["data"]["reason"], "^the inner session has exited")
 
     def test_text_is_not_typed_into_a_prompt_that_stands(self):
         supervisor = self.running([ASK], attention=r"proceed\?", working="esc to interrupt")
         with self.assertRaisesRegex(Refused, "a prompt stands on the screen.*nothing was sent"):
             supervisor.send(self.GUIDANCE)
-        self.assertEqual(self.sim.sent, [])
+        self.assertEqual((self.sim.sent, self.kinds(supervisor)), ([], ["refused"]))
+        self.assertRegex(supervisor.ledger.entries()[-1]["data"]["reason"], "^a prompt stands on the screen")
 
     def test_now_is_the_explicit_path_that_does_not_wait(self):
         supervisor = self.running([self.SILENT], working="esc to interrupt")

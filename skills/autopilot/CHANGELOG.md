@@ -57,6 +57,33 @@ release workflow turns that section into a version when it is merged, and sets
   and is rewritten whenever the task's records are archived or restored.
 - Lines of five paragraphs in SKILL.md were joined, with no change of wording, to keep the
   file at 200 lines.
+- Wording: what is avoided is the obstacle, and the lesson is what was applied. SKILL.md,
+  references/compounding.md and the plain result of `round` and `stop` say so ("obstacles
+  avoided, by the lesson applied"); the key `avoided` in their JSON result, the status
+  `avoided` and the validation rules are unchanged.
+- Playbook: `plain-commands` also names backticks inside a double-quoted argument and an
+  environment assignment in front of a command, with what to do instead.
+- The standing pull request criterion of `prompt --pr` says that enabling auto-merge is merging
+  and is not the inner agent's step.
+
+### Fixed
+
+- `choose` matches options only in the dialog at the bottom of the screen. Text that quoted an
+  option higher up could be taken for it, and Enter then confirmed whatever the dialog had
+  selected.
+- A `send` that is refused (turn not seen to end, a prompt in the way, session gone) leaves a
+  ledger entry `refused` with the text, the reason and the seconds waited; nothing is recorded
+  as sent.
+- `peek` says in a line `prompt:` whether the launch `--attention` pattern stands at the bottom
+  of the screen. It reported a waiting dialog as `state: quiet` with an empty `detected:` and
+  never looked for the prompt.
+- The release workflow also starts when the Auto-merge workflow completes, so a pull request
+  that waited for review as a draft is released when it merges and not by the hourly
+  schedule; Auto-merge on the release pull request itself starts nothing.
+- A test of the cross-task report picked a snapshot by the order of file names, which the
+  version rendered into the page decides for two snapshots of one second: it failed on the
+  v0.5.0 release pull request. It reads the history now, and the tests that render run under
+  several versions.
 
 ## [0.4.0] - 2026-12-03
 

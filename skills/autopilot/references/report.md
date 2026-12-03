@@ -101,7 +101,8 @@ nothing is guessed from a name.
 
 **History.** `index.html` is the latest entry. Every state it has shown is kept beside it as
 `<UTC time>-<digest>.html.gz`, with a row in `history.jsonl`; `facts.json` holds the computed
-figures. To open a snapshot, run `gunzip -k <file>` in that directory: it leaves
+figures. The order of the states is the order of the rows, not of the file names: two states
+of the same second sort by digest. To open a snapshot, run `gunzip -k <file>` in that directory: it leaves
 `<UTC time>-<digest>.html` next to `index.html`, the page byte for byte, never over the latest
 one, and its links hold because it lies where it was rendered for. Delete the `.html` when
 you are done; the `.gz` stays. The history row is written first and fixes the snapshot's name
