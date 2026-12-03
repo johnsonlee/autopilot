@@ -4,6 +4,7 @@ title: Run a checkout's own autopilot against a throwaway home
 kind: script
 audience: inner
 tags: [changes-autopilot]
+since: 0.7.0
 evidence: [n12-cross-task-report, n13-devin-cli, n16-send-guard]
 script: scripts/autopilot_sandbox.py
 ---
