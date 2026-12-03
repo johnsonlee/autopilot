@@ -4,6 +4,17 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- Every inner agent's prompt now carries one more standing policy: do not add a
+  `Co-Authored-By` trailer or a session link to a commit message or a pull request body.
+  Agent CLIs add both by themselves (the commits of earlier tasks carry a co-author trailer),
+  so the policy also says to read back what was written and remove them. It is part of the
+  base policies, for every CLI, with or without `--pr`, and needs no option. The `Produced by`
+  section of a pull request, which names the CLI, model and effort, stays required.
+
 ## [0.2.9] - 2026-12-03
 
 ### Fixed
