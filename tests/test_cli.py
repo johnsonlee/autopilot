@@ -9,7 +9,7 @@ from tests.support import ASK, BUSY, DONE, IDLE, ROOT, SKILL, Case, TmuxSim
 from tests.test_compounding import make_skill
 from tests.test_foundations import png
 
-from autopilot.cli import SKILL_ROOT, App, emit, main
+from autopilot.cli import SKILL_ROOT, App, build_parser, emit, main
 from autopilot.pr_template import PullRequestTemplate
 from autopilot.redact import PngImage
 from autopilot.runner import Result, Runner
@@ -50,6 +50,23 @@ class BasicsTest(CliCase):
         self.assertEqual(executable.read_text().splitlines()[0], "#!/usr/bin/env python3")
         spaced = self.app(skill_root=self.root / "my skills" / "autopilot").launcher
         self.assertEqual(spaced, "'%s'" % (self.root / "my skills" / "autopilot" / "bin" / "autopilot"))
+
+    def test_every_entry_point_says_what_autopilot_is_in_the_same_words(self):
+        positioning = "Turn user intent into deliverable outcomes without a human in the loop"
+        manifest = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        description = [line for line in manifest.splitlines() if line.startswith("description: ")][0]
+        opening = manifest.split("# Autopilot\n", 1)[1].split("\n\n")[0].replace("\n", " ")
+        self.assertEqual(build_parser().description, positioning + ".")
+        self.assertIn("**%s**" % positioning, (ROOT / "README.md").read_text(encoding="utf-8"))
+        for text in (description, opening):
+            self.assertIn(positioning, text)
+            self.assertIn("general purpose", text)
+            self.assertIn("repetitive, long-horizon tasks that iterate over many versions", text)
+            self.assertIn("keeps evolving itself through its own compounding system", text)
+        self.assertIn('Use when the user says "autopilot"', description)
+        for document in sorted(SKILL.rglob("*.md")):
+            if document.name != "CHANGELOG.md":
+                self.assertNotRegex(document.read_text(encoding="utf-8"), r"(?i)\bcoding.agent", document)
 
     def test_main_reads_the_process_arguments(self):
         with mock.patch("sys.argv", ["autopilot", "version"]):

@@ -1,6 +1,6 @@
 # Driving any agent CLI
 
-Autopilot has no per-CLI adapters. Its mechanisms are the same for every coding-agent CLI;
+Autopilot has no per-CLI adapters. Its mechanisms are the same for every agent CLI;
 what differs between CLIs is knowledge, and knowledge lives in the playbook as a launch recipe
 (`AP playbook list --audience outer --agent <cli>`). For a CLI with no recipe, derive one.
 

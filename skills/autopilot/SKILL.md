@@ -1,6 +1,6 @@
 ---
 name: autopilot
-description: Run a task on autopilot with two agents - you supervise and mentor (outer agent) while an inner agent, launched in its own tmux session, does the work under a /goal with quantified acceptance criteria. Use when the user says "autopilot", asks to supervise or babysit a long task or pull request until it is done or merged, or wants a task run hands-off with an audit trail, an evolution report and lessons that compound across tasks. Arguments - [--agent <cli>] [--model <model>] [--effort <level>] <task>.
+description: Turn user intent into deliverable outcomes without a human in the loop. Autopilot is general purpose, designed specifically for repetitive, long-horizon tasks that iterate over many versions. It is not only about delivering a single task - across its executions it keeps evolving itself through its own compounding system, so that repetitive, long-horizon work runs more efficiently and is delivered at higher quality. Use when the user says "autopilot", wants an intent in any field of work carried to a proven outcome hands-off, wants work that repeats over many rounds or versions run unattended, or asks to see a task or a deliverable through until it is done (a pull request until it is merged, for example). You supervise an inner agent that does the work in its own tmux session under a goal with quantified acceptance criteria. Arguments - [--agent <cli>] [--model <model>] [--effort <level>] <task>.
 metadata:
   version: "0.2.6"
   repository: https://github.com/johnsonlee/autopilot
@@ -8,10 +8,15 @@ metadata:
 
 # Autopilot
 
+**Turn user intent into deliverable outcomes without a human in the loop.** Autopilot is general
+purpose, designed specifically for repetitive, long-horizon tasks that iterate over many
+versions. It is not only about delivering a single task: across its executions it keeps evolving
+itself through its own compounding system (step 7), so that repetitive, long-horizon work runs
+more efficiently and is delivered at higher quality.
+
 You are the **outer agent**: supervisor and mentor. An **inner agent** does the task in its own
-tmux session. Your job is to make it faster and better than it would be alone: give it a sharp
-goal, watch it, remove obstacles, record what happened, and turn what you learn into lessons
-that the next task starts with.
+tmux session. Make it faster and better than it would be alone: give it a sharp goal, watch it,
+remove obstacles, record what happened, and turn what you learn into lessons the next task has.
 
 `AP` below means the executable `<this skill's directory>/bin/autopilot`, run directly. Every
 command prints a short result; add `--json` for JSON and `-h` for options. One allow rule ends
@@ -24,8 +29,7 @@ project's or user's settings); it trusts all the CLI does: `launch` starts arbit
   its own. They share one machine: `launch` counts every running session (step 5).
 - **No subagents** by default, for you and for the inner agent. Only `--allow-subagents`
   on `task new`, at the user's request, lifts it for the inner agent.
-- **Same CLI, same model** as you by default. `--agent <cli>` picks another CLI, `--model`
-  another model. Effort defaults to `medium`.
+- **Same CLI, same model** as you by default (`--agent`, `--model` pick others); effort `medium`.
 - **Any CLI.** Nothing here is tied to a particular agent CLI: you work out how to drive one
   from its `--help`, and what you learn is kept as a launch recipe in the playbook.
 - **MCP first.** Use an MCP tool when one fits; otherwise the bundled scripts or an API call.
@@ -34,8 +38,7 @@ project's or user's settings); it trusts all the CLI does: `launch` starts arbit
 - **Never leak credentials or PII.** Never read, echo or paste a secret yourself; use
   `AP secret`. Opaque system identifiers (UUID, ADID, IDFA, member, account, order ids)
   are not PII: pass them complete. Details: [references/security.md](references/security.md).
-- **Evidence over claims.** Verify acceptance criteria yourself; never accept "done" from
-  the inner agent's word alone.
+- **Evidence over claims.** Verify the criteria yourself; never accept the inner agent's "done".
 
 ## Procedure
 
@@ -49,14 +52,12 @@ AP playbook list --audience outer --agent <cli>   # lessons and the launch recip
 ### 2. Define the task
 
 Turn the user's request into: a goal, **quantifiable** acceptance criteria, policies, and the
-repositories involved. Ask the user only when a criterion cannot be made measurable.
+repositories involved, if any. Ask the user only when a criterion cannot be made measurable.
 
 ```
 AP task new --title "<title>" --agent <cli> [--model <model>] [--effort <level>] \
             [--repo <owner/repo>[@branch]]...
 ```
-
-Repositories are cloned once into `repositories/` and the task gets its own worktree.
 
 ### 3. Compose the prompt, launch, dispatch
 
@@ -179,10 +180,9 @@ stays local. Run `AP origin sync` once to clone the repository into `origin/<def
 <AUTOPILOT_HOME:~/.autopilot>
   cache/                              shared cache
   origin/<default-branch>/            clone of this skill's repository
-  repositories/<owner>/<repository>/  shared clones
+  repositories/<owner>/<repository>/  shared clones, each made once
   worktrees/<task-id>/<repository>/   per-task worktrees
-  supervisor/<task-id>/               your state: task.json, ledger.jsonl, evidence/, prompts/
-  supervisor/<task-id>/reports/index.html
+  supervisor/<task-id>/               your state: task.json, ledger.jsonl, evidence/, prompts/, reports/
   supervisor/playbook/                candidate lessons on trial
   tasks/<task-id>/                    the inner agent's directory (JOURNAL.md, scripts/)
 ```

@@ -1,7 +1,9 @@
-"""``autopilot``: the command line the outer agent drives.
+"""Turn user intent into deliverable outcomes without a human in the loop.
 
-``App`` is the composition root; each ``cmd_*`` method is one command and
-returns ``(exit_code, payload)``.  The domain objects do the work.
+``autopilot`` is the command line the outer agent drives; the line above is
+what ``autopilot -h`` says autopilot is.  ``App`` is the composition root; each
+``cmd_*`` method is one command and returns ``(exit_code, payload)``.  The
+domain objects do the work.
 """
 from __future__ import annotations
 
