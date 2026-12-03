@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/johnsonlee/autopilot/actions/workflows/ci.yml/badge.svg)](https://github.com/johnsonlee/autopilot/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/johnsonlee/autopilot)](https://github.com/johnsonlee/autopilot/releases/latest)
+[![License](https://img.shields.io/github/license/johnsonlee/autopilot)](LICENSE)
 
 **Turn user intent into deliverable outcomes without a human in the loop**
 
@@ -350,3 +351,7 @@ lessons are contributed back and the notes for maintainers.
 [skills/autopilot/CHANGELOG.md](skills/autopilot/CHANGELOG.md) has one section per version,
 newest first. Releases are listed at
 [github.com/johnsonlee/autopilot/releases](https://github.com/johnsonlee/autopilot/releases).
+
+## License
+
+autopilot is licensed under the [Apache License, Version 2.0](LICENSE) (`Apache-2.0`).
