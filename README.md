@@ -3,36 +3,78 @@
 [![CI](https://github.com/johnsonlee/autopilot/actions/workflows/ci.yml/badge.svg)](https://github.com/johnsonlee/autopilot/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/johnsonlee/autopilot)](https://github.com/johnsonlee/autopilot/releases/latest)
 
-A skill for coding-agent CLIs that runs a task with two agents: one does the work, the other
-supervises it until the acceptance criteria are proven.
+**Turn user intent into deliverable outcomes without a human in the loop.**
+
+autopilot is built for repetitive, long-horizon work: the same kind of task done again and
+again, round after round, release after release. Say what you want in one line. It carries
+each round to a finished deliverable, such as a pull request watched until it is merged,
+proves every acceptance criterion before it calls the work done, and starts the next round
+with what the last one taught it. Nobody has to sit at the keyboard while it runs.
 
 ```
-/autopilot fix the flaky test in tests/test_session.py and open a pull request
+/autopilot migrate each service in services/ to the new logging API, one pull request per service
 ```
 
-Your agent becomes the **outer agent**. It turns the request into a goal with measurable
-acceptance criteria, starts an **inner agent** in its own tmux session, watches it, unblocks
-it, checks the result itself, and writes down what happened. What it learns is carried into
-the next task.
+It is a skill for coding-agent CLIs such as Claude Code and Codex, not a general-purpose
+agent wrapper: a one-off task gets the supervision, but the payoff is in the repetition.
+[Install](#install) it, then see the [quick start](#quick-start).
 
 ## Why
 
-A coding agent left alone on a long task tends to fail in a few familiar ways: it stops at a
-prompt nobody answers, repeats an approach that does not work, or says "done" before the work
-is. Sitting next to it fixes that, and costs you the time you wanted back.
+A coding agent can write the change. What keeps a person in the loop is everything around it:
+answering its prompts, noticing that it has stalled or keeps repeating an approach that fails,
+checking whether "done" is true, and seeing the pull request through review and CI.
 
-autopilot gives that seat to a second agent:
+On repeated work those costs repeat too: the same prompt, the same dead end, every round and
+every release. autopilot takes over each of those jobs, and is designed so that an obstacle
+costs time once.
 
-- It **waits for the moments that need attention** instead of polling: a blocking prompt, or a
-  screen that stopped producing text.
-- It **does not take "done" on trust**. Each acceptance criterion is checked with the
-  supervisor's own commands before a round is closed as achieved.
-- It **keeps a record**: every action and observation goes into a hash-chained ledger, and
-  each task ends with a report.
-- It **learns across tasks**. An obstacle is recorded once with its remedy; later tasks start
-  with that remedy in their prompt.
+### What stands in for the human
+
+| What a person would do | What does it instead |
+|---|---|
+| Decide what "done" means | Before any work starts, your request becomes a goal with quantified acceptance criteria. |
+| Answer prompts, notice a stall, redirect | A supervising agent watches the working agent's terminal. It is woken by a blocking prompt or a screen that stopped producing text, answers the dialog, and sends specific guidance when the work is blocked or going the wrong way. |
+| Check the work | The supervisor verifies each criterion with its own commands. The working agent's "done" is not accepted as evidence. |
+| See the pull request through | When a pull request is the deliverable, it is watched until it is merged, and kept up to date with its base, free of conflicts and unresolved review comments, with every check green. |
+| Account for what happened | Every action and observation goes into a hash-chained ledger, and each task ends with a report. |
+
+### What compounds from one run to the next
+
+- **Rounds.** A task can run many rounds, such as a batch of tickets or a review cycle. Each
+  round is one dispatched goal, and it stays open until the supervisor closes it with the
+  outcome it verified.
+- **Lessons.** Each obstacle is recorded with its remedy. `autopilot prompt` puts every
+  matching lesson into the prompts of later rounds and later tasks. A lesson that was avoided
+  in two tasks with no relapse is validated and can be written back into the skill.
+- **Launch recipes.** How to start a given agent CLI is worked out once and kept.
+- **The report.** For a multi-round task it shows obstacles as a matrix of obstacle by round,
+  the time each round took and the obstacle burn-down, so you can see whether later rounds
+  went better than earlier ones.
+
+### Where a human still decides
+
+"Without a human in the loop" means nobody attends the run. These decisions stay yours:
+
+- **The intent.** You state it. If an acceptance criterion cannot be made measurable, the
+  supervisor asks you before it starts.
+- **Secrets and logins.** The supervisor never reads a secret. It types one into the session
+  from a keychain entry, an environment variable or a file, or asks you to attach to the
+  session and complete the login yourself.
+- **Trust beyond the task.** A CLI's trust-this-folder dialog is answered with yes only when
+  the folder is yours or you named it. A prompt that goes beyond the task's policy is brought
+  to you.
+- **Merging, force-pushing and deleting.** They are yours unless your goal says otherwise.
+  Until then the pull request is kept mergeable, for your repository's rules or for you.
+
+Removing the approvals has a cost: the working agent runs with permissions bypassed by
+default. Read [Security](#security) before the first run.
 
 ## How it works
+
+autopilot runs a task with two agents. The agent you are talking to becomes the **outer
+agent**: supervisor and mentor. It starts an **inner agent** in its own tmux session, which
+does the work under a goal. What the outer agent learns is carried into the next task.
 
 ```mermaid
 flowchart TB
@@ -93,23 +135,23 @@ Update an installed copy with `npx skills update autopilot`. See
 
 ## Quick start
 
-In your agent CLI, give it a task:
-
-```
-/autopilot fix the flaky test in tests/test_session.py and open a pull request
-```
-
-The inner agent uses the same CLI and model as the one you are in, effort `medium`. To choose
-otherwise:
+In your agent CLI, type `/autopilot` and the task:
 
 ```
 /autopilot [--agent <cli>] [--model <model>] [--effort <level>] <task>
 ```
 
+The inner agent uses the same CLI and model as the one you are in, effort `medium`, unless
+you say otherwise:
+
+```
+/autopilot --agent codex --effort high make the test suite pass on Python 3.13
+```
+
 What you then see:
 
-1. The outer agent runs its preflight and turns your request into a goal with quantified
-   acceptance criteria. It asks you only when a criterion cannot be made measurable.
+1. The outer agent runs its preflight and shows the goal and acceptance criteria it derived
+   from your request.
 2. A tmux session named `autopilot-<task-id>` starts with the inner agent in it. Watch it,
    or type into it, at any time:
 
@@ -119,12 +161,8 @@ What you then see:
 
 3. After every wake-up the outer agent tells you in one or two lines what changed and what it
    did about it.
-4. When the criteria hold, it verifies them itself, closes the task and renders the report at
+4. When the criteria are verified, it closes the task and renders the report at
    `~/.autopilot/supervisor/<task-id>/reports/index.html`.
-
-When a pull request is the deliverable, the inner agent is told to keep watching it until it
-is merged: clean, up to date with its base, no conflicts, no unresolved review comments, every
-check green. The inner agent does not merge it unless the goal says so.
 
 ## What you get
 
