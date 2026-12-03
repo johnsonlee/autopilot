@@ -1,0 +1,120 @@
+# Contributing
+
+How to work on autopilot itself. For what it is and how to use it, see
+[README.md](README.md).
+
+## Repository layout
+
+```
+skills/autopilot/        the skill (what `npx skills add` installs)
+  SKILL.md               procedure for the outer agent; version in its front matter
+  CHANGELOG.md           one section per version
+  bin/autopilot          the CLI (stdlib-only Python)
+  lib/autopilot/         one module per concept
+  assets/                report template and locales
+  references/            detail the procedure links to
+  playbook/              validated lessons and scripts, with a generated INDEX.md
+tests/                   unit tests; 100% line and branch coverage is enforced
+```
+
+## Develop
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install coverage
+make check PYTHON=.venv/bin/python     # tests with the coverage gate, then the skill lint
+```
+
+`make check` runs two targets from the [Makefile](Makefile):
+
+- `make test` runs the unit tests in [tests/](tests) under coverage and prints the coverage
+  report. The gate is 100% line and branch coverage, set in [.coveragerc](.coveragerc); less
+  fails.
+- `make lint` runs `autopilot playbook lint` on the working tree, which checks the skill's
+  organisation (for example, that [SKILL.md](skills/autopilot/SKILL.md) stays under 200 lines
+  and that knowledge lives in the playbook).
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs both on macOS and Ubuntu, on
+Python 3.9, 3.10 and 3.13.
+
+## Pull requests
+
+A pull request has to argue for itself. Its description follows
+[.github/pull_request_template.md](.github/pull_request_template.md): the problem, the
+evidence that the change helps, how to verify it, how general it is, the compounding leverage
+in numbers, and what produced it (agent CLI, model and effort, or a person).
+
+CI checks the description against the template
+([.github/workflows/pr-body.yml](.github/workflows/pr-body.yml)); a section left empty or
+without the figure it asks for fails. The template is the schema: change it and the check
+changes with it. Check a description before you open the pull request:
+
+```sh
+python3 skills/autopilot/bin/autopilot pr body --file <file>
+```
+
+Every pull request from a branch of this repository, which takes write access to push, gets
+auto-merge enabled ([.github/workflows/auto-merge.yml](.github/workflows/auto-merge.yml)): it
+merges itself once the required checks are green and its review threads are resolved. Pull
+requests from forks wait for a maintainer.
+
+## Versioning
+
+The version is `metadata.version` in [skills/autopilot/SKILL.md](skills/autopilot/SKILL.md),
+and only the release workflow changes it.
+
+- A pull request describes its changes under `## [Unreleased]` in
+  [skills/autopilot/CHANGELOG.md](skills/autopilot/CHANGELOG.md) and leaves the version alone.
+  CI fails a pull request whose version differs from the base branch
+  (`autopilot version --base-manifest <file>`).
+- After a merge, the release workflow turns `[Unreleased]` into the next version: additions
+  are minor, fixes and changes are patches, removals and breaking changes major.
+
+## Contributing lessons back
+
+`autopilot playbook promote` commits a validated lesson on its own `playbook/<key>` branch in
+the clone at `~/.autopilot/origin/<default-branch>/`. If the signed-in GitHub user has push
+access to this repository, it then opens a pull request from that branch, naming the tasks,
+CLI and model that produced the evidence; otherwise the write-back stays local. Nothing is
+ever pushed to the default branch directly, and there is no fork fallback.
+
+Adopting a lesson locally, publishing its branch, opening the pull request and having it
+merged are recorded as separate outcomes, so `autopilot playbook publish` can retry whatever
+is pending without repeating what already happened.
+
+The rules an entry has to meet are in
+[skills/autopilot/references/compounding.md](skills/autopilot/references/compounding.md).
+
+## Maintaining
+
+This section is for people with write access to the repository.
+
+### The release workflow
+
+[.github/workflows/release.yml](.github/workflows/release.yml) runs
+`autopilot release --propose` after a merge. `[Unreleased]` becomes the next version on a
+`release/v<version>` branch, with SKILL.md and new playbook entries stamped. The default
+branch only changes through pull requests, so the release is one too: the workflow opens it
+with auto-merge on, waits for the merge, then tags `v<version>` and publishes the GitHub
+release with that changelog section as its notes. A release pull request that is still current
+is reused by later runs, never closed and reopened.
+
+The workflow starts on a push to `main` that touches the skill, when CI completes
+successfully, hourly, and by hand.
+
+### Repository settings it needs
+
+- "Allow auto-merge" on the repository.
+- Under Actions, "Allow GitHub Actions to create and approve pull requests".
+
+### Held runs and `RELEASE_TOKEN`
+
+GitHub holds the workflow runs of a pull request opened with a workflow's own token until
+they are approved, and the branch rules do not count checks from a run dispatched on the
+branch instead (both observed on the v0.1.0 release). The release workflow therefore approves
+the held runs itself while it waits for the merge.
+
+If its token is not allowed to, either:
+
+- approve the held runs on the release pull request, or
+- add a `RELEASE_TOKEN` secret (a token with contents and pull-requests write). The workflow
+  then opens the release as an ordinary pull request whose checks start by themselves.
