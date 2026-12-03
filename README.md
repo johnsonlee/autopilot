@@ -17,49 +17,243 @@ is recorded with what it cost, its remedy becomes a lesson that later executions
 and a lesson that has proven itself is written back into autopilot and released as a new
 version.
 
+You start it from an agent CLI in your terminal. The [quick start](#quick-start) takes you to
+a first result; [How it works](#how-it-works) and [How it evolves](#how-it-evolves) explain
+the mechanisms afterwards.
+
+## Quick start
+
+Two kinds of input appear below. A block marked **shell** is typed in your terminal. A block
+marked **agent session** is typed inside your agent CLI, at its own prompt.
+
+### 1. Check what you need
+
+- A terminal on macOS or Linux (CI runs the tests on macOS and Ubuntu).
+- **An agent CLI that is installed and signed in.** autopilot ships launch recipes for Claude
+  Code (`claude`) and Codex (`codex`); see [Supported CLIs](#supported-clis) for others. Start
+  it once and make sure it answers a message before you go on.
+- **Python 3.9 or later, tmux and git.** autopilot's own CLI uses only the Python standard
+  library.
+- **npx**, which comes with Node.js and npm. Only the installer in step 2 needs it.
+
+Shell, to see what is there:
+
+```sh
+python3 --version
+tmux -V
+git --version
+npx --version
+```
+
+A command that is not found names what to install. On macOS with Homebrew, for example,
+`brew install tmux`.
+
+### 2. Install the skill
+
+Shell:
+
+```sh
+npx skills add johnsonlee/autopilot -g -a claude-code
+npx skills list -g
+```
+
+autopilot is a skill: a folder of instructions and a CLI that your agent CLI loads. The first
+command puts it where your agent CLI looks for skills: `-g` installs it for your user account,
+so it is there whatever directory you start the agent CLI in, and `-a claude-code` installs it
+for Claude Code (name your own agent CLI instead). The second command lists what is installed
+for your user account; go on when `autopilot` is in that list.
+
+Without `-g`, the installer puts the skill into the project in the current directory, and only
+an agent CLI started in that same directory has it; check that form with `npx skills list`.
+Without `-a` or `-g`, it asks which agent CLIs and which scope. `npx skills --help` lists
+every option. Update an installed copy later with `npx skills update autopilot`.
+
+### 3. Run a first task
+
+> **Before the first run:** by default the agent that does the work runs with its permission
+> prompts bypassed, so it can do whatever your user account can do in that terminal. Details
+> and the conservative alternative are under [Security](#security).
+
+Shell, to start your agent CLI (Claude Code here; a session that was already open may need a
+restart to see the new skill):
+
+```sh
+claude
+```
+
+Agent session, as one message:
+
+```
+/autopilot create the folder ~/autopilot-demo and write glossary.md in it: 20 terms a first-time sailor should know, in alphabetical order, each defined in one sentence of at most 25 words
+```
+
+This task needs no file, repository or data of yours: it creates its own folder and writes one
+file into it. `/autopilot` is how Claude Code invokes an installed skill; in another CLI,
+invoke the skill the way that CLI invokes skills.
+
+### 4. Watch it and find the result
+
+What the session you typed into does from here. It has become the supervisor:
+
+1. It checks the machine (`autopilot doctor`) and tells you if something is missing. Your CLI
+   may ask you to approve the supervisor's own `autopilot` commands; the supervisor offers one
+   allow rule that ends those prompts
+   ([details](skills/autopilot/references/agents.md#running-the-cli-without-approvals)).
+2. It turns your request into a goal with measurable acceptance criteria, here for example
+   that the file exists, holds exactly 20 terms, is in alphabetical order and has no
+   definition longer than 25 words. If a criterion cannot be made measurable, it asks you
+   before it starts.
+3. It starts a second agent in its own tmux session and hands it the goal. The session's name
+   starts with `autopilot-`. Shell, in another terminal, to list the sessions:
+
+   ```sh
+   tmux ls
+   ```
+
+   To watch that agent work, or to type into it, run `tmux attach -t SESSION-NAME` with the
+   name from that list in place of `SESSION-NAME`. Detach again with `Ctrl-b d`.
+
+4. Each time it looks at that agent, it tells you in one or two lines what changed and what it
+   did about it.
+5. It checks every criterion with its own commands, closes the task and renders the report.
+   The command that renders it, `autopilot report`, prints the path of the file on a line
+   that starts with `report:`.
+
+You know it worked when the supervisor reports the task as achieved, and the deliverable and
+the report are there. Shell, to read the deliverable and to list the tasks on this machine:
+
+```sh
+cat ~/autopilot-demo/glossary.md
+ls ~/.autopilot/supervisor
+```
+
+The report is one HTML file per task, at
+`~/.autopilot/supervisor/TASK-ID/reports/index.html`. `TASK-ID` stands for the id of your
+task: do not type it as it is. Take the id, or the whole path, from what the supervisor
+reports, or from the list the second command prints (every folder there other than `playbook`
+is named after a task id). Open the file in a browser: `open` followed by the path on macOS,
+`xdg-open` on Linux.
+
+If it goes another way, see [Help](#help).
+
+## Examples
+
+A request is one line: `/autopilot`, optional choices for the agent that does the work, then
+the task in your own words.
+
+```
+/autopilot [--agent <cli>] [--model <model>] [--effort <level>] <task>
+```
+
+Unless you say otherwise, the working agent uses the same CLI and model as the session you are
+in, at effort `medium`.
+
+These show the shape of requests in different fields. Each one names files or a repository
+that you would have to have:
+
 ```
 /autopilot translate each chapter in book/en/ into Japanese under book/ja/, keeping every heading, figure and link
+/autopilot reconcile exports/2026-11.csv against ledger.csv and list every unmatched row in reports/2026-11.md
 /autopilot migrate each service in services/ to the new logging API, one pull request per service
+/autopilot --agent codex --effort high make the test suite pass on Python 3.13
 ```
 
-You start it from an agent CLI in your terminal. [Install](#install) it, then see the
-[quick start](#quick-start).
+### A batch of documents
 
-## Why
+Repetitive work often comes as a batch: many items, the same job for each. This example turns
+a folder of meeting notes into one action list per meeting. It is complete: the commands below
+create the input.
 
-Work that repeats meets the same obstacles again: the same prompt, the same dead end, every
-round and every version. Unless something changes between executions, each one pays for them
-again.
+**The input** is every `.txt` file in one folder, one document per file. Use your own notes,
+or create four small ones. The fourth is empty on purpose, so that you see a failure handled.
+The folder `~/autopilot-batch` must not exist yet: only then does the batch hold exactly these
+four files, each with the content shown. The block below is one chained command, to be pasted
+whole: if the folder exists, its first step fails with "File exists" and nothing is written or
+changed. Use another name then, here and in the request. Shell:
 
-autopilot changes itself between executions. It is built so that an obstacle costs time once;
-after that, every execution starts with its remedy. That is where the more efficient
-execution and the better delivery quality come from, and both accumulate as the executions
-add up.
+```sh
+mkdir ~/autopilot-batch &&
+mkdir ~/autopilot-batch/in &&
+cd ~/autopilot-batch/in &&
+printf 'Venue call, 3 March. Ana sends the signed venue contract by 7 March. Ben asks the venue for a second projector. The room holds 80 people.\n' > 01-venue.txt &&
+printf 'Catering call, 4 March. The budget is 1200 euros. Chen collects dietary needs from attendees by 10 March. The coffee supplier is the same as last year.\n' > 02-catering.txt &&
+printf 'Speaker call, 5 March. Dana confirms the three speakers by 12 March. Ana drafts the schedule. Slides are due one week before the event.\n' > 03-speakers.txt &&
+touch 04-empty.txt
+```
 
-### How it evolves: the compounding system
+**The request.** Agent session, pasted as one message:
 
-- **Obstacles, with their cost.** Each obstacle is recorded when it is seen: whether it
-  blocked the work or only wasted time, how many seconds it cost, and whether it will recur
-  in other tasks.
-- **Lessons.** The remedy is kept as a lesson: a tip, a policy or a tested script.
-  `autopilot prompt` puts every matching lesson into the prompts of later rounds and later
-  tasks, so they start with the remedy.
-- **Evidence that collects itself.** A lesson with `--detect` and `--applies` screen patterns
-  verifies itself: each round records from the screen whether the obstacle occurred or was
-  avoided. Only a round whose outcome the supervisor verified counts as an avoidance.
-- **Validation.** A lesson is validated when its current revision was avoided in two tasks
-  with no relapse.
-- **Write-back.** `autopilot playbook promote` writes a validated lesson into the skill's
-  [playbook](skills/autopilot/playbook/INDEX.md) and, with push access to this repository,
-  opens a pull request. Once merged, it ships in the next versioned release, recorded in the
-  [changelog](skills/autopilot/CHANGELOG.md).
-- **Launch recipes.** How to start a given agent CLI is worked out once and kept.
-- **Reports that compare rounds.** A task can run many rounds, such as one per chapter, per
-  ticket or per version. Its report shows obstacles as a matrix of obstacle by round, the
-  time each round took and the obstacle burn-down, so you can see whether later rounds went
-  better than earlier ones.
+```
+/autopilot Process every .txt file in ~/autopilot-batch/in/ in alphabetical order of file name, one file at a time.
+Before the first file, write ~/autopilot-batch/out/status.md with one row per input file, each in the state remaining. That list is the inventory of the batch; it does not change afterwards.
+For each file NAME.txt, write ~/autopilot-batch/out/NAME.md with two parts: a one-sentence summary of the meeting, then a list of its action items, each with its owner and its due date.
+A file has succeeded when its output exists and has both parts, every action item in the source notes is in the list exactly once, the list holds no item that is not in the notes, and each owner and each due date is as the notes state it, with "none stated" written where the notes name no owner or no date.
+If a file cannot be processed, an empty or unreadable one for example, do not stop and do not retry it: write no output for it, record it as failed with the reason, and go on to the next file.
+After each file, update its row in status.md to succeeded or failed, with the reason for a failure.
+The batch is complete when no file remains: every file in the inventory was attempted exactly once and is either succeeded or failed. End status.md with one summary line giving how many files succeeded, failed and remain; the three numbers must add up to the number of files in the inventory.
+```
 
-### What stands in for the human in each execution
+What each line of the request settles:
+
+| Question | Answer in the request |
+|---|---|
+| Which items? | Every `.txt` file in `~/autopilot-batch/in/`, listed once at the start as the inventory: four identifiable items with the sample input. |
+| In which order? | Alphabetical by file name, one at a time. |
+| What is produced for each? | One Markdown file of the same name under `~/autopilot-batch/out/`: a summary and the action items. |
+| How is each one checked? | In both directions: every action item of the source is in the output exactly once, and the output holds none that the source does not. Owner and date are as stated, and a missing one is marked "none stated". |
+| What if one fails? | No output for it, a row saying `failed` with the reason, no retry, and the next file is processed. |
+| How does it end? | No file remains: each one was attempted exactly once. The status file has one row per item and a count of succeeded, failed and remaining that adds up to the inventory. |
+
+**The result the request asks for.** These two blocks illustrate the request's own rules with
+the four sample files. They are not the capture of a run, and the wording of a real output
+will differ. A status file that meets the request:
+
+```
+| File            | State     | Reason            |
+|-----------------|-----------|-------------------|
+| 01-venue.txt    | succeeded |                   |
+| 02-catering.txt | succeeded |                   |
+| 03-speakers.txt | succeeded |                   |
+| 04-empty.txt    | failed    | the file is empty |
+
+4 files: 3 succeeded, 1 failed, 0 remaining
+```
+
+And a correct output for the third file. Its notes hold three action items: one with an owner
+and a date, one with no date, one with no owner. All three are there once, and nothing else:
+
+```
+Summary: the speaker call of 5 March settled who confirms the speakers, who drafts the schedule and when slides are due.
+
+Action items:
+- Confirm the three speakers. Owner: Dana. Due: 12 March.
+- Draft the schedule. Owner: Ana. Due: none stated.
+- Deliver the slides. Owner: none stated. Due: one week before the event.
+```
+
+Shell, to read the real ones:
+
+```sh
+cat ~/autopilot-batch/out/status.md
+cat ~/autopilot-batch/out/03-speakers.md
+```
+
+**What is your instruction and what is autopilot.** The inventory, the order, the rule for a
+failed file, the status file and the final count are instructions you give in the request.
+autopilot has no batch option, no automatic retry and no resume command; its CLI's help (`-h`)
+lists none. What autopilot adds is what it does for any task: the supervisor turns those
+instructions into acceptance criteria, checks them with its own commands instead of taking the
+working agent's word, and keeps the working agent at it until they hold.
+
+A run that ends early leaves rows in the state `remaining`. Continuing it is a new request
+that you write, and it has to say what the first one settled: the inventory in
+`~/autopilot-batch/out/status.md` stays as it is, the rows and outputs of files that already
+succeeded or failed are kept, only the files still remaining are processed, and the final
+count is still taken against the whole inventory.
+
+## What you get
+
+What a person would otherwise do during the run, and what does it instead:
 
 | What a person would do | What does it instead |
 |---|---|
@@ -69,9 +263,23 @@ add up.
 | See the deliverable through | The supervisor keeps watching until every criterion holds. A pull request, for example, is watched until it is merged, and kept up to date with its base, free of conflicts and unresolved review comments, with every check green. |
 | Account for what happened | Every action and observation goes into a hash-chained ledger, and each task ends with a report. |
 
-### What you decide
+What is left on disk when a task ends:
 
-Nobody attends the run. These decisions are yours:
+- **The deliverable**, where your request put it.
+- **An evolution report**: one self-contained HTML file per task, with no script, in Auto,
+  Light and Dark themes. It is always in English, plus your locale's language. Its sections:
+  executive summary, obstacles (a matrix of obstacle by round for multi-round tasks), common
+  versus transient causes, a compounding plan ranked by leverage, compounding realized, and an
+  appendix with time per round, obstacle burn-down and the evidence chain. More:
+  [references/report.md](skills/autopilot/references/report.md).
+- **An evidence chain**: everything the supervisor did, in a hash-chained ledger with
+  redacted evidence files. `autopilot ledger` verifies it: the chain detects edited, reordered
+  and removed entries, and a head record detects a cut-off tail. Every report prints the
+  chain's tip hash; keep it elsewhere and `autopilot ledger <task> --expect <hash>` proves
+  later that the chain still contains it.
+- **Lessons** for the executions that follow; see [How it evolves](#how-it-evolves).
+
+Nobody attends the run. These decisions stay yours:
 
 - **The intent.** You state it. If an acceptance criterion cannot be made measurable, the
   supervisor asks you before it starts.
@@ -84,155 +292,123 @@ Nobody attends the run. These decisions are yours:
 - **Merging, force-pushing and deleting.** They are yours unless your goal says otherwise.
   Until then a pull request is kept mergeable, for your repository's rules or for you.
 
-Removing the approvals has a cost: the working agent runs with permissions bypassed by
-default. Read [Security](#security) before the first run.
-
 ## How it works
 
 autopilot runs a task with two agents. The agent you are talking to becomes the **outer
 agent**: supervisor and mentor. It starts an **inner agent** in its own tmux session, which
-does the work under a goal. What the outer agent learns is carried into the next task, and
-what proves itself there becomes part of autopilot.
+does the work under a goal.
 
 ```mermaid
-flowchart TB
+flowchart LR
     you(["You"])
+    outer["Outer agent<br/>supervises and verifies"]
+    inner["Inner agent<br/>does the work in tmux"]
+    playbook[("Playbook<br/>lessons")]
 
-    subgraph outer["Outer agent (the agent CLI session you are in)"]
-        supervise["Supervises and mentors<br/>through the autopilot CLI"]
-    end
-
-    subgraph session["tmux session: autopilot-TASK-ID"]
-        inner["Inner agent (same CLI and model by default)<br/>works under a goal with<br/>Policy, Tips and Acceptance criteria"]
-    end
-
-    ledger[("Ledger and evidence<br/>hash-chained, redacted")]
-    report["Evolution report<br/>one HTML file per task"]
-    playbook[("Playbook<br/>lessons and launch recipes")]
-
-    you -- "/autopilot TASK" --> supervise
-    supervise -- "launch, dispatch the goal,<br/>send guidance, answer dialogs" --> inner
-    inner -- "screen and journal" --> supervise
-    supervise -- "progress after each wake-up" --> you
-    supervise -- "every action and observation" --> ledger
-    ledger --> report
-    supervise -- "obstacle and remedy<br/>become a lesson" --> playbook
-    playbook -- "matching lessons go into<br/>the next task's prompt" --> supervise
+    you -- "/autopilot TASK" --> outer
+    outer -- "goal, guidance,<br/>answers to dialogs" --> inner
+    inner -- "screen and journal" --> outer
+    outer -- "progress, then the report" --> you
+    outer -- "obstacles and remedies" --> playbook
+    playbook -- "lessons for the next execution" --> outer
 ```
 
-1. **Preflight.** `autopilot doctor` checks the tools, `gh` sign-in and MCP servers;
+The outer agent does all of this through the `autopilot` CLI, in six steps:
+
+1. **Preflight.** `autopilot doctor` checks the tools, the `gh` sign-in and MCP servers;
    `autopilot playbook list` gives the supervisor the lessons and the launch recipe for the
    CLI.
-2. **Define.** `autopilot task new` creates the task, clones the repositories it names once
-   and gives the task its own worktrees.
-3. **Launch.** `autopilot prompt` composes the goal (your goal, then Policy, Tips and
-   Acceptance criteria, with matching playbook entries already in it). `autopilot launch`
-   starts the inner CLI in tmux, and `autopilot dispatch` hands it the goal, which starts a
-   round.
-4. **Supervise.** `autopilot watch` blocks until the inner agent needs attention. The
-   supervisor reads the screen and acts: `autopilot choose` for a dialog, `autopilot send`
-   for guidance, `autopilot secret` when a secret is needed.
+2. **Define.** `autopilot task new` creates the task. A task that names repositories gets its
+   own worktrees of shared clones.
+3. **Launch.** `autopilot prompt` composes the goal: your goal, then Policy, Tips and
+   Acceptance criteria, with matching lessons already in it. `autopilot launch` starts the
+   inner CLI in tmux, after checking with `autopilot resources` that the machine is not
+   saturated, and `autopilot dispatch` hands it the goal, which starts a round.
+4. **Supervise.** `autopilot watch` blocks until the inner agent needs attention: a blocking
+   prompt, or a screen with no new words for a while (a timer or a spinner does not count as
+   progress). The supervisor reads the screen and acts: `autopilot choose` for a dialog,
+   `autopilot send` for guidance, `autopilot secret` when a secret is needed.
 5. **Verify and report.** The supervisor checks each criterion, records the outcome with
    `autopilot round`, closes the task with `autopilot stop` and renders the report with
    `autopilot report`.
-6. **Compound.** Obstacles (`autopilot obstacle`) and their remedies (`autopilot lesson add`)
-   are recorded as they happen. A lesson that proves itself is written back into the skill
-   with `autopilot playbook promote`.
+6. **Compound.** Obstacles and their remedies are recorded as they happen; the next section
+   is about what becomes of them.
 
-You do not type these commands; the outer agent does. The full procedure it follows is
-[skills/autopilot/SKILL.md](skills/autopilot/SKILL.md).
+You do not type these commands; the outer agent does. The procedure it follows is
+[skills/autopilot/SKILL.md](skills/autopilot/SKILL.md), and how it reads the session and
+decides to step in is in
+[references/supervision.md](skills/autopilot/references/supervision.md).
 
-## Install
+## How it evolves
 
-```sh
-npx skills add johnsonlee/autopilot
-```
+Work that repeats meets the same obstacles again: the same prompt, the same dead end, every
+round and every version. Unless something changes between executions, each one pays for them
+again. autopilot changes itself between executions. It is built so that an obstacle costs
+time once; after that, every execution starts with its remedy. That is where the more
+efficient execution and the better delivery quality come from, and both accumulate as the
+executions add up.
 
-Update an installed copy with `npx skills update autopilot`. See
-[Requirements](#supported-clis-and-requirements) for what the machine needs.
+The compounding system is this loop:
 
-## Quick start
+1. **Record the obstacle with its cost** (`autopilot obstacle`): whether it blocked the work
+   or only wasted time, how many seconds it cost, and whether it will recur in other tasks.
+2. **Keep the remedy as a lesson** (`autopilot lesson add`): a tip, a policy or a tested
+   script. A launch recipe, how to start a given agent CLI, is a lesson too, so each CLI is
+   worked out once.
+3. **Reuse it.** `autopilot prompt` puts every matching lesson into the prompts of later
+   rounds and later tasks, so they start with the remedy.
+4. **Collect the evidence.** A lesson with `--detect` and `--applies` screen patterns verifies
+   itself: each round records from the screen whether the obstacle occurred or was avoided.
+   Only a round whose outcome the supervisor verified counts as an avoidance.
+5. **Validate.** A lesson is validated when its current revision was avoided in two tasks with
+   no relapse.
+6. **Write it back.** `autopilot playbook promote` writes a validated lesson into the skill's
+   [playbook](skills/autopilot/playbook/INDEX.md) on its own branch and, with push access to
+   this repository, opens a pull request. Once merged, it ships in the next versioned release,
+   recorded in the [changelog](skills/autopilot/CHANGELOG.md). Without push access it stays
+   local and still applies to your own tasks.
 
-In your agent CLI, type `/autopilot` and the task:
+You can see it happen in the report. A task can run many rounds, such as one per chapter, per
+ticket or per version; its report shows obstacles as a matrix of obstacle by round, the time
+each round took and the obstacle burn-down, so you can see whether later rounds went better
+than earlier ones.
 
-```
-/autopilot [--agent <cli>] [--model <model>] [--effort <level>] <task>
-```
+The rules in full, including what counts as a hit and as an avoidance:
+[references/compounding.md](skills/autopilot/references/compounding.md).
 
-The inner agent uses the same CLI and model as the one you are in, effort `medium`, unless
-you say otherwise:
+## Supported CLIs
 
-```
-/autopilot reconcile exports/2026-11.csv against ledger.csv and list every unmatched row in reports/2026-11.md
-/autopilot --agent codex --effort high make the test suite pass on Python 3.13
-```
+autopilot has no per-CLI adapters. The supervisor works out how to launch a CLI from its
+`--help`, and a command that has carried a task to the end is kept in the playbook as a launch
+recipe. The playbook ships recipes for:
 
-What you then see:
+| CLI | Recipe |
+|---|---|
+| Claude Code (`claude`) | [launch-claude](skills/autopilot/playbook/entries/launch-claude.md) |
+| Codex (`codex`) | [launch-codex](skills/autopilot/playbook/entries/launch-codex.md) |
 
-1. The outer agent runs its preflight and shows the goal and acceptance criteria it derived
-   from your request.
-2. A tmux session named `autopilot-<task-id>` starts with the inner agent in it. Watch it,
-   or type into it, at any time:
+For any other CLI, name it with `--agent`; the supervisor derives the launch command as
+described in [references/agents.md](skills/autopilot/references/agents.md). The mechanisms
+read the tmux screen and type keys, so nothing is tied to one CLI. A CLI without a goal
+command receives the prompt as a plain message.
 
-   ```sh
-   tmux attach -t autopilot-<task-id>
-   ```
+## Configuration
 
-3. After every wake-up the outer agent tells you in one or two lines what changed and what it
-   did about it.
-4. When the criteria are verified, it closes the task and renders the report at
-   `~/.autopilot/supervisor/<task-id>/reports/index.html`.
+**Requirements.** `autopilot doctor --agent <cli>` checks all of them; with `--fix` it
+installs a missing tmux with Homebrew.
 
-## What you get
+- Python 3.9 or later. The CLI uses only the standard library.
+- tmux and git.
+- An agent CLI that runs in a terminal.
+- `gh`, optional: it powers the pull-request gate (`autopilot pr status`) and contributing
+  lessons back.
 
-### Supervision
+**Options of a request.** `--agent <cli>`, `--model <model>` and `--effort <level>` choose the
+inner agent's CLI, model and effort. The defaults are the CLI and model of the session you are
+in, and effort `medium`.
 
-`autopilot watch` returns one of four events: `attention` (a blocking prompt the supervisor
-named stands still at the bottom of the screen; the same text only displayed higher up, in a
-diff for example, is not one), `quiet` (no new text for a while; 15 seconds by default, longer
-under load), `exited` or `timeout`. Progress is judged on words, so a ticking timer or a spinner
-does not count as progress. `autopilot peek` and `autopilot status` show the current picture
-at any time. More: [references/supervision.md](skills/autopilot/references/supervision.md).
-
-### Resource awareness
-
-`autopilot resources` reads load, memory, disk and network and reports a level: `green`,
-`yellow` or `red`. `autopilot launch` checks it first and refuses to start another inner agent
-on a saturated machine (the supervisor can override with `--force`). Under load, stall
-detection waits longer and the running agent is told to serialize heavy work.
-
-### Evidence chain
-
-Everything the supervisor does through the CLI lands in a hash-chained ledger with redacted
-evidence files. `autopilot ledger` verifies it: the chain detects edited, reordered and
-removed entries, and a head record detects a cut-off tail. Every report prints the chain's tip
-hash; keep it elsewhere and `autopilot ledger <task> --expect <hash>` proves later that the
-chain still contains it.
-
-### Evolution report
-
-One self-contained HTML file per task, with no script, in Auto, Light and Dark themes. It is
-always in English, plus your locale's language; dictionaries for Chinese, Japanese and Korean
-are bundled and others can be added. Its sections: executive summary, obstacles (a matrix of
-obstacle by round for multi-round tasks), common versus transient causes, a compounding plan
-ranked by leverage, compounding realized, and an appendix with time per round, obstacle
-burn-down and the evidence chain. More:
-[references/report.md](skills/autopilot/references/report.md).
-
-### Compounding playbook
-
-Each obstacle is recorded with its cost and the lesson that addresses it. `autopilot prompt`
-injects every matching lesson into later prompts. A lesson with `--detect` and `--applies` screen patterns
-verifies itself: hits and avoidances are recorded from what the screen showed. A lesson is
-validated when its current revision was avoided in two tasks with no relapse;
-`autopilot playbook promote` then writes it into the skill's
-[playbook](skills/autopilot/playbook/INDEX.md) on its own branch, and opens a pull request if
-you have push access to this repository. Without push access it stays local and still applies
-to your own tasks. More: [references/compounding.md](skills/autopilot/references/compounding.md).
-
-## Autopilot Home
-
-Runtime state lives in `~/.autopilot`; set `AUTOPILOT_HOME` to put it elsewhere.
+**Autopilot Home.** Runtime state lives in `~/.autopilot`; set `AUTOPILOT_HOME` to put it
+elsewhere.
 
 ```
 ~/.autopilot/
@@ -246,31 +422,21 @@ Runtime state lives in `~/.autopilot`; set `AUTOPILOT_HOME` to put it elsewhere.
   tasks/<task-id>/                    the inner agent's directory: JOURNAL.md, scripts/
 ```
 
-## Supported CLIs and requirements
+A task that names no repository runs in `~/.autopilot/tasks/<task-id>/`, which is why the
+quick start's request names the folder to write to.
 
-autopilot has no per-CLI adapters. The supervisor works out how to launch a CLI from its
-`--help`, and a command that has carried a task to the end is kept in the playbook as a launch
-recipe, so each CLI is figured out once. The playbook ships recipes for:
+**Machine load.** `autopilot resources` reads load, memory, disk and network and reports a
+level: `green`, `yellow` or `red`. `autopilot launch` checks it first and refuses to start
+another inner agent on a saturated machine (the supervisor can override with `--force`). Under
+load, stall detection waits longer and the running agent is told to serialize heavy work.
 
-| CLI | Recipe |
-|---|---|
-| Claude Code (`claude`) | [launch-claude](skills/autopilot/playbook/entries/launch-claude.md) |
-| Codex (`codex`) | [launch-codex](skills/autopilot/playbook/entries/launch-codex.md) |
+**Report languages.** English always, plus your locale's language; dictionaries for Chinese,
+Japanese and Korean are bundled and others can be added
+([references/report.md](skills/autopilot/references/report.md)).
 
-For any other CLI, name it with `--agent`; the supervisor derives the launch command as
-described in [references/agents.md](skills/autopilot/references/agents.md). A CLI without a
-goal command receives the prompt as a plain message.
-
-Requirements:
-
-- Python 3.9 or later. The CLI uses only the standard library.
-- tmux and git.
-- An agent CLI that runs in a terminal.
-- `gh`, optional: it powers the pull-request gate (`autopilot pr status`) and contributing
-  lessons back.
-
-`autopilot doctor --agent <cli>` checks all of this; with `--fix` it installs a missing tmux
-with Homebrew. CI runs the tests on macOS and Ubuntu.
+**Approval prompts of the supervisor.** One allow rule for the `autopilot` executable ends
+them; it trusts everything the CLI does. See
+[references/agents.md](skills/autopilot/references/agents.md#running-the-cli-without-approvals).
 
 ## Security
 
@@ -300,15 +466,22 @@ Read this before the first run.
 
 Details: [references/security.md](skills/autopilot/references/security.md).
 
-## FAQ
+## Help
+
+Questions and problems go to the repository's
+[issues](https://github.com/johnsonlee/autopilot/issues): search them first, then open one
+with the request you typed, your agent CLI and its version, and what you saw. Leave out
+credentials and personal data.
+
+Common questions:
 
 **Does it work with my agent CLI?**
-It is built to: the mechanisms read the tmux screen and type keys, and nothing is tied to one
-CLI. Recipes for Claude Code and Codex are in the playbook; the first task with another CLI
-derives one from its `--help`.
+It is built to: see [Supported CLIs](#supported-clis). The first task with a CLI that has no
+recipe derives one from its `--help`.
 
 **Can I see what the inner agent is doing, or step in?**
-Yes. `tmux attach -t autopilot-<task-id>` shows the live session and accepts your input.
+Yes. `tmux ls` lists the session, whose name starts with `autopilot-`, and
+`tmux attach -t SESSION-NAME` with that name shows it live and accepts your input.
 
 **Does the inner agent start subagents?**
 Not by default. See [Security](#security).
@@ -324,10 +497,10 @@ access to it. Otherwise a promoted lesson stays in the local clone. Nothing is p
 default branch, and there is no fork fallback.
 
 **Where is everything kept?**
-autopilot's own state is under [`~/.autopilot`](#autopilot-home). A task that names a
-repository works in its own worktree of a shared clone there.
+autopilot's own state is under `~/.autopilot`; see [Configuration](#configuration). A task
+that names a repository works in its own worktree of a shared clone there.
 
-## Development and contributing
+## Contributing
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install coverage
@@ -346,12 +519,12 @@ make check     # tests with the coverage gate, then the skill lint; uses .venv w
 [CONTRIBUTING.md](CONTRIBUTING.md) has the details, including the repository layout, how
 lessons are contributed back and the notes for maintainers.
 
+## License
+
+autopilot is licensed under the [Apache License, Version 2.0](LICENSE) (`Apache-2.0`).
+
 ## Changelog
 
 [skills/autopilot/CHANGELOG.md](skills/autopilot/CHANGELOG.md) has one section per version,
 newest first. Releases are listed at
 [github.com/johnsonlee/autopilot/releases](https://github.com/johnsonlee/autopilot/releases).
-
-## License
-
-autopilot is licensed under the [Apache License, Version 2.0](LICENSE) (`Apache-2.0`).
