@@ -1,0 +1,403 @@
+# autopilot
+
+[English](README.md) · [简体中文](README.zh.md) · 日本語 · [한국어](README.ko.md)
+
+[![CI](https://github.com/johnsonlee/autopilot/actions/workflows/ci.yml/badge.svg)](https://github.com/johnsonlee/autopilot/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/johnsonlee/autopilot)](https://github.com/johnsonlee/autopilot/releases/latest)
+[![License](https://img.shields.io/github/license/johnsonlee/autopilot)](LICENSE)
+
+**Turn user intent into deliverable outcomes without a human in the loop**
+
+ユーザーの意図を、人手を介さずに、納品できる成果へ
+
+autopilot は汎用のツールです。分野を問わず、意図を 1 行で伝えれば、その意図を autopilot 自身が検証した成果になるまで運びます。なかでも、多くのバージョンにわたって反復する、繰り返しの多い長期タスクのために設計されています。
+
+autopilot の目的は、1 回のタスクを納品することだけではありません。実行を重ねるなかで自らを進化させ続け、繰り返しの多い長期の作業を、より効率よく実行し、より高い品質で納品できるようにします。それを支えるのが autopilot 自身の複利システムです。実行中に出会った障害はすべて、そのコストとともに記録されます。その対処法は教訓となり、以後の実行は最初からそれを携えて始まります。そして有効性が実証された教訓は autopilot に書き戻され、新しいバージョンとしてリリースされます。
+
+autopilot は、ターミナルのエージェント CLI から起動します。[クイックスタート](#クイックスタート)で最初の結果までを案内し、そのあと[仕組み](#仕組み)と[進化の仕組み](#進化の仕組み)でメカニズムを説明します。
+
+## クイックスタート
+
+以下には 2 種類の入力が出てきます。**shell** と書かれたブロックはターミナルに入力します。**エージェントセッション**と書かれたブロックは、エージェント CLI の中で、そのプロンプトに入力します。
+
+### 1. 必要なものを確認する
+
+- macOS または Linux のターミナル（CI は macOS と Ubuntu でテストを実行しています）。
+- **インストール済みで、サインイン済みのエージェント CLI**。autopilot には Claude Code（`claude`）と Codex（`codex`）の起動レシピが同梱されています。それ以外は[対応 CLI](#対応-cli) を参照してください。先へ進む前に一度起動し、メッセージに応答することを確かめてください。
+- **Python 3.9 以降、tmux、git**。autopilot 自身の CLI は Python の標準ライブラリしか使いません。
+- **npx**。Node.js と npm に付属しています。必要とするのは手順 2 のインストーラーだけです。
+
+Shell: 何が入っているかを確認します。
+
+```sh
+python3 --version
+tmux -V
+git --version
+npx --version
+```
+
+見つからないコマンドがあれば、それがインストールすべきものです。たとえば Homebrew を使っている macOS なら `brew install tmux` です。
+
+### 2. スキルをインストールする
+
+Shell:
+
+```sh
+npx skills add johnsonlee/autopilot -g -a claude-code
+npx skills list -g
+```
+
+autopilot はスキルです。スキルとは、エージェント CLI が読み込む、指示と CLI を収めたフォルダーです。1 つ目のコマンドは、エージェント CLI がスキルを探す場所に autopilot を置きます。`-g` はユーザーアカウント単位でインストールする指定で、どのディレクトリでエージェント CLI を起動しても使えるようになります。`-a claude-code` は Claude Code 向けにインストールする指定です（お使いのエージェント CLI の名前に置き換えてください）。2 つ目のコマンドは、ユーザーアカウントにインストールされているものを一覧表示します。一覧に `autopilot` があれば先へ進みます。
+
+`-g` を付けないと、インストーラーはカレントディレクトリのプロジェクトにスキルを置き、同じディレクトリで起動したエージェント CLI だけがそれを使えます。この形式は `npx skills list` で確認します。`-a` も `-g` も付けない場合は、どのエージェント CLI に、どのスコープで入れるかを尋ねられます。`npx skills --help` ですべてのオプションを確認できます。インストール済みのスキルは、後から `npx skills update autopilot` で更新します。
+
+### 3. 最初のタスクを実行する
+
+> **最初の実行の前に**: 既定では、作業を行うエージェントは権限確認のプロンプトを省略して動作するため、そのターミナルであなたのユーザーアカウントにできることは何でもできます。詳細と、より保守的な代替手段は[セキュリティ](#セキュリティ)にあります。
+
+Shell: エージェント CLI を起動します（ここでは Claude Code。すでに開いていたセッションは、新しいスキルを認識させるために再起動が必要な場合があります）。
+
+```sh
+claude
+```
+
+エージェントセッション: 1 つのメッセージとして入力します。
+
+```
+/autopilot create the folder ~/autopilot-demo and write glossary.md in it: 20 terms a first-time sailor should know, in alphabetical order, each defined in one sentence of at most 25 words
+```
+
+このタスクには、あなたのファイルもリポジトリもデータも要りません。自分でフォルダーを作り、そこにファイルを 1 つ書き込みます。`/autopilot` は、Claude Code がインストール済みのスキルを呼び出すときの書き方です。ほかの CLI では、その CLI のやり方でスキルを呼び出してください。このドキュメントのリクエストは、掲載している出力と対応するよう英語のままにしてあります。ご自身のリクエストは、お好きな言語で書いてかまいません。
+
+### 4. 実行を見守って結果を確認する
+
+ここからは、リクエストを入力したセッションが supervisor（監督役）になります。supervisor は次のことを行います。
+
+1. マシンを点検し（`autopilot doctor`）、足りないものがあれば知らせます。お使いの CLI が、supervisor 自身の `autopilot` コマンドの承認を求めてくることがあります。supervisor は、そのプロンプトを出なくする許可ルールを 1 つ提案します（[詳細](skills/autopilot/references/agents.md#running-the-cli-without-approvals)）。
+2. リクエストを、測定可能な受け入れ基準を持つゴールに変え、作業を行うエージェントに渡すプロンプトを決まったテンプレートから組み立てます。テンプレートは、ゴールに続けて、内容のあるセクションを Policy、Tips、Acceptance criteria の順に並べたものです。測定可能にできない基準があれば、開始する前にあなたに尋ねます。上のリクエストの場合、プロンプトは次のようになります。このブロックは抜粋した例示です。実際の実行を記録したものでも、常設のポリシーの全文でもありません。`[...]` は省略した箇所を示します。
+
+   ```
+   Create the folder ~/autopilot-demo and write glossary.md in it: 20 terms a first-time sailor should know, in alphabetical order, each defined in one sentence of at most 25 words.
+
+   ## Policy
+   - Do not start subagents; do all the work in this session.
+   - Never print, store, commit or send credentials or PII. [...]
+   - Keep a journal in ~/.autopilot/tasks/TASK-ID/JOURNAL.md: append one line per milestone, obstacle (`OBSTACLE: ...`) and workaround as they happen.
+   - [...]
+
+   ## Tips
+   - Run one plain command per call from the working directory: [...]
+   - [...]
+
+   ## Acceptance criteria
+   - The folder ~/autopilot-demo exists and holds the file glossary.md.
+   - glossary.md holds exactly 20 terms, each with its definition, and no term twice.
+   - Every term is one a first-time sailor should know: parts of the boat, points of sail, basic manoeuvres or safety, not racing or celestial-navigation jargon.
+   - The terms are in alphabetical order.
+   - Each definition is exactly one sentence.
+   - No definition is longer than 25 words.
+   - Keep watching the deliverable until every criterion above holds; prove each one with evidence, not expectation.
+   ```
+
+   この例は、README のどの言語版でも同一になるよう、英語のまま掲載しています。各部分は順に、ゴール（あなたのリクエスト）、Policy（作業を行うエージェントが守るルール）、Tips（過去の実行から得られた、このタスクに該当する教訓）、Acceptance criteria（受け入れ基準）です。ここでの受け入れ基準は、フォルダーとファイルがリクエストで指定したパスにあること、用語が重複なくちょうど 20 個あること、どの用語も初めてセーリングをする人が知っておくべきものであること、アルファベット順に並んでいること、各定義がちょうど 1 文であること、25 語を超える定義がないこと、です。あなたは意図を述べるだけです。受け入れ基準を自分で書く必要はありません。リクエストに基準が書かれていなければ、supervisor があなたの意図から測定可能な基準を導き出し、導き出せないときは開始する前にあなたに尋ねます。`autopilot prompt` は、ゴール、ポリシー、ヒント、基準を 1 つにまとめるだけで、それらを考え出すわけではありません。あなたがそれを実行したり、何かの項目を埋めたりすることもありません。ここに示した Tips の 1 件は、このタスクに該当したプレイブックのガイダンスの一例です。該当するものがなければ、プロンプトに Tips のセクションはありません。そのあと supervisor は、各基準を自分のコマンドで自ら確認します。
+
+3. 専用の tmux セッションで 2 つ目のエージェントを起動し、ゴールを渡します。セッション名は `autopilot-` で始まります。Shell: 別のターミナルでセッションを一覧表示します。
+
+   ```sh
+   tmux ls
+   ```
+
+   そのエージェントの作業を見たり、そこに入力したりするには、`tmux attach -t SESSION-NAME` を実行します。`SESSION-NAME` は一覧に出た名前に置き換えてください。`Ctrl-b d` でデタッチできます。
+
+4. そのエージェントの様子を確認するたびに、何が変わり、それに対して何をしたかを 1、2 行で伝えます。
+5. すべての基準を自分のコマンドで確認し、タスクを閉じてレポートを生成します。レポートを生成するコマンド `autopilot report` は、`report:` で始まる行にファイルのパスを出力します。
+
+supervisor がタスクを達成と報告し、成果物とレポートがそこにあれば、うまくいっています。Shell: 成果物を読み、このマシン上のタスクを一覧表示します。
+
+```sh
+cat ~/autopilot-demo/glossary.md
+ls ~/.autopilot/supervisor
+```
+
+レポートはタスクごとに 1 つの HTML ファイルで、`~/.autopilot/supervisor/TASK-ID/reports/index.html` にあります。`TASK-ID` はあなたのタスクの ID を表す記号です。そのまま入力しないでください。ID またはパス全体は、supervisor の報告か、2 つ目のコマンドが出力する一覧から取ります（そこにある `playbook` 以外のフォルダーは、どれもタスク ID が名前になっています）。このファイルをブラウザーで開きます。macOS では `open` に続けてパスを、Linux では `xdg-open` を使います。
+
+うまくいかなかった場合は[ヘルプ](#ヘルプ)を参照してください。
+
+## 使用例
+
+リクエストは 1 行です。`/autopilot`、作業を行うエージェントについての任意の指定、そしてあなた自身の言葉で書いたタスク、の順に並べます。
+
+```
+/autopilot [--agent <cli>] [--model <model>] [--effort <level>] <task>
+```
+
+特に指定しなければ、作業を行うエージェントは、いまのセッションと同じ CLI とモデルを、effort `medium` で使います。
+
+以下は、さまざまな分野でのリクエストの形を示したものです。どれも、手元に用意しておく必要があるファイルやリポジトリを指定しています。
+
+```
+/autopilot translate each chapter in book/en/ into Japanese under book/ja/, keeping every heading, figure and link
+/autopilot reconcile exports/2026-11.csv against ledger.csv and list every unmatched row in reports/2026-11.md
+/autopilot migrate each service in services/ to the new logging API, one pull request per service
+/autopilot --agent codex --effort high make the test suite pass on Python 3.13
+```
+
+### 文書のバッチ処理
+
+繰り返しの多い作業は、たいていバッチの形でやって来ます。項目がたくさんあり、どれにも同じ処理をする、という形です。この例では、会議メモの入ったフォルダーを、会議ごとのアクションリストに変えます。例はこれだけで完結していて、入力は下のコマンドが作ります。
+
+**入力**は、1 つのフォルダーにあるすべての `.txt` ファイルで、1 ファイルが 1 文書です。ご自身のメモを使っても、小さなメモを 4 つ作ってもかまいません。4 つ目は、失敗がどう扱われるかを見られるよう、わざと空にしてあります。フォルダー `~/autopilot-batch` は、まだ存在していてはいけません。そうであって初めて、バッチは、ここに示した内容を持つちょうど 4 つのファイルになります。下のブロックは連結された 1 つのコマンドで、丸ごと貼り付けます。フォルダーがすでにある場合、最初のステップが "File exists" で失敗し、何も書き込まれず、何も変更されません。そのときは別の名前を、ここでもリクエストでも使ってください。Shell:
+
+```sh
+mkdir ~/autopilot-batch &&
+mkdir ~/autopilot-batch/in &&
+cd ~/autopilot-batch/in &&
+printf 'Venue call, 3 March. Ana sends the signed venue contract by 7 March. Ben asks the venue for a second projector. The room holds 80 people.\n' > 01-venue.txt &&
+printf 'Catering call, 4 March. The budget is 1200 euros. Chen collects dietary needs from attendees by 10 March. The coffee supplier is the same as last year.\n' > 02-catering.txt &&
+printf 'Speaker call, 5 March. Dana confirms the three speakers by 12 March. Ana drafts the schedule. Slides are due one week before the event.\n' > 03-speakers.txt &&
+touch 04-empty.txt
+```
+
+**リクエスト**。エージェントセッション: 1 つのメッセージとして貼り付けます。
+
+```
+/autopilot Process every .txt file in ~/autopilot-batch/in/ in alphabetical order of file name, one file at a time.
+Before the first file, write ~/autopilot-batch/out/status.md with one row per input file, each in the state remaining. That list is the inventory of the batch; it does not change afterwards.
+For each file NAME.txt, write ~/autopilot-batch/out/NAME.md with two parts: a one-sentence summary of the meeting, then a list of its action items, each with its owner and its due date.
+A file has succeeded when its output exists and has both parts, every action item in the source notes is in the list exactly once, the list holds no item that is not in the notes, and each owner and each due date is as the notes state it, with "none stated" written where the notes name no owner or no date.
+If a file cannot be processed, an empty or unreadable one for example, do not stop and do not retry it: write no output for it, record it as failed with the reason, and go on to the next file.
+After each file, update its row in status.md to succeeded or failed, with the reason for a failure.
+The batch is complete when no file remains: every file in the inventory was attempted exactly once and is either succeeded or failed. End status.md with one summary line giving how many files succeeded, failed and remain; the three numbers must add up to the number of files in the inventory.
+```
+
+リクエストの各行が決めていること:
+
+| 問い | リクエストでの答え |
+|---|---|
+| どの項目を？ | `~/autopilot-batch/in/` にあるすべての `.txt` ファイル。開始時に一度だけインベントリとして列挙します。サンプル入力では、識別できる 4 項目です。 |
+| どの順序で？ | ファイル名のアルファベット順に、1 つずつ。 |
+| それぞれから何を作る？ | `~/autopilot-batch/out/` の下に、同じ名前の Markdown ファイルを 1 つ。要約とアクションアイテムです。 |
+| それぞれをどう確認する？ | 双方向で確認します。元のメモにあるアクションアイテムはすべて出力にちょうど 1 回ずつあり、元にないものは出力に 1 つもありません。担当者と期日は記載どおりで、欠けている場合は "none stated" と記します。 |
+| 1 つが失敗したら？ | そのファイルの出力は作らず、理由を添えて `failed` と書いた行を残し、再試行はせず、次のファイルを処理します。 |
+| どう終わる？ | 残っているファイルがない状態、つまりどのファイルもちょうど 1 回ずつ試みられた状態です。ステータスファイルには項目ごとに 1 行と、成功・失敗・残りの件数があり、その合計はインベントリの件数に一致します。 |
+
+**受け入れチェックリスト**。supervisor はこのリクエストから受け入れ基準を導き出し、その 1 つ 1 つを自ら検証します。4 つのサンプルファイルの場合、基準は次のチェックリストになります。これはリクエストから導いたものであり、実際の実行を記録したものではありません。
+
+- [ ] `~/autopilot-batch/out/status.md` のインベントリは 4 つの入力ファイルで、1 ファイルにつき 1 行ある。どのファイル名が載っているか、そして各ファイルにちょうど 1 行あることは、一覧が書かれたあとは変わらない。更新されるのは、各行の状態と理由である。
+- [ ] インベントリのどのファイルもちょうど 1 回ずつ試みられ、ファイル名のアルファベット順に処理された。最後の集計はどちらの証明にもならない。supervisor はこの 2 点を、実行が残した記録と照らし合わせて確認する。たとえば、作業を行うエージェントのジャーナルや、ステータスファイルの行が変わっていった順序である。
+- [ ] どの行も最後は `succeeded` か `failed` になっていて、ディスク上の実態と一致する。成功の行には出力があり、失敗の行には理由があって出力はない。
+- [ ] メモのある 3 つのファイルには、それぞれ同じ名前の出力が `~/autopilot-batch/out/` の下にある。内容は 1 文の要約と、それに続くアクションアイテムのリストである。
+- [ ] どの出力でも、元のメモにあるアクションアイテムはすべてちょうど 1 回ずつ現れ、作り出されたものは 1 つもない。
+- [ ] 担当者と期日はどれもメモの記載どおりで、欠けているものは "none stated" と記されている。
+- [ ] 空のファイル `~/autopilot-batch/in/04-empty.txt` は理由付きで `failed` になっていて、出力はない。つまり `~/autopilot-batch/out/04-empty.md` は存在しない。
+- [ ] 集計行は成功 3、失敗 1、残り 0 で、3 つの数の合計はインベントリの 4 ファイルに一致する。
+
+**リクエストが求める結果**。次の 2 つのブロックは、4 つのサンプルファイルを使って、リクエスト自体のルールを例示したものです。実際の実行を記録したものではなく、実際の出力の言い回しは異なります。リクエストを満たすステータスファイル:
+
+```
+| File            | State     | Reason            |
+|-----------------|-----------|-------------------|
+| 01-venue.txt    | succeeded |                   |
+| 02-catering.txt | succeeded |                   |
+| 03-speakers.txt | succeeded |                   |
+| 04-empty.txt    | failed    | the file is empty |
+
+4 files: 3 succeeded, 1 failed, 0 remaining
+```
+
+そして、3 つ目のファイルに対する正しい出力です。そのメモにはアクションアイテムが 3 つあります。担当者と期日があるもの、期日がないもの、担当者がいないものです。3 つすべてが 1 回ずつあり、それ以外は何もありません。
+
+```
+Summary: the speaker call of 5 March settled who confirms the speakers, who drafts the schedule and when slides are due.
+
+Action items:
+- Confirm the three speakers. Owner: Dana. Due: 12 March.
+- Draft the schedule. Owner: Ana. Due: none stated.
+- Deliver the slides. Owner: none stated. Due: one week before the event.
+```
+
+Shell: 実際のファイルを読みます。
+
+```sh
+cat ~/autopilot-batch/out/status.md
+cat ~/autopilot-batch/out/03-speakers.md
+```
+
+**どこまでがあなたの指示で、どこからが autopilot か**。インベントリ、順序、失敗したファイルの扱い、ステータスファイル、最後の集計は、あなたがリクエストの中で与える指示です。autopilot にはバッチ用のオプションも、自動リトライも、再開コマンドもありません。CLI のヘルプ（`-h`）にも、そうしたものは載っていません。autopilot が加えるのは、どのタスクに対しても行うことです。supervisor はそれらの指示を受け入れ基準に変え、作業を行うエージェントの言葉をうのみにせず自分のコマンドで確認し、基準が満たされるまでそのエージェントに作業を続けさせます。
+
+途中で終わった実行は、`remaining` の状態の行を残します。続きを行うのは、あなたが書く新しいリクエストです。そこでは、最初のリクエストが決めたことを伝える必要があります。`~/autopilot-batch/out/status.md` のインベントリはそのままにすること、すでに成功または失敗したファイルの行と出力は残すこと、まだ残っているファイルだけを処理すること、そして最後の集計はやはりインベントリ全体に対して取ること、です。
+
+## 得られるもの
+
+実行中に本来は人がすることと、それを代わりに行うもの:
+
+| 人がするはずのこと | 代わりに行うもの |
+|---|---|
+| 「完了」の意味を決める | 作業が始まる前に、リクエストは定量的な受け入れ基準を持つゴールになります。 |
+| プロンプトに答え、停滞に気づき、方向を正す | 監督するエージェントが、作業を行うエージェントのターミナルを見守ります。ブロックしているプロンプトや、テキストが出なくなった画面によって起こされ、ダイアログに答え、作業が止まっているときや間違った方向へ進んでいるときには具体的なガイダンスを送ります。 |
+| 作業を確認する | supervisor が各基準を自分のコマンドで検証します。作業を行うエージェントの「完了」は証拠として受け取りません。 |
+| 成果物を最後まで見届ける | supervisor は、すべての基準が満たされるまで見守り続けます。たとえばプルリクエストは、マージされるまで見守り、ベースに追従し、コンフリクトも未解決のレビューコメントもなく、すべてのチェックがグリーンの状態に保ちます。 |
+| 何が起きたかを説明できるようにする | すべての操作と観察はハッシュチェーンの台帳に記録され、各タスクはレポートで締めくくられます。 |
+
+タスクが終わったときにディスクに残るもの:
+
+- **成果物**。リクエストで指定した場所にあります。
+- **進化レポート**。タスクごとに 1 つの自己完結した HTML ファイルで、スクリプトを含まず、自動・ライト・ダークのテーマがあります。常に英語に加えて、あなたのロケールの言語で出力されます。セクションは、エグゼクティブサマリー、障害（複数ラウンドのタスクでは障害 × ラウンドのマトリクス）、共通の原因と一時的な原因、レバレッジ順に並べた複利プラン、実現した複利、そしてラウンドごとの時間、障害バーンダウン、証拠チェーンを収めた付録です。詳しくは [references/report.md](skills/autopilot/references/report.md) を参照してください。
+- **証拠チェーン**。supervisor が行ったすべてのことが、マスク済みの証拠ファイルとともに、ハッシュチェーンの台帳に残ります。`autopilot ledger` がそれを検証します。チェーンはエントリの編集、並べ替え、削除を検出し、ヘッドレコードは末尾の切り詰めを検出します。どのレポートにもチェーン末尾のハッシュが出力されます。それを別の場所に保管しておけば、後から `autopilot ledger <task> --expect <hash>` で、チェーンがいまもそれを含んでいることを証明できます。
+- **教訓**。以後の実行のためのものです。[進化の仕組み](#進化の仕組み)を参照してください。
+
+実行に立ち会う人はいません。次の判断は、あなたのもとに残ります。
+
+- **意図**。あなたが述べます。測定可能にできない受け入れ基準があれば、supervisor は開始する前にあなたに尋ねます。
+- **シークレットとログイン**。supervisor がシークレットを読むことはありません。キーチェーンの項目、環境変数、またはファイルからセッションに入力するか、あなたにセッションへアタッチして自分でログインを済ませるよう頼みます。
+- **タスクの範囲を超える信頼**。CLI の「このフォルダーを信頼しますか」というダイアログに「はい」と答えるのは、そのフォルダーがあなたのものであるか、あなたが指定したものである場合だけです。タスクのポリシーを超えるプロンプトは、あなたに判断を仰ぎます。
+- **マージ、強制プッシュ、削除**。ゴールで別の指定をしない限り、あなたが行います。それまでの間、プルリクエストは、リポジトリのルールやあなたがマージできる状態に保たれます。
+
+## 仕組み
+
+autopilot は 2 つのエージェントでタスクを実行します。あなたが話しかけているエージェントが**外側のエージェント**、つまり supervisor 兼メンターになります。外側のエージェントは専用の tmux セッションで**内側のエージェント**を起動し、内側のエージェントがゴールのもとで作業を行います。
+
+```mermaid
+flowchart LR
+    you(["あなた"])
+    outer["外側のエージェント<br/>監督と検証"]
+    inner["内側のエージェント<br/>tmux で作業を行う"]
+    playbook[("プレイブック<br/>教訓")]
+
+    you -- "/autopilot TASK" --> outer
+    outer -- "ゴール、ガイダンス、<br/>ダイアログへの回答" --> inner
+    inner -- "画面とジャーナル" --> outer
+    outer -- "進捗、そしてレポート" --> you
+    outer -- "障害と対処法" --> playbook
+    playbook -- "次の実行のための教訓" --> outer
+```
+
+外側のエージェントは、これらすべてを `autopilot` CLI を通じて、6 つのステップで行います。
+
+1. **プリフライト**。`autopilot doctor` がツール、`gh` のサインイン、MCP サーバーを確認します。`autopilot playbook list` が、教訓とその CLI の起動レシピを supervisor に渡します。
+2. **定義**。`autopilot task new` がタスクを作成します。リポジトリを指定したタスクには、共有クローンから専用の worktree が用意されます。
+3. **起動**。`autopilot prompt` がゴールを組み立てます。あなたのゴールに続いて Policy、Tips、Acceptance criteria が並び、該当する教訓はすでに組み込まれています。`autopilot launch` は、`autopilot resources` でマシンが飽和していないことを確かめたうえで、tmux の中で内側の CLI を起動します。そして `autopilot dispatch` がゴールを渡し、ラウンドが始まります。
+4. **監督**。`autopilot watch` は、内側のエージェントが注意を必要とするまでブロックします。ブロックしているプロンプトが出たとき、またはしばらく新しい言葉が出ない画面になったときです（タイマーやスピナーは進捗に数えません）。supervisor は画面を読んで行動します。ダイアログには `autopilot choose`、ガイダンスには `autopilot send`、シークレットが必要なときは `autopilot secret` を使います。
+5. **検証とレポート**。supervisor は各基準を確認し、`autopilot round` で結果を記録し、`autopilot stop` でタスクを閉じ、`autopilot report` でレポートを生成します。
+6. **複利**。障害とその対処法は、起きたその場で記録されます。それらがその後どうなるかは、次のセクションで説明します。
+
+これらのコマンドをあなたが入力することはありません。入力するのは外側のエージェントです。その手順は [skills/autopilot/SKILL.md](skills/autopilot/SKILL.md) にあり、セッションをどう読み取り、いつ介入すると判断するかは [references/supervision.md](skills/autopilot/references/supervision.md) にあります。
+
+## 進化の仕組み
+
+繰り返す作業は、同じ障害に何度も出会います。同じプロンプト、同じ行き止まりに、ラウンドごと、バージョンごとにぶつかります。実行と実行の間で何かが変わらない限り、毎回その代償を払い直すことになります。autopilot は、実行と実行の間に自らを変えます。1 つの障害に時間を取られるのは一度きりで、それ以降の実行はすべて、その対処法を携えて始まる。そうなるように作られています。より効率のよい実行と、より高い納品品質はそこから生まれ、どちらも実行を重ねるほど積み上がっていきます。
+
+複利システムとは、次のループです。
+
+1. **障害をコストとともに記録する**（`autopilot obstacle`）。作業をブロックしたのか、時間を無駄にしただけなのか、何秒かかったのか、ほかのタスクでも再発するのかを記録します。
+2. **対処法を教訓として残す**（`autopilot lesson add`）。教訓は、ヒント、ポリシー、またはテスト済みのスクリプトです。起動レシピ、つまり特定のエージェント CLI の起動方法も教訓なので、どの CLI も一度調べれば済みます。
+3. **再利用する**。`autopilot prompt` が、該当する教訓をすべて、以後のラウンドと以後のタスクのプロンプトに入れるので、それらは対処法を携えて始まります。
+4. **証拠を集める**。`--detect` と `--applies` の画面パターンを持つ教訓は、自らを検証します。ラウンドごとに、障害が発生したか回避されたかが画面から記録されます。回避として数えられるのは、supervisor が結果を検証したラウンドだけです。
+5. **検証する**。教訓は、その現在のリビジョンがプロンプトに入った状態で、対象の障害が 2 つのタスクで回避され、その後も再び起きなかった（再発がなかった）ときに検証済みとなります。
+6. **書き戻す**。`autopilot playbook promote` は、検証済みの教訓を専用のブランチ上でスキルの[プレイブック](skills/autopilot/playbook/INDEX.md)に書き込み、このリポジトリへのプッシュ権限があればプルリクエストを開きます。マージされると、次のバージョン付きリリースに含まれ、[変更履歴](skills/autopilot/CHANGELOG.md)に記録されます。プッシュ権限がない場合はローカルにとどまりますが、あなた自身のタスクには引き続き適用されます。
+
+その様子はレポートで確認できます。1 つのタスクは、章ごと、チケットごと、バージョンごとといった形で、多くのラウンドを実行できます。レポートは障害を障害 × ラウンドのマトリクスとして示し、各ラウンドにかかった時間と障害バーンダウンも示すので、後のラウンドが前のラウンドよりうまく進んだかどうかがわかります。
+
+何をヒットとし、何を回避とするかを含む、ルールの全文は [references/compounding.md](skills/autopilot/references/compounding.md) にあります。
+
+## 対応 CLI
+
+autopilot には CLI ごとのアダプターがありません。supervisor は CLI の `--help` から起動方法を導き出し、タスクを最後までやり遂げたコマンドは、起動レシピとしてプレイブックに残されます。プレイブックには次のレシピが同梱されています。
+
+| CLI | レシピ |
+|---|---|
+| Claude Code（`claude`） | [launch-claude](skills/autopilot/playbook/entries/launch-claude.md) |
+| Codex（`codex`） | [launch-codex](skills/autopilot/playbook/entries/launch-codex.md) |
+
+それ以外の CLI は `--agent` で指定します。supervisor は [references/agents.md](skills/autopilot/references/agents.md) に書かれた方法で起動コマンドを導き出します。これらの仕組みは tmux の画面を読み、キーを入力するものなので、特定の CLI に縛られる部分はありません。goal コマンドを持たない CLI には、プロンプトを通常のメッセージとして渡します。
+
+## 設定
+
+**要件**。`autopilot doctor --agent <cli>` がすべてを確認します。`--fix` を付けると、足りない tmux を Homebrew でインストールします。
+
+- Python 3.9 以降。CLI は標準ライブラリしか使いません。
+- tmux と git。
+- ターミナルで動作するエージェント CLI。
+- `gh`（任意）。プルリクエストのゲート（`autopilot pr status`）と、教訓のコントリビュートに使います。
+
+**リクエストのオプション**。`--agent <cli>`、`--model <model>`、`--effort <level>` で、内側のエージェントの CLI、モデル、effort を選びます。既定値は、いまのセッションの CLI とモデル、そして effort `medium` です。
+
+**Autopilot Home**。実行時の状態は `~/.autopilot` に置かれます。別の場所に置くには `AUTOPILOT_HOME` を設定します。
+
+```
+~/.autopilot/
+  cache/                              共有キャッシュ
+  origin/<default-branch>/            このリポジトリのクローン（autopilot origin sync）
+  repositories/<owner>/<repository>/  タスクが作業するリポジトリの共有クローン
+  worktrees/<task-id>/<repository>/   タスクごとの worktree
+  supervisor/<task-id>/               外側のエージェントの状態: task.json、ledger.jsonl、evidence/、prompts/
+  supervisor/<task-id>/reports/index.html
+  supervisor/playbook/                試行中の教訓の候補
+  tasks/<task-id>/                    内側のエージェントのディレクトリ: JOURNAL.md、scripts/
+```
+
+リポジトリを指定しないタスクは `~/.autopilot/tasks/<task-id>/` で実行されます。クイックスタートのリクエストが書き込み先のフォルダーを指定しているのは、そのためです。
+
+**マシンの負荷**。`autopilot resources` は負荷、メモリ、ディスク、ネットワークを読み取り、`green`、`yellow`、`red` のいずれかのレベルを報告します。`autopilot launch` はまずそれを確認し、飽和したマシンでは内側のエージェントをもう 1 つ起動することを拒否します（supervisor は `--force` で上書きできます）。負荷が高いときは、停滞の検出が長めに待つようになり、実行中のエージェントには重い作業を直列で行うよう伝えられます。
+
+**レポートの言語**。常に英語、加えてあなたのロケールの言語です。中国語、日本語、韓国語の辞書が同梱されており、ほかの言語も追加できます（[references/report.md](skills/autopilot/references/report.md)）。
+
+**supervisor の承認プロンプト**。`autopilot` 実行ファイルに対する許可ルールを 1 つ加えれば出なくなります。このルールは、CLI が行うすべてのことを信頼するものです。[references/agents.md](skills/autopilot/references/agents.md#running-the-cli-without-approvals) を参照してください。
+
+## セキュリティ
+
+最初の実行の前に読んでください。
+
+- **内側のエージェントは、既定で権限確認を省略して動作します**。コマンドを実行する前に立ち止まって尋ねることがないため、そのターミナルであなたのユーザーアカウントにできることは何でもできます。これは意図したものです。無人で動くエージェントが立ち止まって尋ねるなら、それは作業ではなく待機です。エージェントを封じ込めるのはサンドボックスではなく、それ以外の構成全体です。専用のタスクディレクトリと worktree、プロンプトに書かれたポリシー、そしてすべてを見守り記録する supervisor です。保守的な実行を求めれば、supervisor は代わりに CLI の自動レビューモードを使います。タスクが本番システムに触れる場合は、そうしてください。
+- **あなた自身が設定した厳格な制限は、引き続き有効です**。権限確認を省略しても、CLI の設定にある制限は無効になりません。そうしたプロンプトは引き続き表示され、supervisor はタスクのポリシーが許すものにだけ答えます。
+- **サブエージェントは、内側のエージェントでは既定でオフです**。あなたの求めに応じて、`autopilot task new` の `--allow-subagents` がそれを解除します。
+- **資格情報と個人情報は、autopilot が保存するものからマスクされます**。対象は台帳、証拠のキャプチャ、レポートです。内側のエージェントに流れるものにはマスクは適用されず、プロンプトとガイダンスはそのまま届きます。不透明なシステム識別子（UUID、デバイス ID、アカウント ID、注文 ID）は個人情報として扱われず、マスクされることはありません。
+- **supervisor がシークレットを読むことはありません**。`autopilot secret` が、キーチェーン（`--keychain`）、環境変数（`--env`）、またはファイル（`--file`）から内側のセッションにシークレットを入力します。ログに残るのは取得元の名前だけです。対話的なログインは、tmux セッションにアタッチして自分で行ってください。
+- **マージ、強制プッシュ、削除は、あなたの判断のままです**。ゴールで別の指定をした場合は除きます。
+
+詳細は [references/security.md](skills/autopilot/references/security.md) にあります。
+
+## ヘルプ
+
+質問や問題は、リポジトリの [issues](https://github.com/johnsonlee/autopilot/issues) へお寄せください。まず検索し、見つからなければ、入力したリクエスト、お使いのエージェント CLI とそのバージョン、起きたことを添えて issue を作成してください。資格情報と個人データは含めないでください。
+
+よくある質問:
+
+**自分のエージェント CLI で使えますか？**
+使えるように作られています。[対応 CLI](#対応-cli) を参照してください。レシピのない CLI では、最初のタスクがその `--help` からレシピを導き出します。
+
+**内側のエージェントがしていることを見たり、割って入ったりできますか？**
+できます。`tmux ls` でセッションが一覧に出ます。その名前は `autopilot-` で始まり、その名前を使って `tmux attach -t SESSION-NAME` を実行すると、ライブで表示され、入力もできます。
+
+**内側のエージェントはサブエージェントを起動しますか？**
+既定では起動しません。[セキュリティ](#セキュリティ)を参照してください。
+
+**内側のエージェントが、終わっていないのに終わったと言ったらどうなりますか？**
+supervisor がすべての基準を自分で確認します。満たされていない基準があれば、何が足りないかを内側のエージェントに伝えるか、ラウンドを `partial` または `failed` として閉じます。その教訓について障害の回避として数えられるのは、`achieved` として閉じたラウンドだけです。
+
+**自分の教訓がマシンの外に出ることはありますか？**
+このリポジトリへのプルリクエストとしてだけ、しかもサインイン中の GitHub ユーザーがこのリポジトリへのプッシュ権限を持っている場合に限られます。そうでなければ、昇格した教訓はローカルのクローンにとどまります。デフォルトブランチにプッシュされるものは何もなく、フォークへのフォールバックもありません。
+
+**すべてはどこに保存されますか？**
+autopilot 自身の状態は `~/.autopilot` の下にあります。[設定](#設定)を参照してください。リポジトリを指定したタスクは、そこにある共有クローンの専用 worktree で作業します。
+
+## コントリビュート
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install coverage
+make check     # カバレッジゲート付きのテスト、続いてスキルの lint。.venv があればそれを使います
+```
+
+- **テスト**は [tests/](tests) にあり、`unittest` で実行します。カバレッジゲートは、行カバレッジと分岐カバレッジの 100% です（[.coveragerc](.coveragerc)）。
+- **プルリクエスト**は [.github/pull_request_template.md](.github/pull_request_template.md) に従います。問題、証拠、検証、汎用性、数値で示した複利のレバレッジ、そして変更を作ったものを書きます。CI が説明文をテンプレートと照合します。
+- **バージョン**はリリースワークフローが設定し、プルリクエストが設定することはありません。変更内容は変更履歴の `[Unreleased]` の下に書き、バージョンには手を触れないでください。
+
+詳細は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。リポジトリの構成、教訓をコントリビュートする方法、メンテナー向けの注意も載っています。
+
+## ライセンス
+
+autopilot は [Apache License, Version 2.0](LICENSE)（`Apache-2.0`）のもとでライセンスされています。
+
+## 変更履歴
+
+[skills/autopilot/CHANGELOG.md](skills/autopilot/CHANGELOG.md) には、バージョンごとに 1 つのセクションが新しい順に並んでいます。リリースの一覧は [github.com/johnsonlee/autopilot/releases](https://github.com/johnsonlee/autopilot/releases) にあります。

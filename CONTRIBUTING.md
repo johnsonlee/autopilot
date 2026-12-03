@@ -62,6 +62,14 @@ auto-merge enabled ([.github/workflows/auto-merge.yml](.github/workflows/auto-me
 merges itself once the required checks are green and its review threads are resolved. Pull
 requests from forks wait for a maintainer.
 
+The README has translations: [README.zh.md](README.zh.md), [README.ja.md](README.ja.md) and
+[README.ko.md](README.ko.md). [README.md](README.md) is the source, and a change to it updates
+the three translations in the same pull request. Commands, options, paths and code blocks
+stay as they are in English; only prose, a comment inside a code block and the labels of a
+diagram are translated. `tests/test_readme_languages.py` fails when the four files drift apart
+in structure: headings, badges, tables, code blocks, and per section the code spans, link
+targets and list items.
+
 ## Versioning
 
 The version is `metadata.version` in [skills/autopilot/SKILL.md](skills/autopilot/SKILL.md),
