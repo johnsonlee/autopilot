@@ -55,6 +55,7 @@ class Supervisor:
         self.probe = probe
         self.clock = clock
         self.sleep = sleep
+        self.heartbeat: Callable[[], None] = lambda: None
         self.lessons = [entry for entry in lessons if entry.applies_to(task.data["agent"])]
         self._seen_obstacles: Set[str] = set()
         self.redactor = Redactor()
@@ -529,6 +530,10 @@ class Supervisor:
         return {"state": state, "detail": second.detail, "prompt": self.redactor.redact(prompt),
                 "detected": detected, "screen": screen, "journal": self.journal_tail()}
 
+    def _watch_sample(self, observation: Observation) -> None:
+        self.heartbeat()
+        self._scan(observation)
+
     def watch(self, timeout: float, interval: Optional[float],
               quiet_after: Optional[float], attention: Optional[str] = None,
               until: Optional[Callable[[], str]] = None) -> Dict[str, Any]:
@@ -549,7 +554,7 @@ class Supervisor:
             attention=self.task.data.get("attention", "") if attention is None else attention,
             seen_before=self.task.data.get("reported", "") if attention is None else "",
             identity=self.task.data.get("identity", ""),
-            working=self.task.data.get("working", ""), on_sample=self._scan, until=until)
+            working=self.task.data.get("working", ""), on_sample=self._watch_sample, until=until)
         seen = result.observation
         state = {ATTENTION: QUIET, QUIET: QUIET, EXITED: EXITED}.get(result.event, ACTIVE)
         if attention is None:

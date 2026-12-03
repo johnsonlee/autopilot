@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set
 
-from .archive import STALE_SCRATCH, Archive, ArchiveError, sha256, sweep_scratch, write_atomic
+from .archive import STALE_SCRATCH, Archive, ArchiveError, Reader, sha256, sweep_scratch, write_atomic
 from .home import Home
 from .ledger import RECOVERY, Ledger, iso
 from .playbook import LessonBook
@@ -180,7 +180,7 @@ def _actions(pool: Sequence[Dict[str, Any]], window: Set[str]) -> List[Dict[str,
 
 class Retro:
     def __init__(self, home: Home, clock: Callable[[], float], archive: Archive,
-                 lessons: LessonBook):
+                 lessons: LessonBook, *, snapshot_only: bool = False):
         self.home = home
         self.clock = clock
         self.archive = archive
@@ -189,11 +189,12 @@ class Retro:
         self.state_path = self.root / "state.json"
         self.index_path = self.root / "index.json"
         self.analysis_path = self.root / "analysis.json"
-        self.state: Dict[str, Any] = self._read(self.state_path) or {
+        self.state: Dict[str, Any] = (None if snapshot_only else self._read(self.state_path)) or {
             "version": 1, "keep": DEFAULT_WINDOW, "fixtures": [], "pending": None,
             "scopes": {DEFAULT_SCOPE: {"window": DEFAULT_WINDOW, "repo": "", "languages": []}},
             "synthesis": {"needed": False, "id": "", "reasons": [], "covered": [], "since": ""}}
-        self.index: Dict[str, Any] = self._read(self.index_path) or {"cursors": {}, "facts": {}}
+        self.index: Dict[str, Any] = (None if snapshot_only else self._read(self.index_path)) or {
+            "cursors": {}, "facts": {}}
 
     @staticmethod
     def _read(path: Path) -> Any:
@@ -252,6 +253,9 @@ class Retro:
         """One hash per source of a task, raw or archived (``entries``: the archive's
         manifest); ``None`` for a source that is absent."""
         root = self.home.supervision(task_id)
+        receipt = self.archive.expiry(task_id)
+        if receipt is not None:
+            return {"expiry": sha256(_dump(receipt))}
         entry = entries.get(task_id, {"files": {}, "archive": ""})
         hashes = {name: meta["sha256"] for name, meta in entry["files"].items()}
         found: Dict[str, Optional[str]] = {}
@@ -268,10 +272,15 @@ class Retro:
             if entry["archive"] else ""
         return found
 
-    def facts(self, task_id: str, cursor: Dict[str, Optional[str]]) -> Dict[str, Any]:
+    def facts(self, task_id: str, cursor: Dict[str, Optional[str]], *,
+              snapshot: Optional[Reader] = None) -> Dict[str, Any]:
         """What one task's records say, read where they are: raw, or from its archive in memory."""
         root = self.home.supervision(task_id)
-        cold = self.archive.cold(task_id)
+        if snapshot is None:
+            receipt = self.archive.expiry(task_id)
+            if receipt is not None:
+                return receipt["facts"]
+        cold = snapshot if snapshot is not None else self.archive.cold(task_id)
         problems: List[str] = []
 
         def load(name: str) -> Any:
@@ -397,7 +406,8 @@ class Retro:
                 "cost": sum(item["cost"] for item in task["obstacles"].values()),
                 "ledger": task["ledger"], "analysis": bool(task["analysis"]),
                 "report": task["report"],
-                "archive": archived.get(task["id"], {"archive": ""})["archive"]}
+                "archive": ("" if task["ledger"] and task["ledger"]["chain"] == "expired"
+                            else archived.get(task["id"], {"archive": ""})["archive"])}
                 for task in window],
             "totals": _totals(window),
             "matrix": [{"key": key, "title": titles[key],
@@ -468,6 +478,8 @@ class Retro:
         """Archive what left every window.  One task failing does not stop the others."""
         done, failed, kept = [], [], []
         for task_id in self.cold():
+            if self.archive.expiry(task_id) is not None:
+                continue
             task = self.index["facts"][task_id]
             meta = {key: task[key] for key in ("title", "outcome", "created", "closed", "repos",
                                                "agent", "model", "effort", "ledger")}
@@ -485,7 +497,8 @@ class Retro:
 
     def archivable(self) -> List[str]:
         """The tasks of ``cold`` that still have raw records to archive."""
-        return [task_id for task_id in self.cold() if self.archive.cold_files(task_id)]
+        return [task_id for task_id in self.cold()
+                if self.archive.expiry(task_id) is None and self.archive.cold_files(task_id)]
 
     def refresh(self, render: Render, languages: Sequence[str] = (), version: str = "",
                 rollover: bool = False, rebuild: bool = False) -> Dict[str, Any]:

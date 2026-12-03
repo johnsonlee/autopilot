@@ -214,3 +214,18 @@ worktrees are never touched.
   `AP retro archive` prints the bytes under `supervisor/` before and after, archives and
   indexes included. No ratio is promised: on a small history the indexes and the report
   can take as much as the archive saves.
+
+When an eligible raw archive expires under
+[storage maintenance](layout.md#storage-maintenance), the task report keeps
+its original URL, `records.html` continues to link to it, and historical facts
+remain accessible. If retaining the original rendered HTML would prevent net
+storage savings, a compact historical report can replace it at the same URL.
+The compact report records the outcome and historically verified ledger, with
+a link to the expiry provenance. If neither version saves space after the
+receipt and locator are included, maintenance preserves the archive and reports
+the reason. The expiry receipt preserves retrospective facts and the verified
+ledger tip for a full index rebuild.
+`autopilot ledger` identifies an expired chain as currently unverifiable,
+`autopilot retro restore` identifies the expiry, and `autopilot report` serves
+the retained historical report. A missing or corrupt archive is a different
+state and is never recorded as an expiry.

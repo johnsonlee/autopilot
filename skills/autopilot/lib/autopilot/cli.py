@@ -8,24 +8,28 @@ domain objects do the work.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import platform
 import shlex
 import shutil
 import sys
+import subprocess
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 
-from .archive import Archive, revive
+from .archive import (Archive, ArchiveCorrupt, ArchiveExpired, ArchiveMissing, MAX_EXPIRY_PACKED,
+                      revive, sha256)
 from .checkpoint import ACKNOWLEDGED, ENTERED, POLL, RELEASE, REVISE, WAIT, WAITING, Checkpoints
 from .crossreport import CrossAnalysis, CrossReport
 from .doctor import Check, Doctor
 from .home import Home
 from .ledger import RECOVERY, Ledger, iso
 from .lock import task_lock
+from .maintenance import Maintenance, catalog, register, repository_use
 from .playbook import AUDIENCES, BUILT_IN, CANDIDATE, KINDS, Entry, LessonBook
 from .pr import PullRequest
 from .pr_template import PullRequestTemplate
@@ -39,6 +43,7 @@ from .retro import DEFAULT_SCOPE, ORIGINS, Retro
 from .runner import CommandError, Runner
 from .skill import LOCAL, PUSHED, SETTLED, Contribution, Contributions, Origin, Skill
 from .supervisor import SEND_WAIT, Refused, Supervisor
+from .storage import Policy, Preserve, durable_json, lease, read_regular, storage_state
 from .task import OUTCOMES, SCOPES, STATUSES, Task
 from .tmux import TmuxSession
 
@@ -65,6 +70,9 @@ class App:
         self.system = system or platform.system()
         self.home = Home.from_env(self.env)
         self.installed = Skill(skill_root)
+        self._worker_enabled = env is None and runner is None and clock is time.time
+        self._maintenance_check = float("-inf")
+        self._maintenance_worker: Optional[subprocess.Popen] = None
 
     # -- collaborators ---------------------------------------------------
 
@@ -96,8 +104,46 @@ class App:
 
     def supervisor(self, task_id: str) -> Supervisor:
         lessons = [entry for entry, _root, _source in self.known_lessons().values()]
-        return Supervisor(Task.load(self.home, task_id), self.runner, self.probe,
-                          self.clock, self.sleep, lessons)
+        supervisor = Supervisor(Task.load(self.home, task_id), self.runner, self.probe,
+                                self.clock, self.sleep, lessons)
+        supervisor.heartbeat = self._maintenance_tick
+        return supervisor
+
+    @property
+    def maintenance(self) -> Maintenance:
+        archive = self.archive
+        retro = Retro(self.home, self.clock, archive, self.lessons, snapshot_only=True)
+        return Maintenance(self.home, self.clock, archive, retro, self.installed.root)
+
+    def cmd_maintenance(self, args: argparse.Namespace) -> Outcome:
+        result = self.maintenance.run(dry=args.dry_run, automatic=args.automatic)
+        return (1 if result["errors"] else 0), result
+
+    def _maintenance_tick(self) -> None:
+        if not self._worker_enabled or self.clock() < self._maintenance_check:
+            return
+        self._maintenance_check = self.clock() + 30
+        if self._maintenance_worker is not None and self._maintenance_worker.poll() is None:
+            return
+        try:
+            if not Policy.load(self.home).automatic:
+                return
+            maintenance_root = storage_state(self.home)
+            if not (maintenance_root / "catalog.sqlite").exists():
+                roots = (self.home.data / "repositories", self.home.data / "worktrees", self.home.archive)
+                if not any(root.is_dir() and next(root.iterdir(), None) is not None for root in roots):
+                    return
+            marker = maintenance_root / "latest.json"
+            if marker.exists() and json.loads(read_regular(marker))["next_at"] > self.clock():
+                return
+            self._maintenance_worker = subprocess.Popen(
+                [sys.executable, str(self.installed.root / "bin" / "autopilot"),
+                 "maintenance", "--automatic"],
+                env=dict(self.env, PYTHONDONTWRITEBYTECODE="1"), cwd="/",
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True)
+        except (OSError, ValueError, KeyError, TypeError, Preserve):
+            return
 
     # -- the archive and the cross-task retrospective -----------------------
 
@@ -120,7 +166,7 @@ class App:
 
     def _ledger(self, task: Task) -> Ledger:
         """A task's ledger for reading, wherever its records are: raw, or in the archive."""
-        return Ledger(task.dir, self.clock, cold=self.archive.cold(task.id))
+        return Ledger(task.dir, self.clock, cold=self.archive.cold(task.id, strict=True))
 
     def _locales(self) -> Locales:
         """The bundled dictionaries of the running skill, and a user's own beside them."""
@@ -183,6 +229,16 @@ class App:
 
         result = retro.refresh(render, languages=[local_language(self.env, self.runner)],
                                version=self.installed.version, rollover=rollover, rebuild=rebuild)
+        for item in result["archived"]:
+            task_id = item.partition(":")[0]
+            entry = retro.archive.entry(task_id)
+            if entry is not None:
+                try:
+                    with catalog(self.home) as db, db:
+                        register(db, "archive", task_id, retro.archive.root / entry["archive"], self.clock(),
+                                 touch=True)
+                except (OSError, Preserve):
+                    pass  # baseline discovery is also available for pre-existing paths
         return dict(result, dictionaries=["%s: %s" % item for item in sorted(used.items())])
 
     def _retro_payload(self, retro: Retro, result: Dict[str, Any]) -> Dict[str, Any]:
@@ -212,11 +268,12 @@ class App:
         next preflight, the next closure) carries it out.
         """
         try:
-            retro = self.retro
-            rollover = rollover or (retro.state["pending"] or {"rollover": False})["rollover"]
-            if task_id:  # a preflight queues nothing: it carries out what is queued
-                retro.queue(reason, task_id, rollover)
-            result = self._refresh(retro, rollover)
+            with lease(self.home, "retro-membership", exclusive=True):
+                retro = self.retro
+                rollover = rollover or (retro.state["pending"] or {"rollover": False})["rollover"]
+                if task_id:  # a preflight queues nothing: it carries out what is queued
+                    retro.queue(reason, task_id, rollover)
+                result = self._refresh(retro, rollover)
         except Exception as error:  # noqa: BLE001 - see above: reported, queued, never raised
             return "QUEUED, not refreshed (%s): `autopilot doctor` or the next closure retries" % error
         synthesis = result["synthesis"]
@@ -303,7 +360,10 @@ class App:
                                       "checks": [check.line() for check in checks]}
 
     def cmd_origin(self, args: argparse.Namespace) -> Outcome:
-        skill = Origin(self.home, self.runner, self.installed.repository).sync()
+        origin = Origin(self.home, self.runner, self.installed.repository)
+        slug = SharedRepository(self.home, self.runner, self.installed.repository).slug
+        with repository_use(self.home, slug, self.clock):
+            skill = origin.sync()
         return 0, {"origin": str(skill.repo_root), "version": skill.version}
 
     def cmd_resources(self, args: argparse.Namespace) -> Outcome:
@@ -336,10 +396,14 @@ class App:
         for source in args.repo:
             spec, _, branch = source.partition("@")
             repository = SharedRepository(self.home, self.runner, spec)
-            repository.sync()
-            branch = branch or "autopilot/" + task.id
-            path = repository.worktree(task.id, branch, args.base or "")
-            task.data["repos"].append({"slug": repository.slug, "path": str(path), "branch": branch})
+            with repository_use(self.home, repository.slug, self.clock):
+                repository.sync()
+                branch = branch or "autopilot/" + task.id
+                path = repository.worktree(task.id, branch, args.base or "")
+                task.data["repos"].append({"slug": repository.slug, "path": str(path), "branch": branch})
+                task.save()
+                with catalog(self.home) as db, db:
+                    register(db, "worktree", task.id + "/" + repository.name, path, self.clock(), touch=True)
         task.save()
         Ledger(task.dir, self.clock).append("task", {
             "title": args.title, "agent": agent, "model": args.model or "(cli default)",
@@ -358,7 +422,8 @@ class App:
             return 0, {"tasks": rows or ["(none)"]}
         task = Task.load(self.home, args.task)
         data = task.data
-        ledger = self._ledger(task)
+        receipt = self.archive.expiry(task.id)
+        ledger = None if receipt else self._ledger(task)
         alive = bool(data["session"]) and TmuxSession(self.runner, data["session"]).exists()
         hits = sum(1 for item in data["obstacles"]
                    if item["resolved_at"] is None
@@ -371,9 +436,11 @@ class App:
             "round": "%d %s" % (task.round, data["rounds"][-1]["label"] if task.round else ""),
             "phase": data["marks"][-1]["phase"] if data["marks"] else "-",
             "open_obstacles": hits, "obstacles": len(data["obstacles"]),
-            "evidence": len(ledger.entries()), "report": str(self.home.report(task.id)),
-            "records": "archived (`autopilot retro restore %s` brings them back)" % task.id
-                       if ledger.cold else "raw",
+            "evidence": receipt["facts"]["ledger"]["entries"] if receipt else len(ledger.entries()),
+            "report": str(self.home.report(task.id)),
+            "records": ("expired" if receipt else
+                        "archived (`autopilot retro restore %s` brings them back)" % task.id
+                        if ledger.cold else "raw"),
         }
 
     # -- the round: prompt, launch, dispatch ------------------------------
@@ -413,11 +480,35 @@ class App:
                    "playbook": sources, "machine": capacity.level}
 
     def cmd_launch(self, args: argparse.Namespace) -> Outcome:
-        supervisor = self.supervisor(args.task)
-        result = supervisor.launch(args.extra, unset=args.unset, goal_command=args.goal_command or "",
-                                   goal_limit=args.goal_limit, attention=args.attention or "", identity=args.prompt_identity or "", working=args.working or "",
-                                   force=args.force, cwd=args.cwd or "",
-                                   ready_timeout=args.ready_timeout)
+        launch_tasks = {args.task}
+        additional_repo = ""
+        if args.cwd:
+            requested = Path(args.cwd).resolve()
+            checkouts = self.home.data.resolve() / "worktrees"
+            clones = self.home.data.resolve() / "repositories"
+            if checkouts in requested.parents:
+                launch_tasks.add(requested.relative_to(checkouts).parts[0])
+            if clones in requested.parents:
+                parts = requested.relative_to(clones).parts
+                if len(parts) >= 2:
+                    additional_repo = "/".join(parts[:2])
+        with contextlib.ExitStack() as locks:
+            for task_id in sorted(launch_tasks):
+                locks.enter_context(lease(self.home, "launch:" + task_id))
+            supervisor = self.supervisor(args.task)
+            repos = supervisor.task.data["repos"]
+            slugs = {repo["slug"] for repo in repos}
+            if additional_repo:
+                slugs.add(additional_repo)
+            for slug in sorted(slugs):
+                locks.enter_context(repository_use(self.home, slug, self.clock))
+            if len(repos) == 1 and not args.cwd and not Path(repos[0]["path"]).is_dir():
+                raise Refused("the task worktree is unavailable; provide a working directory with --cwd")
+            result = supervisor.launch(
+                args.extra, unset=args.unset, goal_command=args.goal_command or "",
+                goal_limit=args.goal_limit, attention=args.attention or "",
+                identity=args.prompt_identity or "", working=args.working or "",
+                force=args.force, cwd=args.cwd or "", ready_timeout=args.ready_timeout)
         return 0, result
 
     def cmd_round(self, args: argparse.Namespace) -> Outcome:
@@ -575,6 +666,11 @@ class App:
 
     def cmd_ledger(self, args: argparse.Namespace) -> Outcome:
         task = Task.load(self.home, args.task)
+        receipt = self.archive.expiry(task.id)
+        if receipt is not None:
+            return 1, {"records": "expired", "chain": "unverifiable", "historical_chain": "intact",
+                       "tip": receipt["tip"], "entries": receipt["facts"]["ledger"]["entries"],
+                       "expired_at": receipt["expired_at"]}
         ledger = self._ledger(task)  # an archived chain is verified where it is, in memory
         if args.recover:
             entry = ledger.recover(args.recover)
@@ -587,6 +683,9 @@ class App:
             ledger = Ledger(self.archive.root / task.id, self.clock, cold=ledger.cold)
         problems = conflicts + ledger.verify(anchor=args.expect or "")
         entries = ledger.entries()
+        if not entries and not problems:
+            return 0, {"entries": 0, "records": "new", "chain": "new", "tip": "",
+                       "problems": [], "recoveries": [], "tail": []}
         lines = ["#%05d %s %-11s %s" % (entry["seq"], entry["ts"], entry["kind"],
                                         json.dumps(entry["data"], ensure_ascii=False)[:120])
                  for entry in entries[-args.tail:]] if args.tail else []
@@ -602,11 +701,13 @@ class App:
                                         "recoveries": recoveries, "tail": lines}
 
     def cmd_stop(self, args: argparse.Namespace) -> Outcome:
-        supervisor = self.supervisor(args.task)
-        result = supervisor.stop(args.outcome)
+        with lease(self.home, "launch:" + args.task, exclusive=True):
+            with lease(self.home, "retro-membership", exclusive=True):
+                supervisor = self.supervisor(args.task)
+                result = supervisor.stop(args.outcome)
         if args.remove_worktrees:
-            for repo in supervisor.task.data["repos"]:
-                SharedRepository(self.home, self.runner, repo["slug"]).remove_worktree(args.task)
+            result["worktrees"] = [self.maintenance.stop_worktree(args.task, repo)
+                                   for repo in supervisor.task.data["repos"]]
         # A closure moves the window: refresh the cross-task report, archive what left it.
         result["retro"] = self._retro_trigger("closure", args.task, True)
         return 0, result
@@ -761,6 +862,19 @@ class App:
 
     def cmd_report(self, args: argparse.Namespace) -> Outcome:
         task = Task.load(self.home, args.task)
+        receipt = self.archive.expiry(task.id)
+        if receipt is not None:
+            path = self.home.report(task.id)
+            try:
+                report_state = ("retained" if sha256(read_regular(path, MAX_EXPIRY_PACKED, anchors=False))
+                                == receipt["report_sha256"] else "corrupt")
+            except FileNotFoundError:
+                report_state = "missing"
+            if args.open and report_state == "retained":
+                self.runner.run(["open" if self.system == "Darwin" else "xdg-open", str(path)])
+            return (0 if report_state == "retained" else 1), {
+                "report": str(path), "records": "expired", "expired_at": receipt["expired_at"],
+                "report_state": report_state, "historical_chain": "intact", "chain": "unverifiable"}
         locales = self._locales()
         codes = ["en"]
         for code in [local_language(self.env, self.runner)] + list(args.lang):
@@ -822,6 +936,7 @@ class App:
         entries = retro.archive.entries()
         stale = [task_id for task_id in self.home.task_ids()
                  if retro.cursor(task_id, entries) != retro.index["cursors"].get(task_id)]
+        expired = [task_id for task_id in entries if retro.archive.expiry(task_id) is not None]
         synthesis, pending = retro.state["synthesis"], retro.state["pending"]
         scopes = []
         for name, scope in sorted(retro.state["scopes"].items()):
@@ -840,7 +955,8 @@ class App:
                        % (pending["reason"], pending["task"], pending["at"]) if pending else "nothing",
             "unreconciled": stale or ["(none: every source cursor is current)"],
             "archive": "%d task(s) in %s; the latest %d closed tasks and every window stay raw" % (
-                len(entries), retro.archive.root, retro.state["keep"]),
+                len(entries) - len(expired), retro.archive.root, retro.state["keep"]),
+            "expired": expired,
             "archivable": retro.archivable() or ["(none)"],
             "problems": retro.archive.problems(deep=args.verify) or ["none"],
         }
@@ -864,6 +980,10 @@ class App:
 
     def cmd_retro_restore(self, args: argparse.Namespace) -> Outcome:
         Task.load(self.home, args.task)
+        receipt = self.archive.expiry(args.task)
+        if receipt is not None:
+            return 1, {"task": args.task, "records": "expired", "expired_at": receipt["expired_at"],
+                       "report": str(self.home.report(args.task))}
         restored = self.archive.restore(args.task)
         return 0, dict(restored, next="its records are raw again; the next closure, or `retro "
                                       "archive`, archives them again while the task is outside "
@@ -957,6 +1077,9 @@ def build_parser() -> argparse.ArgumentParser:
         sub = commands.add_parser(name, help=summary)
         return sub.add_subparsers(dest="action", required=True)
 
+    sub = add("maintenance", "cmd_maintenance", "reclaim eligible managed storage")
+    sub.add_argument("--dry-run", action="store_true", help="show eligible storage without removing it")
+    sub.add_argument("--automatic", action="store_true", help=argparse.SUPPRESS)
     sub = add("version", "cmd_version", "show the skill version")
     sub.add_argument("--notes", action="store_true", help="print this version's changelog section")
     sub.add_argument("--base-manifest", metavar="FILE",
@@ -1191,7 +1314,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("task")
     sub.add_argument("--outcome", required=True, choices=OUTCOMES,
                      help="what you verified; also closes a round that is still open")
-    sub.add_argument("--remove-worktrees", action="store_true")
+    sub.add_argument("--remove-worktrees", action="store_true",
+                     help="request immediate removal of idle, clean worktrees with published history")
 
     lesson = group("lesson", "candidate lessons")
     sub = add("add", "cmd_lesson_add", "record a remedy as a candidate lesson", lesson)
@@ -1371,7 +1495,18 @@ def main(argv: Optional[Sequence[str]] = None, app: Optional[App] = None) -> int
     args = build_parser().parse_args(_arguments_first(argv))
     args.extra = extra
     try:
-        code, payload = getattr(app, args.handler)(args)
+        if args.handler in {"cmd_doctor", "cmd_task_new", "cmd_launch", "cmd_stop"}:
+            app._maintenance_tick()
+        with contextlib.ExitStack() as locks:
+            if args.handler in {"cmd_retro_archive", "cmd_retro_refresh", "cmd_retro_fixture"}:
+                locks.enter_context(lease(app.home, "retro-membership", exclusive=True))
+            if args.handler in {"cmd_playbook_promote", "cmd_playbook_publish"} and app.installed.repository:
+                slug = SharedRepository(app.home, app.runner, app.installed.repository).slug
+                locks.enter_context(repository_use(app.home, slug, app.clock))
+            code, payload = getattr(app, args.handler)(args)
+    except (ArchiveExpired, ArchiveMissing, ArchiveCorrupt) as error:
+        states = {ArchiveExpired: "expired", ArchiveMissing: "missing", ArchiveCorrupt: "corrupt"}
+        code, payload = 2, {"records": states[type(error)], "error": str(error)}
     except (Refused, CommandError, KeyError, ValueError, RuntimeError, OSError) as error:
         message = error.args[0] if isinstance(error, KeyError) and error.args else str(error)
         code, payload = 2, {"error": str(message)}

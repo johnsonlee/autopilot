@@ -392,6 +392,7 @@ class CrossReport:
         for task in self.tasks:
             ledger = task["ledger"] or {"entries": None, "chain": UNKNOWN, "tip": ""}
             chain = {"intact": self._chip("avoided", self.w.t("kpi.evidence.intact")),
+                     "expired": self._chip("clear", self.w.t("kpi.evidence.expired")),
                      "broken": self._chip("blocked", self.w.t("kpi.evidence.broken"))
                      }.get(ledger["chain"], self._status(UNKNOWN))
             where = '<a href="../../%s/%s">%s</a> <code>autopilot ledger %s</code>' % (

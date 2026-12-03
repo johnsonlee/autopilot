@@ -74,3 +74,57 @@ and no prompt names a path in them.
 
 For a CLI whose reads are not confined (Devin's bypass mode) no option is needed; a recipe
 says which case its CLI is ([agents.md](agents.md#deriving-a-launch-command)).
+
+## Storage maintenance
+
+Run `autopilot --json maintenance --dry-run` to inspect one batch. Run
+`autopilot --json maintenance` to apply it and advance the durable cursor. Check
+`remaining` to see whether further discovery or candidate work is queued.
+Doctor, task creation, launch, stop, watch and checkpoint watch can start the
+same worker in the background. During watch, a heartbeat checks at most every
+30 seconds. One worker owns the sweep for a home. Automatic continuation of
+unfinished batches is due after 30 seconds, transient failures retry after 15
+minutes, and a completed sweep is due again after 24 hours. There is no daemon
+when autopilot is idle. An OS scheduler can invoke the manual command.
+
+Optional configuration lives in `$XDG_CONFIG_HOME/autopilot/maintenance.json`.
+Omit keys to use their defaults.
+
+```json
+{
+  "automatic": true,
+  "cache_days": 7,
+  "worktree_days": 30,
+  "clone_days": 60,
+  "archive_days": 180,
+  "cache_bytes": null
+}
+```
+
+Ages are calendar-independent intervals of 86,400 seconds and apply at the
+boundary. They must be positive integers and `archive_days` must be greater
+than `cache_days`. `automatic: false` leaves manual maintenance available.
+Set `cache_bytes` to a nonnegative logical-byte target to allow earlier cleanup
+of registered cache entries. It affects only cache. The worker records the
+latest automatic result and its scheduling state under
+`$XDG_STATE_HOME/autopilot/maintenance`. JSON results report counts and logical
+file bytes by class. Archive totals report net logical bytes after accounting
+for the receipt, history report and locator. The result also gives the gross
+payload bytes and change in retained file bytes. Filesystem free-space deltas are sampled separately by
+device and can reflect unrelated activity, compression or deferred reclamation.
+
+| Managed data | Eligibility |
+| --- | --- |
+| Cache | A producer using the managed cache API owns the blob and publishes it under a writer lease. Readers hold a lease while they use it. Use refreshes the expiry clock. Arbitrary files under the cache root, including pre-existing files, are preserved. v0.10.0 has no cache producer, so the API does not make old unmanaged cache files reclaimable. |
+| Task worktrees | A task has closed and its recorded worktree is idle and clean, including ignored files. Its attached HEAD and private reflog objects must be present in freshly advertised remote history. The worktree is removed without forcing Git and its branch remains. `stop --remove-worktrees` requests immediate removal using the same safety checks and reports its result. |
+| Shared clones | The clone has reached the idle age, has no linked worktree, and contains no checkout changes, local-only refs or objects, or unrecognized Git metadata. The worker verifies publication against fresh remote refs. A behind branch tracking the same name on origin can qualify when the clone already has the advertised upstream tip and Git can prove ancestry. Maintenance preserves tracking aliases, divergent branches and branches with a locally unavailable upstream tip. Reused clones record the last managed use. Legacy clones use conservative checkout and Git metadata timestamps. |
+| Raw task archives | The task is closed outside the keep set, current scopes and baselines. Both closure and archive publication must be at least the archive age. The archive and ledger must verify and retrospective synthesis must be settled. The receipt retains the historical result, verified ledger tip and rebuildable facts. The report stays at its original URL. A compact historical report is used when restoring the full HTML would eliminate the disk savings. If the compact report and receipt still leave no net savings, the archive is preserved. Ledger verification and restore report that raw evidence expired. |
+
+Maintenance checks whether supported processes are using the paths and
+coordinates with Autopilot's own leases. An unavailable or ambiguous check
+preserves the candidate. A process that ignores these leases can open or
+modify files after a probe, and operating-system permissions limit which
+processes are observable. Oversized or unrecognized candidates are preserved
+and reported. Symlinked or overlapping application roots cannot be swept.
+Separate unrelated storage and use canonical paths for maintenance. Historical
+`~/.autopilot` records and backups are outside this lifecycle.
