@@ -242,7 +242,12 @@ class App:
         """For the release workflow, after a merge: nothing else sets a version."""
         date = args.date or self.today()
         if args.propose:
-            releaser = Releaser(self.installed, self.runner, self.clock, self.sleep, args.base)
+            log = sys.stderr if args.json else self.out  # the result alone is the JSON
+
+            def note(line: str) -> None:
+                log.write("note: %s\n" % line)
+                log.flush()
+            releaser = Releaser(self.installed, self.runner, self.clock, self.sleep, args.base, note)
             return 0, releaser.run(date, args.settle, args.wait)
         version = self.installed.release(date)
         return 0, {"version": version or self.installed.version, "released": bool(version)}

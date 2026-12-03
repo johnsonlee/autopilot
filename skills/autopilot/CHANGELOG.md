@@ -4,6 +4,20 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Fixed
+
+- A release run no longer waits out its 900 seconds for a release pull request that cannot
+  merge as it stands, holding the workflow's one place meanwhile. When the base branch moved
+  on after the proposal, the run ends well with `released: False` and a `stopped:` line, and
+  the next run supersedes the pull request; when a required check ended in failure, it fails
+  at once and names the checks. Pending, held, cancelled and optional checks, and any answer
+  it cannot get or read, keep it waiting as before; such an answer is said once in the run's
+  output (`note: could not read ...`) with the command's error. The workflow's token gains
+  `checks: read` and `statuses: read` for this. Nothing is tagged or published unless the
+  pull request merged.
+
 ## [0.5.0] - 2026-12-03
 
 ### Added
