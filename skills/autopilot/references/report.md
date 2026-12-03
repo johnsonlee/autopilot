@@ -47,3 +47,135 @@ object with one string per report language. Backticks mark code; blank lines spl
 `obstacles` only translates titles and causes recorded with `AP obstacle`. `AP report`
 refuses an analysis with unknown keys, invalid values or a missing translation, and says
 which. Rank plans by leverage: what removes the most recurring cost for the least effort.
+A plan may also name an `owner` and a `verify` (the next verification); the cross-task report
+shows both, and "not recorded" where they are absent.
+
+## The cross-task report
+
+`supervisor/_retro/all/index.html` is one more self-contained file in the same form: a
+sliding window over the latest 10 closed tasks, ordered by closure time and then by task id.
+You do not run a command for it. Three lifecycle commands keep it current:
+
+| Command | What it triggers |
+|---|---|
+| `AP stop <task>` | queues the update in `_retro/state.json` (`pending`), then reconciles, archives what left every window, and renders; prints `retro: ...` |
+| `AP report <task>` | reconciles and renders, so an analysis or report written after the task closed is picked up; archives nothing |
+| `AP doctor` | the preflight: carries out an update that was queued and cut short, and repairs whatever the cursors show as missed |
+
+A failure in the update never fails the command that triggered it: the result says
+`QUEUED`, the update stays in `pending`, and the next trigger carries it out.
+
+**Cursors.** `_retro/index.json` keeps, per task, one hash per source (`task.json`,
+`ledger.jsonl`, `ledger.head`, `analysis.json`, `reports/index.html`, the content of every
+evidence file, and the archive file when the task is archived) beside the facts read from
+them. A task is read again exactly when one of its cursors moved, so a missed update is
+repaired by comparison and unchanged input writes nothing: no new snapshot, no new history
+row. `AP retro status` lists sources that are not reconciled yet; `AP retro refresh --rebuild`
+reads every task again.
+
+**What it shows**, each section tagged "Computed" except the synthesis:
+
+| Section | Content |
+|---|---|
+| 1 Window, scope and provenance | scope, requested and actual sample, cutoff, excluded fixtures and the rule, running and unreadable tasks (in no figure) |
+| 2 Tasks and outcomes | achieved, partial and failed alike, each linked to its records |
+| 3 Obstacles by task | the most severe sighting per task; no sighting is "not encountered" |
+| 4 Recorded costs and data coverage | each figure with what it rests on; a hit without a cost is unknown, not zero |
+| 5 Repeated and relapsed obstacles | repeated in the window; relapses over the whole history |
+| 6 Remedy revisions | per lesson revision: exposed, avoided, not encountered, unknown |
+| 7 Errors that originated with the supervisor | obstacles recorded with `AP obstacle --origin supervisor`, and how many carry no origin |
+| 8 Comparison baseline | the preceding, non-overlapping window; "insufficient sample" when it is smaller; no conclusion drawn |
+| 9 Ranked actions | unresolved plans of the tasks' analyses over the whole history, with status, owner, next verification |
+| 10 Synthesis | yours, and only yours: absent, it says so and adds no narrative and no claim of improvement |
+| 11 Evidence and integrity | entries, chain state and tip per task, and every warning |
+
+The window governs presentation only. Relapses and unresolved actions are collected over the
+whole history of the scope, lesson validation still reads every `task.json`
+([compounding.md](compounding.md)), and timing across tasks is descriptive, not a benchmark.
+
+**Scopes and fixtures.** `AP retro refresh --scope <name> [--window N] [--repo <owner/repo>]
+[--lang <code>]` defines or changes a named scope with its own report under
+`_retro/<name>/`; `--drop` forgets one. `AP retro fixture <task>...` names disposable test
+fixtures: no window counts them, and the report states how many were excluded and that
+nothing is guessed from a name.
+
+**History.** `index.html` is the latest entry. Every state it has shown is kept beside it as
+`<UTC time>-<digest>.html.gz`, with a row in `history.jsonl`; `facts.json` holds the computed
+figures. To open a snapshot, run `gunzip -k <file>` in that directory: it leaves
+`<UTC time>-<digest>.html` next to `index.html`, the page byte for byte, never over the latest
+one, and its links hold because it lies where it was rendered for. Delete the `.html` when
+you are done; the `.gz` stays. The history row is written first and fixes the snapshot's name
+and time, so a refresh cut short at any point is finished by the next one from the same
+content and never adds a duplicate.
+
+**Links.** A report links a task only through `supervisor/<task>/records.html`, a small page
+that is never archived and is rewritten whenever the task's records are archived or restored.
+It says where the records are now and lists them with their hashes, so a link in a snapshot
+of any age still leads to them.
+
+**The synthesis.** A repeated obstacle (hit in more than one closed task), a relapse (hit
+after it was avoided) and a candidate lesson that newly validates each set `synthesis NEEDED`,
+with the reasons and an evidence id. Write `supervisor/_retro/analysis.json` with that id in
+`covers`; the state returns to "not needed" until new evidence appears, and an analysis that
+covers earlier evidence is shown marked as such. Text follows the rules of the per-task file.
+
+```json
+{
+  "covers": "<evidence id printed by AP stop, AP retro status and the report>",
+  "summary": {"en": "What the window shows, and what it does not.", "zh": "..."},
+  "findings": [{"title": "...", "detail": "...", "evidence": "n8 ledger #00012"}],
+  "actions": [{"title": "...", "detail": "...", "leverage": "high | medium | low",
+               "status": "proposed", "owner": "...", "verify": "..."}],
+  "supervisor_errors": [{"title": "...", "detail": "...", "tasks": "n9, n11"}]
+}
+```
+
+## The archive
+
+A closure also rolls over: the raw records of closed tasks that are outside every scope's
+window and not among the latest 10 closed tasks (`AP retro archive --keep N` changes that
+number) are compressed into `supervisor/_archive/<task>.<hash>.tar.gz`, one archive per task.
+What may be archived is decided for all scopes together, so narrowing or filtering one report
+archives nothing another scope still shows. Running tasks, the inner agent's directory and
+worktrees are never touched.
+
+- **Archived**: `ledger.jsonl`, `ledger.head`, `evidence/`, `prompts/`, `analysis.json`,
+  `reports/`. **Kept raw**: `task.json`, the small index the task list and lesson validation
+  read, and `records.html`.
+- **Manifest**: `_archive/manifest.json` names each archived task with its title, dates,
+  outcome, agent, the archive's name, format, version and hash, and the path, size and
+  SHA-256 of every file in it.
+- **Order**: the files are read once; the archive is packed, read back and compared byte for
+  byte; the manifest is replaced atomically and only then names the new archive (an
+  archive's name carries the hash of its content, so the previous one stays valid until that
+  moment); only then is each raw file removed, and only if it still holds the archived bytes.
+  A failed write or a full disk publishes nothing and removes nothing. A run cut short between
+  two steps is repaired by the next one from what is on disk.
+- **Locking**: archiving holds the task's lock (`supervisor/<task>/.lock`) from reading the
+  files until it has removed them, and every command that writes a task's records holds the
+  same lock while it writes and restores the task first if it finds it archived. So `AP note`,
+  `AP obstacle`, `AP round` or `AP report` on an archived task continue its chain. A program
+  that does not take the lock, a hand edit for example, is not protected against a rollover
+  running at that moment; the manifest's hashes and the ledger chain show such a change
+  afterwards.
+- **A raw file beside an archive** is never dropped, and what happens to it depends on its
+  class. *Rewritable* records (`analysis.json`, `reports/`, `prompts/`): the raw file is the
+  current one, and the next rollover puts it into the archive in place of the older copy.
+  *Append-only* records (`ledger.jsonl`, `ledger.head`, `evidence/`): a raw `ledger.jsonl`
+  that begins with exactly the archived bytes is an extension and supersedes it, with its
+  head; any other raw file that differs from its archived copy is a conflict. For a task in
+  conflict nothing is archived, restored or removed, both versions stay on disk, and
+  `AP retro status`, `AP ledger <task>` and the report's warnings name the file until you have
+  moved one of them away. A file that changed while it was being archived and could not be
+  put back under its name (a newer one had taken it) stays beside it as `.<name>.<id>.apgone`
+  and is reported the same way.
+- **Reading**: `AP ledger <task>` verifies an archived chain where it is, and the cross-task
+  report reads archived tasks the same way: one archive at a time, in memory, nothing
+  unpacked to disk. `AP report <task>` restores the task, renders, and leaves it raw until the
+  next closure archives it again. `AP retro restore <task>` writes the records back, verified,
+  and removes the archive.
+- **Honesty**: `AP retro status [--verify]` reports an unknown, missing or corrupt archive,
+  and the report lists it among its warnings with the task's figures shown as unknown.
+  `AP retro archive` prints the bytes under `supervisor/` before and after, archives and
+  indexes included. No ratio is promised: on a small history the indexes and the report
+  can take as much as the archive saves.

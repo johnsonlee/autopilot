@@ -74,10 +74,10 @@ claude
 ここからは、リクエストを入力したセッションが supervisor（監督役）になります。supervisor は次のことを行います。
 
 1. マシンを点検し（`autopilot doctor`）、足りないものがあれば知らせます。お使いの CLI が、supervisor 自身の `autopilot` コマンドの承認を求めてくることがあります。supervisor は、そのプロンプトを出なくする許可ルールを 1 つ提案します（[詳細](skills/autopilot/references/agents.md#running-the-cli-without-approvals)）。
-2. リクエストを、測定可能な受け入れ基準を持つゴールに変え、作業を行うエージェントに渡すプロンプトを決まったテンプレートから組み立てます。テンプレートは、ゴールに続けて、内容のあるセクションを Policy、Tips、Acceptance criteria の順に並べたものです。測定可能にできない基準があれば、開始する前にあなたに尋ねます。上のリクエストの場合、プロンプトは次のようになります。このブロックは抜粋した例示です。実際の実行を記録したものでも、常設のポリシーの全文でもありません。`[...]` は省略した箇所を示します。
+2. リクエストを、測定可能な受け入れ基準を持つゴールに変え、作業を行うエージェントに渡すプロンプトを決まったテンプレートから組み立てます。テンプレートは、ゴールに続けて、内容のあるセクションを Policy、Tips、Acceptance criteria の順に並べたものです。測定可能にできない基準があれば、開始する前にあなたに尋ねます。上のリクエストの場合、Claude Code に送信されるメッセージは次のようになります。このブロックは抜粋した例示です。実際の実行を記録したものでも、常設のポリシーの全文でもありません。`[...]` は省略した箇所を示します。
 
    ```
-   Create the folder ~/autopilot-demo and write glossary.md in it: 20 terms a first-time sailor should know, in alphabetical order, each defined in one sentence of at most 25 words.
+   /goal Create the folder ~/autopilot-demo and write glossary.md in it: 20 terms a first-time sailor should know, in alphabetical order, each defined in one sentence of at most 25 words.
 
    ## Policy
    - Do not start subagents; do all the work in this session.
@@ -98,6 +98,8 @@ claude
    - No definition is longer than 25 words.
    - Keep watching the deliverable until every criterion above holds; prove each one with evidence, not expectation.
    ```
+
+   これは実際に送信されるメッセージです。supervisor が自分で `/goal` を入力し、そのあとに組み立てたテキスト（ゴールと、内容のあるセクション）を貼り付けます。ほかの CLI では、その起動レシピが指定するゴールの入力方法を使います（[仕組みの詳細](skills/autopilot/references/agents.md#what-the-mechanisms-need-from-you)）。
 
    この例は、README のどの言語版でも同一になるよう、英語のまま掲載しています。各部分は順に、ゴール（あなたのリクエスト）、Policy（作業を行うエージェントが守るルール）、Tips（過去の実行から得られた、このタスクに該当する教訓）、Acceptance criteria（受け入れ基準）です。ここでの受け入れ基準は、フォルダーとファイルがリクエストで指定したパスにあること、用語が重複なくちょうど 20 個あること、どの用語も初めてセーリングをする人が知っておくべきものであること、アルファベット順に並んでいること、各定義がちょうど 1 文であること、25 語を超える定義がないこと、です。あなたは意図を述べるだけです。受け入れ基準を自分で書く必要はありません。リクエストに基準が書かれていなければ、supervisor があなたの意図から測定可能な基準を導き出し、導き出せないときは開始する前にあなたに尋ねます。`autopilot prompt` は、ゴール、ポリシー、ヒント、基準を 1 つにまとめるだけで、それらを考え出すわけではありません。あなたがそれを実行したり、何かの項目を埋めたりすることもありません。ここに示した Tips の 1 件は、このタスクに該当したプレイブックのガイダンスの一例です。該当するものがなければ、プロンプトに Tips のセクションはありません。そのあと supervisor は、各基準を自分のコマンドで自ら確認します。
 
@@ -244,6 +246,8 @@ cat ~/autopilot-batch/out/03-speakers.md
 - **成果物**。リクエストで指定した場所にあります。
 - **進化レポート**。タスクごとに 1 つの自己完結した HTML ファイルで、スクリプトを含まず、自動・ライト・ダークのテーマがあります。常に英語に加えて、あなたのロケールの言語で出力されます。セクションは、エグゼクティブサマリー、障害（複数ラウンドのタスクでは障害 × ラウンドのマトリクス）、共通の原因と一時的な原因、レバレッジ順に並べた複利プラン、実現した複利、そしてラウンドごとの時間、障害バーンダウン、証拠チェーンを収めた付録です。詳しくは [references/report.md](skills/autopilot/references/report.md) を参照してください。
 - **証拠チェーン**。supervisor が行ったすべてのことが、マスク済みの証拠ファイルとともに、ハッシュチェーンの台帳に残ります。`autopilot ledger` がそれを検証します。チェーンはエントリの編集、並べ替え、削除を検出し、ヘッドレコードは末尾の切り詰めを検出します。どのレポートにもチェーン末尾のハッシュが出力されます。それを別の場所に保管しておけば、後から `autopilot ledger <task> --expect <hash>` で、チェーンがいまもそれを含んでいることを証明できます。
+- **タスク横断レポート**。直近 10 件の完了タスクを対象とする 1 つの自己完結した HTML ファイルで、`~/.autopilot/supervisor/_retro/all/index.html` にあり、これまでに示した状態ごとに日付付きのスナップショットがその隣に残ります。タスクを閉じるたびに更新されます。機械的に算出した事実（結果、障害 × タスクのマトリクス、記録されたコスト、繰り返し・再発した障害、未解決のアクション）を supervisor 自身の総合分析とは分けて記し、読み取れなかったものはゼロではなく不明として示します。詳しくは [references/report.md](skills/autopilot/references/report.md#the-cross-task-report) を参照してください。
+- **アーカイブ**。すべてのウィンドウから外れた完了タスクの元の記録は、`~/.autopilot/supervisor/_archive/` の下に圧縮して保管され、すべてのファイルをハッシュで検証したあとにだけ元のファイルが削除されます。アーカイブ済みのタスクでも `autopilot ledger` と `autopilot report` はそのまま使え、`autopilot retro restore <task>` で記録を書き戻せます。
 - **教訓**。以後の実行のためのものです。[進化の仕組み](#進化の仕組み)を参照してください。
 
 実行に立ち会う人はいません。次の判断は、あなたのもとに残ります。
@@ -278,7 +282,7 @@ flowchart LR
 2. **定義**。`autopilot task new` がタスクを作成します。リポジトリを指定したタスクには、共有クローンから専用の worktree が用意されます。
 3. **起動**。`autopilot prompt` がゴールを組み立てます。あなたのゴールに続いて Policy、Tips、Acceptance criteria が並び、該当する教訓はすでに組み込まれています。`autopilot launch` は、`autopilot resources` でマシンが飽和していないことを確かめたうえで、tmux の中で内側の CLI を起動します。そして `autopilot dispatch` がゴールを渡し、ラウンドが始まります。
 4. **監督**。`autopilot watch` は、内側のエージェントが注意を必要とするまでブロックします。ブロックしているプロンプトが出たとき、またはしばらく新しい言葉が出ない画面になったときです（タイマーやスピナーは進捗に数えません）。supervisor は画面を読んで行動します。ダイアログには `autopilot choose`、ガイダンスには `autopilot send`、シークレットが必要なときは `autopilot secret` を使います。
-5. **検証とレポート**。supervisor は各基準を確認し、`autopilot round` で結果を記録し、`autopilot stop` でタスクを閉じ、`autopilot report` でレポートを生成します。
+5. **検証とレポート**。supervisor は各基準を確認し、`autopilot round` で結果を記録し、`autopilot stop` でタスクを閉じ、`autopilot report` でレポートを生成します。タスクを閉じると、タスク横断レポートも更新され、そのウィンドウから外れたタスクの元の記録がアーカイブされます。
 6. **複利**。障害とその対処法は、起きたその場で記録されます。それらがその後どうなるかは、次のセクションで説明します。
 
 これらのコマンドをあなたが入力することはありません。入力するのは外側のエージェントです。その手順は [skills/autopilot/SKILL.md](skills/autopilot/SKILL.md) にあり、セッションをどう読み取り、いつ介入すると判断するかは [references/supervision.md](skills/autopilot/references/supervision.md) にあります。
@@ -332,6 +336,8 @@ autopilot には CLI ごとのアダプターがありません。supervisor は
   worktrees/<task-id>/<repository>/   タスクごとの worktree
   supervisor/<task-id>/               外側のエージェントの状態: task.json、ledger.jsonl、evidence/、prompts/
   supervisor/<task-id>/reports/index.html
+  supervisor/_retro/                  タスク横断レポート、日付付きスナップショット、そのインデックス
+  supervisor/_archive/                完了タスクの圧縮した元の記録と、そのマニフェスト
   supervisor/playbook/                試行中の教訓の候補
   tasks/<task-id>/                    内側のエージェントのディレクトリ: JOURNAL.md、scripts/
 ```
