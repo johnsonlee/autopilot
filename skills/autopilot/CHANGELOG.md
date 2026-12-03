@@ -4,6 +4,16 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Fixed
+
+- The Claude Code launch recipe adds `--add-dir <work_dir>` for a task with worktrees: the
+  session runs in the worktree and could not read the goal file or the journal in the task
+  directory.
+- An inner session may run `autopilot playbook lint`: it only reads, and the nesting guard
+  refused it, so an inner agent working on this repository could not run `make check`.
+
 ## [0.2.1] - 2026-12-02
 
 ### Fixed
