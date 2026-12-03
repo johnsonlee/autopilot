@@ -149,8 +149,8 @@ decision, counting every autopilot session alive, a nested supervisor's included
 Verify every criterion with your own commands (`AP pr status --task <task> <pr>` for a pull
 request: the task names the repository, wherever you run it), then record what you found:
 `AP round <task> achieved|partial|failed "<what you checked>"`. A round has no outcome until
-you give it one; the next round cannot start without it, and only `achieved` lets a lesson
-count as avoided. After the last round write `supervisor/<task>/analysis.json` (schema in
+you give it one; the next round cannot start without it, and only `achieved` lets an obstacle
+count as avoided by the lesson applied. After the last round write `supervisor/<task>/analysis.json` (schema in
 [references/report.md](references/report.md)) in English and in the user's language, and:
 
 ```
@@ -170,7 +170,7 @@ AP lesson list                   # candidates and their cross-task evidence
 AP playbook promote <key>        # write a validated lesson back; opens a PR if you may push
 ```
 
-A lesson is validated when its current revision was avoided in two tasks with no relapse.
+A lesson is validated when two tasks avoided its obstacle with its current revision applied, with no relapse.
 Promotion adds an indexed playbook entry and a line under `[Unreleased]` in the CHANGELOG, on its own branch; it never appends to this file and never sets a version (a merge does).
 With push access to the skill's repository it is contributed as a pull request, otherwise it stays local. Run `AP origin sync` once to clone the repository into `origin/<default-branch>/`.
 

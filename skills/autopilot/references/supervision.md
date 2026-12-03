@@ -33,6 +33,9 @@ animates below it, is reported as `quiet` instead, a little later; put a phrase 
 lower lines in `--attention`.
 
 `AP peek` looks twice a moment apart and reports `active`, `quiet` or `exited` with the screen.
+That state is about the words only, so a dialog that waits is `quiet` too, and `detected` lists
+lesson obstacles, not prompts: the line `prompt:` says whether your launch `--attention` pattern
+stands at the bottom of the screen, unchanged on both looks, as `watch` would report it.
 A hung agent is interrupted with `AP keys <task> Escape`.
 
 ### A session that itself supervises
@@ -76,7 +79,8 @@ Claude do instead?") for one sent while they ran. So `AP send` does not type at 
 - If the turn is not seen to end within `--timeout` (540 seconds by default), the session
   exits, or a prompt stands where the text would land, nothing is typed and the command fails
   saying which. Send again to keep waiting, or answer the prompt first. An expired timeout
-  never types: the deadline is checked before readiness counts.
+  never types: the deadline is checked before readiness counts. The refusal is on record: a
+  ledger entry `refused` with the text, the reason and the seconds waited, never a `send`.
 - `--now` is the other path, for guidance that must not wait (it is going the wrong way, or
   the text is the answer to what is on screen): typed at once, whatever the agent is doing.
   Use it knowing that it can interrupt.
@@ -217,6 +221,11 @@ findings that are not actions, so the reasoning is in the chain too.
 
 `AP choose <task> "<pattern>"` moves the cursor to the option whose line matches and confirms
 it, checking the screen at each step. Use it for trust, permission and selection dialogs
-instead of counting arrow presses. Inner agents run with permissions bypassed, so a prompt
+instead of counting arrow presses. The pattern is matched against the options of the dialog at
+the bottom of the screen and nothing else: the lines around the last cursor on screen that are
+indented like the option beside it, with fewer than 8 non-blank lines below them. Text that
+only names an option (a journal line, a diff, the dialog's own question) is not chosen, and
+with no dialog up, or an empty input line as the last cursor, `choose` fails and presses
+nothing; a dialog that lays its options out otherwise is answered with `AP keys`. Inner agents run with permissions bypassed, so a prompt
 that still appears is one the user's own settings insist on: approve what the task's policy
 allows, and ask the user about anything beyond it.

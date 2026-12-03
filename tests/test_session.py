@@ -1,4 +1,4 @@
-from tests.support import ASK, BUSY, DONE, IDLE, TRUST, TRUSTED, Case, TmuxSim
+from tests.support import ADD_DIRECTORY, ASK, BUSY, DONE, IDLE, TRUST, TRUSTED, Case, TmuxSim
 
 from autopilot.observe import ATTENTION, ATTENTION_LINES, EXITED, QUIET, TIMEOUT, Menu, MenuDriver, Observation, Observer, Watcher
 from autopilot.prompt import NO_SUBAGENTS, GoalPrompt
@@ -327,6 +327,24 @@ class ObserveTest(Case):
         self.assertIsNone(Menu("Yes, I trust this folder\n❯").next_key("Yes"))
         self.assertEqual(Menu("› 1. Update\n  2. Skip").next_key(r"Skip\s*$"), "Down")
 
+    def test_menu_matches_options_only_in_the_dialog_at_the_bottom(self):
+        """A screen quotes what it displays: a journal line, a diff, an earlier answer.
+        Matched anywhere, a quote that begins like a cursor line was "the option under the
+        cursor", and Enter confirmed whatever the real dialog had selected: here `No, exit`."""
+        quote = "> Yes, add it\n  answered with `autopilot choose t1 \"Yes, add it\"`\n\n"
+        self.assertEqual(Menu(quote + ADD_DIRECTORY).next_key("Yes, add it"), "Down")
+        self.assertEqual(Menu(quote + ADD_DIRECTORY).next_key("No, exit"), "Enter")
+        # the dialog's own question and hint are not options either
+        self.assertIsNone(Menu(ADD_DIRECTORY).next_key("Adding a new directory"))
+        self.assertIsNone(Menu(ADD_DIRECTORY).next_key("Enter to confirm"))
+        # no dialog: the CLI's empty input line is the last cursor on screen
+        self.assertIsNone(Menu(quote + IDLE).next_key("Yes, add it"))
+        # no dialog: the quote is followed by more output than a dialog has below its options
+        output = "".join("step %d\n" % number for number in range(ATTENTION_LINES))
+        self.assertIsNone(Menu(quote + output).next_key("Yes, add it"))
+        self.assertEqual(Menu(quote + output[:-7]).next_key("Yes, add it"), "Enter")
+        self.assertIsNone(Menu("").next_key("Yes"))
+
     def test_menu_driver_confirms_only_the_wanted_option(self):
         sim = TmuxSim(self.runner, [TRUST, TRUSTED])
         session = TmuxSession.open(self.runner, "t", "/w", ["x"])
@@ -370,6 +388,9 @@ class GoalPromptTest(Case):
         self.assertIn("says what produced it: `claude (model fable, effort medium)`, supervised by autopilot", text)
         self.assertNotIn(NO_SUBAGENTS, text)
         self.assertIn("until it is merged", text)
+        # task n10-prompt-signature-policy: the inner agent ran `gh pr merge --auto --squash` itself
+        self.assertIn("Do not merge it yourself unless the goal says so, and do not enable auto-merge "
+                      "either (`gh pr merge --auto` is merging): the merge is not your step.", text)
         self.assertIn("`ap pr status <pr>`", text)
         self.assertIn("under load (load 30.0 on 16 cores)", text)
         self.assertEqual(prompt.tips.count("Use make"), 1)

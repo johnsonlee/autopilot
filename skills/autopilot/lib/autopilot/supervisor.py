@@ -190,8 +190,10 @@ class Supervisor:
 
         The final screen is scanned first, so an obstacle still showing is a
         hit.  Then avoidances are recorded, and only for a round verified as
-        ``achieved``: a lesson was avoided when the round's prompt carried it,
-        its situation was observed (``applies``), and its obstacle never was.
+        ``achieved``: an obstacle was avoided when the round's prompt carried
+        its lesson (the lesson was applied), the lesson's situation was
+        observed (``applies``), and the obstacle never was.  The list
+        returned names the lessons applied that way.
         Anything less is "not encountered", which proves nothing about the
         lesson; a round nobody verified proves nothing either.
         """
@@ -282,12 +284,22 @@ class Supervisor:
         CLI's working text for this call when the launch did not.  ``now`` is
         the other path, for guidance that must not wait: it types at once,
         whatever the agent is doing.
+
+        A refusal to type is an observation too (the session was busy, gone,
+        or at a prompt), so it is written to the ledger as ``refused``, with
+        the reason and the seconds waited: never as a ``send``.
         """
         if not text.strip():
             raise Refused("nothing to send: pass the text, or a file that holds it")
         session = self.session
-        waited = 0.0 if now else self._await_turn(
-            timeout, working or self.task.data.get("working", ""))
+        started = self.clock()
+        try:
+            waited = 0.0 if now else self._await_turn(
+                timeout, working or self.task.data.get("working", ""))
+        except Refused as refusal:
+            self.ledger.append("refused", {"action": "send", "text": text, "reason": str(refusal),
+                                           "waited": round(self.clock() - started, 1)})
+            raise
         session.paste(text)
         if enter:
             self.sleep(0.5)
@@ -355,7 +367,8 @@ class Supervisor:
         chosen = MenuDriver(self.session, self.sleep).choose(pattern)
         self.ledger.append("choose", {"option": pattern, "chosen": chosen})
         if not chosen:
-            raise Refused("no option matching %r is on screen" % pattern)
+            raise Refused("no option matching %r is in a dialog at the bottom of the screen: "
+                          "nothing was confirmed" % pattern)
         self._resumed()
         return {"chosen": pattern}
 
@@ -378,12 +391,32 @@ class Supervisor:
         return self.redactor.redact("\n".join(path.read_text(encoding="utf-8").splitlines()[-lines:]))
 
     def peek(self, lines: int, history: int, record: bool) -> Dict[str, Any]:
-        """Two looks a moment apart: is it working, and what is on screen?"""
+        """Two looks a moment apart: is it working, is a prompt standing, and
+        what is on screen?
+
+        ``state`` is about the words only, so a dialog that waits is ``quiet``
+        like a finished turn, and ``detected`` lists lesson obstacles, not
+        prompts.  The prompt is therefore named by itself, judged as ``watch``
+        judges it: the launch ``--attention`` pattern at the bottom of the
+        screen, unchanged from its line down on both looks.
+        """
         observer = self._observer()
         first = observer.look()
         self.sleep(1.5)
         second = observer.look()
         state = EXITED if not second.alive else (QUIET if second.digest == first.digest else ACTIVE)
+        attention = self.task.data.get("attention", "")
+        working = self.task.data.get("working", "")
+        standing = second.standing(attention, working) if second.alive else ""
+        if standing != first.standing(attention, working):
+            standing = ""
+        if standing:
+            prompt = ("STANDING from the line \"%s\" down (your --attention pattern): answer it "
+                      "with `choose` or `keys`" % standing.splitlines()[0].strip())
+        elif attention:
+            prompt = "none (your --attention pattern does not stand at the bottom of the screen)"
+        else:
+            prompt = "not looked for (the task was launched without --attention)"
         seen = observer.look(history) if history else second
         self.task.observe(state, self.clock())
         self._scan(seen)
@@ -391,10 +424,10 @@ class Supervisor:
         self.task.save()
         screen = self.redactor.redact(seen.tail(lines))
         if record:
-            self.ledger.append("observation", {"event": "peek", "state": state,
-                                               "detail": second.detail}, evidence=screen)
-        return {"state": state, "detail": second.detail, "detected": detected,
-                "screen": screen, "journal": self.journal_tail()}
+            self.ledger.append("observation", {"event": "peek", "state": state, "detail": second.detail,
+                                               "prompt": bool(standing)}, evidence=screen)
+        return {"state": state, "detail": second.detail, "prompt": self.redactor.redact(prompt),
+                "detected": detected, "screen": screen, "journal": self.journal_tail()}
 
     def watch(self, timeout: float, interval: Optional[float],
               quiet_after: Optional[float], attention: Optional[str] = None,

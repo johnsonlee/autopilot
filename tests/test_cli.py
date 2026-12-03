@@ -289,10 +289,15 @@ class TaskFlowTest(CliCase):
         code, out = self.run_cli("dispatch", "t1")
         self.assertIn("round 1 has no verified outcome yet", out)
         out = self.ok("round", "t1", "achieved", "tests", "re-run:", "4", "passing")
-        self.assertEqual(out, "round: 1\noutcome: achieved\navoided:\n")
+        # what is avoided is the obstacle; the ids listed are the lessons applied
+        self.assertEqual(out, "round: 1\noutcome: achieved\nobstacles avoided, by the lesson applied:\n")
         self.assertEqual(Task.load(self.home, "t1").data["rounds"][0]["outcome"], "achieved")
         self.assertIn("no open round to close", self.run_cli("round", "t1", "failed")[1])
-        self.assertIn("outcome: partial", self.ok("stop", "t1", "--outcome", "partial"))
+        stopped = self.ok("stop", "t1", "--outcome", "partial")
+        self.assertIn("outcome: partial\nobstacles avoided, by the lesson applied:\n", stopped)
+        self.assertNotIn("\navoided:", stopped)
+        # other programs read the JSON result: its key is unchanged
+        self.assertEqual(json.loads(self.ok("--json", "stop", "t1", "--outcome", "partial"))["avoided"], [])
         self.assertIn("(not running)", self.ok("status", "t1"))
 
     def test_dispatch_with_an_explicit_file_that_does_not_submit(self):

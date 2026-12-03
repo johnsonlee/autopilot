@@ -2,6 +2,7 @@
 import gzip
 import json
 import re
+import unittest
 from pathlib import Path
 from unittest import mock
 
@@ -14,6 +15,7 @@ from autopilot.home import Home
 from autopilot.ledger import Ledger
 from autopilot.playbook import Entry, LessonBook
 from autopilot.retro import Retro, english
+from autopilot.skill import Skill
 from autopilot.task import Task
 
 PLAN = {"title": {"en": "Fix the cache", "zh": "修复缓存"}, "leverage": "high", "status": "proposed",
@@ -629,7 +631,13 @@ class CrossReportTest(RetroCase):
         wide.scope("all", window=3)
         app._refresh(wide, rollover=False)
         folder = self.home.retro / "all"
-        packed = sorted(folder.glob("*.html.gz"))[-1]
+        # The wide window's snapshot is the one the last history row names.  Not the last
+        # file name: both snapshots here are of one second, so their names differ only in
+        # the digest, and the digest covers the skill's version (release pull request 46
+        # failed on this line, the first time the version was 0.5.0).
+        packed = folder / self.history()[-1]["snapshot"]
+        self.assertEqual([row["window"] for row in self.history()], [["c"], ["a", "b", "c"]])
+        self.assertEqual(len({row["snapshot"][:16] for row in self.history()}), 1)  # one second
         opened = packed.with_suffix("")  # what `gunzip -k` leaves: the page beside index.html
         opened.write_bytes(gzip.decompress(packed.read_bytes()))
         self.assertEqual((opened.parent, opened.suffix), (folder, ".html"))
@@ -714,6 +722,28 @@ class CrossReportTest(RetroCase):
         self.assertNotIn("Insufficient sample", html)
         self.assertIn("<code>t0</code>, <code>t1</code>", html)
         self.assertEqual(html.count('name="lang"'), 2)
+
+
+class AnyVersionTest(unittest.TestCase):
+    """Release pull request 46 (v0.5.0) was the first to run these tests under another
+    version, and one failed: the version is rendered into the page, so it moves every
+    digest and with it whatever a test (or the product) takes from a file name's order.
+    The tests that render through the app are therefore run again under versions no
+    release has had yet, so a release is never again the first to find out."""
+
+    VERSIONS = ("0.5.0", "1.0.0", "12.34.56")
+
+    def test_the_tests_that_render_pass_whatever_version_the_skill_declares(self):
+        loader = unittest.TestLoader()
+        for version in self.VERSIONS:
+            suite = unittest.TestSuite(loader.loadTestsFromTestCase(case)
+                                       for case in (CrossReportTest, LifecycleTest))
+            result = unittest.TestResult()
+            with mock.patch.object(Skill, "version", new_callable=mock.PropertyMock, return_value=version):
+                suite.run(result)
+            problems = ["%s under version %s: %s" % (case.id(), version, trace.strip().splitlines()[-1][:160])
+                        for case, trace in result.failures + result.errors]
+            self.assertEqual((problems, result.testsRun > 10), ([], True))
 
 
 class LifecycleTest(CliCase):

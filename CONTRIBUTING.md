@@ -40,6 +40,9 @@ before make runs, finds a link to an interpreter outside them, and stops for app
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs both on macOS and Ubuntu, on
 Python 3.9, 3.10 and 3.13.
+`make check` runs on one interpreter: where the oldest supported one is installed (on macOS the
+system `/usr/bin/python3`, 3.9), run the unit tests under it too before you push, with
+`/usr/bin/python3 -m unittest discover -s tests -t .`
 
 ## Pull requests
 
@@ -111,8 +114,9 @@ with auto-merge on, waits for the merge, then tags `v<version>` and publishes th
 release with that changelog section as its notes. A release pull request that is still current
 is reused by later runs, never closed and reopened.
 
-The workflow starts on a push to `main` that touches the skill, when CI completes
-successfully, hourly, and by hand.
+The workflow starts on a push to `main` that touches the skill, when CI or Auto-merge
+completes successfully on a pull request (the merge follows whichever ends last; Auto-merge on
+the release pull request itself starts nothing), hourly, and by hand.
 
 ### Repository settings it needs
 
