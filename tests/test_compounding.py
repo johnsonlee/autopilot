@@ -204,6 +204,34 @@ class SkillTest(Case):
     def test_the_shipped_skill_is_well_organised(self):
         self.assertEqual(Skill(SKILL).lint(), [])
 
+    def test_the_plain_commands_tip_is_one_paragraph_with_its_patterns_as_they_were(self):
+        """It states a rule and one remedy; whether the rule covers a command form is for a
+        reader to judge (references/compounding.md keeps the forms on record), not for a test."""
+        tip = Skill(SKILL).playbook.get("plain-commands")
+        self.assertEqual((tip.applies, tip.detect),
+                         ("(Ran|Running) [0-9]+ shell commands?",
+                          "cannot analyze asks the person|manual approval required|requires approval"))
+        self.assertEqual((tip.kind, tip.audience, tip.tags, tip.agents), ("tip", "inner", ["always"], ["claude"]))
+        self.assertNotIn("\n", tip.body.strip())
+        self.assertEqual(tip.summary, tip.body.strip())
+        self.assertTrue(tip.body.startswith("Run one plain command per call from the working directory: "))
+        self.assertEqual(tip.body.count("goes one way"), 1)
+        self.assertIn("write one journal line naming the form and the checker's reason", tip.body)
+
+    def test_the_shipped_scripts_are_entries_with_a_script_a_test_and_usage(self):
+        scripts = {entry.id: entry for entry in Skill(SKILL).playbook.entries() if entry.kind == "script"}
+        self.assertEqual({key: (entry.script, entry.audience, entry.tags, entry.agents)
+                          for key, entry in scripts.items()},
+                         {"autopilot-sandbox": ("scripts/autopilot_sandbox.py", "inner", ["changes-autopilot"], []),
+                          "gh-fields": ("scripts/gh_fields.py", "inner", ["always"], [])})
+        index = (SKILL / "playbook" / "INDEX.md").read_text(encoding="utf-8")
+        for key, entry in scripts.items():
+            source = (SKILL / "playbook" / entry.script).read_text(encoding="utf-8")
+            self.assertIn("usage: python3 %s " % entry.script.split("/")[1], source)
+            self.assertTrue((SKILL.parents[1] / "tests" / "playbook" / ("test_" + entry.script.split("/")[1]))
+                            .is_file())
+            self.assertIn("| [%s](entries/%s.md) | %s |" % (key, key, entry.title), index)
+
     def test_version_and_repository_come_from_the_manifest(self):
         skill = make_skill(self.root)
         self.assertEqual((skill.version, skill.repository), ("0.3.1", "https://github.com/o/autopilot"))

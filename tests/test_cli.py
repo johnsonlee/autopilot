@@ -217,7 +217,7 @@ class TaskFlowTest(CliCase):
                          "`%s pr status <pr>`" % self.app().launcher,
                          "`%s pr body --file <body>`" % self.app().launcher):
             self.assertIn(expected, text)
-        self.assertNotIn("python3 %s" % SKILL, text)
+        self.assertNotIn("python3 %s" % (SKILL / "bin"), text)
         self.assertNotIn("Watch.", text)
         applied = Task.load(self.home, "t1").applied(1)
         self.assertTrue({"be-brief", "plain"} <= set(applied))
@@ -228,6 +228,29 @@ class TaskFlowTest(CliCase):
         self.assertEqual(Task.load(self.home, "t1").obstacles.get("plain")["sightings"][-1]["revision"], revision)
         code, out = self.run_cli("prompt", "t1", "--goal", "x")
         self.assertIn("acceptance criterion", out)
+
+    def test_a_prompt_for_claude_names_the_shipped_scripts_under_tips(self):
+        """The playbook's own mechanism: an entry of kind script is a line under Tips that
+        names the script by its path, so the inner agent has it before it needs it.  The one
+        that only serves a task changing autopilot comes with that task's tag, not always."""
+        self.new_task()
+        scripts = SKILL / "playbook" / "scripts"
+        lines = {name: "- `python3 %s`: %s" % (scripts / name, says) for name, says in (
+            ("autopilot_sandbox.py", "runs a checkout's own `autopilot` against a throwaway"),
+            ("gh_fields.py", "runs a `gh` command that prints JSON and prints the fields"))}
+        for tags, named in (([], ["gh_fields.py"]),
+                            (["--tag", "changes-autopilot"], ["autopilot_sandbox.py", "gh_fields.py"])):
+            self.ok("prompt", "t1", "--goal", "Do it", "--accept", "done", *tags)
+            task = Task.load(self.home, "t1")
+            text = task.prompt_path(1).read_text()
+            tips = text.split("## Tips\n", 1)[1].split("\n## Acceptance criteria", 1)[0].splitlines()
+            self.assertEqual(sorted(name for name, line in lines.items()
+                                    if len([tip for tip in tips if tip.startswith(line)]) == 1), named)
+            self.assertEqual("playbook/scripts/autopilot_sandbox.py" in text, "autopilot_sandbox.py" in named)
+            self.assertEqual(len([tip for tip in tips if tip.startswith("- Run one plain command per call")]), 1)
+            self.assertEqual(sorted(task.applied(1)),
+                             sorted(["exit-status", "gh-fields", "plain-commands"]
+                                    + ["autopilot-sandbox"] * (len(named) - 1)))
 
     def test_criteria_that_name_a_command_come_from_a_file_untouched(self):
         """Task d1-self-update, obstacle backticks-in-arguments: `--accept "<text>"` with a
@@ -555,7 +578,9 @@ class CompoundingCliTest(CliCase):
         listing = self.ok("playbook", "list")
         self.assertIn("[trial] plain (inner tip): Run plain commands.", listing)
         self.assertIn("(no entries)", self.ok("playbook", "list", "--audience", "outer", "--tag", "zzz"))
-        self.assertIn("(no entries)", self.ok("playbook", "list", "--agent", "devin", "--tag", "zzz"))
+        # an agent with no entry of its own and a tag nobody uses: only what applies to every agent and task
+        anyone = self.ok("playbook", "list", "--agent", "devin", "--tag", "zzz").splitlines()[1:]
+        self.assertEqual([line.split(":")[0] for line in anyone], ["  [skill] gh-fields (inner script)"])
         self.assertIn("plain", self.ok("playbook", "list", "--audience", "inner", "--agent", "claude"))
         # step 1 of the procedure: a CLI's launch recipe is tagged `launch`, and no tag is asked for
         for agent, other in (("claude", "codex"), ("codex", "claude")):
