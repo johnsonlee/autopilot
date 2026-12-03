@@ -18,9 +18,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 
+from .checkpoint import ACKNOWLEDGED, ENTERED, POLL, RELEASE, REVISE, WAIT, WAITING, Checkpoints
 from .doctor import Doctor
 from .home import Home
-from .ledger import RECOVERY, Ledger
+from .ledger import RECOVERY, Ledger, iso
 from .playbook import AUDIENCES, KINDS, Entry, LessonBook, Playbook
 from .pr import PullRequest
 from .pr_template import PullRequestTemplate
@@ -38,6 +39,7 @@ from .tmux import TmuxSession
 
 Outcome = Tuple[int, Dict[str, Any]]
 DEFAULT_EFFORT = "medium"
+WAITING_CODE = 4  # a checkpoint command ended without what it waited for: not an error, not a success
 FROM_FILE = ("%s from a file instead of the command line (- for standard input); use it when "
              "the text names a command")
 SKILL_ROOT = Path(__file__).resolve().parents[2]
@@ -257,7 +259,8 @@ class App:
             tips=self._items(args.tip, args.tip_file) + lines["tip"],
             acceptance=self._items(args.accept, args.accept_file), pull_request=args.pr,
             allow_subagents=bool(task.data.get("allow_subagents")),
-            load_reasons=capacity.reasons, author=task.author)
+            load_reasons=capacity.reasons, author=task.author,
+            checkpoint=shlex.quote(str(task.work_dir)) if args.checkpoint else "")
         path = task.prompt_path(task.round + 1)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(prompt.render(), encoding="utf-8")
@@ -330,6 +333,54 @@ class App:
     def cmd_watch(self, args: argparse.Namespace) -> Outcome:
         return 0, self.supervisor(args.task).watch(args.timeout, args.interval, args.quiet,
                                                    args.attention)
+
+    # -- review checkpoints -------------------------------------------------
+
+    def cmd_checkpoint_enter(self, args: argparse.Namespace) -> Outcome:
+        """The inner agent's first step: stand at a checkpoint."""
+        book = Checkpoints(Path(args.dir), self.clock, self.sleep)
+        entered = book.enter(self._text(args.note, args.note_file, "--note-file"))
+        return 0, {"checkpoint": entered.number, "state": entered.state(book.journal()),
+                   "next": "run `checkpoint wait --dir %s` with the longest timeout your shell "
+                           "tool allows, and nothing else until it prints a review" % args.dir}
+
+    def cmd_checkpoint_wait(self, args: argparse.Namespace) -> Outcome:
+        """The inner agent's second step: one command that blocks until the review is there."""
+        reviewed = Checkpoints(Path(args.dir), self.clock, self.sleep).wait(args.timeout, args.interval)
+        if reviewed is None:
+            return WAITING_CODE, {"state": WAITING, "next": "no review yet, and that is not a "
+                                  "go-ahead: run the same command again, and nothing else"}
+        return 0, {"checkpoint": reviewed.number, "decision": reviewed.decision,
+                   "review": reviewed.text + "\n",
+                   "acknowledge": "append this line to your journal now, completed: "
+                                  + reviewed.acknowledge_with,
+                   "next": "make the changes, then `checkpoint enter` again and wait again"
+                           if reviewed.decision == REVISE else
+                           "this checkpoint is released: take the step it held back"}
+
+    def cmd_checkpoint_review(self, args: argparse.Namespace) -> Outcome:
+        """The inner agent's way back to a review it received but did not get to read."""
+        book = Checkpoints(Path(args.dir), self.clock, self.sleep)
+        seen = book.again()
+        return 0, {"checkpoint": seen.number, "decision": seen.decision,
+                   "repeat": "this is the review checkpoint %d received on %s, printed again: it "
+                             "is not a new review" % (seen.number, iso(seen.consumed_at or 0)),
+                   "review": seen.text + "\n",
+                   "acknowledge": "already in your journal" if seen.acknowledgement(book.journal())
+                   else "append this line to your journal now, completed: " + seen.acknowledge_with}
+
+    def cmd_checkpoint_watch(self, args: argparse.Namespace) -> Outcome:
+        result = self.supervisor(args.task).checkpoint_watch(args.timeout, args.interval, args.quiet)
+        return (0 if result["event"] in (ENTERED, ACKNOWLEDGED) else WAITING_CODE), result
+
+    def cmd_checkpoint_deliver(self, args: argparse.Namespace) -> Outcome:
+        text = self._text(args.text, args.file, "--file")
+        result = self.supervisor(args.task).checkpoint_deliver(
+            RELEASE if args.release else REVISE, text, args.timeout)
+        return (0 if result["event"] == ACKNOWLEDGED else WAITING_CODE), result
+
+    def cmd_checkpoint_status(self, args: argparse.Namespace) -> Outcome:
+        return 0, self.supervisor(args.task).checkpoint_status()
 
     # -- recording ---------------------------------------------------------
 
@@ -703,6 +754,9 @@ def build_parser() -> argparse.ArgumentParser:
                          help="%s from a file, one per line (- for standard input): the way in "
                               "for text that names a command, which a shell would rewrite" % what)
     sub.add_argument("--pr", action="store_true", help="a pull request is the deliverable")
+    sub.add_argument("--checkpoint", action="store_true",
+                     help="the deliverable waits for your review before it is released: adds the "
+                          "checkpoint protocol (enter, wait, acknowledge) to the policies")
     sub.add_argument("--tag", action="append", default=[], help="select playbook entries")
     sub = add("launch", "cmd_launch",
               "start the inner agent in its own tmux session: launch <task> [options] -- <cli> [args]")
@@ -779,6 +833,50 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--attention", metavar="REGEX",
                      help="for this call only, replace the launch --attention pattern (\"\" mutes "
                           "it): for a screen that keeps displaying the dialog text")
+
+    checkpoint = group("checkpoint", "a review checkpoint: the inner agent waits for your review "
+                                     "in one command, and you deliver it as a file")
+    sub = add("enter", "cmd_checkpoint_enter",
+              "inner agent: stand at a checkpoint (the next one, or the one still unreviewed)", checkpoint)
+    sub.add_argument("--dir", required=True, help="the task directory your prompt names")
+    sub.add_argument("--note", help="what to review")
+    sub.add_argument("--note-file", metavar="FILE", help=FROM_FILE % "what to review")
+    sub = add("wait", "cmd_checkpoint_wait",
+              "inner agent: block until the checkpoint's review is there, then print it "
+              "(exit 4 with `waiting` at the timeout: run it again)", checkpoint)
+    sub.add_argument("--dir", required=True, help="the task directory your prompt names")
+    sub.add_argument("--timeout", type=float, default=WAIT,
+                     help="seconds one wait lasts; keep it under your shell tool's own limit")
+    sub.add_argument("--interval", type=float, default=POLL,
+                     help="seconds between two looks at the task directory")
+    sub = add("review", "cmd_checkpoint_review",
+              "inner agent: print again the review the last wait received (after a wait that "
+              "was cut off before you could read it); it changes nothing", checkpoint)
+    sub.add_argument("--dir", required=True, help="the task directory your prompt names")
+    sub = add("watch", "cmd_checkpoint_watch",
+              "block until the inner agent stands at a checkpoint or has acknowledged its review "
+              "(exit 4 for a prompt, a quiet screen, an exit or the timeout)", checkpoint)
+    sub.add_argument("task")
+    sub.add_argument("--timeout", type=float, default=540.0)
+    sub.add_argument("--interval", type=float, help="seconds between looks (default 2)")
+    sub.add_argument("--quiet", type=float,
+                     help="seconds without new text that mean it needs you (default 15, more under load)")
+    sub = add("deliver", "cmd_checkpoint_deliver",
+              "give the checkpoint its one review and wait for the acknowledgement "
+              "(exit 4 when it does not come)", checkpoint)
+    sub.add_argument("task")
+    sub.add_argument("text", nargs="*")
+    sub.add_argument("--file", metavar="FILE", help=FROM_FILE % "the review")
+    decision = sub.add_mutually_exclusive_group(required=True)
+    decision.add_argument("--revise", action="store_true",
+                          help="changes are asked for: the inner agent makes them and enters again")
+    decision.add_argument("--release", action="store_true",
+                          help="the go-ahead: the inner agent takes the step the checkpoint held back")
+    sub.add_argument("--timeout", type=float, default=180.0,
+                     help="seconds to wait for the acknowledgement (0: deliver and return)")
+    sub = add("status", "cmd_checkpoint_status", "every checkpoint of a task and where it stands",
+              checkpoint)
+    sub.add_argument("task")
 
     sub = add("phase", "cmd_phase", "name what the inner agent is doing now")
     sub.add_argument("task")
@@ -899,29 +997,40 @@ def emit(payload: Dict[str, Any], as_json: bool, out: TextIO) -> None:
             out.write("%s: %s\n" % (key, value))
 
 
-def _pr_arguments_first(argv: List[str]) -> List[str]:
-    """``pr``'s positional arguments moved before its options.
+# Commands whose positional arguments may follow their options, each with the
+# options of its that take no value (every other option takes one).
+_ARGUMENTS_FIRST = {("pr",): (), ("checkpoint", "deliver"): ("--revise", "--release")}
+
+
+def _arguments_first(argv: List[str]) -> List[str]:
+    """The positional arguments of ``pr`` and ``checkpoint deliver`` moved before their options.
 
     Before Python 3.12, argparse fills an optional positional as soon as it
     can, with nothing, so ``pr status --task t1 24`` ended in "unrecognized
-    arguments: 24".  Every option of ``pr`` takes a value, which makes the
-    reordering exact, and it is done on every Python so all behave alike.
+    arguments: 24" and ``checkpoint deliver t1 --release Go ahead.`` in
+    "unrecognized arguments: Go ahead.".  Which options take a value is known
+    for these commands, which makes the reordering exact, and it is done on
+    every Python so all behave alike.
     """
     at = 1 if argv[:1] == ["--json"] else 0
-    if argv[at:at + 1] != ["pr"]:
+    found = [(path, flags) for path, flags in _ARGUMENTS_FIRST.items()
+             if tuple(argv[at:at + len(path)]) == path]
+    if not found:
         return argv
+    path, flags = found[0]
+    start = at + len(path)
     positional: List[str] = []
     options: List[str] = []
-    tokens = iter(argv[at + 1:])
+    tokens = iter(argv[start:])
     for token in tokens:
         if token.startswith("--"):
             options.append(token)
-            value = None if "=" in token else next(tokens, None)
+            value = None if "=" in token or token in flags else next(tokens, None)
             if value is not None:
                 options.append(value)
         else:
             positional.append(token)
-    return argv[:at + 1] + positional + options
+    return argv[:start] + positional + options
 
 
 def main(argv: Optional[Sequence[str]] = None, app: Optional[App] = None) -> int:
@@ -931,7 +1040,7 @@ def main(argv: Optional[Sequence[str]] = None, app: Optional[App] = None) -> int
     if "--" in argv:  # everything after `--` goes to the inner CLI untouched
         split = argv.index("--")
         argv, extra = argv[:split], argv[split + 1:]
-    args = build_parser().parse_args(_pr_arguments_first(argv))
+    args = build_parser().parse_args(_arguments_first(argv))
     args.extra = extra
     try:
         code, payload = getattr(app, args.handler)(args)

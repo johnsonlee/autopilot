@@ -70,10 +70,12 @@ class TmuxSession:
     def status(self) -> PaneStatus:
         result = self.runner.run(["tmux", "display-message", "-p", "-t", self._pane,
                                   "#{pane_dead} #{pane_dead_status}"])
-        if not result.ok:
-            return PaneStatus(False)
         fields = result.out.split()
-        if fields and fields[0] == "1":
+        if not result.ok or not fields:
+            # tmux 3.4 answers for a session that is gone with exit status 0 and empty
+            # fields; a pane that exists always says 0 or 1
+            return PaneStatus(False)
+        if fields[0] == "1":
             return PaneStatus(False, int(fields[1]) if len(fields) > 1 else None)
         return PaneStatus(True)
 

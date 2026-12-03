@@ -70,3 +70,5 @@ class RealTmuxTest(Case):
         self.assertEqual((second.status().alive, second.status().exit_code), (False, 4))
         first.kill()
         self.assertFalse(first.exists())
+        # a killed session is gone, not alive: tmux 3.4 answers for it with exit status 0
+        self.assertEqual((first.status().alive, Observer(first).look().detail), (False, "session gone"))

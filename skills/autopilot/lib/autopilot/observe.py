@@ -148,7 +148,8 @@ class Watcher:
 
     def watch(self, *, timeout: float, interval: float, quiet_after: float,
               attention: str = "", seen_before: str = "", identity: str = "", working: str = "",
-              on_sample: Optional[Callable[[Observation], None]] = None) -> WatchResult:
+              on_sample: Optional[Callable[[Observation], None]] = None,
+              until: Optional[Callable[[], str]] = None) -> WatchResult:
         """Return when the words have not changed for ``quiet_after`` seconds,
         or as soon as ``attention`` (a regex) shows a prompt other than the
         one already reported (``seen_before``, a prompt identity; see
@@ -158,7 +159,13 @@ class Watcher:
         sits higher up, or above a CLI that is still working.  Two looks cannot
         clear a CLI that works without showing anything change: ``working``
         (a regex for what it shows meanwhile) does.  ``on_sample`` sees every
-        screen looked at, so nothing between two wake-ups is missed."""
+        screen looked at, so nothing between two wake-ups is missed.
+
+        ``until`` is for a wait on something the screen does not show (a file
+        the agent writes): asked at every look, it names the event to return
+        with as soon as it has one.  An exit and a standing prompt are still
+        looked for first at every look, so waiting for a marker never hides
+        them."""
         start = self.clock()
         digest, still_since, samples, stood = "", start, 0, ""
         while True:
@@ -173,6 +180,9 @@ class Watcher:
                 return WatchResult(EXITED, seen, now - start, samples, now, prompt)
             if prompt and prompt != seen_before and stood == standing:
                 return WatchResult(ATTENTION, seen, now - start, samples, now, prompt)
+            reached = until() if until else ""
+            if reached:
+                return WatchResult(reached, seen, now - start, samples, now, prompt)
             if seen.digest != digest:
                 digest, still_since = seen.digest, now
             elif now - still_since >= quiet_after:
