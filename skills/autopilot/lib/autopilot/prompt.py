@@ -42,7 +42,8 @@ PR_CRITERION = ("The pull request is a deliverable: keep watching it until it is
                 "until then keep it clean, up to date with its base, free of conflicts and "
                 "unresolved review comments, with every check green, mergeable/deployable. "
                 "Check with `{autopilot} pr status <pr>`. Do not merge it yourself unless the "
-                "goal says so.")
+                "goal says so, and do not enable auto-merge either (`gh pr merge --auto` is "
+                "merging): the merge is not your step.")
 PR_AUTHOR = ("The pull request description says what produced it: `{author}`, supervised by "
              "autopilot.")
 PR_TEMPLATE = ("The pull request description fills in every section of the repository's pull "

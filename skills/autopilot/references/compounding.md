@@ -19,8 +19,8 @@ The aim: an obstacle costs time once. After that, every task starts with its rem
    - `--audience inner` (default) reaches the inner agent's prompt; `outer` is for supervisors
    - `--tag` selects when it applies (`always` by default); `--only-agent` limits it to a CLI
 3. **Reuse**: `AP prompt` injects every matching entry, validated or on trial.
-4. **Validate** across tasks: the lesson's current revision avoided in at least two tasks,
-   with no hit after the first avoidance. `AP lesson list` shows the evidence for each
+4. **Validate** across tasks: the obstacle avoided in at least two tasks with the lesson's
+   current revision applied, and no hit after the first avoidance. `AP lesson list` shows the evidence for each
    candidate.
 5. **Write back**: `AP playbook promote <key>` moves the entry into the skill's playbook,
    regenerates `INDEX.md`, describes it under `[Unreleased]` in the CHANGELOG and commits on
@@ -50,11 +50,14 @@ write each pattern as the plain phrase.
 
 - **Hit**: `detect` matched. Recorded once per round, `blocked` when the agent is waiting on
   it, otherwise `inefficient`.
-- **Avoided**: recorded when you close a round, and only when all of this holds: the round's
-  prompt carried the lesson, `applies` matched during the round, `detect` never did (the
-  final screen is scanned before closing), and you closed the round as `achieved`. A round
-  closed as `partial` or `failed`, or never given an outcome, counts for nothing. A lesson
-  without `applies` is never recorded as avoided automatically.
+- **Avoided**: what is avoided is the obstacle; the lesson is what was applied. Recorded for
+  the obstacle when you close a round, and only when all of this holds: the round's prompt
+  carried the lesson, `applies` matched during the round, `detect` never did (the final
+  screen is scanned before closing), and you closed the round as `achieved`. A round closed
+  as `partial` or `failed`, or never given an outcome, counts for nothing. Without `applies`
+  on its lesson an obstacle is never recorded as avoided automatically. `AP round` and
+  `AP stop` name the lessons applied that way under "obstacles avoided, by the lesson
+  applied" (the key `avoided` in their JSON result).
 - **Not encountered**: everything else. A round in which the situation never showed says
   nothing about the lesson.
 

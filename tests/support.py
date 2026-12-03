@@ -21,6 +21,10 @@ DONE = "\u2714 Goal achieved (7s)\n\u276f \n  bypass permissions on"
 TRUST = " \u276f No, exit\n   Yes, I trust this folder\n Enter to confirm \u00b7 Esc to cancel"
 TRUSTED = "   No, exit\n \u276f Yes, I trust this folder\n Enter to confirm \u00b7 Esc to cancel"
 ASK = "Do you want to proceed?\n \u276f 1. Yes\n   2. No\n Esc to cancel"
+# Claude Code's dialog for a directory given at launch, as task n13-devin-cli's screen showed it
+ADD_DIRECTORY = ("\u2500" * 40 + "\n Adding a new directory:\n ~/.claude\n"
+                 " This session hasn't worked here before. Is this a directory you created or one you trust?\n"
+                 " Security guide\n \u276f No, exit\n   Yes, add it\n Enter to confirm \u00b7 Esc to cancel")
 
 
 class Clock:
