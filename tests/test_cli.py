@@ -2,6 +2,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 from pathlib import Path
 from unittest import mock
 
@@ -9,7 +10,7 @@ from tests.support import ASK, BUSY, DONE, IDLE, ROOT, SKILL, Case, TmuxSim
 from tests.test_compounding import make_skill
 from tests.test_foundations import png
 
-from autopilot.cli import SKILL_ROOT, App, build_parser, emit, main
+from autopilot.cli import SKILL_ROOT, App, _pr_arguments_first, build_parser, emit, main
 from autopilot.pr_template import PullRequestTemplate
 from autopilot.redact import PngImage
 from autopilot.runner import Result, Runner
@@ -227,6 +228,35 @@ class TaskFlowTest(CliCase):
         code, out = self.run_cli("prompt", "t1", "--goal", "x")
         self.assertIn("acceptance criterion", out)
 
+    def test_criteria_that_name_a_command_come_from_a_file_untouched(self):
+        """Task d1-self-update, obstacle backticks-in-arguments: `--accept "<text>"` with a
+        command in backticks is command substitution, so the shell runs the command and
+        passes its output as the criterion."""
+        marker = self.root / "ran"
+        criterion = "`touch %s` exits 0 with $(echo 100)%% line and branch coverage" % marker
+        shell = subprocess.run(["sh", "-c", 'printf %%s "%s"' % criterion],
+                               capture_output=True, text=True, check=True)
+        self.assertTrue(marker.exists())  # the shell ran what the criterion only names
+        self.assertEqual(shell.stdout, " exits 0 with 100% line and branch coverage")
+        marker.unlink()
+        self.new_task()
+        accept, policy, tip = self.root / "accept.md", self.root / "policy.md", self.root / "tip.md"
+        accept.write_text("- %s\n\n* SKILL.md has at most 200 lines\n" % criterion)
+        policy.write_text("Never run `rm -rf $HOME`\n")
+        tip.write_text("`make check` picks the interpreter\n")
+        self.ok("prompt", "t1", "--goal", "Do it", "--accept", "the pull request is merged",
+                "--accept-file", str(accept), "--accept-file", "-", "--policy-file", str(policy),
+                "--tip-file", str(tip), stdin=io.StringIO("`git grep -n TODO` prints nothing\n"))
+        text = Task.load(self.home, "t1").prompt_path(1).read_text()
+        self.assertFalse(marker.exists())
+        self.assertIn("## Acceptance criteria\n- the pull request is merged\n- %s\n"
+                      "- SKILL.md has at most 200 lines\n- `git grep -n TODO` prints nothing\n" % criterion, text)
+        self.assertIn("## Policy\n- Never run `rm -rf $HOME`\n", text)
+        self.assertIn("## Tips\n- `make check` picks the interpreter\n", text)
+        code, out = self.run_cli("prompt", "t1", "--goal", "Do it", "--accept-file", str(self.root / "absent"))
+        self.assertEqual(code, 2)
+        self.assertIn("No such file", out)
+
     def test_launch_dispatch_watch_and_stop(self):
         self.new_task("--model", "fable")
         self.ok("prompt", "t1", "--goal", "Do it", "--accept", "done")
@@ -277,13 +307,67 @@ class TaskFlowTest(CliCase):
 
     def test_interventions(self):
         self.launched()
-        self.assertIn("sent: 11", self.ok("send", "t1", "hello", "world"))
-        self.ok("send", "t1", "draft", "--no-enter")
+        code, out = self.run_cli("send", "t1", "hello", "world")
+        self.assertEqual((code, self.sim.sent), (2, []))
+        self.assertIn("names no text its CLI shows only while it works", out)
+        self.assertIn("sent: 11", self.ok("send", "t1", "hello", "world", "--working", "esc to interrupt"))
+        self.ok("send", "t1", "draft", "--no-enter", "--now")
         self.assertIn("keys: Escape Enter", self.ok("keys", "t1", "Escape", "Enter"))
         self.sim.screens = [ASK]
         self.assertIn("chosen", self.ok("choose", "t1", r"1\. Yes"))
         code, out = self.run_cli("choose", "t1", "Missing")
         self.assertEqual(code, 2)
+
+    def test_send_waits_for_the_turn_unless_told_to_send_now(self):
+        self.new_task()
+        self.ok("launch", "t1", "--working", "esc to interrupt", "--attention", r"proceed\?", "--", "claude")
+        self.sim.sent.clear()
+        self.sim.screens = [BUSY]
+        code, out = self.run_cli("send", "t1", "use the cache", "--timeout", "30")
+        self.assertEqual((code, self.sim.sent), (2, []))
+        self.assertIn("not seen to end within 30s: nothing was sent", out)
+        self.assertEqual(self.ok("send", "t1", "stop:", "wrong", "branch", "--now"), "sent: 18\nwaited: 0s\n")
+        self.sim.screens = [BUSY, BUSY + "\nstep", IDLE]
+        self.assertEqual(self.ok("send", "t1", "use the cache"), "sent: 13\nwaited: 6s\n")
+        self.assertEqual(self.sim.sent[-2:], [["<paste>", "use the cache"], ["Enter"]])
+        self.sim.screens = ["     Do you want to proceed?\n" + BUSY, ASK]
+        self.assertIn("event: quiet", self.ok("watch", "t1", "--attention", "", "--quiet", "4"))
+        self.assertIn("event: attention", self.ok("watch", "t1", "--quiet", "4"))
+
+    def test_text_that_names_a_command_reaches_send_note_obstacle_and_round_from_a_file(self):
+        """The shell never sees it: the file is written with a file tool and only its path is an argument."""
+        self.launched()
+        text = "run `make check` and paste what $(git status) prints, not \"ok\""
+        source = self.root / "text.md"
+        source.write_text(text + "\n")
+        self.sim.sent.clear()
+        self.assertIn("sent: %d" % len(text), self.ok("send", "t1", "--file", str(source), "--now"))
+        self.assertEqual(self.sim.sent[0], ["<paste>", text])
+        self.ok("send", "t1", "--file", "-", "--now", stdin=io.StringIO(text))
+        self.assertEqual(self.sim.sent[2], ["<paste>", text])
+        self.ok("note", "t1", "--file", str(source), "--kind", "decision")
+        self.ok("obstacle", "t1", "make-check-approval", "--status", "blocked", "--title", "Approval stop",
+                "--cause-file", str(source), "--note-file", str(source))
+        task = Task.load(self.home, "t1")
+        self.assertEqual(task.obstacles.get("make-check-approval")["cause"], text)
+        self.assertEqual(task.obstacles.get("make-check-approval")["sightings"][-1]["note"], text)
+        task.start_round("R1", self.clock())
+        task.save()
+        self.ok("round", "t1", "partial", "--note-file", str(source))
+        entries = [json.loads(line) for line in (self.home.supervision("t1") / "ledger.jsonl").read_text().splitlines()]
+        by_kind = {entry["kind"]: entry["data"] for entry in entries}
+        self.assertEqual((by_kind["note"]["text"], by_kind["round"]["note"], by_kind["obstacle"]["note"]),
+                         (text, text, text))
+        for command in (["send", "t1", "also this", "--file", str(source)],
+                        ["note", "t1", "also this", "--file", str(source)],
+                        ["obstacle", "t1", "k", "--status", "blocked", "--cause", "c", "--cause-file", str(source)]):
+            code, out = self.run_cli(*command)
+            self.assertEqual(code, 2, command)
+            self.assertIn("as arguments or with --", out)
+        self.assertEqual(self.run_cli("send", "t1"),
+                         (2, "error: nothing to send: pass the text, or a file that holds it\n"))
+        self.assertEqual(self.run_cli("note", "t1"),
+                         (2, "error: nothing to note: pass the text, or a file that holds it\n"))
 
     def test_secret_sources_never_reveal_the_value(self):
         self.launched()
@@ -413,8 +497,15 @@ class CompoundingCliTest(CliCase):
         listing = self.ok("playbook", "list")
         self.assertIn("[trial] plain (inner tip): Run plain commands.", listing)
         self.assertIn("(no entries)", self.ok("playbook", "list", "--audience", "outer", "--tag", "zzz"))
-        self.assertIn("(no entries)", self.ok("playbook", "list", "--agent", "codex"))
+        self.assertIn("(no entries)", self.ok("playbook", "list", "--agent", "devin", "--tag", "zzz"))
         self.assertIn("plain", self.ok("playbook", "list", "--audience", "inner", "--agent", "claude"))
+        # step 1 of the procedure: a CLI's launch recipe is tagged `launch`, and no tag is asked for
+        for agent, other in (("claude", "codex"), ("codex", "claude")):
+            recipes = self.ok("playbook", "list", "--audience", "outer", "--agent", agent)
+            self.assertIn("[skill] launch-%s (outer tip)" % agent, recipes)
+            self.assertNotIn("launch-" + other, recipes)
+        self.assertNotIn("[trial] plain", self.ok("playbook", "list", "--agent", "codex"))
+        self.assertNotIn("launch-claude", self.ok("playbook", "list", "--agent", "claude", "--tag", "zzz"))
         self.assertIn("removed: plain", self.ok("lesson", "remove", "plain"))
         self.assertEqual(self.run_cli("lesson", "remove", "plain"), (2, "error: no candidate lesson 'plain'\n"))
 
@@ -563,6 +654,69 @@ class HelpersTest(CliCase):
         code, out = self.run_cli("pr", "status", "7")
         self.assertEqual(code, 2)
         self.assertIn("no pull requests found", out)
+
+    def test_pr_status_takes_the_repository_from_the_task(self):
+        """Task d1-self-update, wake-up 11: from a task directory, which on that machine is
+        inside the home directory's own repository, `pr status 24` asked `gh` about the
+        wrong repository until `--repo johnsonlee/autopilot` was added."""
+        self.runner.on(["gh", "pr", "view"], Result(0, json.dumps(self.VIEW)))
+        self.new_task()
+        task = Task.load(self.home, "t1")
+        task.data["repos"] = [{"slug": "johnsonlee/autopilot", "path": "/w/autopilot", "branch": "autopilot/t1"},
+                              {"slug": "local/notes", "path": "/w/notes", "branch": "autopilot/t1"}]
+        task.save()
+        self.assertIn("verdict: clean", self.ok("pr", "status", "--task", "t1", "24"))
+        view = self.runner.argvs("gh", "pr", "view")[-1]
+        self.assertEqual((view[3], view[-2:]), ("24", ["--repo", "johnsonlee/autopilot"]))
+        self.assertEqual(self.runner.argvs("git"), [])
+        task.data["repos"].append({"slug": "johnsonlee/docs", "path": "/w/docs", "branch": "autopilot/t1"})
+        task.save()
+        code, out = self.run_cli("pr", "status", "--task", "t1", "24")
+        self.assertEqual((code, out), (2, "error: task t1 has 2 hosted repositories (johnsonlee/autopilot, "
+                                          "johnsonlee/docs): pass --repo <owner/repo>\n"))
+        self.runner.on(["git", "-C", "/w/docs", "branch", "--show-current"], Result(0, "fix/docs\n"))
+        self.ok("pr", "status", "--task", "t1", "--repo", "johnsonlee/docs")
+        view = self.runner.argvs("gh", "pr", "view")[-1]
+        self.assertEqual((view[3], view[-2:]), ("fix/docs", ["--repo", "johnsonlee/docs"]))
+        code, out = self.run_cli("pr", "status", "--task", "t1", "--repo", "o/elsewhere", "24")
+        self.assertIn("has 2 hosted repositories and o/elsewhere is not one of them", out)
+        task.data["repos"] = task.data["repos"][1:2]
+        task.save()
+        code, out = self.run_cli("pr", "status", "--task", "t1", "24")
+        self.assertIn("task t1 has 0 hosted repositories (none)", out)
+
+    def test_pr_status_without_a_ref_asks_about_the_branch_the_worktree_is_on_now(self):
+        """A reviewer's case, this very task: created on `autopilot/n8-supervision-defects`,
+        its inner agent switched to `fix/supervision-defects` as the goal said.  The branch
+        recorded at creation is stale and must never be asked about."""
+        self.runner.on(["gh", "pr", "view"], Result(0, json.dumps(self.VIEW)))
+        self.new_task()
+        task = Task.load(self.home, "t1")
+        task.data["repos"] = [{"slug": "johnsonlee/autopilot", "path": "/w/autopilot", "branch": "autopilot/t1"}]
+        task.save()
+        self.runner.on(["git", "-C", "/w/autopilot", "branch", "--show-current"],
+                       Result(0, "fix/supervision-defects\n"))
+        self.ok("pr", "watch", "--task", "t1", "--timeout", "0")
+        view = self.runner.argvs("gh", "pr", "view")[-1]
+        self.assertEqual((view[3], view[-2:]), ("fix/supervision-defects", ["--repo", "johnsonlee/autopilot"]))
+        for unknown in (Result(0, "\n"), Result(128, "", "fatal: not a git repository")):  # detached; gone
+            self.runner.calls.clear()
+            self.runner.on(["git", "-C", "/w/autopilot", "branch", "--show-current"], unknown)
+            code, out = self.run_cli("pr", "status", "--task", "t1")
+            self.assertEqual((code, out), (2, "error: cannot tell which branch the worktree of task t1 is on "
+                                              "(/w/autopilot): pass the pull request's number, URL or branch\n"))
+            self.assertEqual(self.runner.argvs("gh"), [])
+            self.assertNotIn("autopilot/t1", str(self.runner.calls))
+
+    def test_pr_arguments_may_follow_its_options_on_every_python(self):
+        """Before Python 3.12 argparse answered `pr status --task t1 24` with
+        "unrecognized arguments: 24" (CI of this change, Python 3.9 and 3.10)."""
+        self.assertEqual(_pr_arguments_first(["--json", "pr", "status", "--task", "t1", "--timeout=5", "24"]),
+                         ["--json", "pr", "status", "24", "--task", "t1", "--timeout=5"])
+        self.assertEqual(_pr_arguments_first(["pr", "body", "--file", "-", "--repo"]),
+                         ["pr", "body", "--file", "-", "--repo"])
+        for other in (["note", "pr", "--kind", "decision", "text"], ["--json", "status"], []):
+            self.assertEqual(_pr_arguments_first(other), other)
 
     def test_pr_status_needs_a_pull_request(self):
         self.assertEqual(self.run_cli("pr", "status"),

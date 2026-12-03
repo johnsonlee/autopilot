@@ -81,8 +81,9 @@ class Entry:
         return " ".join(first.split())
 
     def matches(self, tags: Sequence[str], agent: str) -> bool:
-        if self.agents and agent not in self.agents:
-            return False
+        return self.applies_to(agent) and self.tagged(tags)
+
+    def tagged(self, tags: Sequence[str]) -> bool:
         return ALWAYS in self.tags or bool(set(self.tags) & set(tags))
 
     def applies_to(self, agent: str) -> bool:

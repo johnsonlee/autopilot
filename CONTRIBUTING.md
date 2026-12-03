@@ -21,8 +21,13 @@ tests/                   unit tests; 100% line and branch coverage is enforced
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install coverage
-make check PYTHON=.venv/bin/python     # tests with the coverage gate, then the skill lint
+make check     # tests with the coverage gate, then the skill lint; uses .venv when it exists
 ```
+
+The Makefile picks `.venv/bin/python` when that file exists, else `python3`; `PYTHON=<interpreter>`
+overrides it (CI does, per matrix version). Prefer the plain form in a task you hand to an agent:
+an agent CLI that confines reads to its working directories resolves `PYTHON=.venv/bin/python`
+before make runs, finds a link to an interpreter outside them, and stops for approval each time.
 
 `make check` runs two targets from the [Makefile](Makefile):
 

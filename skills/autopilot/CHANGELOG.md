@@ -4,6 +4,65 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Fixed
+
+- `send` no longer costs the inner agent its work in progress. It pasted and pressed Enter at
+  once; in Claude Code a message sent while shell commands ran dropped them ("Interrupted ·
+  What should Claude do instead?", twice in 1 task on 2026-12-03), while one sent during a
+  file edit was queued. `send` now waits until the turn has ended: the session alive, the
+  words on screen the same on two looks in a row, and the launch's `--working` text gone from
+  the last 8 non-blank lines. It types nothing, and fails saying why, when the turn is not
+  seen to end within `--timeout` (540 seconds; the deadline is checked before readiness
+  counts), when the session exits, when a prompt stands where the text would land, and when
+  the task names no working text at all: quiet alone is never taken as readiness, since a tool
+  call can print nothing for minutes. `send --working "<regex>"` names the text for one call;
+  `send --now` is the explicit path that types at once and may interrupt.
+- Text that names a command can reach `prompt`, `send`, `note`, `obstacle` and `round`
+  without passing through a shell. `--accept "<text>"` was the only way in for a criterion,
+  and backticks inside double quotes are command substitution: on 2026-12-03 a supervisor
+  composed criteria that would have run `make check` and `git grep` and passed their output
+  on. New options read the text from a file (`-`: standard input): `prompt --accept-file`,
+  `--policy-file`, `--tip-file` (one item per line), `send --file`, `note --file`,
+  `obstacle --cause-file` and `--note-file`, `round --note-file`. SKILL.md says to use them
+  whenever the text names a command.
+- `pr status` and `pr watch` take `--task <id>` and then name the task's repository to `gh`,
+  and with no pull request given ask about the branch the task's worktree is on at that
+  moment (never the one recorded when the task was created, which is stale once the inner
+  agent has switched; a branch that cannot be read is an error). From a supervisor's
+  directory inside another git repository, `pr status 24` failed until
+  `--repo johnsonlee/autopilot` was added. The pull request may follow the options on every
+  Python: before 3.12, argparse answered `pr status --task <id> 24` with "unrecognized
+  arguments".
+- A session that itself supervises can be watched. Its screen displays its own launch line
+  (which spells out the attention phrases) and the dialogs it reads, which returned
+  `attention` at once four times in a row in 1 task and six in another. With `--working`
+  (0.2.8) those are cleared while it works, now pinned by tests on such a screen;
+  `watch --attention "<regex>"` replaces the launch pattern for one call and
+  `--attention ""` mutes it; and `references/supervision.md` says to anchor the phrase to the
+  dialog's own line (`(?m)^ ?Do you want to proceed\?$`) for the quote that remains after
+  such a session's turn has ended. Still open: the Codex recipe names no working text, and a
+  prompt taller than 8 lines below its phrase is reported as `quiet`.
+- The standing script policy in every prompt says how a kept script is run: through its
+  interpreter (`python3 <scripts>/<name>.py`). A file written with an agent's file tools is
+  not executable, and `scripts/prompt_names_cli.py` run by its path gave "Permission denied".
+- `make check` picks the interpreter itself: `.venv/bin/python` when it exists, else
+  `python3`. The prescribed `make check PYTHON=.venv/bin/python` stopped for approval in an
+  inner session 10 times in 4 tasks on 2026-12-03. Cause, found by experiment: with the
+  user's read block on, Claude Code 2.1.331 judges a command by its arguments before it runs,
+  links resolved, the value of `NAME=value` included, and a virtual environment's interpreter
+  is a symbolic link to one outside the working directories. `make -n check
+  PYTHON=.venv/bin/python`, which executes nothing, asked; the same with `PYTHON=python3`,
+  with a regular file of the worktree and with `.venv/bin/pip` did not. The Makefile's
+  `AUTOPILOT_HOME=/dev/null` is not involved. `references/agents.md` and the Claude Code
+  recipe say so, and CONTRIBUTING.md and README.md prescribe plain `make check`.
+- `playbook list --audience outer --agent <cli>` lists the CLI's launch recipe, as step 1 of
+  SKILL.md expects. Asking for an agent also asked for a tag, and a recipe is tagged
+  `launch`, so nothing was printed.
+- The `plain-commands` tip names in-place editors (`sed -i`, `perl -i`) among the commands
+  that stop for approval, after an inner agent used one on a file in its worktree.
+
 ## [0.2.8] - 2026-12-03
 
 ### Fixed

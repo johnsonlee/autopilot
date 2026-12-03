@@ -32,12 +32,14 @@ from .repo import SharedRepository
 from .resources import Capacity, ResourceProbe
 from .runner import CommandError, Runner
 from .skill import LOCAL, PUSHED, SETTLED, Contribution, Contributions, Origin, Skill
-from .supervisor import Refused, Supervisor
+from .supervisor import SEND_WAIT, Refused, Supervisor
 from .task import OUTCOMES, SCOPES, STATUSES, Task
 from .tmux import TmuxSession
 
 Outcome = Tuple[int, Dict[str, Any]]
 DEFAULT_EFFORT = "medium"
+FROM_FILE = ("%s from a file instead of the command line (- for standard input); use it when "
+             "the text names a command")
 SKILL_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -97,6 +99,39 @@ class App:
 
     def today(self) -> str:
         return datetime.fromtimestamp(self.clock(), timezone.utc).strftime("%Y-%m-%d")
+
+    # -- text that must not pass through a shell ---------------------------
+
+    def _read(self, source: str) -> str:
+        """A file's text, or standard input for ``-``."""
+        return self.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
+
+    def _text(self, inline: Any, source: Optional[str], option: str) -> str:
+        """Text given as arguments or, kept away from the shell, in a file.
+
+        A shell rewrites what stands between double quotes: backticks and
+        ``$(...)`` are run and replaced by their output before autopilot sees
+        the argument.  Text that names a command therefore comes from a file
+        (written with a file tool, never with ``echo``), which no shell reads.
+        """
+        words = " ".join(inline) if isinstance(inline, list) else (inline or "")
+        if source is None:
+            return words
+        if words:
+            raise ValueError("pass the text as arguments or with %s, not both" % option)
+        return self._read(source).strip()
+
+    def _items(self, inline: Sequence[str], sources: Sequence[str]) -> List[str]:
+        """List items given one per option, then those of each file: one per
+        line, a Markdown list marker and blank lines dropped."""
+        items = list(inline)
+        for source in sources:
+            for line in self._read(source).splitlines():
+                item = line.strip()
+                item = item[2:].strip() if item.startswith(("- ", "* ")) else item
+                if item:
+                    items.append(item)
+        return items
 
     # -- skill, environment ----------------------------------------------
 
@@ -217,8 +252,10 @@ class App:
         _shot, capacity = supervisor.capacity()
         prompt = GoalPrompt.compose(
             goal or "", journal=str(task.journal), scripts=str(task.work_dir / "scripts"),
-            autopilot=self.launcher, policies=list(args.policy) + lines["policy"],
-            tips=list(args.tip) + lines["tip"], acceptance=args.accept, pull_request=args.pr,
+            autopilot=self.launcher,
+            policies=self._items(args.policy, args.policy_file) + lines["policy"],
+            tips=self._items(args.tip, args.tip_file) + lines["tip"],
+            acceptance=self._items(args.accept, args.accept_file), pull_request=args.pr,
             allow_subagents=bool(task.data.get("allow_subagents")),
             load_reasons=capacity.reasons, author=task.author)
         path = task.prompt_path(task.round + 1)
@@ -245,7 +282,7 @@ class App:
         """Record the outcome you verified for the round that is open."""
         supervisor = self.supervisor(args.task)
         number = supervisor.task.round
-        avoided = supervisor.finish_round(args.outcome, " ".join(args.note))
+        avoided = supervisor.finish_round(args.outcome, self._text(args.note, args.note_file, "--note-file"))
         return 0, {"round": number, "outcome": args.outcome, "avoided": avoided}
 
     def cmd_dispatch(self, args: argparse.Namespace) -> Outcome:
@@ -257,7 +294,9 @@ class App:
     # -- intervening ------------------------------------------------------
 
     def cmd_send(self, args: argparse.Namespace) -> Outcome:
-        return 0, self.supervisor(args.task).send(" ".join(args.text), enter=not args.no_enter)
+        text = self._text(args.text, args.file, "--file")
+        return 0, self.supervisor(args.task).send(text, enter=not args.no_enter, now=args.now,
+                                                  timeout=args.timeout, working=args.working or "")
 
     def cmd_keys(self, args: argparse.Namespace) -> Outcome:
         return 0, self.supervisor(args.task).keys(args.keys)
@@ -289,7 +328,8 @@ class App:
         return 0, self.supervisor(args.task).peek(args.lines, args.history, args.record)
 
     def cmd_watch(self, args: argparse.Namespace) -> Outcome:
-        return 0, self.supervisor(args.task).watch(args.timeout, args.interval, args.quiet)
+        return 0, self.supervisor(args.task).watch(args.timeout, args.interval, args.quiet,
+                                                   args.attention)
 
     # -- recording ---------------------------------------------------------
 
@@ -307,17 +347,19 @@ class App:
         supervisor = self.supervisor(args.task)
         task = supervisor.task
         round_no = args.round or max(task.round, 1)
-        if args.status == "avoided" and not args.note:
+        cause = self._text(args.cause, args.cause_file, "--cause-file")
+        note = self._text(args.note, args.note_file, "--note-file")
+        if args.status == "avoided" and not note:
             return 2, {"error": "an avoidance you report by hand needs --note: what showed that the "
                                 "obstacle would have occurred, and that the lesson prevented it"}
         item = task.obstacles.sight(args.key, args.status, round_no, self.clock(),
                                     title=args.title or "", scope=args.scope or "",
-                                    cause=args.cause or "", cost=args.cost, note=args.note or "",
+                                    cause=cause, cost=args.cost, note=note,
                                     revision=task.applied(round_no).get(args.key, {}).get("revision", ""))
         task.save()
         supervisor.record("obstacle", {"key": args.key, "status": args.status, "round": round_no,
                                        "title": item["title"], "scope": item["scope"],
-                                       "cost": args.cost, "note": args.note or ""})
+                                       "cost": args.cost, "note": note})
         lesson = self.skill.playbook.get(args.key) or self.lessons.candidates.get(args.key)
         return 0, {"obstacle": args.key, "status": args.status, "round": round_no,
                    "lesson": lesson.title if lesson else
@@ -331,7 +373,10 @@ class App:
         return 0, {"resolved": args.key}
 
     def cmd_note(self, args: argparse.Namespace) -> Outcome:
-        entry = self.supervisor(args.task).record("note", {"kind": args.kind, "text": " ".join(args.text)})
+        text = self._text(args.text, args.file, "--file")
+        if not text:
+            return 2, {"error": "nothing to note: pass the text, or a file that holds it"}
+        entry = self.supervisor(args.task).record("note", {"kind": args.kind, "text": text})
         return 0, {"noted": "#%05d" % entry["seq"]}
 
     def cmd_ledger(self, args: argparse.Namespace) -> Outcome:
@@ -402,7 +447,11 @@ class App:
             for entry in book.entries():
                 if args.audience and entry.audience != args.audience:
                     continue
-                if (args.tag or args.agent) and not entry.matches(args.tag, args.agent or ""):
+                # Each filter narrows by itself: asking for a CLI's entries must not
+                # also ask for a tag, or its launch recipe (tagged `launch`) is hidden.
+                if args.agent and not entry.applies_to(args.agent):
+                    continue
+                if args.tag and not entry.tagged(args.tag):
                     continue
                 rows.append("[%s] %s (%s %s): %s" % (origin, entry.id, entry.audience, entry.kind,
                                                      entry.summary))
@@ -533,12 +582,42 @@ class App:
             "sections": [heading for heading, _, _ in template.sections],
             "problems": problems or ["none"]}
 
+    def _task_pull_request(self, task_id: str, repo: str, ref: str) -> Tuple[str, str]:
+        """``(repository, pull request)`` for a task's pull request.
+
+        ``gh`` otherwise takes the repository from the directory it runs in,
+        and a supervisor's directory is not the task's repository: it may be
+        inside another one altogether.  A task knows its repositories, so the
+        one it has (or the one ``repo`` picks among several) is named to
+        ``gh``.  With no pull request given, it is the branch the task's
+        worktree is on now: the branch recorded when the task was created is
+        stale once the inner agent has switched to the one its goal names, so
+        it is never used, and a branch that cannot be read is an error.
+        """
+        hosted = [item for item in Task.load(self.home, task_id).data["repos"]
+                  if not item["slug"].startswith("local/")]
+        chosen = [item for item in hosted if item["slug"] == repo] if repo else hosted
+        if len(chosen) != 1:
+            raise ValueError("task %s has %d hosted repositories%s (%s): pass --repo <owner/repo>" % (
+                task_id, len(hosted), " and %s is not one of them" % repo if repo else "",
+                ", ".join(item["slug"] for item in hosted) or "none"))
+        if not ref:
+            found = self.runner.run(["git", "-C", chosen[0]["path"], "branch", "--show-current"])
+            ref = found.out.strip() if found.ok else ""
+            if not ref:
+                raise ValueError("cannot tell which branch the worktree of task %s is on (%s): pass "
+                                 "the pull request's number, URL or branch" % (task_id, chosen[0]["path"]))
+        return chosen[0]["slug"], ref
+
     def cmd_pr(self, args: argparse.Namespace) -> Outcome:
         if args.action == "body":
             return self.cmd_pr_body(args)
-        if not args.ref:
+        repo, ref = args.repo or "", args.ref or ""
+        if args.task:
+            repo, ref = self._task_pull_request(args.task, repo, ref)
+        if not ref:
             return 2, {"error": "which pull request? pass its number, URL or branch"}
-        request = PullRequest(self.runner, args.ref, args.repo or "")
+        request = PullRequest(self.runner, ref, repo)
         if args.action == "watch":
             event, status = request.watch(self.clock, self.sleep, timeout=args.timeout,
                                           interval=args.interval)
@@ -619,6 +698,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--policy", action="append", default=[])
     sub.add_argument("--tip", action="append", default=[])
     sub.add_argument("--accept", action="append", default=[], help="a quantifiable criterion")
+    for name, what in (("accept", "criteria"), ("policy", "policies"), ("tip", "tips")):
+        sub.add_argument("--%s-file" % name, action="append", default=[], metavar="FILE",
+                         help="%s from a file, one per line (- for standard input): the way in "
+                              "for text that names a command, which a shell would rewrite" % what)
     sub.add_argument("--pr", action="store_true", help="a pull request is the deliverable")
     sub.add_argument("--tag", action="append", default=[], help="select playbook entries")
     sub = add("launch", "cmd_launch",
@@ -651,10 +734,21 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("task")
     sub.add_argument("outcome", choices=OUTCOMES)
     sub.add_argument("note", nargs="*", help="what you checked")
+    sub.add_argument("--note-file", metavar="FILE", help=FROM_FILE % "what you checked")
 
-    sub = add("send", "cmd_send", "send guidance to the inner agent")
+    sub = add("send", "cmd_send",
+              "send guidance to the inner agent once its turn has ended (--now: at once)")
     sub.add_argument("task")
-    sub.add_argument("text", nargs="+")
+    sub.add_argument("text", nargs="*")
+    sub.add_argument("--file", metavar="FILE", help=FROM_FILE % "the text")
+    sub.add_argument("--now", action="store_true",
+                     help="do not wait for the turn to end: type it at once, which can "
+                          "interrupt the work in progress")
+    sub.add_argument("--timeout", type=float, default=SEND_WAIT,
+                     help="seconds to wait for the turn to end before giving up, nothing sent")
+    sub.add_argument("--working", metavar="REGEX",
+                     help="screen text the CLI shows only while it works, for a task launched "
+                          "without it: without that text a finished turn cannot be recognised")
     sub.add_argument("--no-enter", action="store_true")
     sub = add("keys", "cmd_keys", "press keys in the session (tmux key names)")
     sub.add_argument("task")
@@ -682,6 +776,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--interval", type=float, help="seconds between looks (default 2)")
     sub.add_argument("--quiet", type=float,
                      help="seconds without new text that mean it needs you (default 15, more under load)")
+    sub.add_argument("--attention", metavar="REGEX",
+                     help="for this call only, replace the launch --attention pattern (\"\" mutes "
+                          "it): for a screen that keeps displaying the dialog text")
 
     sub = add("phase", "cmd_phase", "name what the inner agent is doing now")
     sub.add_argument("task")
@@ -693,8 +790,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--title")
     sub.add_argument("--scope", choices=SCOPES)
     sub.add_argument("--cause")
+    sub.add_argument("--cause-file", metavar="FILE", help=FROM_FILE % "the cause")
     sub.add_argument("--cost", type=float, default=0.0, help="seconds lost")
     sub.add_argument("--note")
+    sub.add_argument("--note-file", metavar="FILE", help=FROM_FILE % "the note")
     sub.add_argument("--round", type=int)
     sub = add("resolve", "cmd_resolve", "mark an obstacle as no longer open")
     sub.add_argument("task")
@@ -702,7 +801,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--how")
     sub = add("note", "cmd_note", "log a finding or a decision")
     sub.add_argument("task")
-    sub.add_argument("text", nargs="+")
+    sub.add_argument("text", nargs="*")
+    sub.add_argument("--file", metavar="FILE", help=FROM_FILE % "the text")
     sub.add_argument("--kind", default="finding", choices=("finding", "decision", "progress"))
     sub = add("ledger", "cmd_ledger", "verify the evidence chain")
     sub.add_argument("task")
@@ -764,6 +864,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.set_defaults(handler="cmd_pr")
     sub.add_argument("action", choices=("status", "watch", "body"))
     sub.add_argument("ref", nargs="?", help="number, URL or branch (status, watch)")
+    sub.add_argument("--task", help="status, watch: the task whose repository the pull request is "
+                                    "in, wherever you run this (default pull request: the branch "
+                                    "its worktree is on now)")
     sub.add_argument("--file", help="body: the pull request body to check (default: stdin)")
     sub.add_argument("--template", help="body: the template file (default: the repository's own)")
     sub.add_argument("--repository", default=".", help="body: where to look for the template")
@@ -796,6 +899,31 @@ def emit(payload: Dict[str, Any], as_json: bool, out: TextIO) -> None:
             out.write("%s: %s\n" % (key, value))
 
 
+def _pr_arguments_first(argv: List[str]) -> List[str]:
+    """``pr``'s positional arguments moved before its options.
+
+    Before Python 3.12, argparse fills an optional positional as soon as it
+    can, with nothing, so ``pr status --task t1 24`` ended in "unrecognized
+    arguments: 24".  Every option of ``pr`` takes a value, which makes the
+    reordering exact, and it is done on every Python so all behave alike.
+    """
+    at = 1 if argv[:1] == ["--json"] else 0
+    if argv[at:at + 1] != ["pr"]:
+        return argv
+    positional: List[str] = []
+    options: List[str] = []
+    tokens = iter(argv[at + 1:])
+    for token in tokens:
+        if token.startswith("--"):
+            options.append(token)
+            value = None if "=" in token else next(tokens, None)
+            if value is not None:
+                options.append(value)
+        else:
+            positional.append(token)
+    return argv[:at + 1] + positional + options
+
+
 def main(argv: Optional[Sequence[str]] = None, app: Optional[App] = None) -> int:
     app = app or App()
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -803,7 +931,7 @@ def main(argv: Optional[Sequence[str]] = None, app: Optional[App] = None) -> int
     if "--" in argv:  # everything after `--` goes to the inner CLI untouched
         split = argv.index("--")
         argv, extra = argv[:split], argv[split + 1:]
-    args = build_parser().parse_args(argv)
+    args = build_parser().parse_args(_pr_arguments_first(argv))
     args.extra = extra
     try:
         code, payload = getattr(app, args.handler)(args)

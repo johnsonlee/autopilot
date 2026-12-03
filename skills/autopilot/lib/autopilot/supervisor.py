@@ -26,6 +26,7 @@ GOAL_IN_FILE = ("Read the file %s in full, then achieve the goal it describes. I
                 "when every acceptance criterion in that file is met and proven.")
 QUIET_AFTER = 15.0
 SAMPLE_EVERY = 2.0
+SEND_WAIT = 540.0  # how long `send` waits for the turn to end, like one `watch`
 
 
 class Refused(RuntimeError):
@@ -269,15 +270,74 @@ class Supervisor:
         return {"round": number, "submitted": submitted, "goal": goal_file or "inline",
                 "screen": self.redactor.redact(seen.tail(12))}
 
-    def send(self, text: str, enter: bool = True) -> Dict[str, Any]:
-        """Say something to the inner agent mid-round (guidance, an answer, a nudge)."""
-        self.session.paste(text)
+    def send(self, text: str, enter: bool = True, now: bool = False,
+             timeout: float = SEND_WAIT, working: str = "") -> Dict[str, Any]:
+        """Say something to the inner agent mid-round (guidance, an answer, a nudge).
+
+        Text typed into a turn in progress can cost the agent the work it is
+        doing: some CLIs queue it, some drop the running tool call.  So the
+        text is held until the turn has ended (``_await_turn``) and nothing is
+        typed when that is not seen within ``timeout``.  ``working`` names the
+        CLI's working text for this call when the launch did not.  ``now`` is
+        the other path, for guidance that must not wait: it types at once,
+        whatever the agent is doing.
+        """
+        if not text.strip():
+            raise Refused("nothing to send: pass the text, or a file that holds it")
+        session = self.session
+        waited = 0.0 if now else self._await_turn(
+            timeout, working or self.task.data.get("working", ""))
+        session.paste(text)
         if enter:
             self.sleep(0.5)
-            self.session.keys("Enter")
+            session.keys("Enter")
         self._resumed()
-        self.ledger.append("send", {"text": text, "enter": enter})
-        return {"sent": len(text)}
+        self.ledger.append("send", {"text": text, "enter": enter, "now": now,
+                                    "waited": round(waited, 1)})
+        return {"sent": len(text), "waited": "%.0fs" % waited}
+
+    def _await_turn(self, timeout: float, working: str) -> float:
+        """Block until the inner agent can take input; return the seconds waited.
+
+        Ready means: the session is alive, the words on its screen are the
+        same on two looks in a row, and the text the CLI shows only while it
+        works (``working``) is not at the bottom of the screen.  Stillness
+        alone is no proof, since a tool call can run for minutes without
+        printing, so without that text named there is no way to know and the
+        answer is a refusal that says what to configure, never a guess.  A
+        session that exits, a prompt standing where the text would land and a
+        turn not seen to end within ``timeout`` are refusals too: the deadline
+        is checked before readiness counts, and no sleep runs past it.
+        """
+        attention = self.task.data.get("attention", "")
+        if not working:
+            raise Refused("this task names no text its CLI shows only while it works, so a turn "
+                          "that has ended cannot be told from a tool call that prints nothing: "
+                          "nothing was sent. Pass --working \"<regex>\" (to `send`, or to `launch` "
+                          "for good), or --now to type at once, which can interrupt the agent")
+        observer = self._observer()
+        start = self.clock()
+        digest, still_since = "", start
+        while True:
+            seen = observer.look()
+            now = self.clock()
+            elapsed = now - start
+            if not seen.alive:
+                raise Refused("the inner session has exited (%s): nothing was sent" % seen.detail)
+            if seen.digest != digest:
+                digest, still_since = seen.digest, now
+            ready = not seen.working(working) and now - still_since >= SAMPLE_EVERY
+            if ready and elapsed <= timeout:
+                if seen.standing(attention, working):
+                    raise Refused("a prompt stands on the screen, so the text would be typed into "
+                                  "it: nothing was sent. Answer it first (`choose`, `keys`), or "
+                                  "pass --now if the text is the answer")
+                return elapsed
+            if elapsed >= timeout:
+                raise Refused("the turn was not seen to end within %.0fs: nothing was sent. Send "
+                              "again to keep waiting, or pass --now to type into the turn in "
+                              "progress (that can interrupt it)" % timeout)
+            self.sleep(min(SAMPLE_EVERY, timeout - elapsed))
 
     def _resumed(self) -> None:
         """After an intervention the agent is expected to work again."""
@@ -336,19 +396,28 @@ class Supervisor:
                 "screen": screen, "journal": self.journal_tail()}
 
     def watch(self, timeout: float, interval: Optional[float],
-              quiet_after: Optional[float]) -> Dict[str, Any]:
-        """Block until the inner agent needs attention; patience scales with machine load."""
+              quiet_after: Optional[float], attention: Optional[str] = None) -> Dict[str, Any]:
+        """Block until the inner agent needs attention; patience scales with machine load.
+
+        ``attention`` replaces the task's pattern for this call only (empty:
+        no pattern, so only quiet, exit and timeout wake the supervisor).  It
+        is for a screen the launch pattern misreads, such as a session that
+        itself supervises and keeps displaying dialogs it reads.  What such a
+        call sees says nothing about the prompt last reported under the
+        task's own pattern, so that record is left alone.
+        """
         _shot, capacity = self.capacity()
         result = Watcher(self._observer(), self.clock, self.sleep).watch(
             timeout=timeout, interval=interval if interval is not None else SAMPLE_EVERY,
             quiet_after=quiet_after if quiet_after is not None else QUIET_AFTER * capacity.stall_factor,
-            attention=self.task.data.get("attention", ""),
-            seen_before=self.task.data.get("reported", ""),
+            attention=self.task.data.get("attention", "") if attention is None else attention,
+            seen_before=self.task.data.get("reported", "") if attention is None else "",
             identity=self.task.data.get("identity", ""),
             working=self.task.data.get("working", ""), on_sample=self._scan)
         seen = result.observation
         state = {ATTENTION: QUIET, QUIET: QUIET, EXITED: EXITED}.get(result.event, ACTIVE)
-        self.task.data["reported"] = result.prompt
+        if attention is None:
+            self.task.data["reported"] = result.prompt
         self.task.observe(state, result.still_since)
         detected = self._record_hits(seen, waiting=state == QUIET)
         self.task.save()
