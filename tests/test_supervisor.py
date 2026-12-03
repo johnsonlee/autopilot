@@ -53,7 +53,8 @@ class LaunchTest(SupervisorCase):
     def test_launch_runs_the_given_command_as_an_isolated_inner_session(self):
         supervisor = self.supervisor(["", "drawing", TRUST, TRUST])
         result = supervisor.launch(COMMAND, unset=["CLAUDECODE", "AI_AGENT", "CLAUDECODE"],
-                                   goal_command="/goal", goal_limit=4000, attention="proceed")
+                                   goal_command="/goal", goal_limit=4000, attention="proceed",
+                                   working="esc to interrupt")
         self.assertEqual((result["session"], result["state"]), ("autopilot-t1", "ready"))
         self.assertEqual(supervisor.task.data["goal_limit"], 4000)
         self.assertEqual(result["cwd"], str(supervisor.task.work_dir))
@@ -67,6 +68,7 @@ class LaunchTest(SupervisorCase):
         data = Task.load(self.home, "t1").data
         self.assertEqual((data["session"], data["goal_command"], data["attention"], data["state"]),
                          ("autopilot-t1", "/goal", "proceed", "quiet"))
+        self.assertEqual(data["working"], "esc to interrupt")
         with self.assertRaisesRegex(Refused, "already running"):
             supervisor.launch(COMMAND)
 
@@ -226,6 +228,10 @@ class RoundTest(SupervisorCase):
         self.assertEqual(supervisor.watch(60, 2, 30)["event"], "attention")
         self.assertEqual(supervisor.task.data["state"], "quiet")
         self.assertEqual(supervisor.watch(60, 2, 10)["event"], "quiet")
+        quoting = self.running(["+ quote: Do you want to proceed?\n" + BUSY], attention=r"proceed\?",
+                               working="esc to interrupt", reported="")
+        self.assertEqual(quoting.watch(60, 2, 10)["event"], "quiet")
+        self.assertEqual(quoting.task.data["reported"], "")
         self.sim.dead = 0
         self.assertEqual(supervisor.watch(60, 2, 10)["event"], "exited")
         self.assertEqual(supervisor.task.data["state"], "exited")

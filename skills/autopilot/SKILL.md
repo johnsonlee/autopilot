@@ -64,8 +64,8 @@ AP task new --title "<title>" --agent <cli> [--model <model>] [--effort <level>]
 ```
 AP prompt <task> --goal-file <file> --accept "<criterion>"... [--policy "..."]... \
           [--tip "..."]... [--tag <tag>]... [--pr]
-AP launch <task> [--goal-command /goal] [--attention "<regex>"] [--unset <VAR>]... \
-          -- <cli> <arguments>
+AP launch <task> [--goal-command /goal] [--attention "<regex>"] [--working "<regex>"] \
+          [--unset <VAR>]... -- <cli> <arguments>
 AP dispatch <task> [--label <round label>]
 ```
 
@@ -81,7 +81,7 @@ there is one; otherwise read `<cli> --help` and build it, covering:
   where this CLI keeps them at launch, never from memory ([how](references/agents.md))
 - `--goal-command`: the CLI's goal command if it has one (`/goal`), else the prompt is a plain
   message; `--goal-limit <characters>` if it limits a goal's length (longer goes as a file)
-- `--attention`: the text of its blocking prompts (approval, trust), which need you at once
+- `--attention`: text of its blocking prompts (approval, trust); `--working`: text it shows working
 - `--unset`: your own CLI's session variables (`env | grep -i <cli>`), so the inner CLI does
   not behave as a child of your session
 
@@ -106,10 +106,10 @@ Loop until the acceptance criteria hold:
 AP watch <task>                  # blocks until the inner agent needs you, then returns
 ```
 
-`watch` returns `attention` the moment your `--attention` pattern shows, `quiet` when the
-inner agent has produced no new text for a while (timers and spinners do not count), `exited`
-when the session ended, or `timeout`. It hands you the screen tail and the journal tail; you
-read them and decide what the screen means. Act, then watch again:
+`watch` returns `attention` when your `--attention` pattern stands still at the bottom of the
+screen (text only displayed, such as a diff, is no prompt), `quiet` after no new text for a
+while (timers and spinners do not count), `exited` or `timeout`. It hands you the screen
+tail and the journal tail; you decide what the screen means. Act, then watch again:
 
 | You see | Do |
 |---|---|

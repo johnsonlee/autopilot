@@ -1,6 +1,6 @@
 from tests.support import ASK, BUSY, DONE, IDLE, TRUST, TRUSTED, Case, TmuxSim
 
-from autopilot.observe import ATTENTION, EXITED, QUIET, TIMEOUT, Menu, MenuDriver, Observation, Observer, Watcher
+from autopilot.observe import ATTENTION, ATTENTION_LINES, EXITED, QUIET, TIMEOUT, Menu, MenuDriver, Observation, Observer, Watcher
 from autopilot.prompt import NO_SUBAGENTS, GoalPrompt
 from autopilot.runner import CommandError, Result
 from autopilot.tmux import PaneStatus, TmuxSession, sessions
@@ -108,13 +108,91 @@ class ObserveTest(Case):
         self.sim.dead = 1
         self.assertEqual(watcher.watch(timeout=60, interval=2, quiet_after=10).event, EXITED)
 
-    def test_attention_pattern_wakes_at_once_but_only_for_a_new_prompt(self):
+    def test_attention_pattern_wakes_on_the_second_look_but_only_for_a_new_prompt(self):
         result = self.watch([BUSY, ASK], attention=r"Do you want to proceed\?")
-        self.assertEqual((result.event, result.samples), (ATTENTION, 2))
+        self.assertEqual((result.event, result.samples, result.waited), (ATTENTION, 3, 4))
         self.assertEqual(result.prompt, result.observation.prompt(r"Do you want to proceed\?"))
         again = self.watch([ASK], attention=r"Do you want to proceed\?", seen_before=result.prompt)
         self.assertEqual((again.event, again.prompt), (QUIET, result.prompt))
         self.assertEqual(self.watch([BUSY], attention=r"proceed\?").prompt, "")
+
+    TRUSTS = "Yes, I trust this folder"
+    DIFF = "\n".join(["Update(tests/support.py)", '+ TRUST = "   %s"' % TRUSTS] +
+                     ["+ line %d of the fixture" % number for number in range(1, ATTENTION_LINES + 1)])
+
+    def test_dialog_text_quoted_in_a_diff_above_a_working_footer_is_not_a_prompt(self):
+        """The screen of 2026-12-03: the agent edits a file that quotes the trust dialog."""
+        quoting = self.DIFF + "\n" + BUSY
+        self.assertRegex(quoting, self.TRUSTS)
+        self.assertEqual(Observation(True, "", quoting).standing(self.TRUSTS), "")
+        still = self.watch([quoting], attention=self.TRUSTS)
+        self.assertEqual((still.event, still.prompt), (QUIET, ""))
+        working = self.watch([quoting + "\nstep %s" % ("x" * n) for n in range(60)], attention=self.TRUSTS)
+        self.assertEqual((working.event, working.prompt), (TIMEOUT, ""))
+
+    def test_the_real_dialog_at_the_bottom_of_the_screen_is_a_prompt(self):
+        asking = self.DIFF + "\n" + TRUST
+        result = self.watch([asking], attention=self.TRUSTS)
+        self.assertEqual((result.event, result.samples), (ATTENTION, 2))
+        self.assertEqual(result.observation.standing(self.TRUSTS),
+                         "   Yes, I trust this folder\n Enter to confirm · Esc to cancel")
+        tall = "Do you want to proceed?\n" + "\n\n".join("  option %d" % n for n in range(1, ATTENTION_LINES))
+        self.assertTrue(Observation(True, "", "$ make\n" + tall).standing("proceed"))
+        self.assertEqual(Observation(True, "", tall + "\n  Esc to cancel").standing("proceed"), "")
+
+    def test_a_quote_near_the_bottom_above_a_working_cli_is_not_a_prompt(self):
+        """The quote is inside the last lines, so the place alone does not clear it:
+        what does is that the screen below a real prompt does not change."""
+        def quoted(*below):
+            return "\n".join(("+ example: " + self.TRUSTS,) + below + ("Working", "❯ ", "  esc to interrupt"))
+        self.assertTrue(Observation(True, "", quoted()).prompt(self.TRUSTS))
+        progress = [quoted(*("+ line %s" % ("x" * n) for n in range(1, count))) for count in range(1, 40)]
+        self.assertEqual(self.watch(progress, attention=self.TRUSTS).event, TIMEOUT)
+        ticking = ["+ example: %s\n✢ Working (%ds)\n❯ \n  esc to interrupt" % (self.TRUSTS, second)
+                   for second in range(40)]
+        self.assertEqual(self.watch(ticking, attention=self.TRUSTS).event, QUIET)
+
+    SILENT = "+ example: Yes, I trust this folder\nWorking\n❯ \n  esc to interrupt"
+
+    def test_a_cli_that_works_silently_below_a_quote_needs_its_working_text_named(self):
+        """The same four lines on several looks, then output resumes: nothing on the
+        screen tells this from a prompt, so the supervisor names the working text."""
+        def screens():
+            return [self.SILENT] * 3 + [self.SILENT.replace("Working", "+ line %s\nWorking" % ("x" * n))
+                                        for n in range(1, 40)]
+        options = dict(attention=self.TRUSTS, interval=1, quiet_after=10, timeout=20)
+        named = self.watch(screens(), working="esc to interrupt", **options)
+        self.assertEqual((named.event, named.samples, named.prompt), (TIMEOUT, 21, ""))
+        still = self.watch([self.SILENT], working="esc to interrupt", **options)
+        self.assertEqual((still.event, still.prompt), (QUIET, ""))
+        # What remains: with no working text named, the silent screen is reported as a prompt.
+        unnamed = self.watch(screens(), **options)
+        self.assertEqual((unnamed.event, unnamed.samples, unnamed.waited), (ATTENTION, 2, 1))
+
+    def test_working_text_counts_only_from_the_matched_line_down(self):
+        asking = "+ footer: esc to interrupt\n" + TRUST
+        result = self.watch([asking], attention=self.TRUSTS, working="esc to interrupt")
+        self.assertEqual((result.event, result.samples), (ATTENTION, 2))
+        self.assertTrue(Observation(True, "", asking).prompt(self.TRUSTS, "", "esc to interrupt"))
+
+    def test_a_timer_above_the_prompt_does_not_hide_it_and_a_quote_above_it_is_ignored(self):
+        screens = ["+ example: %s\n✳ Running (%ds)\n%s" % (self.TRUSTS, second, TRUST) for second in range(40)]
+        result = self.watch(screens, attention=self.TRUSTS)
+        self.assertEqual((result.event, result.samples), (ATTENTION, 2))
+
+    def test_two_prompts_with_the_same_last_lines_are_two_prompts(self):
+        """Only the command differs, and it is above the lines attention is matched in."""
+        def dialog(replicas):
+            return "\n".join(["deploy --replicas=%d" % replicas] + ["  step %s" % name for name in "abcdefghijkl"] +
+                             ["Proceed?", "❯ Yes"])
+        first = self.watch([dialog(1)], attention=r"Proceed\?")
+        self.assertEqual(first.event, ATTENTION)
+        self.assertEqual(self.watch([dialog(1)], attention=r"Proceed\?", seen_before=first.prompt).event, QUIET)
+        second = self.watch([dialog(9)], attention=r"Proceed\?", seen_before=first.prompt)
+        self.assertEqual((second.event, second.samples), (ATTENTION, 2))
+        self.assertEqual(first.observation.tail(10), second.observation.tail(10))
+        self.assertEqual(first.observation.standing(r"Proceed\?"), second.observation.standing(r"Proceed\?"))
+        self.assertNotEqual(first.prompt, second.prompt)
 
     def test_clockwork_anywhere_on_the_prompt_screen_does_not_make_it_new(self):
         def ticking():
@@ -131,7 +209,7 @@ class ObserveTest(Case):
         first = self.watch([dialog(1)], attention=r"Proceed\?")
         second = self.watch([dialog(9)], attention=r"Proceed\?", seen_before=first.prompt,
                             timeout=5, quiet_after=15)
-        self.assertEqual((second.event, second.samples), (ATTENTION, 1))
+        self.assertEqual((second.event, second.samples), (ATTENTION, 2))
         self.assertEqual(first.observation.digest, second.observation.digest)
 
     def test_a_figure_written_as_a_value_is_part_of_the_prompt(self):
@@ -161,7 +239,7 @@ class ObserveTest(Case):
         self.assertEqual(first.event, ATTENTION)
         second = self.watch(["Approve transfer $900?\n❯ Yes"], attention=r"Approve transfer",
                             seen_before=first.prompt, timeout=5, quiet_after=15)
-        self.assertEqual((second.event, second.samples), (ATTENTION, 1))
+        self.assertEqual((second.event, second.samples), (ATTENTION, 2))
         self.assertEqual(first.observation.digest, second.observation.digest)
 
     def test_a_prompt_identity_covers_the_whole_screen(self):
