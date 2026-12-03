@@ -4,6 +4,21 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Playbook scripts `autopilot_sandbox.py` (a checkout's own `autopilot` against a throwaway
+  home; the real home is refused, and so is a home with a link that leads out of it) and
+  `gh_fields.py` (fields from the JSON a `gh` command prints, without `--jq`). Tips names the
+  second in every inner prompt and the first with `prompt --tag changes-autopilot`.
+
+### Changed
+
+- The tip `plain-commands` states a rule (one program and plain words; otherwise a script
+  file) instead of a list of forbidden forms; the forms on record are kept as cases in
+  [compounding.md](references/compounding.md#a-rule-not-a-list-the-command-forms-on-record).
+
 ## [0.6.0] - 2026-12-03
 
 ### Added

@@ -87,6 +87,40 @@ avoided, not encountered, unknown) and which plans are still unresolved. When th
 changes it asks for your synthesis (`synthesis NEEDED` in the result of `AP stop`); it never
 promotes, validates or rewrites a lesson by itself.
 
+## A rule, not a list: the command forms on record
+
+The tip `plain-commands` was a list of forbidden command forms, hit in nine closed tasks:
+each time a form was added, the next task stopped on one that was not listed. It now states
+what a command line may be (one program and plain words) and the one thing to do otherwise
+(a script file, run with plain arguments). The forms below are the cases on record, kept as
+cases; the rule is the tip's first sentence, and whether it covers a form is judged by
+reading it.
+
+| Form that stopped | The checker's reason, where recorded | Recorded in | What replaced it |
+|---|---|---|---|
+| `cd <dir> && <cmd>` | not recorded | the tip's first list (0.1.0) | the command alone, from the working directory, with the path as an argument (`git -C <dir> ...`, `make -C <dir>`); otherwise a script |
+| backticks inside a double-quoted argument | not recorded for this form | three tasks in a row | the text in a file the program reads (`--body-file`, `--accept-file`, `-F <file>`) |
+| `NAME=value <cmd>`, `env NAME=value <cmd>` | not recorded for this form | n12-cross-task-report | a script that sets the environment: for autopilot itself, `scripts/autopilot_sandbox.py` |
+| `$(...)`, `$?` | not recorded | the tip's first list (0.1.0); `exit-status` | a script that runs the inner command and uses its output; the exit status read from the tool result |
+| `gh ... --jq "<filter>"` | "gh names a path that is computed at run time" | n15-release-wait | `scripts/gh_fields.py --fields ... -- gh ...` |
+| `tmux ... -t =<name>` | "Contains zsh =cmd equals expansion" | n16-send-guard | a script that makes the call with the target in its argument list |
+
+A third reason was recorded without the form it answered: "a command the shell parser
+cannot analyze". Six of the nine hits are attributed to a form above (backticks three, the
+environment prefix one, `--jq` one, `-t =<name>` one); the other three are not attributed in
+the record this table was written from.
+
+The rule's plain words are deliberately fewer than the checker accepts. The tip therefore
+asks for one journal line whenever a command inside the rule still stops, or a form had to
+be moved into a script, with the checker's reason: the table grows by those lines, and they
+are what a supervisor counts to see whether stops on forms nobody listed still occur. Nothing
+here shows that they become rarer; later tasks show it.
+
+Two wrappers were written again from scratch in several tasks and now ship as scripts, so a
+prompt names them under Tips before the stop is met: `gh_fields.py` (n15) in every prompt,
+and `autopilot_sandbox.py` (n12, n13, n16) in a prompt composed with
+`AP prompt --tag changes-autopilot`, for a task that changes autopilot's own code.
+
 ## Rules of the playbook
 
 - One entry, one idea. Improve an existing entry (same key) rather than adding a near-duplicate.
