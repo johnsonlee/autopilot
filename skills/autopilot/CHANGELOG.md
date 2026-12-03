@@ -4,6 +4,20 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- Everything the skill says about what autopilot is now agrees with the README: it turns
+  user intent into deliverable outcomes without a human in the loop, is general purpose, is
+  designed specifically for repetitive, long-horizon tasks that iterate over many versions,
+  and keeps evolving itself across its executions through its own compounding system. The
+  `description` in SKILL.md's front matter (what an agent reads to decide when to use the
+  skill, and what `npx skills` prints at install) and SKILL.md's opening say so; they
+  described one supervised task. `autopilot -h` opens with the same line instead of
+  "the command line the outer agent drives". `references/agents.md` says "every agent CLI",
+  not "every coding-agent CLI". Step 2 of SKILL.md no longer assumes a task has repositories.
+
 ## [0.2.6] - 2026-12-03
 
 ### Fixed
