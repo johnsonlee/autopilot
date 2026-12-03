@@ -4,6 +4,15 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Declare the skill's license in the SKILL.md front matter (`license: Apache-2.0`, the
+  optional field of the Agent Skills format). The repository now carries the Apache License,
+  Version 2.0 in `LICENSE` at its root. Two lines of one paragraph in SKILL.md were joined,
+  with no change of wording, to keep the file at 200 lines.
+
 ## [0.2.11] - 2026-12-03
 
 ### Changed
