@@ -3,58 +3,74 @@
 [![CI](https://github.com/johnsonlee/autopilot/actions/workflows/ci.yml/badge.svg)](https://github.com/johnsonlee/autopilot/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/johnsonlee/autopilot)](https://github.com/johnsonlee/autopilot/releases/latest)
 
-**Turn user intent into deliverable outcomes without a human in the loop.**
+**Turn user intent into deliverable outcomes without a human in the loop**
 
-autopilot is built for repetitive, long-horizon work: the same kind of task done again and
-again, round after round, release after release. Say what you want in one line. It carries
-each round to a finished deliverable, such as a pull request watched until it is merged,
-proves every acceptance criterion before it calls the work done, and starts the next round
-with what the last one taught it. Nobody has to sit at the keyboard while it runs.
+autopilot is general purpose. State an intent in one line, in any field of work, and it
+carries that intent to an outcome it has proven. It is designed specifically for repetitive,
+long-horizon tasks that iterate over many versions.
+
+autopilot is not only about delivering a single task. Across its executions it keeps evolving
+itself, so that repetitive, long-horizon work runs more efficiently and is delivered at
+higher quality. That comes from its own compounding system: every obstacle an execution meets
+is recorded with what it cost, its remedy becomes a lesson that later executions start with,
+and a lesson that has proven itself is written back into autopilot and released as a new
+version.
 
 ```
+/autopilot translate each chapter in book/en/ into Japanese under book/ja/, keeping every heading, figure and link
 /autopilot migrate each service in services/ to the new logging API, one pull request per service
 ```
 
-It is a skill for coding-agent CLIs such as Claude Code and Codex, not a general-purpose
-agent wrapper: a one-off task gets the supervision, but the payoff is in the repetition.
-[Install](#install) it, then see the [quick start](#quick-start).
+You start it from an agent CLI in your terminal. [Install](#install) it, then see the
+[quick start](#quick-start).
 
 ## Why
 
-A coding agent can write the change. What keeps a person in the loop is everything around it:
-answering its prompts, noticing that it has stalled or keeps repeating an approach that fails,
-checking whether "done" is true, and seeing the pull request through review and CI.
+Work that repeats meets the same obstacles again: the same prompt, the same dead end, every
+round and every version. Unless something changes between executions, each one pays for them
+again.
 
-On repeated work those costs repeat too: the same prompt, the same dead end, every round and
-every release. autopilot takes over each of those jobs, and is designed so that an obstacle
-costs time once.
+autopilot changes itself between executions. It is built so that an obstacle costs time once;
+after that, every execution starts with its remedy. That is where the more efficient
+execution and the better delivery quality come from, and both accumulate as the executions
+add up.
 
-### What stands in for the human
+### How it evolves: the compounding system
+
+- **Obstacles, with their cost.** Each obstacle is recorded when it is seen: whether it
+  blocked the work or only wasted time, how many seconds it cost, and whether it will recur
+  in other tasks.
+- **Lessons.** The remedy is kept as a lesson: a tip, a policy or a tested script.
+  `autopilot prompt` puts every matching lesson into the prompts of later rounds and later
+  tasks, so they start with the remedy.
+- **Evidence that collects itself.** A lesson with `--detect` and `--applies` screen patterns
+  verifies itself: each round records from the screen whether the obstacle occurred or was
+  avoided. Only a round whose outcome the supervisor verified counts as an avoidance.
+- **Validation.** A lesson is validated when its current revision was avoided in two tasks
+  with no relapse.
+- **Write-back.** `autopilot playbook promote` writes a validated lesson into the skill's
+  [playbook](skills/autopilot/playbook/INDEX.md) and, with push access to this repository,
+  opens a pull request. Once merged, it ships in the next versioned release, recorded in the
+  [changelog](skills/autopilot/CHANGELOG.md).
+- **Launch recipes.** How to start a given agent CLI is worked out once and kept.
+- **Reports that compare rounds.** A task can run many rounds, such as one per chapter, per
+  ticket or per version. Its report shows obstacles as a matrix of obstacle by round, the
+  time each round took and the obstacle burn-down, so you can see whether later rounds went
+  better than earlier ones.
+
+### What stands in for the human in each execution
 
 | What a person would do | What does it instead |
 |---|---|
 | Decide what "done" means | Before any work starts, your request becomes a goal with quantified acceptance criteria. |
 | Answer prompts, notice a stall, redirect | A supervising agent watches the working agent's terminal. It is woken by a blocking prompt or a screen that stopped producing text, answers the dialog, and sends specific guidance when the work is blocked or going the wrong way. |
 | Check the work | The supervisor verifies each criterion with its own commands. The working agent's "done" is not accepted as evidence. |
-| See the pull request through | When a pull request is the deliverable, it is watched until it is merged, and kept up to date with its base, free of conflicts and unresolved review comments, with every check green. |
+| See the deliverable through | The supervisor keeps watching until every criterion holds. A pull request, for example, is watched until it is merged, and kept up to date with its base, free of conflicts and unresolved review comments, with every check green. |
 | Account for what happened | Every action and observation goes into a hash-chained ledger, and each task ends with a report. |
 
-### What compounds from one run to the next
+### What you decide
 
-- **Rounds.** A task can run many rounds, such as a batch of tickets or a review cycle. Each
-  round is one dispatched goal, and it stays open until the supervisor closes it with the
-  outcome it verified.
-- **Lessons.** Each obstacle is recorded with its remedy. `autopilot prompt` puts every
-  matching lesson into the prompts of later rounds and later tasks. A lesson that was avoided
-  in two tasks with no relapse is validated and can be written back into the skill.
-- **Launch recipes.** How to start a given agent CLI is worked out once and kept.
-- **The report.** For a multi-round task it shows obstacles as a matrix of obstacle by round,
-  the time each round took and the obstacle burn-down, so you can see whether later rounds
-  went better than earlier ones.
-
-### Where a human still decides
-
-"Without a human in the loop" means nobody attends the run. These decisions stay yours:
+Nobody attends the run. These decisions are yours:
 
 - **The intent.** You state it. If an acceptance criterion cannot be made measurable, the
   supervisor asks you before it starts.
@@ -65,7 +81,7 @@ costs time once.
   the folder is yours or you named it. A prompt that goes beyond the task's policy is brought
   to you.
 - **Merging, force-pushing and deleting.** They are yours unless your goal says otherwise.
-  Until then the pull request is kept mergeable, for your repository's rules or for you.
+  Until then a pull request is kept mergeable, for your repository's rules or for you.
 
 Removing the approvals has a cost: the working agent runs with permissions bypassed by
 default. Read [Security](#security) before the first run.
@@ -74,7 +90,8 @@ default. Read [Security](#security) before the first run.
 
 autopilot runs a task with two agents. The agent you are talking to becomes the **outer
 agent**: supervisor and mentor. It starts an **inner agent** in its own tmux session, which
-does the work under a goal. What the outer agent learns is carried into the next task.
+does the work under a goal. What the outer agent learns is carried into the next task, and
+what proves itself there becomes part of autopilot.
 
 ```mermaid
 flowchart TB
@@ -145,6 +162,7 @@ The inner agent uses the same CLI and model as the one you are in, effort `mediu
 you say otherwise:
 
 ```
+/autopilot reconcile exports/2026-11.csv against ledger.csv and list every unmatched row in reports/2026-11.md
 /autopilot --agent codex --effort high make the test suite pass on Python 3.13
 ```
 
@@ -201,8 +219,8 @@ burn-down and the evidence chain. More:
 
 ### Compounding playbook
 
-Each obstacle is recorded with the lesson that addresses it. `autopilot prompt` injects every
-matching lesson into later prompts. A lesson with `--detect` and `--applies` screen patterns
+Each obstacle is recorded with its cost and the lesson that addresses it. `autopilot prompt`
+injects every matching lesson into later prompts. A lesson with `--detect` and `--applies` screen patterns
 verifies itself: hits and avoidances are recorded from what the screen showed. A lesson is
 validated when its current revision was avoided in two tasks with no relapse;
 `autopilot playbook promote` then writes it into the skill's
@@ -245,7 +263,7 @@ Requirements:
 
 - Python 3.9 or later. The CLI uses only the standard library.
 - tmux and git.
-- A coding-agent CLI.
+- An agent CLI that runs in a terminal.
 - `gh`, optional: it powers the pull-request gate (`autopilot pr status`) and contributing
   lessons back.
 
