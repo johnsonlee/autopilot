@@ -88,7 +88,7 @@
   "phase.deliver": "納品",
   "phase.quiet": "待機",
   "phase.other": "その他",
-  "footer.generated": "autopilot {version} により {time} に生成",
+  "footer.generated": "Autopilot {version} により {time} に生成",
   "footer.redacted": "保存前に資格情報と個人情報はすべてマスクされます。",
   "track.title": "フライトトラック",
   "verdict.label": "結果",
