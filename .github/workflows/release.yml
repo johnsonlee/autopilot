@@ -1,35 +1,12 @@
 name: Release
 
-# Versions are set here and nowhere else.  After a merge, `autopilot release
-# --propose` turns the CHANGELOG's [Unreleased] section into the next version
-# on a release/v<version> branch, opens a pull request for it with auto-merge
-# on, waits for the merge, then tags the merged commit and publishes it.
-#
-# Triggers: a merge made by a person arrives as `push`; one made by auto-merge
-# for the Actions token starts no workflow, so the completion of CI on the
-# pull request (`workflow_run`) is the fast path and the hourly schedule the
-# safety net.
-#
-# Needs: Settings > Actions > General > "Allow GitHub Actions to create and
-# approve pull requests", and "Allow auto-merge" on the repository.
-#
-# Optional: a RELEASE_TOKEN secret (a fine-grained token or GitHub App token
-# with contents and pull-requests write). GitHub holds the workflow runs of a
-# pull request opened with the workflow's own token until they are approved,
-# so this run approves them while it waits for the merge; if its token is not
-# allowed to, a maintainer approves them on the pull request. Opened with
-# RELEASE_TOKEN it is an ordinary pull request and its checks start by
-# themselves.
+# EXPERIMENT, never merged: dispatched on this branch only. It opens a draft
+# pull request with the workflow's own token, then asks Releaser.unblock to
+# approve the runs GitHub holds on it, and reports what happened. A draft
+# cannot merge and is not picked up by the auto-merge workflow; the pull
+# request and its branch are deleted at the end.
 
 on:
-  push:
-    branches: [main]
-    paths: ["skills/autopilot/**"]
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-  schedule:
-    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -37,22 +14,22 @@ permissions:
   pull-requests: write
   actions: write
 
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 jobs:
-  release:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+  experiment:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: experiment/bot-pr-${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          token: ${{ secrets.RELEASE_TOKEN || github.token }}
-      - name: Release what is unreleased
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
-          BASE: ${{ github.event.repository.default_branch }}
-          SETTLE: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && '120' || '0' }}
-        run: python3 skills/autopilot/bin/autopilot release --propose --base "$BASE" --settle "$SETTLE"
+      - name: Open a draft pull request as the workflow
+        run: |
+          git switch -c "$BRANCH"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit --allow-empty -m "chore: held-run approval experiment"
+          git push origin "$BRANCH"
+          gh pr create --draft --head "$BRANCH" --base main --title "experiment: held-run approval (do not merge)" --body "Opened by a workflow to test whether its token may approve held runs. Closed automatically."
+      - name: Approve held runs with the skill's own code
+        run: python3 .github/held_runs.py "$BRANCH"
+      - name: Clean up
+        if: always()
+        run: gh pr close "$BRANCH" --delete-branch || true
