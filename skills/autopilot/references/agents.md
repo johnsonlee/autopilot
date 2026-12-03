@@ -26,7 +26,10 @@ any selection dialog by reading it, `AUTOPILOT_INNER` blocks nesting whatever th
    - the permission bypass flag. This is the default for inner agents. Note the
      automatic-review mode as the conservative alternative.
    - how to disable subagents or deny a tool or skill (a flag, or a config key).
-   - extra directories, when the task has several worktrees.
+   - extra directories. A task with worktrees runs in a worktree, so give the CLI the task
+     directory (`work_dir`) too: the journal, the scripts and an over-long goal's file live
+     there, and a CLI that only reads inside its working directory stops without it. Add the
+     other worktrees when there are several.
 2. Does it have a goal command? Check its slash commands (`/help` in a throwaway session, or
    its docs). If not, leave `--goal-command` out. If it limits the goal's length (Claude
    Code: 4000 characters), pass `--goal-limit`; a prompt with `--pr` is longer than that.
