@@ -2,7 +2,7 @@
 name: autopilot
 description: Run a task on autopilot with two agents - you supervise and mentor (outer agent) while an inner agent, launched in its own tmux session, does the work under a /goal with quantified acceptance criteria. Use when the user says "autopilot", asks to supervise or babysit a long task or pull request until it is done or merged, or wants a task run hands-off with an audit trail, an evolution report and lessons that compound across tasks. Arguments - [--agent <cli>] [--model <model>] [--effort <level>] <task>.
 metadata:
-  version: "0.2.1"
+  version: "0.2.2"
   repository: https://github.com/johnsonlee/autopilot
 ---
 
