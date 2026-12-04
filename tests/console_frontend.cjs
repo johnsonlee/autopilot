@@ -369,4 +369,11 @@ test("fit includes rendered glyph overflow and uses the hidden scrollbar space",
     h.resize();
     assert.equal(term.cols,79);
     assert.ok(term.cols*(8+1/64)<640);
+    // xterm retains off-grid cells when a row shrinks. Keep its row clipping;
+    // allow only the subpixel glyph edge, not the retained old columns.
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    const row=css.match(/\.xterm \.xterm-rows > div \{([^}]+)\}/)[1];
+    assert.doesNotMatch(row,/overflow\s*:\s*visible/);
+    assert.match(row,/padding-right:1px/);
+    assert.match(row,/box-sizing:content-box/);
 });
