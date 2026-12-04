@@ -312,7 +312,7 @@ autopilot에는 CLI별 어댑터가 없습니다. supervisor는 CLI의 `--help`�
 |---|---|---|
 | Claude Code(`claude`) | [launch-claude](skills/autopilot/playbook/entries/launch-claude.md) | 작업을 끝까지 수행함 |
 | Codex(`codex`) | [launch-codex](skills/autopilot/playbook/entries/launch-codex.md) | 준비 프롬프트와 goal 전달까지 |
-| Devin for Terminal(`devin`) | [launch-devin](skills/autopilot/playbook/entries/launch-devin.md) | 일회용 home에서 스모크 작업 하나와 리뷰 체크포인트 한 차례. 저장소가 있는 작업은 아직 실행하지 않음 |
+| Devin for Terminal(`devin`) | [launch-devin](skills/autopilot/playbook/entries/launch-devin.md) | 일회용 home에서 스모크 작업과 리뷰 체크포인트를 각각 한 차례 실행했습니다. 저장소 작업에서는 Devin 세션이 PR을 검토 가능 상태로 전환했고, 감독자가 병합 후 릴리스를 검증했습니다. |
 
 Devin 레시피는 처음에 CLI의 도움말과 문서에서 도출한 뒤, 실제 세션으로 바로잡은 것입니다. 각 서술마다 출처를 밝히며, 어떤 세션에서도 확인하지 못한 내용은 미검증으로 표시해 둡니다.
 

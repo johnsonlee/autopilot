@@ -468,7 +468,7 @@ recipe. The playbook ships recipes for:
 |---|---|---|
 | Claude Code (`claude`) | [launch-claude](skills/autopilot/playbook/entries/launch-claude.md) | Carried tasks to the end |
 | Codex (`codex`) | [launch-codex](skills/autopilot/playbook/entries/launch-codex.md) | Up to the ready prompt and the goal hand-off |
-| Devin for Terminal (`devin`) | [launch-devin](skills/autopilot/playbook/entries/launch-devin.md) | A smoke task and a review checkpoint cycle in a throwaway home; no task with a repository yet |
+| Devin for Terminal (`devin`) | [launch-devin](skills/autopilot/playbook/entries/launch-devin.md) | A smoke task and a review checkpoint cycle in a throwaway home. A repository task reached PR readiness in the Devin session. The supervisor verified the merged release. |
 
 The Devin recipe was first derived from the CLI's help and its documentation and then corrected
 by live sessions. It marks each statement with where it comes from, and what no session has

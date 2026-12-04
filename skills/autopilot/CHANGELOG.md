@@ -4,6 +4,13 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- Update Devin for Terminal documentation with evidence from a real repository
+  handoff through PR readiness and identify who verified the merged release.
+
 ## [0.11.0] - 2026-12-04
 
 ### Added
