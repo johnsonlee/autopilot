@@ -36,6 +36,7 @@ from .runner import Runner
 
 SKILL_PATH = Path("skills") / "autopilot"
 MAX_SKILL_LINES = 200
+MAX_SKILL_BYTES = 12 * 1024
 UNRELEASED = "Unreleased"
 INITIAL = "0.0.0"
 _VERSION = re.compile(r"^(\s+version:\s*)\"?(\d+\.\d+\.\d+)\"?\s*$", re.M)
@@ -211,10 +212,14 @@ class Skill:
             version = self.version
         except ValueError as error:
             return problems + [str(error)]
-        lines = len(self.manifest.read_text(encoding="utf-8").splitlines())
+        raw = self.manifest.read_bytes()
+        lines = len(raw.decode("utf-8").splitlines())
         if lines > MAX_SKILL_LINES:
             problems.append("SKILL.md has %d lines (limit %d): move detail into references/ "
                             "or the playbook" % (lines, MAX_SKILL_LINES))
+        if len(raw) > MAX_SKILL_BYTES:
+            problems.append("SKILL.md has %d bytes (limit %d): move detail into references/ "
+                            "or the playbook" % (len(raw), MAX_SKILL_BYTES))
         text = self.changelog.read_text(encoding="utf-8") if self.changelog.exists() else ""
         latest = _RELEASED.search(text)
         released = latest.group(1) if latest else INITIAL

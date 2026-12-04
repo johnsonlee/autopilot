@@ -92,6 +92,18 @@ the judgement `send` and `dispatch` make before they type
 ([below](#nothing-is-typed-into-a-prompt)), so look with `peek` before you send.
 A hung agent is interrupted with `AP keys <task> Escape`.
 
+### Responding to a wake-up
+
+| You see | Do |
+|---|---|
+| a dialog or permission prompt | decide; `AP choose <task> "<option pattern>"` or `AP keys`; free text it asks for: `AP send --answer` |
+| it needs a secret | `AP secret <task> --keychain <service>` (or `--env`, `--file`), or ask the user to `tmux attach` and type it |
+| it is going the wrong or slow way | `AP send <task> "<specific guidance>"`: typed when its turn ends; `--now` if it cannot wait (that can interrupt its work). At a prompt that stands (your `--attention` pattern, or a selection dialog) both type nothing and say so: look first (`AP peek`), [limits](#nothing-is-typed-into-a-prompt) |
+| it stopped early | check the criteria yourself, then `AP send` what is missing |
+| it must wait for your review (`prompt --checkpoint`) | `AP checkpoint watch <task>`, review, `AP checkpoint deliver <task> --revise\|--release --file <review>`: [how](#review-checkpoints) |
+| a new phase began | `AP phase <task> <explore\|implement\|verify\|deliver\|...>` |
+| anything worth keeping | `AP note <task> "<finding or decision>"` |
+
 ### A session that itself supervises
 
 A nested supervisor's screen keeps showing dialog text that is not a dialog: its own
