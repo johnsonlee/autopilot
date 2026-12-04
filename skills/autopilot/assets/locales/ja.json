@@ -32,6 +32,7 @@
   "kpi.interventions.detail": "セッションへの supervisor の操作",
   "kpi.evidence": "証拠エントリ",
   "kpi.evidence.intact": "ハッシュチェーンは完全",
+  "kpi.evidence.expired": "元の記録は期限切れ · 期限切れ前に検証済み",
   "kpi.evidence.broken": "ハッシュチェーンが破損",
   "summary.pending": "supervisor はまだこの部分を書いていません。",
   "status.blocked": "ブロック",

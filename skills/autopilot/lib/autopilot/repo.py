@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 from typing import Tuple
 
+from .git_storage import GitProof
 from .home import Home
 from .runner import Runner
 
@@ -52,7 +53,7 @@ class SharedRepository:
             self._git("fetch", "--prune", "origin")
         else:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.runner.run(["git", "clone", self.url, str(self.path)], check=True)
+            self.runner.run(["git", "clone", "--no-hardlinks", self.url, str(self.path)], check=True)
         return self.path
 
     def default_base(self) -> str:
@@ -75,6 +76,11 @@ class SharedRepository:
         return target
 
     def remove_worktree(self, task_id: str) -> None:
+        """Remove only a clean, idle worktree with published history."""
+        from .maintenance import repo_key
+        from .storage import lease
+
         target = self.home.worktree(task_id, self.name)
-        if target.exists():
-            self._git("worktree", "remove", "--force", str(target))
+        with lease(self.home, repo_key(self.slug), exclusive=True):
+            if target.exists():
+                GitProof(self.path).remove_worktree(target)

@@ -32,6 +32,7 @@
   "kpi.interventions.detail": "세션에 대한 supervisor의 조치",
   "kpi.evidence": "증거 항목",
   "kpi.evidence.intact": "해시 체인 정상",
+  "kpi.evidence.expired": "원본 기록 만료 · 만료 전 검증 완료",
   "kpi.evidence.broken": "해시 체인 손상",
   "summary.pending": "supervisor가 아직 이 부분을 작성하지 않았습니다.",
   "status.blocked": "막힘",

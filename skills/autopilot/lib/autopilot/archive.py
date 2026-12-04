@@ -47,22 +47,32 @@ import gzip
 import hashlib
 import io
 import json
+import math
 import os
+import re
 import tarfile
 import tempfile
 import uuid
 import zlib
+from dataclasses import dataclass
 from html import escape
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, Iterator, List, Optional
 from urllib.parse import quote
 
-from .ledger import iso
+from .home import Home
+from .ledger import Ledger, iso
 from .lock import LOCK, locked, task_lock
+from .storage import (Inventory, Preserve, checked, durable_json, durable_write, json_record,
+                      open_directory, read_regular, require_unused, tree_files, unlink_regular)
+from .task import check_task_id
 
 FORMAT, VERSION = "tar+gzip", 1
 LOCATOR = "records.html"  # where a task's records are now: the address reports link to
-RETAINED = ("task.json", LOCATOR)
+EXPIRY = "archive-expiry.json"
+REPORT = "reports/index.html"
+EXPIRY_REPORT = ".archive-expiry-report"
+RETAINED = ("task.json", LOCATOR, EXPIRY, EXPIRY_REPORT)
 LEDGER, HEAD, EVIDENCE = "ledger.jsonl", "ledger.head", "evidence/"  # append-only by contract
 IGNORED = (".DS_Store", LOCK)
 SCRATCH = ".aptmp"       # a write in progress: `.<name>.<random>.aptmp`
@@ -71,14 +81,90 @@ PACKED = ".tar.gz"
 STALE_SCRATCH = 3600.0
 ANY_AGE = float("-inf")  # under the lock no write is in progress: every scratch file is a leftover
 Reader = Callable[[str], Optional[bytes]]
+MAX_EXPIRY_PACKED = 16 * 1024 * 1024
+MAX_EXPIRY_RAW = 64 * 1024 * 1024
+MAX_EXPIRY_MEMBERS = 4096
+MAX_EXPIRY_TAR = MAX_EXPIRY_RAW + 8 * 1024 * 1024
 
 
 class ArchiveError(RuntimeError):
     """An archive or its manifest is unknown, missing, corrupt or busy; the message says which."""
 
 
+class ArchiveExpired(ArchiveError):
+    """The raw records were intentionally expired."""
+
+
+class ArchiveMissing(ArchiveError):
+    """An earlier archive or ledger is missing."""
+
+
+class ArchiveCorrupt(ArchiveError):
+    """The archive or its index failed verification."""
+
+
+@dataclass(frozen=True)
+class ExpirySavings:
+    removed_bytes: int
+    retained_bytes: int
+
+    @property
+    def net_bytes(self) -> int:
+        return self.removed_bytes - self.retained_bytes
+
+
+def _expired_locator(task_id: str, receipt: Dict[str, Any]) -> bytes:
+    name = escape(task_id)
+    return ('<!doctype html><meta charset="utf-8"><title>%s · records</title>'
+            '<h1>%s</h1><p>Raw records expired on %s. The ledger was verified before '
+            'expiry. Its recorded tip is <code>%s</code>.</p>'
+            '<p><a href="%s">Historical task report</a></p>\n' %
+            (name, name, escape(receipt["expired_at"]), escape(receipt["tip"]), REPORT)).encode()
+
+
+def _historical_report(receipt: Dict[str, Any]) -> bytes:
+    facts = receipt["facts"]
+    rows = ["<li>%s: %d recorded hits</li>" % (escape(obstacle["title"]), obstacle["hits"])
+            for obstacle in facts["obstacles"].values()]
+    analysis = facts.get("analysis")
+    return ('<!doctype html><meta charset="utf-8"><h1>%s</h1>'
+            '<p>Outcome: %s. Closed %s.</p><p>Raw evidence expired. The ledger had '
+            '%d entries and was verified before expiry.</p><p>%s</p><ul>%s</ul>'
+            '<p><a href="../%s">Record provenance and ledger tip</a></p>\n' %
+            (escape(facts["title"]), escape(facts["outcome"]), iso(receipt["closed"]),
+             facts["ledger"]["entries"],
+             escape(analysis["verdict"]) if analysis else "", "".join(rows), LOCATOR)).encode()
+
+
+def _retained_bytes(task_id: str, receipt: Dict[str, Any]) -> int:
+    """Change in logical bytes due to the receipt, report and locator."""
+    return (len(json_record(receipt)) + len(_expired_locator(task_id, receipt))
+            + receipt["report_bytes"] - receipt["previous_report_bytes"]
+            - receipt["previous_locator_bytes"])
+
+
+def _receipt_hash(receipt: Dict[str, Any]) -> str:
+    return sha256(_encoded({key: value for key, value in receipt.items() if key != "receipt_sha256"}))
+
+
+def historical_locator(directory: Path) -> bool:
+    try:
+        return b"The records of this task are raw files" not in (directory / LOCATOR).read_bytes()
+    except FileNotFoundError:
+        return False
+
+
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _encoded(data: Any) -> bytes:
+    return json.dumps(data, sort_keys=True, allow_nan=False).encode()
+
+
+def _archive_name_matches_digest(task_id: str, name: str, digest: str) -> bool:
+    return bool(re.fullmatch(r"[0-9a-f]{64}", digest)) and name == "%s.%s%s" % (
+        task_id, digest[:12], PACKED)
 
 
 def write_atomic(path: Path, data: bytes) -> bool:
@@ -157,6 +243,7 @@ def revive(directory: Path, clock: Callable[[], float]) -> bool:
     """
     directory = Path(directory)
     archive = Archive(directory.parent, clock)
+    archive.require_unexpired(directory.name)
     try:
         archived = archive.entry(directory.name) is not None
     except ArchiveError:
@@ -165,6 +252,10 @@ def revive(directory: Path, clock: Callable[[], float]) -> bool:
         raise
     if archived:
         archive.restore(directory.name, held=True)
+    elif not (directory / LEDGER).exists() and historical_locator(directory):
+        # A locator survives loss of the manifest. A raw locator written for a
+        # new task need not imply an older chain.
+        raise ArchiveMissing("previous ledger for %s is unavailable" % directory.name)
     return archived
 
 
@@ -185,7 +276,7 @@ class Archive:
         try:
             return json.loads(self.index.read_text(encoding="utf-8"))
         except ValueError as error:
-            raise ArchiveError(
+            raise ArchiveCorrupt(
                 "%s is corrupt (%s): which tasks are archived is unknown. The archives beside it "
                 "are untouched and open with `tar xzf`; restore the manifest from a backup, or "
                 "unpack them by hand and remove it" % (self.index, error))
@@ -201,51 +292,283 @@ class Archive:
     def entry(self, task_id: str) -> Optional[Dict[str, Any]]:
         return self.manifest()["tasks"].get(task_id)
 
+    def expiry(self, task_id: str) -> Optional[Dict[str, Any]]:
+        """The durable expiry commit, independent of the archive and generated indexes."""
+        path = self.supervisor / task_id / EXPIRY
+        try:
+            receipt = json.loads(read_regular(path, anchors=False))
+        except FileNotFoundError:
+            return None
+        except (Preserve, ValueError, OSError) as error:
+            raise ArchiveCorrupt("expiry receipt for %s is unreadable" % task_id) from error
+        try:
+            valid = (receipt["version"] == 1 and receipt["task"] == task_id
+                     and _receipt_hash(receipt) == receipt["receipt_sha256"]
+                     and receipt["facts"]["id"] == task_id
+                     and receipt["facts"]["ledger"]["chain"] == "expired"
+                     and sha256(_encoded(receipt["facts"])) == receipt["facts_sha256"]
+                     and _archive_name_matches_digest(task_id, receipt["archive"], receipt["archive_sha256"]))
+        except (KeyError, TypeError, AttributeError, ValueError):
+            valid = False
+        if not valid:
+            raise ArchiveCorrupt("expiry receipt for %s is corrupt" % task_id)
+        return receipt
+
+    def require_unexpired(self, task_id: str) -> None:
+        receipt = self.expiry(task_id)
+        if receipt is not None:
+            raise ArchiveExpired("raw records for %s expired on %s" % (task_id, receipt["expired_at"]))
+
+    def _expiry_payload(self, task_id: str, entry: Dict[str, Any]) -> Dict[str, bytes]:
+        """Validate a bounded archive snapshot before making an irreversible decision."""
+        if not _archive_name_matches_digest(task_id, entry["archive"], entry["archive_sha256"]):
+            raise Preserve("invalid archive identity")
+        packed = read_regular(self.root / entry["archive"], MAX_EXPIRY_PACKED)
+        if len(packed) != entry["archive_bytes"] or sha256(packed) != entry["archive_sha256"]:
+            raise Preserve("archive is corrupt")
+        expected = entry["files"]
+        if len(expected) > MAX_EXPIRY_MEMBERS:
+            raise Preserve("archive member budget exceeded")
+        members: Dict[str, bytes] = {}
+        total = 0
+        with gzip.GzipFile(fileobj=io.BytesIO(packed)) as compressed:
+            payload = compressed.read(MAX_EXPIRY_TAR + 1)
+        if len(payload) > MAX_EXPIRY_TAR:
+            raise Preserve("archive expansion exceeds its budget")
+        with tarfile.open(fileobj=io.BytesIO(payload), mode="r:") as stream:
+            for member in stream:
+                name = member.name
+                relative = PurePosixPath(name)
+                if (not member.isfile() or relative.is_absolute() or ".." in relative.parts
+                        or relative.as_posix() != name or name in (*RETAINED, ".")
+                        or name in members or name not in expected):
+                    raise Preserve("unexpected archive member")
+                total += member.size
+                if total > MAX_EXPIRY_RAW or member.size != expected[name]["bytes"]:
+                    raise Preserve("archive size cannot be verified within the budget")
+                payload = stream.extractfile(member).read()  # type: ignore[union-attr]
+                if sha256(payload) != expected[name]["sha256"]:
+                    raise Preserve("archive member hash differs")
+                members[name] = payload
+        if members.keys() != expected.keys():
+            raise Preserve("archive is incomplete")
+        return members
+
+    def expire(self, task_id: str, minimum_age: float,
+               summarize: Callable[[Dict[str, bytes]], Dict[str, Any]], *,
+               dry_run: bool = False) -> ExpirySavings:
+        """Commit a rebuildable receipt, then unlink only its verified payload."""
+        from datetime import datetime
+
+        check_task_id(task_id)
+        directory = self.supervisor / task_id
+        checked(directory)
+        checked(self.root)
+        checked(self.index)
+        for path in (directory / LOCK, self.root / LOCK):
+            checked(path, missing=True)
+        with self._locked(task_id, blocking=False):
+            receipt = self.expiry(task_id)
+            if receipt is not None:
+                return self._finish_expiry(task_id, receipt, dry_run=dry_run)
+            manifest = json.loads(read_regular(self.index, 8 * 1024 * 1024))
+            if manifest["format"] != FORMAT or manifest["version"] != VERSION:
+                raise Preserve("archive manifest format is unsupported")
+            entry = manifest["tasks"].get(task_id)
+            if entry is None:
+                raise Preserve("archive is not registered")
+            task_path = directory / "task.json"
+            task_snapshot = read_regular(task_path)
+            closed = json.loads(task_snapshot)
+            if (closed["id"] != task_id or closed["status"] != "closed"
+                    or type(closed["closed"]) not in (int, float) or not math.isfinite(closed["closed"])):
+                raise Preserve("task is not closed")
+            archived = datetime.fromisoformat(entry["archived_at"].replace("Z", "+00:00")).timestamp()
+            now = self.clock()
+            if now - max(archived, closed["closed"]) < minimum_age:
+                raise Preserve("archive is younger than retention")
+            try:
+                members = self._expiry_payload(task_id, entry)
+            except (EOFError, tarfile.TarError, zlib.error, gzip.BadGzipFile) as error:
+                raise Preserve("archive payload is corrupt") from error
+            # A verified archive may coexist with raw writes after a crash or
+            # hand edit. Keep both until those contents are understood.
+            inventory = Inventory()
+            for path in tree_files(directory, inventory):
+                if inventory.paths > MAX_EXPIRY_MEMBERS:
+                    raise Preserve("raw task inspection budget exceeded")
+                relative = path.relative_to(directory).as_posix()
+                if relative not in (*RETAINED, LOCK, REPORT):
+                    raise Preserve("raw task records remain beside archive")
+            report_path = directory / REPORT
+            checked(report_path, missing=True)
+            try:
+                existing_report = read_regular(report_path, MAX_EXPIRY_PACKED)
+            except FileNotFoundError:
+                existing_report = None
+            try:
+                existing_locator = read_regular(directory / LOCATOR)
+            except FileNotFoundError:
+                existing_locator = b""
+            facts = summarize(members)
+            ledger = Ledger(directory, self.clock, cold=members.get)
+            entries = ledger.entries()
+            if not entries or ledger.verify() or (facts.get("ledger") or {}).get("chain") != "intact":
+                raise Preserve("archive ledger cannot be verified")
+            facts["ledger"]["chain"] = "expired"
+            facts["ledger"]["historical_chain"] = "intact"
+            facts["report"] = True
+            receipt = {
+                "version": 1, "task": task_id, "expired_at": iso(now), "closed": closed["closed"],
+                "archived_at": entry["archived_at"], "minimum_age_seconds": minimum_age,
+                "archive": entry["archive"], "archive_sha256": entry["archive_sha256"],
+                "archive_bytes": entry["archive_bytes"], "tip": entries[-1]["hash"],
+                "facts": facts, "facts_sha256": sha256(_encoded(facts)),
+                "previous_report_bytes": len(existing_report or b""),
+                "previous_locator_bytes": len(existing_locator),
+            }
+            report = existing_report if existing_report is not None else members.get(REPORT)
+            if report is None:
+                report = _historical_report(receipt)
+            receipt.update(report_sha256=sha256(report), report_bytes=len(report))
+            receipt["receipt_sha256"] = _receipt_hash(receipt)
+            if existing_report is None and _retained_bytes(task_id, receipt) >= receipt["archive_bytes"]:
+                report = _historical_report(receipt)
+                receipt.update(report_sha256=sha256(report), report_bytes=len(report))
+                receipt["receipt_sha256"] = _receipt_hash(receipt)
+            savings = ExpirySavings(receipt["archive_bytes"], _retained_bytes(task_id, receipt))
+            if savings.net_bytes <= 0:
+                raise Preserve("retained archive facts and report leave no net storage savings")
+            require_unused(self.root / entry["archive"])
+            if read_regular(task_path) != task_snapshot:
+                raise Preserve("task metadata changed during archive verification")
+            if dry_run:
+                return savings
+            if existing_report is None:
+                staged = directory / EXPIRY_REPORT
+                try:
+                    previous = read_regular(staged, MAX_EXPIRY_PACKED)
+                except FileNotFoundError:
+                    durable_write(staged, report)
+                else:
+                    if previous != report:
+                        raise Preserve("unrecognized staged expiry report")
+            durable_json(directory / EXPIRY, receipt)
+            return self._finish_expiry(task_id, receipt)
+
+    def _finish_expiry(self, task_id: str, receipt: Dict[str, Any], *,
+                       dry_run: bool = False) -> ExpirySavings:
+        """Repair the historical locator before removing the same verified contents."""
+        directory = self.supervisor / task_id
+        report = directory / REPORT
+        staged = directory / EXPIRY_REPORT
+        try:
+            existing = read_regular(report, MAX_EXPIRY_PACKED)
+        except FileNotFoundError:
+            existing = None
+        try:
+            staged_info = staged.lstat()
+            staged_content = read_regular(staged, MAX_EXPIRY_PACKED)
+        except FileNotFoundError:
+            staged_content = None
+        if all(content is None for content in (existing, staged_content)) or any(
+                sha256(content) != receipt["report_sha256"]
+                for content in (existing, staged_content) if content is not None):
+            raise Preserve("historical report differs from expiry receipt")
+        path = self.root / receipt["archive"]
+        try:
+            before = path.lstat()
+            packed = read_regular(path, MAX_EXPIRY_PACKED)
+        except FileNotFoundError:
+            packed = None
+        if packed is not None and (len(packed) != receipt["archive_bytes"]
+                                   or sha256(packed) != receipt["archive_sha256"]):
+            raise Preserve("archive at expiry path has changed")
+        if packed is not None:
+            require_unused(path)
+        if not dry_run:
+            if existing is None:
+                with open_directory(directory) as parent:
+                    with contextlib.suppress(FileExistsError):
+                        os.mkdir("reports", dir_fd=parent)
+                durable_write(report, staged_content)
+            if staged_content is not None:
+                unlink_regular(staged, staged_info)
+            checked(self.supervisor / task_id / LOCATOR, missing=True)
+            self._locate(task_id, None)
+            if packed is not None:
+                unlink_regular(path, before)
+        return (ExpirySavings(len(packed), _retained_bytes(task_id, receipt))
+                if packed is not None else ExpirySavings(0, 0))
+
     def _save(self, manifest: Dict[str, Any]) -> None:
         write_atomic(self.index, (json.dumps(manifest, sort_keys=True, ensure_ascii=False,
                                              separators=(",", ":")) + "\n").encode("utf-8"))
 
     @contextlib.contextmanager
-    def _locked(self, task_id: str) -> Iterator[None]:
+    def _locked(self, task_id: str, *, blocking: bool = True) -> Iterator[None]:
         """The task's lock, which every writer of its records holds while it writes
         (``lock``), then the archive's own (one change to the manifest at a time).
         Always in this order: a writer that revives its task takes them the same way."""
-        with task_lock((self.supervisor / task_id)), locked(self.root / LOCK):
+        check_task_id(task_id)
+        if task_id in Home.RESERVED:
+            raise ArchiveError("archive task id is reserved")
+        with task_lock(self.supervisor / task_id, blocking=blocking), \
+                locked(self.root / LOCK, blocking=blocking):
             yield
 
     # -- reading -----------------------------------------------------------
 
     def _load(self, task_id: str, entry: Dict[str, Any]) -> Dict[str, bytes]:
         """One task's archived files, each checked against the hash in the manifest."""
+        if not _archive_name_matches_digest(task_id, entry["archive"], entry["archive_sha256"]):
+            raise ArchiveCorrupt("invalid archive identity for %s" % task_id)
         path = self.root / entry["archive"]
-        if not path.exists():
-            raise ArchiveError("the archive of %s is missing (%s): its records are unknown, not "
-                               "empty" % (task_id, path))
         try:
             members = unpack(path.read_bytes())
+        except FileNotFoundError as error:
+            raise ArchiveMissing("the archive of %s is missing (%s): its records are unknown, not "
+                                 "empty" % (task_id, path)) from error
         except (OSError, EOFError, tarfile.TarError, zlib.error) as error:
-            raise ArchiveError("the archive of %s is corrupt (%s: %s)" % (task_id, path, error))
+            raise ArchiveCorrupt("the archive of %s is corrupt (%s: %s)" % (task_id, path, error)) from error
         expected = {name: meta["sha256"] for name, meta in entry["files"].items()}
         if {name: sha256(data) for name, data in members.items()} != expected:
-            raise ArchiveError("the archive of %s does not match its manifest (%s): a file was "
-                               "changed, added or removed" % (task_id, path))
+            raise ArchiveCorrupt("the archive of %s does not match its manifest (%s): a file was "
+                                 "changed, added or removed" % (task_id, path))
         return members
 
-    def cold(self, task_id: str) -> Optional[Reader]:
+    def cold(self, task_id: str, *, strict: bool = False) -> Optional[Reader]:
         """A reader of one archived task's files by their path in the task directory,
         ``None`` for a task that is not archived.
 
         The archive is decompressed into memory at the first read and kept for
         this reader's lifetime: one task at a time, nothing written to disk.
         """
-        entry = self.entries().get(task_id)
+        if strict:
+            directory = self.supervisor / task_id
+            known_history = not (directory / LEDGER).exists() and historical_locator(directory)
+            try:
+                entry = self.entry(task_id)
+            except ArchiveError:
+                if known_history:
+                    raise
+                entry = None
+            if entry is None and known_history:
+                raise ArchiveMissing("previous ledger for %s is unavailable" % task_id)
+        else:
+            entry = self.entries().get(task_id)
         if entry is None:
             return None
         members: Dict[str, bytes] = {}
 
         def read(relative: str) -> Optional[bytes]:
             if not members:
-                members.update(self._load(task_id, entry))
+                with locked(self.root / LOCK):
+                    self.require_unexpired(task_id)
+                    current = self.entry(task_id)
+                    if current != entry:
+                        raise ArchiveError("archive of %s changed before reading; retry" % task_id)
+                    members.update(self._load(task_id, entry))
             return members.get(relative)
         return read
 
@@ -268,6 +591,7 @@ class Archive:
         archive and only removed) or ``unchanged`` (there was nothing raw).
         """
         with self._locked(task_id):
+            self.require_unexpired(task_id)
             self._recover(task_id)
             root = (self.supervisor / task_id)
             manifest = self.manifest()
@@ -382,6 +706,7 @@ class Archive:
         its task, see ``revive``).
         """
         with locked(self.root / LOCK) if held else self._locked(task_id):
+            self.require_unexpired(task_id)
             manifest = self.manifest()
             entry = manifest["tasks"].get(task_id)
             if entry is None:
@@ -406,8 +731,22 @@ class Archive:
             tasks = set(self.manifest()["tasks"])
             tasks |= {path.name.split(".")[0] for path in self.root.glob("*" + PACKED)}
         for task_id in sorted(tasks):
+            try:
+                check_task_id(task_id)
+            except ValueError:
+                continue
+            if task_id in Home.RESERVED:
+                continue
             with self._locked(task_id):
-                done += self._recover(task_id)
+                receipt = self.expiry(task_id)
+                if receipt is None:
+                    done += self._recover(task_id)
+                else:
+                    try:
+                        if self._finish_expiry(task_id, receipt).removed_bytes:
+                            done.append("completed interrupted archive expiry for %s" % task_id)
+                    except (Preserve, OSError) as error:
+                        done.append("deferred archive expiry cleanup for %s (%s)" % (task_id, error))
         return done
 
     # -- append-only records -----------------------------------------------
@@ -474,7 +813,20 @@ class Archive:
         """
         root = (self.supervisor / task_id)
         name = escape(task_id)
+        receipt = self.expiry(task_id)
+        if receipt is not None:
+            page = _expired_locator(task_id, receipt)
+            locator = root / LOCATOR
+            try:
+                previous = read_regular(locator, anchors=False)
+            except FileNotFoundError:
+                previous = None
+            if previous != page:
+                durable_write(locator, page)
+            return
         if entry is None:
+            if not (root / LEDGER).exists() and historical_locator(root):
+                return
             state = "The records of this task are raw files in this directory."
             rows = ['<li><a href="%s">%s</a></li>' % (quote(path), escape(path))
                     for path in self.cold_files(task_id)]
@@ -517,6 +869,8 @@ class Archive:
         for task_id, entry in sorted(tasks.items()):
             path = self.root / entry["archive"]
             try:
+                if self.expiry(task_id) is not None:
+                    continue
                 if deep:
                     self._load(task_id, entry)
                 elif not path.exists() or path.stat().st_size != entry["archive_bytes"]:

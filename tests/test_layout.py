@@ -30,7 +30,8 @@ WATCHING = []
 
 def _audit(event, args):
     if WATCHING and (event == "open" or event.startswith(("os.", "shutil.", "glob."))):
-        SEEN.extend(os.fsdecode(arg) for arg in args[:2] if isinstance(arg, (str, bytes, os.PathLike)))
+        paths = args[:1] if event == "open" else args[:2]
+        SEEN.extend(os.fsdecode(arg) for arg in paths if isinstance(arg, (str, bytes, os.PathLike)))
 
 
 sys.addaudithook(_audit)  # a hook cannot be taken out again: it records only while WATCHING
@@ -203,7 +204,7 @@ class RootsTest(LayoutCase):
                          ["repositories", "worktrees"])
         self.assertEqual(list((self.user / ".local" / "share" / "autopilot" / "repositories").iterdir()), [],
                          "nothing clones the skill's repository but `origin sync` or a task that names it")
-        self.assertEqual(sorted(path.name for path in state.iterdir()), ["supervisor", "tasks"])
+        self.assertEqual(sorted(path.name for path in state.iterdir()), ["maintenance", "supervisor", "tasks"])
         self.assertEqual(list((self.user / ".cache").iterdir()), [self.user / ".cache" / "autopilot"])
         for relative in ("supervisor/t1/task.json", "supervisor/t1/ledger.jsonl", "supervisor/t1/prompts/round-1.md",
                          "supervisor/t1/reports/index.html", "supervisor/retro/all/index.html",
@@ -579,6 +580,17 @@ class LifecycleTest(LayoutCase):
 
 class IsolationTest(LayoutCase):
     """Neither the suite nor a command reaches a home it was not given."""
+
+    def setUp(self):
+        super().setUp()
+        # The checkout itself can live inside the developer's managed data
+        # root. Give the audited commands a separate copy of the built-ins.
+        self.running_skill = self.root / "running-skill"
+        shutil.copytree(SKILL, self.running_skill, ignore=shutil.ignore_patterns("__pycache__"))
+
+    def app(self, **overrides):
+        overrides.setdefault("skill_root", self.running_skill)
+        return super().app(**overrides)
 
     def test_the_suite_runs_in_a_user_home_of_its_own(self):
         self.assertEqual({name: os.environ.get(name) for name in tests.ISOLATED}, tests.ISOLATED)

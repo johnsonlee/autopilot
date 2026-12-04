@@ -346,6 +346,13 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 ~/.cache/autopilot/                   共享缓存
 ```
 
+**存储维护。** 用 `autopilot --json maintenance --dry-run` 查看符合条件的存储数据，再用
+`autopilot --json maintenance` 执行清理。到期时，监督器会启动后台清理，监看安静的会话时也会触发。
+默认保留期为受管理的缓存 7 天、已关闭任务的工作树 30 天、闲置共享克隆 60 天、任务原始归档 180 天。
+原始记录到期后，报告网址和历史事实仍可访问。如果保留原始 HTML 会抵消净节省，系统可用精简的历史报告替代。
+如果两种报告版本都无法节省空间，系统会保留原始归档并说明原因。配置、清理条件和保护检查见
+[存储维护策略](skills/autopilot/references/layout.md#storage-maintenance)。
+
 没有指定仓库的任务在 `~/.local/state/autopilot/tasks/<task-id>/` 里运行（以上都是默认路径），这就是快速开始里的请求要写明写入哪个文件夹的原因。
 
 **机器负载**。`autopilot resources` 读取负载、内存、磁盘和网络，并报告一个级别：`green`、`yellow` 或 `red`。`autopilot launch` 会先检查它，在已经饱和的机器上拒绝再启动一个内层 agent（supervisor 可以用 `--force` 强制启动）。负载高时，停滞检测会等待更久，并且会让正在运行的 agent 把繁重的工作串行执行。

@@ -32,6 +32,7 @@
   "kpi.interventions.detail": "supervisor actions on the session",
   "kpi.evidence": "Evidence entries",
   "kpi.evidence.intact": "hash chain intact",
+  "kpi.evidence.expired": "raw records expired · historically verified",
   "kpi.evidence.broken": "hash chain broken",
   "summary.pending": "The supervisor has not written this part yet.",
   "status.blocked": "Blocked",

@@ -32,6 +32,7 @@
   "kpi.interventions.detail": "supervisor 对会话的操作",
   "kpi.evidence": "证据条目",
   "kpi.evidence.intact": "哈希链完整",
+  "kpi.evidence.expired": "原始记录已过期 · 过期前已验证",
   "kpi.evidence.broken": "哈希链已损坏",
   "summary.pending": "supervisor 尚未撰写这一部分。",
   "status.blocked": "被卡住",
