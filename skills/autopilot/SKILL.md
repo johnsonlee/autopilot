@@ -188,7 +188,7 @@ With push access it is contributed as a pull request. The clone is never used in
 ~/.cache/autopilot/                   $XDG_CACHE_HOME/autopilot: shared cache
 ```
 
-The session is `autopilot-<task-id>` (`-2`, `-3` ... when taken): `tmux attach -t <session>` shows it. What is built in (read from this skill's own directory only), what is made at run time and what a user adds: [references/layout.md](references/layout.md).
+The session is `autopilot-<task-id>` (`-2`, `-3` ... when taken). Use `tmux attach -t <session>` to see it. `AP maintenance --dry-run` inspects automatic cleanup eligibility. See [references/layout.md](references/layout.md) for storage and retention.
 
 ## References
 

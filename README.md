@@ -517,6 +517,16 @@ itself, and a clone is never used in its place: it is where lessons are contribu
 ~/.cache/autopilot/                   shared cache
 ```
 
+**Storage maintenance.** Use `autopilot --json maintenance --dry-run` to inspect eligible
+storage and `autopilot --json maintenance` to run a sweep. A supervisor also starts a
+background sweep when due, including while watching a quiet session. Defaults are 7 days for
+managed cache entries, 30 for closed task worktrees, 60 for idle shared clones, and 180 for raw
+task archives. The report URL and historical facts remain accessible after raw records expire.
+A compact historical report can replace the original HTML when keeping it would prevent net
+savings. If neither report saves space, the sweep preserves the archive and reports the reason.
+See [the maintenance policy](skills/autopilot/references/layout.md#storage-maintenance)
+for configuration, eligibility and preservation checks.
+
 A task that names no repository runs in `~/.local/state/autopilot/tasks/<task-id>/` (these are
 the default paths), which is why the
 quick start's request names the folder to write to.

@@ -35,17 +35,17 @@ LOCK = ".lock"
 
 
 @contextlib.contextmanager
-def locked(path: Path) -> Iterator[None]:
+def locked(path: Path, *, blocking: bool = True) -> Iterator[None]:
     """Hold an exclusive lock on ``path`` (created when missing) for the block."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        fcntl.flock(handle, fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
             yield
         finally:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
-def task_lock(directory: Path) -> "contextlib.AbstractContextManager[None]":
+def task_lock(directory: Path, *, blocking: bool = True) -> "contextlib.AbstractContextManager[None]":
     """The lock of one task's records: ``directory`` is its supervisor directory."""
-    return locked(Path(directory) / LOCK)
+    return locked(Path(directory) / LOCK, blocking=blocking)

@@ -4,6 +4,22 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Periodic maintenance for managed XDG cache entries, closed task worktrees, idle
+  shared clones and raw task archives. The supervisor runs bounded batches in
+  the background, and `autopilot --json maintenance --dry-run` shows what a
+  manual sweep can reclaim. Archive expiry retains historical facts, the
+  verified ledger tip and a report at the original URL. Results report net
+  archive savings separately from removed payload bytes.
+
+### Changed
+
+- `stop --remove-worktrees` uses the same safety checks as scheduled maintenance
+  and reports whether the worktree was reclaimed or preserved.
+
 ## [0.10.0] - 2026-12-03
 
 ### Changed
