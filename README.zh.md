@@ -312,7 +312,7 @@ autopilot 没有针对各个 CLI 的适配器。supervisor 根据 CLI 的 `--hel
 |---|---|---|
 | Claude Code（`claude`） | [launch-claude](skills/autopilot/playbook/entries/launch-claude.md) | 已把任务带到终点 |
 | Codex（`codex`） | [launch-codex](skills/autopilot/playbook/entries/launch-codex.md) | 到就绪提示符和 goal 交接为止 |
-| Devin for Terminal（`devin`） | [launch-devin](skills/autopilot/playbook/entries/launch-devin.md) | 在一次性的 home 里跑过一个冒烟任务和一轮评审检查点；还没有跑过带仓库的任务 |
+| Devin for Terminal（`devin`） | [launch-devin](skills/autopilot/playbook/entries/launch-devin.md) | 在一次性的 home 里完成一个冒烟任务和一轮评审检查点。Devin 会话还将一个带仓库的任务推进到 PR 可评审，合并后的发布由监督者验证。 |
 
 Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，随后由实际会话加以修正。它为每条说法标明了出处，凡是没有任何会话展示过的内容，仍然标为未验证。
 
