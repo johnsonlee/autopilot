@@ -312,7 +312,7 @@ autopilot には CLI ごとのアダプターがありません。supervisor は
 |---|---|---|
 | Claude Code（`claude`） | [launch-claude](skills/autopilot/playbook/entries/launch-claude.md) | タスクを最後までやり遂げた |
 | Codex（`codex`） | [launch-codex](skills/autopilot/playbook/entries/launch-codex.md) | 準備完了のプロンプトと goal の受け渡しまで |
-| Devin for Terminal（`devin`） | [launch-devin](skills/autopilot/playbook/entries/launch-devin.md) | 使い捨ての home で、スモークタスク 1 件とレビューチェックポイント 1 巡。リポジトリを伴うタスクは未実行 |
+| Devin for Terminal（`devin`） | [launch-devin](skills/autopilot/playbook/entries/launch-devin.md) | 使い捨ての home でスモークタスク 1 件とレビューのチェックポイント 1 巡を実施。リポジトリを伴うタスクでは Devin セッションが PR をレビュー可能にし、マージ後のリリースを監督者が検証。 |
 
 Devin のレシピは、まず CLI のヘルプとドキュメントから導き出し、その後、実際のセッションで修正したものです。記述の一つひとつに出どころを明記しており、どのセッションでも確認できていない事柄は、未検証と記したままにしています。
 

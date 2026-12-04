@@ -927,7 +927,7 @@ class DevinRecipeTest(CliCase):
     def test_the_recipe_says_what_was_run_and_where_each_statement_comes_from(self):
         recipe = self.recipe()
         self.assertEqual((recipe.kind, recipe.audience, recipe.tags, recipe.agents, recipe.evidence),
-                         ("tip", "outer", ["launch"], ["devin"], ["n13-devin-cli"]))
+                         ("tip", "outer", ["launch"], ["devin"], ["n13-devin-cli", "n19-devin-handoff"]))
         self.assertTrue(recipe.summary.startswith("Launch Devin for Terminal with `AP launch <task> --goal-command"))
         line = self.launch_line()
         split = line.index("--")
@@ -936,7 +936,10 @@ class DevinRecipeTest(CliCase):
         self.assertEqual(line[split + 1], "devin")
         self.assertEqual([word for word in line[split + 1:] if word.startswith("-")], self.IN_HELP)
         for stated in ("Run live on 2026-12-03 with `devin 3000.16.11` in task n13-devin-cli",
-                       "It has carried no task with a repository and no pull request yet",
+                       "The user switched the session to Claude Fable 5.2 Medium.",
+                       "The Devin session completed revisions, verified CI, and marked PR #58 ready.",
+                       "daily quota before verifying the merged result. The meta-supervisor ran all",
+                       "455 tests on released main under Python 3.9.",
                        "(live)", "(help)", "(command)", "(docs)", "unverified",
                        "is an instruction, not an enforcement", "so one expired wait cost 3 tool calls"):
             self.assertIn(stated, recipe.body)
