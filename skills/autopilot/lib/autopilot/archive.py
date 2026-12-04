@@ -319,8 +319,8 @@ class Archive:
         if receipt is not None:
             raise ArchiveExpired("raw records for %s expired on %s" % (task_id, receipt["expired_at"]))
 
-    def _expiry_payload(self, task_id: str, entry: Dict[str, Any]) -> Dict[str, bytes]:
-        """Validate a bounded archive snapshot before making an irreversible decision."""
+    def verified_members(self, task_id: str, entry: Dict[str, Any]) -> Dict[str, bytes]:
+        """Read and validate a bounded archive snapshot without restoring files."""
         if not _archive_name_matches_digest(task_id, entry["archive"], entry["archive_sha256"]):
             raise Preserve("invalid archive identity")
         packed = read_regular(self.root / entry["archive"], MAX_EXPIRY_PACKED)
@@ -388,7 +388,7 @@ class Archive:
             if now - max(archived, closed["closed"]) < minimum_age:
                 raise Preserve("archive is younger than retention")
             try:
-                members = self._expiry_payload(task_id, entry)
+                members = self.verified_members(task_id, entry)
             except (EOFError, tarfile.TarError, zlib.error, gzip.BadGzipFile) as error:
                 raise Preserve("archive payload is corrupt") from error
             # A verified archive may coexist with raw writes after a crash or

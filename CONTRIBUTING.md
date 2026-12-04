@@ -41,6 +41,11 @@ before make runs, finds a link to an interpreter outside them, and stops for app
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs both on macOS and Ubuntu, on
 Python 3.9, 3.10 and 3.13.
+The console frontend has a separate CI job using Node.js 22. Run its terminal, theme, sidebar and navigation
+checks locally with `node --test tests/console_frontend.cjs`; no npm dependencies are needed.
+The production server uses Python and tmux. The browser uses the pinned xterm and fit assets in
+`skills/autopilot/assets/console/vendor`, which includes upstream licenses and archive integrity hashes.
+Python integration tests start an isolated tmux socket and a real loopback WebSocket viewer.
 `make check` runs on one interpreter: where the oldest supported one is installed (on macOS the
 system `/usr/bin/python3`, 3.9), run the unit tests under it too before you push, with
 `/usr/bin/python3 -m unittest discover -s tests -t .`

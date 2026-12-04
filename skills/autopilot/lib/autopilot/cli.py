@@ -24,6 +24,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextI
 from .archive import (Archive, ArchiveCorrupt, ArchiveExpired, ArchiveMissing, MAX_EXPIRY_PACKED,
                       revive, sha256)
 from .checkpoint import ACKNOWLEDGED, ENTERED, POLL, RELEASE, REVISE, WAIT, WAITING, Checkpoints
+from .console import Console, serve
 from .crossreport import CrossAnalysis, CrossReport
 from .doctor import Check, Doctor
 from .home import Home
@@ -411,6 +412,11 @@ class App:
         return 0, {"task": task.id, "agent": agent, "supervisor_dir": str(task.dir),
                    "work_dir": str(task.work_dir),
                    "worktrees": [repo["path"] for repo in task.data["repos"]]}
+
+    def cmd_serve(self, args: argparse.Namespace) -> Outcome:
+        console = Console(self.home, self.runner, self.installed.root / "assets" / "console")
+        serve(console, args.port, args.open, self.out)
+        return 0, {}
 
     def cmd_status(self, args: argparse.Namespace) -> Outcome:
         if not args.task:
@@ -1077,6 +1083,9 @@ def build_parser() -> argparse.ArgumentParser:
         sub = commands.add_parser(name, help=summary)
         return sub.add_subparsers(dest="action", required=True)
 
+    sub = add("serve", "cmd_serve", "open a local task terminal with scroll navigation")
+    sub.add_argument("--port", type=int, default=8765, help="loopback port (0 picks a free port)")
+    sub.add_argument("--open", action="store_true", help="open the URL in your browser")
     sub = add("maintenance", "cmd_maintenance", "reclaim eligible managed storage")
     sub.add_argument("--dry-run", action="store_true", help="show eligible storage without removing it")
     sub.add_argument("--automatic", action="store_true", help=argparse.SUPPRESS)
