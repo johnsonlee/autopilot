@@ -35,8 +35,9 @@ before make runs, finds a link to an interpreter outside them, and stops for app
   report. The gate is 100% line and branch coverage, set in [.coveragerc](.coveragerc); less
   fails.
 - `make lint` runs `autopilot playbook lint` on the working tree, which checks the skill's
-  organisation (for example, that [SKILL.md](skills/autopilot/SKILL.md) stays under 200 lines
-  and that knowledge lives in the playbook).
+  organisation. The complete UTF-8 [SKILL.md](skills/autopilot/SKILL.md), including frontmatter
+  and line endings, must fit both limits: 200 lines and 12 KiB (12,288 bytes). Keep core
+  responsibilities in the entrypoint and link to conditional guidance where it is needed.
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs both on macOS and Ubuntu, on
 Python 3.9, 3.10 and 3.13.

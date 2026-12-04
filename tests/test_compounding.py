@@ -326,6 +326,16 @@ class SkillTest(Case):
         (self.root / "tests" / "playbook" / "test_tool.py").unlink()
         self.assertEqual(skill.lint(), ["tool: no test for scripts/tool.py"])
 
+    def test_line_limit_applies_independently_of_byte_size(self):
+        skill = make_skill(self.root)
+        manifest = skill.manifest.read_bytes()
+        skill.manifest.write_bytes(manifest + b"\n" * (200 - len(manifest.splitlines())))
+        self.assertEqual(skill.lint(), [])
+        with skill.manifest.open("ab") as stream:
+            stream.write(b"\n")
+        self.assertEqual(skill.lint(), ["SKILL.md has 201 lines (limit 200): move detail into references/ "
+                                       "or the playbook"])
+
     def test_lint_guards_the_skill_shape(self):
         skill = make_skill(self.root)
         self.assertEqual(skill.lint(), [])

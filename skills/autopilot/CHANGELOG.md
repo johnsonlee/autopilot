@@ -4,6 +4,12 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- Skill lint now limits the complete SKILL.md to 12 KiB as well as 200 lines. The entrypoint links to launch and storage details when needed.
+
 ## [0.11.2] - 2026-12-04
 
 ### Changed
