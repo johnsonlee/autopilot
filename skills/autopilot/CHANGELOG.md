@@ -4,6 +4,14 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- Make the supervisor responsible for user intent and the acceptance tolerance bar throughout
+  task definition, dispatch, correction and independent delivery review. Treat criteria as a
+  floor and pursue evidenced improvements within scope, without feature expansion or endless polishing.
+
 ## [0.11.1] - 2026-12-04
 
 ### Changed
