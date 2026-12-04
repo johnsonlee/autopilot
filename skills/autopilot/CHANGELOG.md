@@ -4,6 +4,12 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Fixed
+
+- Keep old terminal columns hidden after shrinking a sidebar or window while preserving the final glyph edge.
+
 ## [0.12.0] - 2026-12-04
 
 ### Added
