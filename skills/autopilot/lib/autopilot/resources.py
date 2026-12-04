@@ -61,6 +61,22 @@ def tcp_rtt(host: str, timeout: float = 3.0) -> Optional[float]:
         return None
 
 
+def network_interfaces(system, report):
+    """Non-loopback link counters, keyed by interface for reset detection."""
+    counters = {}
+    for line in report.splitlines():
+        if system == "Darwin":
+            fields = line.split()
+            if len(fields) >= 10 and "<Link#" in line and not fields[0].startswith("lo"):
+                counters[fields[0]] = int(fields[-5]), int(fields[-2])
+        else:
+            name, _, rest = line.partition(":")
+            fields = rest.split()
+            if len(fields) >= 9 and name.strip() != "lo":
+                counters[name.strip()] = int(fields[0]), int(fields[8])
+    return counters
+
+
 class ResourceProbe:
     def __init__(self, runner: Runner, *, system: str, sleep: Callable[[float], None],
                  read: Optional[Callable[[str], str]] = None,
@@ -104,19 +120,10 @@ class ResourceProbe:
 
     def _counters(self) -> Tuple[int, int]:
         """Bytes received and sent on all non-loopback interfaces."""
-        rx = tx = 0
-        if self.system == "Darwin":
-            for line in self.runner.run(["netstat", "-ib"]).out.splitlines():
-                fields = line.split()
-                if len(fields) >= 10 and "<Link#" in line and not fields[0].startswith("lo"):
-                    rx, tx = rx + int(fields[-5]), tx + int(fields[-2])
-            return rx, tx
-        for line in self.read("/proc/net/dev").splitlines():
-            name, _, rest = line.partition(":")
-            fields = rest.split()
-            if len(fields) >= 9 and name.strip() != "lo":
-                rx, tx = rx + int(fields[0]), tx + int(fields[8])
-        return rx, tx
+        report = (self.runner.run(["netstat", "-ib"]).out if self.system == "Darwin"
+                  else self.read("/proc/net/dev"))
+        counters = network_interfaces(self.system, report).values()
+        return sum(rx for rx, tx in counters), sum(tx for rx, tx in counters)
 
     def _throughput(self, sample: float) -> Tuple[float, float]:
         if sample <= 0:
