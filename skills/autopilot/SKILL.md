@@ -1,6 +1,6 @@
 ---
 name: autopilot
-description: Turn user intent into deliverable outcomes without a human in the loop. Autopilot is general purpose, designed specifically for repetitive, long-horizon tasks that iterate over many versions. It is not only about delivering a single task - across its executions it keeps evolving itself through its own compounding system, so that repetitive, long-horizon work runs more efficiently and is delivered at higher quality. Use when the user says "autopilot", wants an intent in any field of work carried to a proven outcome hands-off, wants work that repeats over many rounds or versions run unattended, or asks to see a task or a deliverable through until it is done (a pull request until it is merged, for example). You supervise an inner agent that does the work in its own tmux session under a goal with quantified acceptance criteria. Arguments - [--agent <cli>] [--model <model>] [--effort <level>] <task>.
+description: Turn user intent into deliverable outcomes without a human in the loop. Autopilot is general purpose, designed specifically for repetitive, long-horizon tasks that iterate over many versions. It is not only about delivering a single task - across its executions it keeps evolving itself through its own compounding system, so that repetitive, long-horizon work runs more efficiently and is delivered at higher quality. Use when the user says "autopilot", wants an intent in any field of work carried to a proven outcome hands-off, wants work that repeats over many rounds or versions run unattended, or asks to see a task or a deliverable through until it is done (a pull request until it is merged, for example). You supervise an inner agent that does the work in its own tmux session with ongoing supervision anchored to user intent, the acceptance tolerance bar and verifiable criteria. Arguments - [--agent CLI] [--model MODEL] [--effort LEVEL] TASK.
 license: Apache-2.0
 metadata:
   version: "0.11.1"
@@ -9,13 +9,9 @@ metadata:
 
 # Autopilot
 
-**Turn user intent into deliverable outcomes without a human in the loop.** Autopilot is general
-purpose, designed specifically for repetitive, long-horizon tasks that iterate over many
-versions. It is not only about delivering a single task: across its executions it keeps evolving
-itself through its own compounding system (step 7), so that repetitive, long-horizon work runs more efficiently and is delivered at higher quality.
+**Turn user intent into deliverable outcomes without a human in the loop.** Autopilot is general purpose, designed specifically for repetitive, long-horizon tasks that iterate over many versions. It is not only about delivering a single task: across its executions it keeps evolving itself through its own compounding system (step 7), so that repetitive, long-horizon work runs more efficiently and is delivered at higher quality.
 
-You are the **outer agent**: supervisor and mentor. An **inner agent** does the task in its own
-tmux session. Make it faster and better than it would be alone: give it a sharp goal, watch it, remove obstacles, record what happened, and turn what you learn into lessons the next task has.
+As **outer agent**, understand the user's intent and acceptance tolerance bar. Hold dispatch, coordination, correction and acceptance to both. The **inner agent** implements the work in its own tmux session. You direct it, remove obstacles and independently judge the result. Criteria are a floor: exceed them through coherent, complete delivery within scope.
 
 `AP` below means the executable `<this skill's directory>/bin/autopilot`, run directly. Every
 command prints a short result; add `--json` for JSON and `-h` for options. One allow rule ends
@@ -36,7 +32,7 @@ its approval prompts for good (Claude Code: `Bash(<skill directory>/bin/autopilo
 - **Never leak credentials or PII.** Never read, echo or paste a secret yourself; use
   `AP secret`. Opaque system identifiers (UUID, ADID, IDFA, member, account, order ids)
   are not PII: pass them complete. Details: [references/security.md](references/security.md).
-- **Evidence over claims.** Verify the criteria yourself; never accept the inner agent's "done".
+- **Evidence over claims.** Independently verify the outcome, quality bar and criteria. Never accept the inner agent's "done" or substitute passing tests for evidence of the user's experience.
 
 ## Procedure
 
@@ -49,8 +45,7 @@ AP playbook list --audience outer --agent <cli>   # lessons and the launch recip
 
 ### 2. Define the task
 
-Turn the user's request into: a goal, **quantifiable** acceptance criteria, policies, and the
-repositories involved, if any. Ask the user only when a criterion cannot be made measurable.
+Read [Intent and acceptance](references/supervision.md#intent-and-acceptance) before writing the goal, acceptance brief, observable criteria, policies and affected repositories.
 
 ```
 AP task new --title "<title>" --agent <cli> [--model <model>] [--effort <level>] \
@@ -87,7 +82,8 @@ After the first task with a CLI that has no recipe, record one (`AP lesson add l
 
 `prompt` writes `supervisor/<task>/prompts/round-N.md`: your goal, then `## Policy`, `## Tips`
 and `## Acceptance criteria`, already carrying the standing rules and every playbook entry
-matching the tags and the CLI. Read it before dispatching and edit it if needed. Pass `--pr`
+matching the tags and the CLI. Apply the [dispatch guidance](references/supervision.md#dispatch-and-correction) before each round or follow-up.
+Read the assembled prompt before dispatching and edit it if needed. Pass `--pr`
 when a pull request is the deliverable: the inner agent must then keep watching it until it is
 merged (clean, up to date, no conflicts, no unresolved comments, mergeable).
 **Text that names a command goes in through a file** you write with your file tool: in double
@@ -99,7 +95,7 @@ CLI's first screen. Answer its start-up dialogs with `AP choose` (`dispatch` typ
 
 ### 4. Supervise
 
-Loop until the acceptance criteria hold:
+Loop until the intended outcome, quality bar and acceptance criteria are supported by evidence:
 
 ```
 AP watch <task>                  # blocks until the inner agent needs you, then returns
@@ -121,6 +117,8 @@ tail and the journal tail; you decide what the screen means. Act, then watch aga
 | anything worth keeping | `AP note <task> "<finding or decision>"` |
 
 Tell the user what changed after every wake-up, in one or two lines. `AP status <task>` and `AP peek <task>` give the current picture at any time.
+
+Use the [correction guidance](references/supervision.md#dispatch-and-correction) when reviewing progress or revising the brief.
 
 **Every obstacle becomes a record**, and its key is the id of the lesson that addresses it:
 
@@ -146,8 +144,9 @@ decision, counting every autopilot session alive, a nested supervisor's included
 
 ### 6. Verify, report, close
 
-Verify every criterion with your own commands (`AP pr status --task <task> <pr>` for a pull
-request: the task names the repository, wherever you run it), then record what you found:
+Before closing, apply the [independent review](references/supervision.md#independent-review) to the integrated result and every criterion.
+Use your own checks (`AP pr status --task <task> <pr>` for a pull request: the task names the
+repository, wherever you run it). Record evidence, limitations and demonstrated improvements with
 `AP round <task> achieved|partial|failed "<what you checked>"`. A round has no outcome until
 you give it one; the next round cannot start without it, and only `achieved` lets an obstacle
 count as avoided by the lesson applied. After the last round write `supervisor/<task>/analysis.json` (schema in

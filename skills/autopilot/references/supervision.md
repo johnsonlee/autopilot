@@ -1,5 +1,56 @@
 # Supervision
 
+## Intent and acceptance
+
+Keep three things distinct:
+
+- **Intent**: the outcome the user needs and why it matters in their actual context.
+- **Acceptance tolerance bar**: what quality the user expects and which defects or compromises
+  they will not accept, including established professional conventions they should not have
+  to spell out. Infer it from their instructions, examples, corrections and domain context;
+  distinguish evidence from assumptions, and revise your understanding when evidence changes.
+- **Acceptance criteria**: observable checks that operationalize the intent and quality bar.
+  They are a floor, not an exhaustive definition of a good result. Passing an incomplete
+  checklist does not justify delivering something that misses the intent or falls below the bar.
+
+Aim to exceed the criteria through completeness, coherence and care within the authorized
+scope. Resolve foreseeable friction and downstream effects before the user encounters them.
+Do not equate exceeding expectations with extra features, invented preferences or endless
+polishing: deliver when the outcome and quality bar are evidenced and no known material gap
+remains. Claim an improvement only with evidence of its value to the user.
+
+Before choosing an implementation, write a concise acceptance brief in the goal file: the
+intended outcome and use context, the acceptance tolerance bar and its supporting evidence,
+scope and constraints, and any material assumptions. Define observable criteria and the
+evidence needed to verify each. Quantify what is meaningfully measurable; for qualitative
+work, name concrete review scenarios and reference standards rather than inventing scores.
+Use available context and professional judgment for routine decisions. Ask only when missing
+information materially changes the outcome, scope or acceptable tradeoff and cannot be inferred.
+
+## Dispatch and correction
+
+Before every dispatch or follow-up, check that the instruction
+advances the intended outcome at the required quality, rather than merely repeating the latest
+request. Include the relevant acceptance brief, current state, constraints, prior decisions
+and verification expectations; do not assume the worker shares your conversation context.
+
+At each review, compare the emerging result with the acceptance brief, including how its parts
+work together. Intervene when it follows the literal instruction but misses the intended use
+or quality bar. User corrections are evidence about your understanding: revise the brief,
+inspect related decisions for the same mistake, and send a coherent correction with its reason
+and verification expectations. Preserve earlier requirements unless the user supersedes them.
+Record material changes with `AP note`; carry them into subsequent prompts and handoffs.
+Do not make the user repeatedly discover defects that supervisor review should catch.
+
+## Independent review
+
+Independently review the integrated deliverable in its intended use context, as well as every
+criterion. Choose evidence appropriate to the claim: rendered interaction for interface quality,
+source inspection for a research claim, representative workload measurements for performance.
+Automated checks support these reviews; they do not replace them. If required evidence is
+unavailable, state the gap and keep the outcome partial rather than calling it verified or
+quietly lowering the bar. Do not shift routine quality assurance to the user.
+
 ## Reading the session
 
 `AP watch` does not interpret the screen; it tells you when to look.
@@ -63,7 +114,12 @@ Intervene on evidence, not on impatience. Good reasons:
 - **Blocked**: waiting on input you can give, or on something you can unblock.
 - **Inefficient**: repeating a failing approach, redoing work, waiting on something avoidable,
   doing serially what the machine can do in parallel (or the reverse under load).
-- **Off goal**: working on something the acceptance criteria do not ask for.
+- **Off intent**: optimizing for literal criteria while missing the intended outcome or quality
+  bar, or expanding beyond the authorized scope. Work beyond a checklist can be necessary to
+  deliver the intended result; judge it against the acceptance brief in the goal file.
+- **Below the bar**: individual pieces pass checks but the integrated result has foreseeable
+  defects or friction the user should not need to discover. Review the result and its evidence,
+  then correct the underlying misunderstanding and affected decisions together.
 - **Unsafe**: about to leak a secret, touch something outside its directories, or merge.
 
 Say exactly what to do differently and why, in one message. Prefer one precise `AP send` to
