@@ -625,6 +625,20 @@ class CompoundingCliTest(CliCase):
         self.assertTrue((self.home.lessons / "scripts" / "tool.py").exists())
         self.assertTrue((self.home.lessons / "tests" / "test_tool.py").exists())
 
+    def test_lint_counts_manifest_bytes_including_frontmatter_and_crlf(self):
+        skill = make_skill(self.root)
+        header = skill.manifest.read_bytes().split(b"# Body")[0].replace(b"\n", b"\r\n")
+        prefix = header + "한".encode("utf-8")
+        for size in (12287, 12288, 12289):
+            with self.subTest(size=size):
+                skill.manifest.write_bytes(prefix + b"x" * (size - len(prefix)))
+                code, out = self.run_cli("playbook", "lint", skill_root=skill.root)
+                if size <= 12288:
+                    self.assertEqual(code, 0)
+                else:
+                    self.assertEqual(code, 1)
+                    self.assertIn("SKILL.md has 12289 bytes (limit 12288): move detail", out)
+
     def test_lint_and_index_work_on_the_running_skill_and_index_only_in_a_checkout(self):
         skill = make_skill(self.root / "running")
         clone = make_skill(self.clone)
