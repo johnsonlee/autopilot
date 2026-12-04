@@ -814,18 +814,18 @@ class MaintenanceTest(Case):
         )
         for entry, reason in cases:
             with self.subTest(reason=reason), self.assertRaisesRegex(Preserve, reason):
-                archive._expiry_payload(task.id, entry)
+                archive.verified_members(task.id, entry)
 
         for limit in ("MAX_EXPIRY_MEMBERS", "MAX_EXPIRY_TAR", "MAX_EXPIRY_RAW"):
             with self.subTest(limit=limit), mock.patch.object(archive_module, limit, 1):
                 with self.assertRaises(Preserve):
-                    archive._expiry_payload(task.id, valid)
+                    archive.verified_members(task.id, valid)
         name = next(iter(unpack(actual)))
         wrong_hash = dict(original_files, **{name: dict(original_files[name], sha256="invalid")})
         wrong_size = dict(original_files, **{name: dict(original_files[name], bytes=0)})
         for metadata, message in ((wrong_hash, "member hash"), (wrong_size, "size cannot")):
             with self.assertRaisesRegex(Preserve, message):
-                archive._expiry_payload(task.id, dict(valid, files=metadata))
+                archive.verified_members(task.id, dict(valid, files=metadata))
         self.assertEqual(packed.read_bytes(), actual)
 
     def test_expiry_rejects_bad_manifest_raw_records_and_unverifiable_ledger(self):

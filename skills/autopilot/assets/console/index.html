@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autopilot · Terminal</title>
+<link rel="stylesheet" href="/vendor/xterm.css"><link rel="stylesheet" href="/console.css">
+<script defer src="/vendor/xterm.js"></script><script defer src="/vendor/addon-fit.js"></script>
+<script defer src="/console.js"></script>
+</head>
+<body>
+<svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9-1h7"/></symbol>
+  <symbol id="i-report" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8m-8 4h6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 10a7 7 0 1 0-1 7m2-13v6h-6"/></symbol>
+  <symbol id="i-system" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/></symbol>
+  <symbol id="i-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
+  <symbol id="i-dark" viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+</svg>
+<aside id="sidebar">
+  <header class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M3 23 15 5h7L10 23zM16 23l7-11 6 11z"/></svg>
+    <span>Autopilot</span>
+    <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse sidebar" aria-label="Collapse sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
+  </header>
+  <h2 class="rail-title">Active sessions <span id="count">0</span></h2>
+  <nav id="sessions" aria-label="Active sessions"></nav>
+  <p id="warning" role="status"></p>
+  <button id="system-expand" class="icon-button" title="Expand system metrics" aria-label="Expand system metrics" aria-controls="sidebar"><svg aria-hidden="true"><use href="#i-system"/></svg></button>
+  <section class="system" aria-label="System status">
+    <h2>System</h2>
+    <div class="processors"><div class="meter-row"><span>CPU</span><span id="cpu">Pending</span></div>
+      <div id="cores" role="group" aria-label="Logical core utilization"></div>
+    </div>
+    <div class="meter-row"><span>Memory</span><span id="memory">Pending</span>
+      <div id="memory-meter" class="meter" role="progressbar" aria-label="Memory utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div>
+    <div class="meter-row"><span>Disk</span><span id="disk">Pending</span>
+      <div id="disk-meter" class="meter" role="progressbar" aria-label="Disk utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div>
+    <div class="meter-row"><span>Network</span><span id="network">Pending</span></div>
+  </section>
+</aside>
+<div id="divider" role="separator" aria-label="Session sidebar width" aria-controls="sidebar" aria-orientation="vertical" tabindex="0"></div>
+<main>
+  <header class="toolbar">
+    <div class="identity"><svg aria-hidden="true"><use href="#i-terminal"/></svg><h1 id="title">Terminal</h1></div>
+    <output id="status" tabindex="0" role="status" aria-live="polite" title="Connecting" data-state="connecting"><span class="sr" id="status-text">Connecting</span></output>
+    <div class="actions">
+      <button id="retry" class="action" hidden><svg aria-hidden="true"><use href="#i-retry"/></svg>Reconnect</button>
+      <div class="themes" role="radiogroup" aria-label="Color theme">
+        <label title="System"><input type="radio" name="theme" id="theme-system" value="system" aria-label="System"><span><svg aria-hidden="true"><use href="#i-system"/></svg></span></label>
+        <label title="Light"><input type="radio" name="theme" id="theme-light" value="light" aria-label="Light"><span><svg aria-hidden="true"><use href="#i-light"/></svg></span></label>
+        <label title="Dark"><input type="radio" name="theme" id="theme-dark" value="dark" aria-label="Dark"><span><svg aria-hidden="true"><use href="#i-dark"/></svg></span></label>
+      </div>
+    </div>
+  </header>
+  <div id="history-tools" hidden><span id="history-info" role="status"></span><button class="action" id="live">Return to live</button></div>
+  <section tabindex="0" id="viewport" class="surface" aria-label="Terminal with scroll navigation">
+    <div id="terminal"></div><div id="history" hidden></div><p id="empty" role="status">Loading sessions…</p>
+  </section>
+  <footer><span><svg aria-hidden="true"><use href="#i-lock"/></svg>Scroll navigation only</span><span>Local terminal · unredacted output</span></footer>
+</main>
+<div id="report-divider" role="separator" aria-label="Report panel width" aria-controls="report-panel" aria-orientation="vertical" tabindex="0" hidden></div>
+<aside id="report-sidebar" aria-label="Reports">
+  <button id="report" class="icon-button" aria-label="Open task report" title="Open task report" aria-controls="report-panel" aria-expanded="false"><svg aria-hidden="true"><use href="#i-report"/></svg></button>
+  <section id="report-panel" aria-labelledby="report-heading" hidden>
+    <header><h2 id="report-heading">Task report</h2>
+      <button id="report-refresh" class="icon-button" title="Refresh report" aria-label="Refresh report"><svg aria-hidden="true"><use href="#i-retry"/></svg></button>
+      <button id="report-close" class="icon-button" title="Collapse report" aria-label="Collapse report" aria-controls="report-panel" aria-expanded="true"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </header>
+    <p id="report-message" role="status"></p><div id="report-frame"></div>
+  </section>
+</aside>
+</body>
+</html>

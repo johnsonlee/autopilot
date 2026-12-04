@@ -4,6 +4,16 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- The console keeps sessions selectable in a collapsed icon rail. Task reports open in a resizable sandboxed panel and keep their reading position across task polls. Icon controls select the console theme.
+- `autopilot serve --open` opens a loopback xterm viewer with scroll navigation for active tmux sessions.
+  It displays raw terminal output and fits the agent TUI to the browser using normal tmux client sizing.
+  Scroll through frozen tmux history or page an alternate-screen application. Typed input is rejected.
+  The resizable session rail includes per-core CPU, memory, disk and network readings. System, Light and Dark modes apply in place.
+
 ## [0.11.3] - 2026-12-04
 
 ### Changed

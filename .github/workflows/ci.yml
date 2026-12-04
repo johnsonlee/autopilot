@@ -44,6 +44,17 @@ jobs:
       - name: Skill lint
         run: make lint PYTHON=python
 
+  console:
+    name: console frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Native terminal and workspace contracts
+        run: node --test tests/console_frontend.cjs
+
   version:
     name: version is untouched
     # Only a release pull request may carry a version change: a release/v*

@@ -574,6 +574,12 @@ Details: [references/security.md](skills/autopilot/references/security.md).
 
 ## Help
 
+Run `autopilot serve --open` to view an active task’s existing tmux session in a local terminal with scroll navigation. The terminal shows **unredacted output**, including ANSI colors and cursor movements. The terminal fits the browser at a readable font size. Resizing the sidebar or browser also resizes the read-only tmux client so the agent can redraw. With multiple viewers, tmux chooses the window size using its existing policy. Disconnecting leaves the worker running. Closed tasks disappear from the list. Use `--port 0` for a free loopback port and press `Ctrl+C` to stop the server. Wheel, trackpad, PageUp and PageDown browse a frozen snapshot of retained tmux history. Select **Return to live** or press Escape to leave history. In an alternate-screen TUI, scrolling sends rate-limited PageUp or PageDown to the active application. The web console rejects typed text and commands. The sidebar scrolls as a whole when its logical CPU rows exceed the available height.
+
+The session sidebar’s header button collapses it to a selectable icon rail. Use the document icon in the right rail to open the selected task’s sandboxed report on the right. Drag either divider or focus it and use the arrow keys, Home, or End. Panel widths and open states are remembered. Polling preserves report scroll until the report changes. On narrow screens the report overlays the terminal. The monitor, sun, and moon select System, Light, and Dark.
+
+Preferences are saved locally. The connection light describes the viewer connection. The sidebar shows independently sampled utilization for each logical CPU, used/total memory, disk usage and free space on the Autopilot data volume, and non-loopback upload/download rates in bytes per second. Linux memory uses `MemAvailable`; on macOS, available memory is estimated from free, inactive and speculative pages. CPU and network rates need two samples.
+
 Questions and problems go to the repository's
 [issues](https://github.com/johnsonlee/autopilot/issues): search them first, then open one
 with the request you typed, your agent CLI and its version, and what you saw. Leave out

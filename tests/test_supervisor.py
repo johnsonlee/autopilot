@@ -204,6 +204,7 @@ class RoundTest(SupervisorCase):
         supervisor.task.journal.write_text("a\nb\nmail me at jane@example.com\n")
         peek = supervisor.peek(lines=5, history=0, record=False)
         self.assertEqual((peek["state"], peek["detected"]), ("active", []))
+        self.assertEqual(supervisor.task.data["last_observation"], {"at": self.clock(), "event": "peek"})
         self.assertIn("[REDACTED:email]", peek["journal"])
         self.assertEqual(self.kinds(supervisor), [])
         self.assertEqual(supervisor.peek(lines=5, history=100, record=True)["state"], "quiet")

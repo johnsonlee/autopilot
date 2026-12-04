@@ -519,7 +519,9 @@ class Supervisor:
             prompt = ("none seen (no selection dialog stands at the bottom of the screen; the "
                       "task was launched without --attention, so no other prompt is looked for)")
         seen = observer.look(history) if history else second
-        self.task.observe(state, self.clock())
+        observed_at = self.clock()
+        self.task.data["last_observation"] = {"at": observed_at, "event": "peek"}
+        self.task.observe(state, observed_at)
         self._scan(seen)
         detected = self._record_hits(seen, waiting=state == QUIET)
         self.task.save()
@@ -559,6 +561,7 @@ class Supervisor:
         state = {ATTENTION: QUIET, QUIET: QUIET, EXITED: EXITED}.get(result.event, ACTIVE)
         if attention is None:
             self.task.data["reported"] = result.prompt
+        self.task.data["last_observation"] = {"at": self.clock(), "event": result.event}
         self.task.observe(state, result.still_since)
         detected = self._record_hits(seen, waiting=state == QUIET)
         self.task.save()
