@@ -34,10 +34,11 @@ _RULES: Sequence[Tuple[str, "re.Pattern[str]", str]] = (
      "[REDACTED:jwt]"),
     ("authorization", re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}"),
      r"\1 [REDACTED:authorization]"),
-    ("url-credentials", re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://[REDACTED:credentials]@"),
-    # NAME=value, name: "value" and the JSON form "name": "value" (quotes around the name)
+    ("url-credentials", re.compile(r"://(?!\[REDACTED:)[^/\s:@]+:[^/\s@]+@"), "://[REDACTED:credentials]@"),
+    # NAME=value, name: "value" and the JSON form "name": "value" (quotes around the name).
+    # A value that is already the mask is left alone, so redacting twice changes nothing.
     ("assignment", re.compile(
-        r"(?i)([\"']?)\b([A-Z0-9_.-]*%s[A-Z0-9_.-]*)\1(\s*[=:]\s*)"
+        r"(?i)([\"']?)\b([A-Z0-9_.-]*%s[A-Z0-9_.-]*)\1(\s*[=:]\s*)(?!\[REDACTED\])"
         r"(\"(?:[^\"\\]|\\.)*\"|'[^']*'|[^\s,;}\]]+)" % _SECRET_KEY),
      r"\1\2\1\3" + MASK),
     ("email", re.compile(r"\b(?!git@|noreply@)[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),

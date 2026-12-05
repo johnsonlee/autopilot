@@ -4,6 +4,36 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- A rule for writing lessons: a lesson must not be overfitted to the task it came from. Before
+  `autopilot lesson add`, a revision or `autopilot playbook promote`, it is generalized (the class
+  of situation and its remedy, for any repository, CLI and user) and desensitized (no names,
+  private paths, hosts, task or ticket ids, private URLs, credentials or PII; placeholders
+  instead), in its title, body and both patterns; the incident stays in the obstacle record.
+  SKILL.md states it in step 4 and `references/compounding.md` ("Writing a lesson") holds the
+  whole rule, a test to apply, an example, and how it fits with the rule that opaque system
+  identifiers are not PII: they are passed to systems, and still not written into a lesson.
+- `lesson add` masks what a rule can tell in a lesson's title and body before storing it (the
+  redactor's rules, and a generated task id, which becomes `<task>`) and says so in a `masked:`
+  line with the field, the rule and the count; it refuses nothing. A pattern is never rewritten:
+  a rule that matches one is reported in a `check:` line. `playbook promote` refuses a candidate
+  whose title or body still carries such text, writes nothing and names the fields and rules.
+
+### Changed
+
+- The built-in entries follow the rule: the launch recipes for Devin and Claude Code and the
+  entries `autopilot-sandbox` and `gh-fields` no longer name the tasks, the pull request, the
+  dates or the file names of the runs they came from; what each recipe says about how far it
+  was run stays.
+
+### Fixed
+
+- Redacting text that is already redacted changes nothing and finds nothing: a masked
+  `NAME=value` gained a bracket on a second pass, and a masked login in a URL was counted again.
+
 ## [0.12.1] - 2026-12-04
 
 ### Fixed

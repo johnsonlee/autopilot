@@ -6,8 +6,9 @@
 - **PII**: what identifies a person: email addresses, phone numbers, names, home directories.
 
 Everything autopilot stores passes through the redactor first: the ledger, evidence captures,
-the report and the cross-task report. `AP redact text < file` applies the same rules to
-anything else. An archive (`supervisor/archive/`) holds exactly the bytes that were stored,
+the report and the cross-task report, and the title and body of a lesson when it is recorded
+([what that covers](compounding.md#writing-a-lesson)). `AP redact text < file` applies the
+same rules to anything else. An archive (`supervisor/archive/`) holds exactly the bytes that were stored,
 so what was redacted stays redacted; `analysis.json` files are yours and are archived as you
 wrote them. Archiving deletes a raw file only after its archived copy was verified, and only
 of closed tasks; what protects a write from a rollover, and what does not, is in
@@ -25,6 +26,11 @@ task is stored there. On a `file:` origin a browser may share that key with ever
 Opaque system identifiers: UUIDs, ADID, IDFA, member, account, user, device, session, order
 and record ids. They mean nothing outside their system, and work such as test automation
 cannot proceed without the complete value. They are never redacted and never truncated.
+
+That is about doing a task: the ids go, complete, to the systems that need them. A lesson is
+not such a system. It is carried into other tasks and may be published, and an id belongs to
+one incident, so ids are still not written into a lesson, although no rule masks them there:
+[Writing a lesson](compounding.md#writing-a-lesson).
 
 Redaction applies to what autopilot stores, never to what flows to the inner agent: prompts,
 `AP send` text, a checkpoint review (a file in the task directory, kept as you wrote it) and

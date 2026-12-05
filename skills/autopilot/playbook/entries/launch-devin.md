@@ -8,14 +8,14 @@ agents: [devin]
 since: 0.9.0
 evidence: [n13-devin-cli, n19-devin-handoff]
 ---
-Launch Devin for Terminal with `AP launch <task> --goal-command /goal --attention "confirm · esc cancel" --working "esc twice to interrupt" -- devin --model <model> --permission-mode dangerous --process-model in-process`. Run live on 2026-12-03 with `devin 3000.16.11` in task n13-devin-cli: one smoke task from `task new` to `stop` and one review checkpoint cycle, both in a throwaway home, on the model `swe-2-flash-medium`. Each note below says where it comes from: (live) seen in those sessions, (help) the installed `--help`, (command) the output of a read-only command, (docs) the documentation at docs.devin.ai/cli, (unverified) nobody has seen it.
+Launch Devin for Terminal with `AP launch <task> --goal-command /goal --attention "confirm · esc cancel" --working "esc twice to interrupt" -- devin --model <model> --permission-mode dangerous --process-model in-process`. Run live with `devin 3000.16.11`: one smoke task from `task new` to `stop` and one review checkpoint cycle, both in a throwaway home, on the model `swe-2-flash-medium`. Each note below says where it comes from: (live) seen in those sessions, (help) the installed `--help`, (command) the output of a read-only command, (docs) the documentation at docs.devin.ai/cli, (unverified) nobody has seen it.
 
-A supervised repository handoff on 2026-12-03 started through Devin with
-`swe-2-flash-medium`. The user switched the session to Claude Fable 5.2 Medium.
-The Devin session completed revisions, verified CI, and marked PR #58 ready.
-Repository automation merged the PR and released v0.10.0. The session reached its
-daily quota before verifying the merged result. The meta-supervisor ran all
-455 tests on released main under Python 3.9.
+It has also carried one supervised task with a repository (live): started on
+`swe-2-flash-medium` and switched to another model inside the session, the Devin session
+made the revisions its reviews asked for, verified CI and marked its pull request ready.
+The session then reached its daily quota before it could verify the merged result, which
+its supervisor verified instead: a quota can end a session before the last criterion, and
+what is left is then the supervisor's to check.
 
 - Before anything else, `devin auth status` must report a login; `AP doctor --agent devin` checks that the CLI is installed, not that it is signed in. Not logged in, `devin models` exits 1 with `Error: Not logged in.` (command). The login is the user's own step, never yours: ask, and wait. What an interactive session shows without a login is unverified.
 - Model and effort: `--model <model>` takes a model uid from `devin models list --format json`, where each family lists its `variants` with a `model_uid` and a cost (live, command). There is no effort option (help): the effort is part of the uid (`swe-2-flash-medium`, `swe-2-flash-high`, `swe-2-1-low`), so choose the variant that carries the task's effort and create the task with `AP task new ... --effort ""` when the uid already says it. The model used in the smoke and checkpoint runs is shown with the cost tier `Free` in the model list, and `/usage` displayed 0% of the daily and weekly quota after them (live); that is a rounded display, not a check of what was billed. Alt+T cycles a reasoning level inside the session (docs, unverified).

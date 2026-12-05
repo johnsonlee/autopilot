@@ -19,9 +19,21 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .home import Home
+from .redact import Redactor
 from .task import AVOIDED, HITS, check_task_id
 
 KINDS = ("tip", "policy", "script")
+# A lesson is carried into other tasks and may be published, so it names no
+# person, machine or task (references/compounding.md, "Writing a lesson").
+# What a rule can tell for certain is looked for in two groups of fields:
+# prose is masked when a lesson is recorded; a pattern is a regular
+# expression, which a mask would turn into another expression, so it is
+# reported and stored as written.
+PROSE = ("title", "body")
+PATTERNS = ("detect", "applies")
+TASK_PLACEHOLDER = "<task>"
+# The id `task new` generates: a UTC stamp and a slug of the task's title.
+_GENERATED_TASK_ID = re.compile(r"(?<![\w-])\d{8}-\d{6}-[a-z0-9]+(?:-[a-z0-9]+)*")
 BUILT_IN, CANDIDATE = "built-in", "candidate"  # the two sources of a lesson in force
 AUDIENCES = ("inner", "outer")
 ALWAYS = "always"
@@ -29,6 +41,29 @@ _LISTS = ("tags", "agents", "evidence")
 _LAYOUT = re.compile(r"[\s|\u2500-\u257f]+")
 _ORDER = ("id", "title", "kind", "audience", "tags", "agents", "since", "evidence", "script",
           "applies", "detect")
+
+
+def desensitized(text: str) -> Tuple[str, Dict[str, int]]:
+    """The text with what identifies a person, a machine or a task masked, and
+    how many matches each rule found: the redactor's rules (credentials, email
+    addresses, phone numbers, home directories) and generated task ids.
+
+    Opaque system identifiers pass, as they do through the redactor: no rule
+    can tell one from a figure that belongs to the lesson, so keeping them out
+    is the writer's part.  Masking what is already masked finds nothing.
+    """
+    redactor = Redactor()
+    found = redactor.findings(text)
+    text, tasks = _GENERATED_TASK_ID.subn(TASK_PLACEHOLDER, redactor.redact(text))
+    if tasks:
+        found["task-id"] = tasks
+    return text, found
+
+
+def exposure_line(found: Mapping[str, Mapping[str, int]]) -> str:
+    """``{"body": {"email": 2}}`` as ``body: email 2``: rule names and counts, never the matches."""
+    return "; ".join("%s: %s" % (name, ", ".join("%s %d" % (rule, rules[rule]) for rule in sorted(rules)))
+                     for name, rules in found.items())
 
 
 @dataclass
@@ -143,6 +178,21 @@ class Entry:
         def scope(entry: "Entry") -> Any:
             return entry.audience, sorted(entry.tags), sorted(entry.agents)
         return self.revision(root) == other.revision(other_root) and scope(self) == scope(other)
+
+    def exposure(self, fields: Sequence[str] = PROSE + PATTERNS) -> Dict[str, Dict[str, int]]:
+        """Per field, the rules that find something a lesson must not carry; changes nothing."""
+        found = {name: desensitized(getattr(self, name))[1] for name in fields}
+        return {name: rules for name, rules in found.items() if rules}
+
+    def desensitize(self) -> Dict[str, Dict[str, int]]:
+        """Mask the title and the body in place, and say per field what was masked.
+
+        The patterns are left as written: see ``exposure``.
+        """
+        masked = self.exposure(PROSE)
+        for name in masked:
+            setattr(self, name, desensitized(getattr(self, name))[0])
+        return masked
 
     def line(self, root: Path) -> str:
         """The one-liner injected into a prompt."""
