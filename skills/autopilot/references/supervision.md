@@ -135,7 +135,8 @@ Intervene on evidence, not on impatience. Good reasons:
 - **Unsafe**: about to leak a secret, touch something outside its directories, or merge.
 
 Say exactly what to do differently and why, in one message. Prefer one precise `AP send` to
-several vague ones. If the fix is general, it is a lesson: record it (see compounding.md).
+several vague ones. If the fix is general, it is a lesson: record it, generalized and
+desensitized ([Writing a lesson](compounding.md#writing-a-lesson)).
 
 ### Guidance must not cost work in progress
 

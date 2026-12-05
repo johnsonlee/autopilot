@@ -5,8 +5,8 @@ what differs between CLIs is knowledge, and knowledge lives in the playbook as a
 (`AP playbook list --audience outer --agent <cli>`: each filter narrows by itself, so the
 recipe shows without naming its tag). Recipes recorded from supervised sessions ship for Claude Code (`claude`),
 Codex (`codex`) and Devin for Terminal (`devin`), and each says how far it was run: the Devin
-one carried a smoke task and a review checkpoint cycle in a throwaway home, and no task with a
-repository yet. For a CLI with no recipe, derive one.
+one carried a smoke task and a review checkpoint cycle in a throwaway home, and one task with a
+repository up to a pull request marked ready. For a CLI with no recipe, derive one.
 
 ## What the mechanisms need from you
 
@@ -123,7 +123,9 @@ AP lesson add launch-<cli> --audience outer --tag launch --only-agent <cli> \
 ```
 
 Put the complete `AP launch ... -- <cli> ...` line in the first paragraph, then one bullet
-per quirk (dialogs and the option to choose, the attention phrases, what failed). Promote it
+per quirk (dialogs and the option to choose, the attention phrases, what failed). A recipe is
+a lesson and is [written like one](compounding.md#writing-a-lesson): it says how far it was
+run, and names no task, pull request, person or path of the run. Promote it
 with `AP playbook promote launch-<cli> --force "verified in <task>"` once it has carried a
 task to the end.
 
