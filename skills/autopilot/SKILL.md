@@ -57,6 +57,10 @@ AP task new --title "<title>" --agent <cli> [--model <model>] [--effort <level>]
             [--repo <owner/repo>[@branch]]...
 ```
 
+The task has a report from this command on: `supervisor/<task>/reports/index.html`, printed as
+`report:`. Give the user that path now. Every command that changes the task's records renders
+it again ([which, and what a failure looks like](references/report.md#kept-current-while-the-task-runs)).
+
 ### 3. Compose the prompt, launch, dispatch
 
 ```
@@ -138,12 +142,14 @@ Use your own checks (`AP pr status --task <task> <pr>` for a pull request: the t
 repository, wherever you run it). Record evidence, limitations and demonstrated improvements with
 `AP round <task> achieved|partial|failed "<what you checked>"`. A round has no outcome until
 you give it one; the next round cannot start without it, and only `achieved` lets an obstacle
-count as avoided by the lesson applied. After the last round write `supervisor/<task>/analysis.json` (schema in
-[references/report.md](references/report.md)) in English and in the user's language, and:
+count as avoided by the lesson applied. At each round outcome, before `AP round`, update
+`supervisor/<task>/analysis.json` (schema in [references/report.md](references/report.md)) in English
+and in the user's language, with verdict `running` until the last round: the report then carries
+your interim analysis, not only the final one. After the last round:
 
 ```
 AP stop <task> --outcome achieved|partial|failed
-AP report <task> [--lang <code>]     # supervisor/<task>/reports/index.html
+AP report <task> [--lang <code>]     # only for more languages or a late analysis
 AP ledger <task>                     # evidence chain must be intact
 ```
 

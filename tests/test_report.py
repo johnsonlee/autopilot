@@ -177,14 +177,62 @@ class ReportTest(Case):
         task = Task.create(self.home, "Quiet <task>", self.clock(), "quiet")
         html = self.build(task)
         self.assertIn("<title>Quiet &lt;task&gt; · Evolution report</title>", html)
-        for expected in ("In progress", "No obstacles were recorded.", "No compounding plan has been proposed yet.",
-                         "Nothing has compounded in this task yet.", "The supervisor has not written this part yet.",
+        for expected in ("In progress", "No obstacles were recorded.", "Nothing has compounded in this task yet.",
                          "hash chain intact", "Obstacle burn-down", "theme-auto"):
             self.assertTrue(expected in html, expected)
         for absent in ("Time per round", 'name="lang"', 'class="track"', "$version"):
             self.assertFalse(absent in html, absent)
         # One inline script, which only remembers language and theme (tests/test_report_prefs.py).
         self.assertEqual((html.count("<script>"), html.count("<script")), (1, 1))
+
+    PENDING = "Not written yet. The supervisor adds this part as rounds are verified"
+    INTERIM = "Interim: written by the supervisor while the task runs"
+
+    def test_a_running_task_without_an_analysis_says_so_and_states_no_finding(self):
+        task = Task.create(self.home, "Long run", self.clock(), "long")
+        html = self.build(task)
+        self.assertIn('<div class="live"><b>This task is still running.</b>'
+                      '<span>Last refreshed 2027-01-15T08:00:00Z (UTC).</span>', html)
+        # sections 1, 3 and 4 are the supervisor's: each says it is not written, none states a finding
+        self.assertEqual(html.count(self.PENDING), 3)
+        for finding in ("No compounding plan has been proposed yet.",
+                        "The supervisor has not written this part yet.", self.INTERIM):
+            self.assertNotIn(finding, html)
+
+    def test_a_running_task_shows_its_interim_analysis_marked_as_interim(self):
+        task = Task.create(self.home, "Long run", self.clock(), "long")
+        html = self.build(task, {"verdict": "running", "summary": "Round 1 is verified.",
+                                 "attribution": "The queue is shared.",
+                                 "plans": [{"title": "Cache", "leverage": "high"}]})
+        for expected in ("In progress", "This task is still running.", "Round 1 is verified.",
+                         "The queue is shared.", "Cache"):
+            self.assertIn(expected, html)
+        self.assertEqual((html.count(self.INTERIM), html.count(self.PENDING)), (3, 0))
+        # an analysis that proposes no plan says so itself; the parts it lacks are still unwritten
+        partial = self.build(task, {"verdict": "running", "summary": "Round 1 is verified."})
+        self.assertIn("No compounding plan has been proposed yet.", partial)
+        self.assertEqual((partial.count(self.INTERIM), partial.count(self.PENDING)), (1, 1))
+
+    def test_a_closed_task_is_not_called_running_and_keeps_its_wording(self):
+        task = Task.create(self.home, "Done", self.clock(), "done")
+        task.close("achieved", self.clock())
+        html = self.build(task)
+        for expected in ("No compounding plan has been proposed yet.",
+                         "The supervisor has not written this part yet."):
+            self.assertIn(expected, html)
+        for absent in ('class="live"', self.PENDING, self.INTERIM):
+            self.assertNotIn(absent, html)
+        closed = self.build(task, {"summary": "Went well.", "plans": [{"title": "Cache", "leverage": "low"}]})
+        self.assertNotIn(self.INTERIM, closed)
+
+    def test_an_analysis_that_is_not_a_json_object_is_refused_by_name(self):
+        path = self.root / "analysis.json"
+        path.write_text("{ not json")
+        with self.assertRaisesRegex(ValueError, r"analysis\.json is not valid JSON \("):
+            Analysis.load(path)
+        path.write_text("[1]")
+        with self.assertRaisesRegex(ValueError, r"analysis\.json must hold a JSON object"):
+            Analysis.load(path)
 
     def task_with_history(self, rounds=2):
         task = Task.create(self.home, "Ship the fix", self.clock(), "ship")

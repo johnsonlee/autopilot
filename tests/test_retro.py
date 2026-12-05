@@ -783,7 +783,8 @@ class LifecycleTest(CliCase):
 
     def test_an_analysis_and_a_report_written_after_the_task_closed_are_picked_up(self):
         self.closed("t1")
-        self.assertEqual((self.facts()["totals"]["analyses"], self.facts()["totals"]["reports"]), (0, 0))
+        # the report exists from the task's first command on; the analysis is the supervisor's to write
+        self.assertEqual((self.facts()["totals"]["analyses"], self.facts()["totals"]["reports"]), (0, 1))
         (self.home.supervision("t1") / "analysis.json").write_text(json.dumps({"summary": "Fine.", "plans": [PLAN]}))
         self.assertIn("unreconciled:\n  t1\n", self.ok("retro", "status"))
         out = self.ok("report", "t1")
@@ -874,7 +875,7 @@ class LifecycleTest(CliCase):
         self.assertIn("moved:\n  t1: read again\n", self.ok("retro", "refresh", "--rebuild"))
         self.assertIn("rendered:\n  (nothing changed: no new snapshot)", self.ok("retro", "refresh"))
         out = self.ok("retro", "restore", "t1")
-        self.assertIn("files: 2", out)
+        self.assertIn("files: 3", out)  # the ledger, its head, and the report every task has
         self.assertIn("records: raw", self.ok("status", "t1"))
         self.assertIn("archivable:\n  t1\n", self.ok("retro", "archive", "--dry-run"))
         self.assertEqual(self.run_cli("retro", "restore", "t1"),
