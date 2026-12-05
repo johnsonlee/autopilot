@@ -1,9 +1,10 @@
 # The evolution report
 
-`AP report <task>` renders `supervisor/<task>/reports/index.html`: one self-contained file,
-themes Auto/Light/Dark, every report language switchable in the page. The page loads no
-external asset; its one inline script only remembers the reader's language and theme
-([below](#remembered-language-and-theme)).
+Every task has a report at `supervisor/<task>/reports/index.html` from `AP task new` on, kept
+current while the task runs ([below](#kept-current-while-the-task-runs)); `AP report <task>`
+renders it on request. It is one self-contained file, themes Auto/Light/Dark, every report
+language switchable in the page. The page loads no external asset; its one inline script only
+remembers the reader's language and theme ([below](#remembered-language-and-theme)).
 
 | Section | Source |
 |---|---|
@@ -13,6 +14,50 @@ external asset; its one inline script only remembers the reader's language and t
 | 4 Compounding plan | your plans, ranked by leverage |
 | 5 Compounding realized | avoided obstacles, lessons recorded, write-backs |
 | 6 Appendix | time per round (multi-round), obstacle burn-down, evidence chain |
+
+## Kept current while the task runs
+
+You do not run a command for it. `AP task new` renders the first report and prints its path
+as `report:`; give that path to the user at the start, so they can open the file at any moment
+and see where the task stands (`AP status <task>` prints it again, and `AP serve` shows it in
+its report panel).
+
+**When.** After a command has run, the report is rendered again if the command changed what
+the report is made from: `task.json`, the ledger, or `analysis.json`. No list of commands is
+kept in the code; the files are compared before and after. In practice that is:
+
+| Group | Commands |
+|---|---|
+| The round | `task new`, `prompt`, `launch`, `dispatch`, `round`, `stop` |
+| Recording | `phase`, `obstacle`, `resolve`, `note`, `lesson add --task`, `ledger --recover` |
+| Acting on the session | `send`, `keys`, `choose`, `secret`, and each of them when it is refused (a refusal is an entry) |
+| Observing | `watch`, `peek`, `checkpoint watch`, `checkpoint deliver` |
+| Compounding | `playbook promote`, for every task that is its evidence |
+
+A command that changed nothing (`status`, `ledger`, `pr status`, an error before anything was
+written) renders nothing. The inner agent's `checkpoint enter`, `wait` and `review` write
+only to its own directory, which the report does not read; the supervisor's side of a
+checkpoint is in the ledger and shows. An edit of `analysis.json` shows after the next of
+these commands, so update it just before `AP round`.
+
+**What a running task's report says.** Under the title: that the task is still running, and
+when the report was last refreshed (UTC). Without an `analysis.json`, sections 1, 3 and 4 say
+"not written yet" and state nothing; everything else is computed from the task and the ledger
+and is complete. With one, what you wrote is shown marked as interim. Write it at each round
+outcome with `"verdict": "running"`, and with the final verdict after the last round.
+
+**What a refresh is not.** It is not an event of the task: it appends nothing to the ledger
+(only `AP report` records a `report` entry), so the chain is exactly what the commands left.
+It never fails the command that triggered it and does not change its exit status: when it
+cannot render (an `analysis.json` that is not valid, a directory that cannot be written), the
+command's result carries one more line, `report: NOT refreshed (<why>)`, and the file keeps
+the last state that rendered until the cause is fixed. A refresh that went well prints
+nothing. The file is written beside its place and put there by one rename, so a reader never
+sees part of a report. Measured on a ledger of 320 entries: about 25 ms per command.
+
+**Languages.** English, the user's locale language, and the languages of the last
+`AP report --lang`, each where a dictionary exists; a language without one is left out of a
+refresh, where `AP report` refuses.
 
 ## Languages
 
@@ -55,7 +100,8 @@ the page, adds the memory:
 
 ## analysis.json
 
-Write `supervisor/<task>/analysis.json`. Text is a string (shown in every language) or an
+Write `supervisor/<task>/analysis.json`, and keep it current: at each round outcome with
+verdict `running`, after the last round with the final one. Text is a string (shown in every language) or an
 object with one string per report language. Backticks mark code; blank lines split paragraphs.
 
 ```json
