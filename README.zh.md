@@ -112,7 +112,7 @@ Agent 会话，作为一条消息发送：
    想观看那个 agent 工作，或者向它输入内容，就运行 `tmux attach -t SESSION-NAME`，把 `SESSION-NAME` 换成列表里的名称。按 `Ctrl-b d` 可以重新脱离会话。
 
 4. 每次查看那个 agent 时，它都会用一两行告诉你发生了什么变化、它为此做了什么。
-5. 它用自己的命令检查每一条标准，关闭任务并生成报告。生成报告的命令 `autopilot report` 会在以 `report:` 开头的一行里打印出文件路径。
+5. 它用自己的命令检查每一条标准，然后关闭任务。报告从任务创建时就已存在，并在任务运行期间保持最新，你随时可以打开它。按需生成报告的命令 `autopilot report` 会在以 `report:` 开头的一行里打印出文件路径。
 
 当 supervisor 报告任务已达成，并且交付物和报告都已就位时，就说明成功了。Shell，查看交付物并列出这台机器上的任务：
 
@@ -239,7 +239,7 @@ cat ~/autopilot-batch/out/03-speakers.md
 | 回答提示、发现停滞、纠正方向 | 一个负责监督的 agent 盯着执行任务的 agent 的终端。出现阻塞性的提示，或者屏幕不再产生文字时，它会被唤醒，去回答对话框；当工作受阻或走偏时，它会发出具体的指引。 |
 | 检查工作成果 | supervisor 用自己的命令验证每一条标准。执行任务的 agent 说的“完成”不被当作证据。 |
 | 把交付物跟到底 | supervisor 会一直盯到每条标准都成立。例如一个 pull request 会被一直盯到合并为止，并保持与基线分支同步、没有冲突、没有未解决的评审意见、所有检查全绿。 |
-| 交代发生过什么 | 每个动作和每次观察都会记入一条哈希链账本，每个任务都以一份报告收尾。 |
+| 交代发生过什么 | 每个动作和每次观察都会记入一条哈希链账本，每个任务从第一条命令起就有一份报告，并在运行期间保持最新。 |
 
 任务结束时磁盘上留下的东西：
 
@@ -282,7 +282,7 @@ flowchart LR
 2. **定义**。`autopilot task new` 创建任务。指定了仓库的任务会在共享克隆上得到自己的 worktree。
 3. **启动**。`autopilot prompt` 组装目标：先是你的目标，然后是 Policy、Tips 和 Acceptance criteria，匹配的经验已经包含在内。`autopilot launch` 先用 `autopilot resources` 确认机器没有饱和，再在 tmux 里启动内层 CLI；`autopilot dispatch` 把目标交给它，一轮就此开始。
 4. **监督**。`autopilot watch` 会一直阻塞，直到内层 agent 需要关注：出现阻塞性的提示，或者屏幕有一段时间没有新的文字（计时器或转圈动画不算进展）。supervisor 读取屏幕并采取行动：对话框用 `autopilot choose`，指引用 `autopilot send`，需要机密时用 `autopilot secret`。
-5. **验证并报告**。supervisor 检查每一条标准，用 `autopilot round` 记录结果，用 `autopilot stop` 关闭任务，用 `autopilot report` 生成报告。关闭任务的同时还会刷新跨任务报告，并把已经离开其窗口的任务的原始记录归档。
+5. **验证并报告**。supervisor 检查每一条标准，用 `autopilot round` 记录结果，用 `autopilot stop` 关闭任务。从任务创建到关闭，每条改变任务记录的命令执行后报告都会重新生成；`autopilot report` 则按需生成。关闭任务的同时还会刷新跨任务报告，并把已经离开其窗口的任务的原始记录归档。
 6. **复利**。障碍及其解法在发生时就被记录下来；下一节讲的是它们之后的去向。
 
 这些命令不用你来输入，由外层 agent 输入。它遵循的流程是 [skills/autopilot/SKILL.md](skills/autopilot/SKILL.md)，它怎样读取会话、怎样决定介入，则写在 [references/supervision.md](skills/autopilot/references/supervision.md) 里。
