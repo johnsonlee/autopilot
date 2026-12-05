@@ -144,7 +144,17 @@ class Analysis:
 
     @classmethod
     def load(cls, path: Path) -> "Analysis":
-        return cls(json.loads(path.read_text(encoding="utf-8")) if path.exists() else {})
+        """The analysis at ``path``; none written yet is an empty one.  A file that is
+        not a JSON object is refused by name, so the supervisor reads what to fix."""
+        if not path.exists():
+            return cls({})
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as error:
+            raise ValueError("%s is not valid JSON (%s)" % (path, error))
+        if not isinstance(data, dict):
+            raise ValueError("%s must hold a JSON object" % path)
+        return cls(data)
 
     def obstacle(self, item: Dict[str, Any], field: str) -> Text:
         """An obstacle's title or cause, localized here when the supervisor translated it."""
@@ -212,6 +222,7 @@ class Report:
         self.playbook = playbook
         self.version = version
         self.now = now
+        self.running = task.data["status"] == "open"
         self.rounds = task.data["rounds"]
         self.start = self.rounds[0]["started"] if self.rounds else task.data["created"]
         self.end = task.end(now)
@@ -233,6 +244,23 @@ class Report:
 
     def _empty(self, key: str) -> str:
         return '<p class="empty">%s</p>' % self.w.t(key)
+
+    def _unwritten(self, key: str) -> str:
+        """A part only the supervisor writes, and has not: while the task runs it is
+        named as not written yet, so that its absence is never read as a finding."""
+        return self._empty("analysis.pending" if self.running else key)
+
+    def _interim(self) -> str:
+        """The mark on what the supervisor wrote while the task still runs."""
+        return '<p class="interim">%s</p>' % self.w.t("analysis.interim") if self.running else ""
+
+    def _live(self) -> str:
+        """Said plainly at the top while the task runs: that it does, and how fresh this is."""
+        if not self.running:
+            return ""
+        return ('<div class="live"><b>%s</b><span>%s</span><span>%s</span></div>' % (
+            self.w.t("live.running"), self.w.t("live.refreshed", time=iso(self.now)),
+            self.w.t("live.hint")))
 
     def _title(self, item: Dict[str, Any]) -> str:
         return self.w.say(self.analysis.obstacle(item, "title"))
@@ -331,16 +359,16 @@ class Report:
             '<div class="mast"><div class="mast-top"><div><div class="eyebrow">%s</div><h1>%s</h1></div>'
             '<div class="verdict"><span class="label">%s</span>'
             '<span class="state chip st-%s"><i></i>%s</span></div></div>'
-            '<dl class="facts">%s</dl>%s%s</div>' % (
+            '%s<dl class="facts">%s</dl>%s%s</div>' % (
                 self.w.t("title"), escape(data["title"]), self.w.t("verdict.label"), verdict,
-                self.w.t("verdict." + verdict), meta, self._track(), self._figures()))
+                self.w.t("verdict." + verdict), self._live(), meta, self._track(), self._figures()))
 
     # -- sections --------------------------------------------------------
 
     def _summary(self) -> str:
         summary = self.analysis.data.get("summary")
-        body = ('<div class="prose lead">%s</div>' % self.w.prose(summary) if summary
-                else self._empty("summary.pending"))
+        body = (self._interim() + '<div class="prose lead">%s</div>' % self.w.prose(summary) if summary
+                else self._unwritten("summary.pending"))
         return self._section(1, "summary", body)
 
     def _obstacles(self) -> str:
@@ -387,14 +415,15 @@ class Report:
                     self.w.t("scope." + scope), len(items), self.w.t("scope.%s.hint" % scope),
                     '<ul class="rows plain">%s</ul>' % rows if rows else self._empty("scope.none")))
         attribution = self.analysis.data.get("attribution")
-        prose = ('<div class="prose">%s</div>' % self.w.prose(attribution) if attribution
-                 else self._empty("summary.pending"))
+        prose = (self._interim() + '<div class="prose">%s</div>' % self.w.prose(attribution) if attribution
+                 else self._unwritten("summary.pending"))
         return self._section(3, "scope", prose, '<div class="split">%s</div>' % "".join(groups))
 
     def _plans(self) -> str:
         plans = self.analysis.plans
-        if not plans:
-            return self._section(4, "plans", self._empty("plans.none"))
+        if not plans:  # with an analysis, "none proposed" is its statement; without one, nothing is said
+            return self._section(4, "plans", self._empty("plans.none") if self.analysis.data
+                                 else self._unwritten("plans.none"))
         rows = []
         for plan in plans:
             level = plan.get("leverage", "low")
@@ -413,7 +442,7 @@ class Report:
                     self.w.say(plan.get("title")), detail, addresses, cells,
                     self.w.t("leverage." + level) if level in LEVERAGE else "",
                     self.w.t("plan." + status) if status in PLAN_STATUS else escape(str(status))))
-        return self._section(4, "plans", '<ol class="rows ranked">%s</ol>' % "".join(rows))
+        return self._section(4, "plans", self._interim(), '<ol class="rows ranked">%s</ol>' % "".join(rows))
 
     def _compounded(self) -> str:
         rows = []
