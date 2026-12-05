@@ -83,6 +83,15 @@ class RedactorTest(Case):
         self.assertEqual(redactor.redact("/Users/jane/work and /home/jane/x"), "~/work and ~/x")
         self.assertEqual(redactor.redact("/tmp/-Users-jane-work-x"), "/tmp/-~-work-x")
 
+    def test_redacting_what_is_already_redacted_changes_nothing(self):
+        redactor = Redactor()
+        for text in ("API_TOKEN=hunter2hunter2", 'password: "p w"', "token = abc, key: 1", '{"api-key":abc123}',
+                     "Authorization: Bearer abcdefghijklmnop", "https://bob:pw@host/x", "jane.doe@example.com",
+                     "+82 10-1234-5678", "/Users/jane/work", "ghp_" + "a" * 36):
+            once = redactor.redact(text)
+            self.assertNotEqual(once, text)
+            self.assertEqual((redactor.redact(once), redactor.findings(once)), (once, {}), text)
+
     def test_leaves_ordinary_text_alone(self):
         text = "290 tokens used; Token scopes: 'repo'; git@github.com:o/r.git; noreply@anthropic.com"
         self.assertEqual(Redactor().redact(text), text)

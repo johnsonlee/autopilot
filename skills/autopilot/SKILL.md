@@ -123,6 +123,13 @@ AP lesson add <key> --title "..." --body "<the remedy, one paragraph>" [--task <
 AP resolve <task> <key>
 ```
 
+**Never overfit a lesson.** Before `lesson add`, a revision or `promote`, generalize it (the
+class of situation and its remedy, for any repository, CLI and user) and desensitize it (no
+names, private paths, hosts, task or ticket ids, credentials or PII; placeholders instead)
+in title, body and patterns. The incident stays in the obstacle record. Opaque ids are
+passed to systems, never written into a lesson:
+[Writing a lesson](references/compounding.md#writing-a-lesson).
+
 Give a lesson `--detect` and `--applies` patterns whenever they show on screen: such lessons
 verify themselves (hits, and avoidances backed by evidence, are recorded automatically). More:
 [references/supervision.md](references/supervision.md), [references/compounding.md](references/compounding.md).

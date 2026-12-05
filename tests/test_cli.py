@@ -15,6 +15,7 @@ from tests.test_compounding import make_skill
 from tests.test_foundations import png
 
 from autopilot.cli import SKILL_ROOT, App, _arguments_first, build_parser, emit, main
+from autopilot.playbook import Entry
 from autopilot.pr_template import PullRequestTemplate
 from autopilot.prompt import BASE_POLICIES, NO_SUBAGENTS
 from autopilot.redact import PngImage
@@ -625,6 +626,89 @@ class CompoundingCliTest(CliCase):
         self.assertTrue((self.home.lessons / "scripts" / "tool.py").exists())
         self.assertTrue((self.home.lessons / "tests" / "test_tool.py").exists())
 
+    def test_a_clean_lesson_is_stored_as_written_and_nothing_is_reported(self):
+        out = self.ok("lesson", "add", "plain", "--title", "Plain", "--body", "Run plain commands.",
+                      "--detect", "requires approval", "--applies", "Ran [0-9]+ shell commands?")
+        self.assertEqual(out, "lesson: plain\nfile: %s\nstatus: on trial\n"
+                         % (self.home.lessons / "entries" / "plain.md"))
+        stored = self.app().lessons.candidates.get("plain")
+        self.assertEqual((stored.title, stored.body, stored.detect, stored.applies),
+                         ("Plain", "Run plain commands.", "requires approval", "Ran [0-9]+ shell commands?"))
+
+    def test_a_lesson_naming_a_home_path_a_task_and_an_address_is_masked_and_says_so(self):
+        self.ok("task", "new", "--title", "T", "--id", "t1", "--agent", "claude")
+        text = ("In task 20261203-101112-billing-export the build under /Users/dana/work/billing failed; "
+                "dana@example.com cleared the lock.")
+        body = self.root / "body.md"
+        body.write_text(text)
+        out = self.ok("lesson", "add", "stale-lock", "--title", "Clear the lock of 20261203-101112-billing-export",
+                      "--body-file", str(body), "--task", "t1")
+        stored = self.app().lessons.candidates.get("stale-lock")
+        self.assertEqual(stored.title, "Clear the lock of <task>")
+        self.assertEqual(stored.body, "In task <task> the build under ~/work/billing failed; "
+                                      "[REDACTED:email] cleared the lock.")
+        self.assertIn("masked: title: task-id 1; body: email 1, home-path 1, task-id 1. The stored lesson differs "
+                      "from the text you passed, which is unchanged where you keep it: read the file, then record "
+                      "the lesson again, written for its class of situation (references/compounding.md, "
+                      "\"Writing a lesson\")\n", out)
+        self.assertIn("file: %s\n" % (self.home.lessons / "entries" / "stale-lock.md"), out)
+        self.assertNotIn("check:", out)
+        self.assertEqual(body.read_text(), text, "what the writer passed is still where they keep it")
+        ledger = (self.home.supervision("t1") / "ledger.jsonl").read_text()
+        self.assertIn('"masked": {"body": {"email": 1, "home-path": 1, "task-id": 1}, "title": {"task-id": 1}}',
+                      ledger)
+        stored_file = (self.home.lessons / "entries" / "stale-lock.md").read_text()
+        for leaked in ("dana", "20261203-101112-billing-export"):
+            for where in (out, stored_file, ledger):
+                self.assertNotIn(leaked, where)
+        # recorded again as it now stands, there is nothing left to mask
+        again = self.ok("lesson", "add", "stale-lock", "--title", stored.title, "--body", stored.body)
+        self.assertNotIn("masked", again)
+
+    def test_what_only_looks_identifying_is_left_alone(self):
+        kept = ("Pass the order id 20261202000017 and the device 3f2b8c1e-9d4a-4f6b-8a2e-1c7d5e9f0a3b complete; "
+                "clone git@github.com:<owner>/<repository>.git, pin pkg@1.2.3, read /homepage/index and "
+                "~/.config/<tool>, keep the log stamped 20261203-101112, and write Token scopes: 'repo'.")
+        out = self.ok("lesson", "add", "kept", "--title", "Keep 290 tokens and task n15-release-wait", "--body", kept)
+        stored = self.app().lessons.candidates.get("kept")
+        self.assertEqual((stored.title, stored.body), ("Keep 290 tokens and task n15-release-wait", kept))
+        self.assertNotIn("masked", out)
+        self.assertNotIn("check", out)
+
+    def test_patterns_are_reported_and_never_rewritten(self):
+        skill = make_skill(self.clone)
+        named, general = r"/Users/dana/\.cache is locked", r"/Users/[^/]+/\.cache"
+        out = self.ok("lesson", "add", "locked", "--title", "Locked cache", "--body", "Remove the stale lock.",
+                      "--detect", named, "--applies", general)
+        check = ("check: detect: home-path 1; applies: home-path 1. A pattern is stored as written, never masked: "
+                 "make sure it names the class of situation and no user, machine or task\n")
+        self.assertIn(check, out)
+        self.assertNotIn("\nmasked: ", out)
+        stored = self.app().lessons.candidates.get("locked")
+        self.assertEqual((stored.detect, stored.applies), (named, general))
+        out = self.ok("playbook", "promote", "locked", "--force", "reviewed", "--no-commit")
+        self.assertIn(check, out)
+        self.assertEqual(skill.playbook.get("locked").applies, general)
+
+    def test_promotion_refuses_a_candidate_that_was_never_desensitized_and_writes_nothing(self):
+        skill = make_skill(self.clone)
+        body = "Ask dana@example.com about /home/dana/x."
+        candidates = self.app().lessons.candidates
+        candidates.put(Entry(id="old", title="Old", tags=["always"], body=body))  # recorded before, or edited by hand
+        before = {str(path): path.read_bytes() for path in self.clone.rglob("*") if path.is_file()}
+        code, out = self.run_cli("playbook", "promote", "old", "--force", "reviewed", "--no-commit")
+        self.assertEqual((code, out), (2, "error: old names what a lesson must not carry (body: email 1, "
+                                          "home-path 1), so nothing was written and nothing is published: record "
+                                          "it again with `lesson add old`, generalized and desensitized "
+                                          "(references/compounding.md, \"Writing a lesson\"), and promote that "
+                                          "revision. The candidate stays in force as it is\n"))
+        self.assertEqual({str(path): path.read_bytes() for path in self.clone.rglob("*") if path.is_file()}, before)
+        self.assertEqual(candidates.get("old").body, body, "the refusal rewrites nothing")
+        self.assertIn("masked: body: email 1, home-path 1.", self.ok("lesson", "add", "old", "--title", "Old",
+                                                                     "--body", body))
+        self.assertIn("committed: False", self.ok("playbook", "promote", "old", "--force", "reviewed", "--no-commit"))
+        self.assertEqual(skill.playbook.get("old").body, "Ask [REDACTED:email] about ~/x.")
+
     def test_lint_counts_manifest_bytes_including_frontmatter_and_crlf(self):
         skill = make_skill(self.root)
         header = skill.manifest.read_bytes().split(b"# Body")[0].replace(b"\n", b"\r\n")
@@ -949,14 +1033,16 @@ class DevinRecipeTest(CliCase):
                                         "--working", "esc twice to interrupt"])  # no --goal-limit: none was met
         self.assertEqual(line[split + 1], "devin")
         self.assertEqual([word for word in line[split + 1:] if word.startswith("-")], self.IN_HELP)
-        for stated in ("Run live on 2026-12-03 with `devin 3000.16.11` in task n13-devin-cli",
-                       "The user switched the session to Claude Fable 5.2 Medium.",
-                       "The Devin session completed revisions, verified CI, and marked PR #58 ready.",
-                       "daily quota before verifying the merged result. The meta-supervisor ran all",
-                       "455 tests on released main under Python 3.9.",
+        for stated in ("Run live with `devin 3000.16.11`: one smoke task from `task new` to `stop`",
+                       "It has also carried one supervised task with a repository (live)",
+                       "verified CI and marked its pull request ready.",
+                       "daily quota before it could verify the merged result, which\nits supervisor verified",
                        "(live)", "(help)", "(command)", "(docs)", "unverified",
                        "is an instruction, not an enforcement", "so one expired wait cost 3 tool calls"):
             self.assertIn(stated, recipe.body)
+        # how far it was run is part of a recipe; which task, pull request, date and person is not
+        for incident in ("n13-devin-cli", "n19-devin-handoff", "PR #", "2026-12-03", "Fable"):
+            self.assertNotIn(incident, recipe.body)
 
     def test_the_recipe_line_carries_a_task_past_devins_own_screens(self):
         """The steps of the live smoke task, on the screens recorded there."""

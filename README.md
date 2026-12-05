@@ -608,7 +608,9 @@ what is missing, or closes the round as `partial` or `failed`. Only a round clos
 **Do my lessons leave my machine?**
 Only as a pull request to this repository, and only if the signed-in GitHub user has push
 access to it. Otherwise a promoted lesson stays in the local clone. Nothing is pushed to the
-default branch, and there is no fork fallback.
+default branch, and there is no fork fallback. A lesson is written for a class of situations,
+never for the one task it came from: it names no person, project, path or id, and what a rule
+can recognize as one is masked when the lesson is recorded.
 
 **Where is everything kept?**
 autopilot's own state is under `~/.local/state/autopilot` by default; see [Configuration](#configuration). A task
