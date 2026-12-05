@@ -12,4 +12,4 @@ runs a checkout's own `autopilot` in a throwaway user home, for a task that chan
 
 Its tag is `changes-autopilot`: a supervisor passes `prompt --tag changes-autopilot` for a task that changes autopilot's own code, and no other prompt carries the line.
 
-It replaces the wrapper three tasks each wrote for themselves (`live_ap.py`, `ap_sandbox.py`, `run_ap.py`) after a command line that began with a variable assignment stopped for approval.
+It replaces the wrapper that tasks of this kind each wrote for themselves after a command line that began with a variable assignment stopped for approval.

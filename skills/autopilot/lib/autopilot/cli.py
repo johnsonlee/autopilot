@@ -31,7 +31,8 @@ from .home import Home
 from .ledger import RECOVERY, Ledger, iso
 from .lock import task_lock
 from .maintenance import Maintenance, catalog, register, repository_use
-from .playbook import AUDIENCES, BUILT_IN, CANDIDATE, KINDS, Entry, LessonBook
+from .playbook import (AUDIENCES, BUILT_IN, CANDIDATE, KINDS, PATTERNS, PROSE, Entry, LessonBook,
+                       exposure_line)
 from .pr import PullRequest
 from .pr_template import PullRequestTemplate
 from .prompt import GoalPrompt
@@ -735,11 +736,27 @@ class App:
                                            (args.test, "tests", "test_" + name)):
                 (candidates.root / folder).mkdir(parents=True, exist_ok=True)
                 (candidates.root / folder / target).write_bytes(Path(source).read_bytes())
+        # A lesson reaches other tasks and may be published: what a rule can tell identifies a
+        # person, a machine or a task is masked in its prose before it is stored, and said.
+        masked = entry.desensitize()
         path = candidates.put(entry)
+        result = {"lesson": args.key, "file": str(path), "status": "on trial"}
+        record = {"key": args.key, "title": entry.title, "kind": args.kind}
+        if masked:
+            record["masked"] = masked
+            result["masked"] = ("%s. The stored lesson differs from the text you passed, which is unchanged "
+                                "where you keep it: read the file, then record the lesson again, written for "
+                                "its class of situation (%s)" % (exposure_line(masked), self._LESSON_RULE))
+        patterns = entry.exposure(PATTERNS)
+        if patterns:
+            result["check"] = self._PATTERNS_STAND % exposure_line(patterns)
         if args.task:
-            self.supervisor(args.task).record("lesson", {"key": args.key, "title": args.title,
-                                                         "kind": args.kind})
-        return 0, {"lesson": args.key, "file": str(path), "status": "on trial"}
+            self.supervisor(args.task).record("lesson", record)
+        return 0, result
+
+    _LESSON_RULE = "references/compounding.md, \"Writing a lesson\""
+    _PATTERNS_STAND = ("%s. A pattern is stored as written, never masked: make sure it names the class of "
+                       "situation and no user, machine or task")
 
     def cmd_lesson_remove(self, args: argparse.Namespace) -> Outcome:
         if self.lessons.candidates.get(args.key) is None:
@@ -807,6 +824,14 @@ class App:
         entry = candidates.get(args.key)
         if entry is None:
             return 2, {"error": "no candidate lesson %r" % args.key}
+        # Promotion publishes.  A candidate recorded before `lesson add` masked, or edited by hand,
+        # is not rewritten here: its evidence belongs to the revision as it stands.
+        exposed = entry.exposure(PROSE)
+        if exposed:
+            return 2, {"error": "%s names what a lesson must not carry (%s), so nothing was written and "
+                                "nothing is published: record it again with `lesson add %s`, generalized and "
+                                "desensitized (%s), and promote that revision. The candidate stays in force "
+                                "as it is" % (args.key, exposure_line(exposed), args.key, self._LESSON_RULE)}
         verdict = self.lessons.verdict(args.key)
         if not verdict.validated and not args.force:
             return 3, {"error": "%s is not validated: %s" % (args.key, verdict.reason),
@@ -842,9 +867,13 @@ class App:
             contribution = origin.contribute(skill, branch, message, body)
         if committed:
             Contributions(self.home).record(args.key, message, body, contribution)
-        return 0, {"promoted": args.key, "skill": str(skill.root), "committed": committed,
-                   "branch": branch if committed else "(none)", "contribution": contribution.line(),
-                   "evidence": list(verdict.avoided_in)}
+        result = {"promoted": args.key, "skill": str(skill.root), "committed": committed,
+                  "branch": branch if committed else "(none)", "contribution": contribution.line(),
+                  "evidence": list(verdict.avoided_in)}
+        patterns = entry.exposure(PATTERNS)
+        if patterns:
+            result["check"] = self._PATTERNS_STAND % exposure_line(patterns)
+        return 0, result
 
     def cmd_playbook_publish(self, args: argparse.Namespace) -> Outcome:
         """Take every recorded write-back as far upstream as it can go, and report where each stands."""

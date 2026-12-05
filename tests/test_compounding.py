@@ -2,7 +2,7 @@ import shutil
 
 from tests.support import SKILL, Case
 
-from autopilot.playbook import Entry, LessonBook, Playbook
+from autopilot.playbook import PROSE, Entry, LessonBook, Playbook, desensitized, exposure_line
 from autopilot.repo import SharedRepository
 from autopilot.runner import CommandError, Result, Runner
 from autopilot.skill import Contribution, Contributions, Origin, Skill
@@ -98,6 +98,36 @@ class EntryTest(Case):
                          "body is empty", "only for it", "scripts/<name>.py", "detect is not a valid pattern"):
             self.assertIn(expected, text)
         self.assertIn("required for kind script", "\n".join(entry(kind="script").problems()))
+
+    def test_desensitizing_masks_what_a_rule_can_tell_and_finds_nothing_the_second_time(self):
+        text = ("token=hunter2hunter2 for jane@example.com at /Users/jane/x in 20261203-101112-fix-ci, "
+                "call +82 10-1234-5678")
+        clean, found = desensitized(text)
+        self.assertEqual(clean, "token=[REDACTED] for [REDACTED:email] at ~/x in <task>, call [REDACTED:phone]")
+        self.assertEqual(found, {"assignment": 1, "email": 1, "home-path": 1, "phone": 1, "task-id": 1})
+        self.assertEqual(desensitized(clean), (clean, {}))
+        # a stamp without a slug, an id inside a longer word and a hand-made task id are no generated id
+        for kept in ("20261203-101112", "x20261203-101112-a", "run-20261203-101112-a", "n15-release-wait",
+                     "order 20261202000017", "3f2b8c1e-9d4a-4f6b-8a2e-1c7d5e9f0a3b"):
+            self.assertEqual(desensitized(kept), (kept, {}), kept)
+
+    def test_an_entry_masks_its_prose_and_only_reports_its_patterns(self):
+        lesson = entry(title="For jane@example.com", body="Look in /home/jane/logs.",
+                       detect=r"/Users/jane/\.lock", applies=r"/Users/[^/]+/")
+        self.assertEqual(lesson.exposure(), {"title": {"email": 1}, "body": {"home-path": 1},
+                                             "detect": {"home-path": 1}, "applies": {"home-path": 1}})
+        self.assertEqual(exposure_line(lesson.exposure()),
+                         "title: email 1; body: home-path 1; detect: home-path 1; applies: home-path 1")
+        self.assertEqual(exposure_line({"body": {"task-id": 2, "email": 1}}), "body: email 1, task-id 2")
+        self.assertEqual(lesson.desensitize(), {"title": {"email": 1}, "body": {"home-path": 1}})
+        self.assertEqual((lesson.title, lesson.body, lesson.detect, lesson.applies),
+                         ("For [REDACTED:email]", "Look in ~/logs.", r"/Users/jane/\.lock", r"/Users/[^/]+/"))
+        self.assertEqual((lesson.desensitize(), lesson.exposure(PROSE)), ({}, {}))
+        self.assertEqual((entry().desensitize(), entry().exposure()), ({}, {}))
+
+    def test_every_shipped_entry_passes_the_check_it_would_meet_at_promotion(self):
+        for shipped in Skill(SKILL).playbook.entries():
+            self.assertEqual(shipped.exposure(), {}, shipped.id)
 
 
 class PlaybookTest(Case):
