@@ -157,9 +157,10 @@ What the session you typed into does from here. It has become the supervisor:
 
 4. Each time it looks at that agent, it tells you in one or two lines what changed and what it
    did about it.
-5. It checks every criterion with its own commands, closes the task and renders the report.
-   The command that renders it, `autopilot report`, prints the path of the file on a line
-   that starts with `report:`.
+5. It checks every criterion with its own commands and closes the task. The report has been
+   there since the task was created and is kept current while the task runs, so you can open
+   it at any moment. The command that renders it on request, `autopilot report`, prints the
+   path of the file on a line that starts with `report:`.
 
 You know it worked when the supervisor reports the task as achieved, and the deliverable and
 the report are there. Shell, to read the deliverable and to list the tasks on this machine:
@@ -329,7 +330,7 @@ What a person would otherwise do during the run, and what does it instead:
 | Answer prompts, notice a stall, redirect | A supervising agent watches the working agent's terminal. It is woken by a blocking prompt or a screen that stopped producing text, answers the dialog, and sends specific guidance when the work is blocked or going the wrong way. |
 | Check the work | The supervisor verifies each criterion with its own commands. The working agent's "done" is not accepted as evidence. |
 | See the deliverable through | The supervisor keeps watching until every criterion holds. A pull request, for example, is watched until it is merged, and kept up to date with its base, free of conflicts and unresolved review comments, with every check green. |
-| Account for what happened | Every action and observation goes into a hash-chained ledger, and each task ends with a report. |
+| Account for what happened | Every action and observation goes into a hash-chained ledger, and each task has a report from its first command on, kept current while it runs. |
 
 What is left on disk when a task ends:
 
@@ -409,8 +410,9 @@ The outer agent does all of this through the `autopilot` CLI, in six steps:
    progress). The supervisor reads the screen and acts: `autopilot choose` for a dialog,
    `autopilot send` for guidance, `autopilot secret` when a secret is needed.
 5. **Verify and report.** The supervisor checks each criterion, records the outcome with
-   `autopilot round`, closes the task with `autopilot stop` and renders the report with
-   `autopilot report`. Closing a task also refreshes the cross-task report and archives the
+   `autopilot round` and closes the task with `autopilot stop`. The report is rendered again
+   after every command that changes the task's records, from its creation to its closure;
+   `autopilot report` renders it on request. Closing a task also refreshes the cross-task report and archives the
    raw records of tasks that have left its window.
 6. **Compound.** Obstacles and their remedies are recorded as they happen; the next section
    is about what becomes of them.

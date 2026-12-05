@@ -34,6 +34,25 @@ release workflow turns that section into a version when it is merged, and sets
 - Redacting text that is already redacted changes nothing and finds nothing: a masked
   `NAME=value` gained a bracket on a second pass, and a masked login in a URL was counted again.
 
+## [0.13.0] - 2026-12-05
+
+### Added
+
+- A task's report exists from `autopilot task new` on and is kept current while the task runs: it is
+  rendered again after every command that changed the task's records (`task.json`, the ledger or
+  `analysis.json`), with no one running `autopilot report`. `task new` prints its path as `report:`.
+  A running task's report says that the task is running and when it was last refreshed; without an
+  `analysis.json` the supervisor's sections say "not written yet" in place of a finding, and an
+  interim analysis (verdict `running`) is shown marked as interim. SKILL.md has the supervisor give
+  the user the path at the start and update `analysis.json` at each round outcome.
+
+### Changed
+
+- A refresh never fails or records anything for the command that triggered it: it appends no ledger
+  entry, and a report that cannot be rendered is one `report: NOT refreshed (<why>)` line in that
+  command's result. Reports and prompts are now put in place by one rename, so a reader never sees
+  part of a file. An `analysis.json` that is not a JSON object is refused by name.
+
 ## [0.12.1] - 2026-12-04
 
 ### Fixed

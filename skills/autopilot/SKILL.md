@@ -3,7 +3,7 @@ name: autopilot
 description: Turn user intent into deliverable outcomes without a human in the loop. Autopilot is general purpose, designed specifically for repetitive, long-horizon tasks that iterate over many versions. It is not only about delivering a single task - across its executions it keeps evolving itself through its own compounding system, so that repetitive, long-horizon work runs more efficiently and is delivered at higher quality. Use when the user says "autopilot", wants an intent in any field of work carried to a proven outcome hands-off, wants work that repeats over many rounds or versions run unattended, or asks to see a task or a deliverable through until it is done (a pull request until it is merged, for example). You supervise an inner agent that does the work in its own tmux session with ongoing supervision anchored to user intent, the acceptance tolerance bar and verifiable criteria. Arguments - [--agent CLI] [--model MODEL] [--effort LEVEL] TASK.
 license: Apache-2.0
 metadata:
-  version: "0.12.1"
+  version: "0.13.0"
   repository: https://github.com/johnsonlee/autopilot
 ---
 
@@ -56,6 +56,10 @@ Read [Intent and acceptance](references/supervision.md#intent-and-acceptance) be
 AP task new --title "<title>" --agent <cli> [--model <model>] [--effort <level>] \
             [--repo <owner/repo>[@branch]]...
 ```
+
+The task has a report from this command on: `supervisor/<task>/reports/index.html`, printed as
+`report:`. Give the user that path now. Every command that changes the task's records renders
+it again ([which, and what a failure looks like](references/report.md#kept-current-while-the-task-runs)).
 
 ### 3. Compose the prompt, launch, dispatch
 
@@ -145,12 +149,14 @@ Use your own checks (`AP pr status --task <task> <pr>` for a pull request: the t
 repository, wherever you run it). Record evidence, limitations and demonstrated improvements with
 `AP round <task> achieved|partial|failed "<what you checked>"`. A round has no outcome until
 you give it one; the next round cannot start without it, and only `achieved` lets an obstacle
-count as avoided by the lesson applied. After the last round write `supervisor/<task>/analysis.json` (schema in
-[references/report.md](references/report.md)) in English and in the user's language, and:
+count as avoided by the lesson applied. At each round outcome, before `AP round`, update
+`supervisor/<task>/analysis.json` (schema in [references/report.md](references/report.md)) in English
+and in the user's language, with verdict `running` until the last round: the report then carries
+your interim analysis, not only the final one. After the last round:
 
 ```
 AP stop <task> --outcome achieved|partial|failed
-AP report <task> [--lang <code>]     # supervisor/<task>/reports/index.html
+AP report <task> [--lang <code>]     # only for more languages or a late analysis
 AP ledger <task>                     # evidence chain must be intact
 ```
 

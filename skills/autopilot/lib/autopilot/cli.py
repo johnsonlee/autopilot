@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import platform
@@ -22,7 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 
 from .archive import (Archive, ArchiveCorrupt, ArchiveExpired, ArchiveMissing, MAX_EXPIRY_PACKED,
-                      revive, sha256)
+                      revive, sha256, write_atomic)
 from .checkpoint import ACKNOWLEDGED, ENTERED, POLL, RELEASE, REVISE, WAIT, WAITING, Checkpoints
 from .console import Console, serve
 from .crossreport import CrossAnalysis, CrossReport
@@ -46,7 +47,7 @@ from .runner import CommandError, Runner
 from .skill import LOCAL, PUSHED, SETTLED, Contribution, Contributions, Origin, Skill
 from .supervisor import SEND_WAIT, Refused, Supervisor
 from .storage import Policy, Preserve, durable_json, lease, read_regular, storage_state
-from .task import OUTCOMES, SCOPES, STATUSES, Task
+from .task import OUTCOMES, SCOPES, STATUSES, Task, check_task_id
 from .tmux import TmuxSession
 
 Outcome = Tuple[int, Dict[str, Any]]
@@ -55,6 +56,11 @@ WAITING_CODE = 4  # a checkpoint command ended without what it waited for: not a
 FROM_FILE = ("%s from a file instead of the command line (- for standard input); use it when "
              "the text names a command")
 SKILL_ROOT = Path(__file__).resolve().parents[2]
+# What a task's report is made from, beside the playbook: a command that changed one of
+# these changed what the report shows, and the report is rendered again after it.
+REPORT_INPUTS = ("task.json", "ledger.head", "analysis.json")
+# Commands that deal with the report or the whole set of records themselves.
+REPORT_UNWATCHED = ("cmd_report", "cmd_retro_restore")
 
 
 class App:
@@ -75,6 +81,7 @@ class App:
         self._worker_enabled = env is None and runner is None and clock is time.time
         self._maintenance_check = float("-inf")
         self._maintenance_worker: Optional[subprocess.Popen] = None
+        self._reports: Dict[str, str] = {}  # task id: how its report's refresh went, "" for well
 
     # -- collaborators ---------------------------------------------------
 
@@ -162,9 +169,109 @@ class App:
         lock, after restoring the task if it is archived.  Returns whether it was."""
         with task_lock(task.dir):
             revived = revive(task.dir, self.clock)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
+            # One rename puts the whole file in place: a reader sees the previous
+            # record or the new one, never part of either.
+            write_atomic(path, text.encode("utf-8"))
         return revived
+
+    # -- the task report, kept current --------------------------------------
+
+    def _report_html(self, task: Task, ledger: Ledger, analysis: Analysis,
+                     loaded: Sequence[Tuple[str, Dict[str, str]]]) -> Tuple[str, List[str]]:
+        """A task's report as it stands now, redacted, and what is wrong with its chain."""
+        chain = ledger.verify()
+        assets = self.installed.root / "assets" / "report"
+        report = Report(task, ledger.entries(), chain, analysis, Words(loaded),
+                        self.lessons, self.installed.playbook, self.installed.version, self.clock())
+        html = report.render((assets / "template.html").read_text(encoding="utf-8"),
+                             (assets / "report.css").read_text(encoding="utf-8"))
+        return Redactor().redact(html), chain
+
+    def report_inputs(self, task_id: str) -> str:
+        """A digest of what a task's report is made from; empty when there is no such task."""
+        try:
+            directory = self.home.supervision(check_task_id(task_id))
+        except ValueError:
+            return ""
+        if not (directory / "task.json").is_file():
+            return ""
+        digest = hashlib.sha256()
+        for name in REPORT_INPUTS:
+            try:
+                digest.update(b"+" + (directory / name).read_bytes())
+            except OSError:
+                digest.update(b"-")
+        return digest.hexdigest()
+
+    def refresh_report(self, task_id: str) -> str:
+        """Render a task's report from its records as they are now.
+
+        Called after a command changed those records, never by hand, and never
+        the reason such a command fails: whatever goes wrong is returned as a
+        line for that command's output (empty when all went well), the report
+        on disk stays the last one that rendered, and nothing is written to the
+        ledger, so a refresh leaves the chain exactly as the command left it.
+        The languages are English, the user's own and those of the last
+        `report` command, each only where a dictionary exists.
+        """
+        note = ""
+        try:
+            task = Task.load(self.home, task_id)
+            ledger = self._ledger(task)
+            locales = self._locales()
+            asked = ["en", local_language(self.env, self.runner)]
+            for entry in reversed(ledger.entries()):
+                if entry["kind"] == "report":
+                    asked += entry["data"]["languages"]
+                    break
+            codes: List[str] = []
+            for code in asked:
+                if code not in codes and locales.load(code):
+                    codes.append(code)
+            analysis = Analysis.load(task.dir / "analysis.json")
+            problems = analysis.problems(codes)
+            if problems:
+                raise ValueError("analysis.json needs fixing: %s" % "; ".join(problems))
+            html, _chain = self._report_html(task, ledger, analysis,
+                                             [(code, locales.load(code) or {}) for code in codes])
+            self._write_record(task, self.home.report(task.id), html)
+        except Exception as error:  # noqa: BLE001 - reported, never raised: see above
+            note = ("NOT refreshed (%s): %s still shows the task as it was before; fix the cause, "
+                    "or `autopilot report %s` says more" % (error, self.home.report(task_id), task_id))
+        self._reports[task_id] = note
+        return note
+
+    def report_watch(self, args: argparse.Namespace) -> Dict[str, str]:
+        """Before a command runs: the task it names, with what its report is made from."""
+        task_id = getattr(args, "task", None)
+        if not isinstance(task_id, str) or args.handler in REPORT_UNWATCHED:
+            return {}
+        return {task_id: self.report_inputs(task_id)}
+
+    def keep_reports(self, args: argparse.Namespace, payload: Dict[str, Any],
+                     before: Mapping[str, str]) -> None:
+        """After a command ran: render again the report of every task whose records it changed.
+
+        Which commands those are is not listed anywhere: a command that left
+        `task.json`, the ledger's head and `analysis.json` as they were has
+        changed nothing a report shows.  A new task has no "before", and a
+        promotion writes to the tasks that are its evidence.  A refresh that
+        went well says nothing, except for a new task, whose result names the
+        file; one that did not is a `report` line in the command's result.
+        """
+        changed = [task_id for task_id, was in before.items()
+                   if self.report_inputs(task_id) not in ("", was)]
+        if args.handler == "cmd_task_new" and "task" in payload:
+            changed.append(payload["task"])
+        if args.handler == "cmd_playbook_promote":
+            changed += payload.get("evidence", [])
+        notes = [self._reports[task_id] if task_id in self._reports else self.refresh_report(task_id)
+                 for task_id in changed]
+        failed = [note for note in notes if note]
+        if failed:
+            payload["report"] = "; ".join(failed)
+        elif args.handler == "cmd_task_new" and changed:
+            payload["report"] = str(self.home.report(changed[0]))
 
     def _ledger(self, task: Task) -> Ledger:
         """A task's ledger for reading, wherever its records are: raw, or in the archive."""
@@ -715,6 +822,8 @@ class App:
         if args.remove_worktrees:
             result["worktrees"] = [self.maintenance.stop_worktree(args.task, repo)
                                    for repo in supervisor.task.data["repos"]]
+        # The task's own report first: the cross-task report keeps a cursor on it.
+        self.refresh_report(args.task)
         # A closure moves the window: refresh the cross-task report, archive what left it.
         result["retro"] = self._retro_trigger("closure", args.task, True)
         return 0, result
@@ -929,15 +1038,10 @@ class App:
         if problems:
             return 2, {"error": "analysis.json needs fixing", "problems": problems}
         ledger = self._ledger(task)
-        chain = ledger.verify()
-        assets = self.installed.root / "assets" / "report"
-        report = Report(task, ledger.entries(), chain, analysis,
-                        Words([(code, strings or {}) for code, strings in loaded]),
-                        self.lessons, self.installed.playbook, self.installed.version, self.clock())
-        html = report.render((assets / "template.html").read_text(encoding="utf-8"),
-                             (assets / "report.css").read_text(encoding="utf-8"))
+        html, chain = self._report_html(task, ledger, analysis,
+                                        [(code, strings or {}) for code, strings in loaded])
         path = self.home.report(task.id)
-        recalled = self._write_record(task, path, Redactor().redact(html)) or recalled
+        recalled = self._write_record(task, path, html) or recalled
         dictionaries = ["%s: %s" % (code, locales.source(code)) for code in codes]
         ledger.append("report", {"file": str(path), "languages": codes, "dictionaries": dictionaries})
         if args.open:
@@ -1396,8 +1500,10 @@ def build_parser() -> argparse.ArgumentParser:
     add("publish", "cmd_playbook_publish",
         "retry pending write-backs and report how far upstream each one is (needs push access)", playbook)
 
-    sub = add("report", "cmd_report", "render the evolution report (an archived task is restored "
-                                      "first; the cross-task report picks the result up)")
+    sub = add("report", "cmd_report", "render the evolution report on request: it is already kept "
+                                      "current by every command that changes the task's records (an "
+                                      "archived task is restored first; the cross-task report picks "
+                                      "the result up)")
     sub.add_argument("task")
     sub.add_argument("--lang", action="append", default=[], help="extra report language")
     sub.add_argument("--open", action="store_true")
@@ -1532,6 +1638,7 @@ def main(argv: Optional[Sequence[str]] = None, app: Optional[App] = None) -> int
         argv, extra = argv[:split], argv[split + 1:]
     args = build_parser().parse_args(_arguments_first(argv))
     args.extra = extra
+    watched = app.report_watch(args)
     try:
         if args.handler in {"cmd_doctor", "cmd_task_new", "cmd_launch", "cmd_stop"}:
             app._maintenance_tick()
@@ -1548,5 +1655,6 @@ def main(argv: Optional[Sequence[str]] = None, app: Optional[App] = None) -> int
     except (Refused, CommandError, KeyError, ValueError, RuntimeError, OSError) as error:
         message = error.args[0] if isinstance(error, KeyError) and error.args else str(error)
         code, payload = 2, {"error": str(message)}
+    app.keep_reports(args, payload, watched)
     emit(payload, args.json, app.out)
     return code
