@@ -44,7 +44,7 @@ and `--json` for structured output. For repeated approval prompts, see
 ### 1. Preflight
 
 ```
-AP doctor --agent <cli>          # tools, auth, MCP servers, the four roots
+AP doctor --agent <cli>          # tools, auth, MCP, the four roots, unclosed tasks
 AP playbook list --audience outer --agent <cli>   # lessons and the launch recipe; read them now
 ```
 
@@ -152,7 +152,9 @@ you give it one; the next round cannot start without it, and only `achieved` let
 count as avoided by the lesson applied. At each round outcome, before `AP round`, update
 `supervisor/<task>/analysis.json` (schema in [references/report.md](references/report.md)) in English
 and in the user's language, with verdict `running` until the last round: the report then carries
-your interim analysis, not only the final one. After the last round:
+your interim analysis, not only the final one. After the last round, close the task before
+you tell the user it is delivered: only `AP stop` ends it. Left open, it stands as
+`session ended, not closed` in `AP status`, `AP serve` and the next `AP doctor`:
 
 ```
 AP stop <task> --outcome achieved|partial|failed

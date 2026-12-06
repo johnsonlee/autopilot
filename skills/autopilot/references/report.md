@@ -35,13 +35,21 @@ kept in the code; the files are compared before and after. In practice that is:
 | Compounding | `playbook promote`, for every task that is its evidence |
 
 A command that changed nothing (`status`, `ledger`, `pr status`, an error before anything was
-written) renders nothing. The inner agent's `checkpoint enter`, `wait` and `review` write
+written) renders nothing, with one exception: the session. A report is a file, and the one
+rendered while the session was alive would go on saying so after the session is gone. So
+`status`, `doctor` and the console (`AP serve`) render an open task's report again when the
+session state in its header is not the one tmux reports now, and only then. The inner agent's `checkpoint enter`, `wait` and `review` write
 only to its own directory, which the report does not read; the supervisor's side of a
 checkpoint is in the ledger and shows. An edit of `analysis.json` shows after the next of
 these commands, so update it just before `AP round`.
 
-**What a running task's report says.** Under the title: that the task is still running, and
-when the report was last refreshed (UTC). Without an `analysis.json`, sections 1, 3 and 4 say
+**What an open task's report says.** Under the title, where the task stood at the refresh
+([the standings](supervision.md#where-a-task-stands)): that its session was alive; that its
+session has ended and the task was never closed, with the command that closes it (the outcome
+then reads "Session ended, not closed" where it would read "In progress"); that tmux could
+not say; or that no session was launched yet. What the session was last seen doing follows as
+"Last seen ... at <time>, <age> before this refresh", then when the report was last refreshed
+(UTC). Nothing in it is said as a present fact beyond that refresh. Without an `analysis.json`, sections 1, 3 and 4 say
 "not written yet" and state nothing; everything else is computed from the task and the ledger
 and is complete. With one, what you wrote is shown marked as interim. Write it at each round
 outcome with `"verdict": "running"`, and with the final verdict after the last round.

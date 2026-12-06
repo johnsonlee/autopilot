@@ -30,6 +30,7 @@ from .crossreport import CrossAnalysis, CrossReport
 from .doctor import Check, Doctor
 from .home import Home
 from .ledger import RECOVERY, Ledger, iso
+from .liveness import CLOSED, NOT_LAUNCHED, ORDER, OUTCOME, Standing
 from .lock import task_lock
 from .maintenance import Maintenance, catalog, register, repository_use
 from .playbook import (AUDIENCES, BUILT_IN, CANDIDATE, KINDS, PATTERNS, PROSE, Entry, LessonBook,
@@ -48,7 +49,7 @@ from .skill import LOCAL, PUSHED, SETTLED, Contribution, Contributions, Origin, 
 from .supervisor import SEND_WAIT, Refused, Supervisor
 from .storage import Policy, Preserve, durable_json, lease, read_regular, storage_state
 from .task import OUTCOMES, SCOPES, STATUSES, Task, check_task_id
-from .tmux import TmuxSession
+from .tmux import ENDED, RUNNING, UNKNOWN, census
 
 Outcome = Tuple[int, Dict[str, Any]]
 DEFAULT_EFFORT = "medium"
@@ -182,7 +183,8 @@ class App:
         chain = ledger.verify()
         assets = self.installed.root / "assets" / "report"
         report = Report(task, ledger.entries(), chain, analysis, Words(loaded),
-                        self.lessons, self.installed.playbook, self.installed.version, self.clock())
+                        self.lessons, self.installed.playbook, self.installed.version, self.clock(),
+                        census(self.runner))
         html = report.render((assets / "template.html").read_text(encoding="utf-8"),
                              (assets / "report.css").read_text(encoding="utf-8"))
         return Redactor().redact(html), chain
@@ -240,6 +242,31 @@ class App:
                     "or `autopilot report %s` says more" % (error, self.home.report(task_id), task_id))
         self._reports[task_id] = note
         return note
+
+    def standings(self) -> List[Tuple[Task, Standing]]:
+        """Every task with where it stands now.  tmux is asked once for all of them."""
+        sessions, now = census(self.runner), self.clock()
+        tasks = [Task.load(self.home, task_id) for task_id in self.home.task_ids()]
+        return [(task, Standing.of(task, sessions, now)) for task in tasks]
+
+    def agree(self, standing: Standing) -> str:
+        """Have an open task's report say what was just found about its session.
+
+        A report is a file: the one rendered while the session was alive goes on
+        saying so after the session is gone, since nothing that changes the task's
+        records has run.  So whoever looks at the task (`status`, `doctor`, the
+        console) renders the report again when the session state in its header is
+        not the one found now.  Like every refresh, this writes the report and
+        nothing else: no ledger entry, no change to the task.  Returns the
+        refresh's note, empty when it went well or was not needed.
+        """
+        if standing.status != "open":
+            return ""
+        try:
+            stated = Report.stated(self.home.report(standing.task).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            stated = ""
+        return "" if stated == standing.liveness else self.refresh_report(standing.task)
 
     def report_watch(self, args: argparse.Namespace) -> Dict[str, str]:
         """Before a command runs: the task it names, with what its report is made from."""
@@ -464,9 +491,32 @@ class App:
             state = self._retro_trigger("preflight", "", False)
             checks.append(Check("retro", not state.startswith("QUEUED"), state, False,
                                 "`autopilot retro status` says what is wrong"))
+            checks += self._unclosed()
         failed = [check for check in checks if check.required and not check.ok]
         return (1 if failed else 0), {"agent": args.agent, "fixed": fixed,
                                       "checks": [check.line() for check in checks]}
+
+    def _unclosed(self) -> List[Check]:
+        """The preflight's look at the open tasks: one line that names every task whose
+        session has ended and that nobody closed, so that the supervisor who left it
+        notices at the next start.  It is never a reason for the preflight to fail."""
+        standings = [standing for _task, standing in self.standings() if standing.status == "open"]
+        if not standings:
+            return []
+        for standing in standings:
+            self.agree(standing)
+        ended = [standing for standing in standings if standing.liveness == ENDED]
+        unknown = [standing for standing in standings if standing.liveness == UNKNOWN]
+        if ended:
+            return [Check("open tasks", False, "%d with a session that ended and never closed: %s" % (
+                len(ended), "; ".join("%s (last seen: %s)" % (standing.task, standing.last_seen or "never")
+                                      for standing in ended)), False,
+                "close each one that is yours with `autopilot stop <task> --outcome %s`, or relaunch "
+                "it; `autopilot status` says more" % OUTCOME, flag="UNCLOSED")]
+        if unknown:
+            return [Check("open tasks", False, "%d whose session state is unknown (%s)" % (
+                len(unknown), unknown[0].detail), False, "`autopilot status` asks again", flag="UNKNOWN")]
+        return [Check("open tasks", True, "%d, none with a session that ended unclosed" % len(standings))]
 
     def cmd_origin(self, args: argparse.Namespace) -> Outcome:
         origin = Origin(self.home, self.runner, self.installed.repository)
@@ -522,40 +572,72 @@ class App:
                    "worktrees": [repo["path"] for repo in task.data["repos"]]}
 
     def cmd_serve(self, args: argparse.Namespace) -> Outcome:
-        console = Console(self.home, self.runner, self.installed.root / "assets" / "console")
+        console = Console(self.home, self.runner, self.installed.root / "assets" / "console",
+                          self.refresh_report)
         serve(console, args.port, args.open, self.out)
         return 0, {}
 
+    def _reported(self, payload: Dict[str, Any], standings: Sequence[Standing]) -> Dict[str, Any]:
+        """A result that looked at tasks, after their reports were made to agree with it."""
+        notes = [note for note in map(self.agree, standings) if note]
+        if notes:
+            payload["report_refresh"] = "; ".join(notes)
+        return payload
+
     def cmd_status(self, args: argparse.Namespace) -> Outcome:
+        """Where tasks stand now.  Whether a session is alive is asked of tmux at this
+        moment; what it was last seen doing is shown as last seen, with its age, and a
+        closed task shows its outcome and no execution state (``liveness.Standing``)."""
         if not args.task:
-            rows = []
-            for task_id in self.home.task_ids():
-                data = Task.load(self.home, task_id).data
-                rows.append("%s  %s  %s  %s" % (task_id, data["status"], data["state"] or "-",
-                                                 data["title"]))
-            return 0, {"tasks": rows or ["(none)"]}
+            found = self.standings()
+            if not found:
+                return 0, {"tasks": ["(none)"]}
+            standings = [standing for _task, standing in found]
+            count = {name: sum(1 for standing in standings if standing.liveness == name) for name in ORDER}
+            payload: Dict[str, Any] = {
+                "tasks": ["%s  %s  %s  %s" % (task.id, standing.status, standing.line, task.data["title"])
+                          for task, standing in found],
+                "summary": "%d running, %d session ended and not closed, %d session state unknown, "
+                           "%d not launched, %d closed" % tuple(
+                               count[name] for name in (RUNNING, ENDED, UNKNOWN, NOT_LAUNCHED, CLOSED))}
+            ended = [standing for standing in standings if standing.liveness == ENDED]
+            if ended:
+                payload["ended"] = ["%s: %s" % (standing.task, standing.next) for standing in ended]
+            payload["facts"] = [dict(standing.to_dict(), title=task.data["title"]) for task, standing in found]
+            return 0, self._reported(payload, standings)
         task = Task.load(self.home, args.task)
         data = task.data
         receipt = self.archive.expiry(task.id)
         ledger = None if receipt else self._ledger(task)
-        alive = bool(data["session"]) and TmuxSession(self.runner, data["session"]).exists()
+        standing = Standing.of(task, census(self.runner), self.clock())
         hits = sum(1 for item in data["obstacles"]
                    if item["resolved_at"] is None
                    and any(s["status"] != "avoided" for s in item["sightings"]))
-        return 0, {
-            "task": task.id, "title": data["title"], "status": data["status"],
-            "agent": task.author,
-            "session": "%s (%s)" % (data["session"] or "-", "alive" if alive else "not running"),
-            "state": data["state"] or "-",
+        payload = {"task": task.id, "title": data["title"], "status": data["status"],
+                   "standing": standing.words, "agent": task.author}
+        phase = data["marks"][-1]["phase"] if data["marks"] else "-"
+        if standing.liveness == CLOSED:
+            payload.update(session=standing.session or "-", outcome=standing.outcome or "-")
+        else:
+            payload["session"] = "%s (%s)" % (standing.session or "-", ": ".join(
+                part for part in (standing.liveness, standing.detail) if part))
+            if standing.last_seen:
+                payload["last_seen"] = standing.last_seen
+            if standing.next:
+                payload["next"] = standing.next
+            # the phase is the timeline's last mark: a present fact only while the session runs
+            payload["phase" if standing.liveness == RUNNING else "last_phase"] = phase
+        payload.update({
             "round": "%d %s" % (task.round, data["rounds"][-1]["label"] if task.round else ""),
-            "phase": data["marks"][-1]["phase"] if data["marks"] else "-",
             "open_obstacles": hits, "obstacles": len(data["obstacles"]),
             "evidence": receipt["facts"]["ledger"]["entries"] if receipt else len(ledger.entries()),
             "report": str(self.home.report(task.id)),
             "records": ("expired" if receipt else
                         "archived (`autopilot retro restore %s` brings them back)" % task.id
                         if ledger.cold else "raw"),
-        }
+            "facts": standing.to_dict(),
+        })
+        return 0, self._reported(payload, [standing])
 
     # -- the round: prompt, launch, dispatch ------------------------------
 
@@ -1264,7 +1346,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--allow-subagents", action="store_true")
     sub.add_argument("--repo", action="append", default=[], metavar="SOURCE[@BRANCH]")
     sub.add_argument("--base", help="ref new branches start from")
-    sub = add("status", "cmd_status", "all tasks, or one task in detail")
+    sub = add("status", "cmd_status", "all tasks, or one task in detail: running, session ended and "
+                                     "not closed, or closed")
     sub.add_argument("task", nargs="?")
 
     sub = add("prompt", "cmd_prompt", "compose the next round's goal prompt")
@@ -1572,6 +1655,9 @@ def build_parser() -> argparse.ArgumentParser:
 # result keeps every key.  `round` and `stop` list lesson ids under `avoided`:
 # what was avoided is the obstacle, and the lesson is what was applied.
 LABELS = {"avoided": "obstacles avoided, by the lesson applied"}
+# Keys only a program reads: `status` says where a task stands in words in the plain
+# result, and gives the same facts as data (`facts`) in the JSON one.
+JSON_ONLY = ("facts",)
 
 
 def emit(payload: Dict[str, Any], as_json: bool, out: TextIO) -> None:
@@ -1580,6 +1666,8 @@ def emit(payload: Dict[str, Any], as_json: bool, out: TextIO) -> None:
         return
     for name, value in payload.items():
         key = LABELS.get(name, name)
+        if name in JSON_ONLY:
+            continue
         if name == "notes":
             out.write(str(value))
         elif isinstance(value, str) and "\n" in value:

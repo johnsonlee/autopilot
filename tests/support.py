@@ -132,6 +132,15 @@ class TmuxSim:
         runner.on(["tmux", "paste-buffer"], self._paste)
         runner.on(["tmux", "kill-session"], self._kill)
         runner.on(["tmux", "list-sessions"], lambda argv, _: Result(0, "\n".join(self.sessions) + "\n"))
+        runner.on(["tmux", "list-panes"], self._panes)
+
+    def _panes(self, argv, _):
+        """Every pane of the server, as the census asks for them; with no session left
+        the server is gone, and tmux says so with exit status 1."""
+        if not self.sessions:
+            return Result(1, "", "no server running on /sim/default\n")
+        return Result(0, "".join("%d %s $%d\t/sim/default\n" % (self.dead is not None, name, index)
+                                 for index, name in enumerate(self.sessions)))
 
     @staticmethod
     def _name(argv):

@@ -318,6 +318,39 @@ outcome too. Multi-round tasks (a batch of tickets, a review cycle) get one `AP 
 by round. Name phases with `AP phase` so the time breakdown means something; time in which
 the agent produced nothing is carved out automatically.
 
+## Where a task stands
+
+Two things are kept apart everywhere a task is shown. Whether its session is alive is a fact
+about this moment: tmux is asked each time `AP status`, `AP doctor`, a console frame or a
+report is produced (one `tmux list-panes -a` for all tasks), and nothing remembered is shown
+in its place. What the session was doing (`active`, `quiet`, `exited`) is what you saw when
+you last looked (`launch`, `dispatch`, `send`, `watch`, `peek`): it is history, shown as
+`last seen` with its age, or not at all.
+
+| Standing | Meaning | Your move |
+|---|---|---|
+| `running` | the task is open and its session has a live pane | carry on |
+| `session ended, not closed` | the task is open and its session is gone, or its command exited | `AP stop <task> --outcome achieved\|partial\|failed`, or `AP launch` again to continue |
+| `session state unknown (<why>)` | tmux is missing, timed out or answered with an error; neither alive nor ended is claimed | fix tmux, ask again |
+| `not launched` | the task is open and never had a session | launch it, or stop it |
+| `closed, <outcome>` | `AP stop` ran; no execution state is shown | nothing |
+
+`AP status` lists every task with its standing, a count of each, and under `ended:` the
+command that closes each unclosed one; `AP status <task>` adds `last_seen:` and `next:`.
+With `--json` both carry the same facts as data under `facts` (`liveness`, `last_seen` with
+`state`, `at` and `age_seconds`, `next`). The console lists running sessions first and the
+other open tasks under their own heading, and the report's header says the same.
+`AP doctor` names the open tasks whose session has ended (`UNCLOSED open tasks: ...`), so the
+preflight of your next task shows what you left open. It is a note, never a failed check, and
+it lists every supervisor's tasks on the machine: close the ones that are yours.
+
+Looking changes nothing: no session is stopped, no task closed, no ledger entry written. The
+one thing a look may write is the report, rendered again when its header no longer says what
+the session is ([report.md](report.md#kept-current-while-the-task-runs)). Limits: tmux is
+asked on the server the command talks to, so a session started on another socket is seen as
+ended; a session whose command exited while tmux keeps its last screen counts as ended, and
+`AP launch` refuses until `AP stop` has removed it.
+
 ## Progress and audit
 
 Report to the user after each wake-up: state, what changed, what you did, what is next.

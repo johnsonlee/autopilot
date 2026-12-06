@@ -9,6 +9,7 @@ from autopilot.playbook import Entry, LessonBook, Playbook
 from autopilot.report import Analysis, Locales, Report, Words, local_language
 from autopilot.runner import Result
 from autopilot.task import AVOIDED, BLOCKED, INEFFICIENT, Task
+from autopilot.tmux import Census
 
 LOCALES = SKILL / "assets" / "locales"
 ASSETS = SKILL / "assets" / "report"
@@ -165,12 +166,13 @@ class AnalysisTest(Case):
 
 
 class ReportTest(Case):
-    def build(self, task, analysis=None, codes=("en",), chain=()):
+    def build(self, task, analysis=None, codes=("en",), chain=(), census=Census(True, {})):
         locales = Locales(LOCALES)
         ledger = Ledger(task.dir, self.clock)
         report = Report(task, ledger.entries(), list(chain), Analysis(analysis or {}),
                         Words([(code, locales.load(code)) for code in codes]),
-                        LessonBook(self.home), Playbook(self.root / "skill-playbook"), "0.1.0", self.clock())
+                        LessonBook(self.home), Playbook(self.root / "skill-playbook"), "0.1.0", self.clock(),
+                        census)
         return report.render((ASSETS / "template.html").read_text(), (ASSETS / "report.css").read_text())
 
     def test_empty_single_round_report(self):
@@ -191,8 +193,10 @@ class ReportTest(Case):
     def test_a_running_task_without_an_analysis_says_so_and_states_no_finding(self):
         task = Task.create(self.home, "Long run", self.clock(), "long")
         html = self.build(task)
-        self.assertIn('<div class="live"><b>This task is still running.</b>'
-                      '<span>Last refreshed 2027-01-15T08:00:00Z (UTC).</span>', html)
+        # never launched: open, and not called running
+        self.assertIn('<div class="live" data-session="not launched"><b>This task is open. No session has been '
+                      'launched for it yet.</b><span>Last refreshed 2027-01-15T08:00:00Z (UTC).</span>', html)
+        self.assertNotIn("running", html.split('class="live"')[1].split("</div>")[0])
         # sections 1, 3 and 4 are the supervisor's: each says it is not written, none states a finding
         self.assertEqual(html.count(self.PENDING), 3)
         for finding in ("No compounding plan has been proposed yet.",
@@ -204,7 +208,7 @@ class ReportTest(Case):
         html = self.build(task, {"verdict": "running", "summary": "Round 1 is verified.",
                                  "attribution": "The queue is shared.",
                                  "plans": [{"title": "Cache", "leverage": "high"}]})
-        for expected in ("In progress", "This task is still running.", "Round 1 is verified.",
+        for expected in ("In progress", "This task is open.", "Round 1 is verified.",
                          "The queue is shared.", "Cache"):
             self.assertIn(expected, html)
         self.assertEqual((html.count(self.INTERIM), html.count(self.PENDING)), (3, 0))
@@ -287,13 +291,78 @@ class ReportTest(Case):
 
     def test_single_round_list_and_broken_chain(self):
         task = self.task_with_history(rounds=1)
-        html = self.build(task, {"plans": []}, chain=["entry 2: content does not match its hash"])
+        html = self.build(task, {"plans": []}, chain=["entry 2: content does not match its hash"], census=self.ALIVE)
         for expected in ('<ul class="rows">', "1m 30s lost", "hash chain broken", "entry 2: content does not match",
                          "Obstacles still open, by minutes since the start", "In progress"):
             self.assertTrue(expected in html, expected)
         self.assertFalse("Time per round" in html)
         task.close("failed", self.clock())
         self.assertTrue("Partly achieved" in self.build(task))
+
+    ALIVE = Census(True, {"autopilot-ship": ("/sim/default", "$0")})
+    SEEN = "<span>Last seen working at 2027-01-13T05:03:20Z (UTC), 2d 3h before this refresh.</span>"
+
+    def seen_two_days_ago(self):
+        task = self.task_with_history(rounds=1)
+        task.observe("active", self.clock(), seen=self.clock() - 2 * 86400 - 3 * 3600)
+        return task
+
+    def test_a_live_session_is_called_running_as_of_the_refresh_with_what_was_last_seen(self):
+        html = self.build(self.seen_two_days_ago(), census=self.ALIVE)
+        self.assertIn('<div class="live" data-session="running"><b>This task was running at this refresh: its '
+                      'session was alive.</b>' + self.SEEN + "<span>Last refreshed ", html)
+        self.assertIn("In progress", html)
+        self.assertEqual(Report.stated(html), "running")
+        for absent in ("Close it with", "Session ended, not closed"):
+            self.assertNotIn(absent, html)
+
+    def test_a_session_that_ended_without_a_stop_is_named_with_its_last_sighting_and_the_way_to_close_it(self):
+        task = self.seen_two_days_ago()
+        html = self.build(task)  # tmux answers, and has no such session
+        live = html.split('<div class="live"')[1].split("</div>")[0]
+        self.assertEqual(live, ' data-session="ended"><b>This task&#x27;s session has ended, but the task was never '
+                         "closed.</b>" + self.SEEN + "<span>Close it with <code>autopilot stop ship --outcome "
+                         "achieved|partial|failed</code>.</span><span>Or relaunch it with <code>autopilot launch ship "
+                         "-- &lt;cli&gt; &lt;arguments&gt;</code>.</span><span>Last refreshed 2027-01-15T08:03:20Z "
+                         "(UTC).</span><span>The report is rendered again after every command that changes the "
+                         "task&#x27;s records; reload the page for the newer state.</span>")
+        self.assertEqual(Report.stated(html), "ended")
+        self.assertIn('<span class="state chip st-ended"><i></i>Session ended, not closed</span>', html)
+        for absent in ("In progress", "was running", "still running", "its session was alive"):
+            self.assertNotIn(absent, html)
+        # what the supervisor concluded stands; the header still says the task was never closed
+        concluded = self.build(task, {"verdict": "achieved"})
+        self.assertIn("Goal achieved", concluded)
+        self.assertEqual(Report.stated(concluded), "ended")
+        # the command exited and tmux keeps its last screen: `launch` would refuse, so only closing is offered
+        kept = self.build(task, census=Census(True, {}, frozenset(["autopilot-ship"])))
+        self.assertIn("Close it with <code>autopilot stop ship", kept)
+        self.assertNotIn("Or relaunch it", kept)
+        both = self.build(task, codes=("en", "zh"))
+        for expected in ("该任务的会话已结束，但任务从未关闭。", "会话已结束，任务未关闭",
+                         "用 <code>autopilot stop ship --outcome achieved|partial|failed</code> 关闭它。"):
+            self.assertIn(expected, both)
+
+    def test_when_tmux_cannot_say_the_header_says_unknown_and_neither_alive_nor_ended(self):
+        task = self.seen_two_days_ago()
+        html = self.build(task, census=Census(False, {}, reason="tmux: command not found"))
+        live = html.split('<div class="live"')[1].split("</div>")[0]
+        self.assertTrue(live.startswith(' data-session="unknown"><b>This task is open. Whether its session is alive '
+                                        "could not be determined at this refresh (tmux: command not found).</b>"
+                                        + self.SEEN), live)
+        for absent in ("was running", "has ended", "Close it with"):
+            self.assertNotIn(absent, live)
+        self.assertIn("In progress", html)
+
+    def test_a_state_without_its_time_is_not_shown_and_a_closed_report_states_no_session(self):
+        task = self.seen_two_days_ago()
+        del task.data["state_at"]  # a record from before the time of a look was kept
+        self.assertNotIn("Last seen", self.build(task, census=self.ALIVE))
+        task.close("achieved", self.clock())
+        closed = self.build(task, census=self.ALIVE)
+        self.assertEqual(Report.stated(closed), "")
+        for absent in ("Last seen", 'class="live"', "running"):
+            self.assertNotIn(absent, closed.split("<body")[1].split("<main")[0])
 
     def test_validated_and_promoted_lessons_are_labelled(self):
         first = self.task_with_history()

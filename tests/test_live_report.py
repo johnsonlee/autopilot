@@ -18,7 +18,8 @@ from tests.test_compounding import make_skill
 
 from autopilot.ledger import Ledger
 
-RUNNING = "This task is still running."
+RUNNING = "This task was running at this refresh: its session was alive."
+OPEN = "This task is open. No session has been launched for it yet."
 PENDING = "Not written yet. The supervisor adds this part as rounds are verified"
 
 
@@ -43,7 +44,7 @@ class EveryStateChangeTest(LiveReportCase):
         report = self.home.report("t1")
         self.assertIn("report: %s\n" % report, out)  # the path, to give to the user at the start
         html = self.html()
-        for expected in ("<title>Demo · Evolution report</title>", RUNNING, "In progress",
+        for expected in ("<title>Demo · Evolution report</title>", OPEN, "In progress",
                          "Last refreshed 2027-01-15T08:00:00Z (UTC).", "<td>task</td>"):
             self.assertIn(expected, html)
         self.assertEqual(html.count(PENDING), 3)
@@ -55,6 +56,8 @@ class EveryStateChangeTest(LiveReportCase):
         self.assertIn("<td>launch</td>", html)
         self.assertIn("<dd>autopilot-t1</dd>", html)
         self.assertIn("Last refreshed 2027-01-15T08:02:", html)
+        self.assertIn(RUNNING, html)
+        self.assertNotIn(OPEN, html)
 
         self.sim.screens = [IDLE, "pasted", BUSY]
         out, html = self.step("dispatch", "t1", "--label", "ENG-1")
@@ -160,12 +163,12 @@ class InterimAnalysisTest(LiveReportCase):
         out, html = self.step("note", "t1", "still bilingual")
         self.assertIn('id="lang-zh"', html)
         self.assertIn("text=still bilingual", html)
-        self.assertIn("任务仍在运行。", html)
+        self.assertIn("该任务尚未关闭，也还没有为它启动过会话。", html)
 
     def test_a_locale_without_a_dictionary_does_not_stop_a_refresh(self):
         self.env["LANG"] = "fr_FR.UTF-8"
         self.new_task()
-        self.assertIn(RUNNING, self.html())
+        self.assertIn(OPEN, self.html())
         self.env["LANG"] = "ja_JP.UTF-8"
         out, html = self.step("note", "t1", "now in two languages")
         self.assertIn('id="lang-ja"', html)

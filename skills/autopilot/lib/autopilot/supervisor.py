@@ -562,7 +562,7 @@ class Supervisor:
         if attention is None:
             self.task.data["reported"] = result.prompt
         self.task.data["last_observation"] = {"at": self.clock(), "event": result.event}
-        self.task.observe(state, result.still_since)
+        self.task.observe(state, result.still_since, seen=self.clock())
         detected = self._record_hits(seen, waiting=state == QUIET)
         self.task.save()
         screen = self.redactor.redact(seen.tail(25))
