@@ -280,10 +280,22 @@ class Task:
         self.timeline.mark(Timeline.DEFAULT, at, number)
         return number
 
-    def observe(self, state: str, at: float) -> None:
+    def observe(self, state: str, at: float, seen: Optional[float] = None) -> None:
+        """Record what the session was seen doing.  ``at`` is where the state begins on
+        the timeline (a screen that stood still did so before it was looked at) and
+        ``seen`` the moment of the look itself, ``at`` when not given: the state is a
+        thing of the past from then on, and is only ever shown with that time."""
         self.data["state"] = state
+        self.data["state_at"] = round(at if seen is None else seen, 3)
         if self.round:
             self.timeline.observe(state, at, self.round)
+
+    def last_seen(self) -> Tuple[str, Optional[float]]:
+        """The last observed execution state and when it was observed; no time for a
+        record written before the time was kept and never watched or peeked at."""
+        state = self.data["state"]
+        at = self.data.get("state_at") or (self.data.get("last_observation") or {}).get("at")
+        return state, (at if state else None)
 
     def close(self, outcome: str, at: float) -> None:
         self.data.update(status="closed", outcome=outcome, closed=round(at, 3))

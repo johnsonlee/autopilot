@@ -99,7 +99,7 @@ function harness(stored=null,denied=false) {
     return h;
 }
 
-const one = {id:"one", title:"<sample>",session:"autopilot-one",report:true};
+const one = {id:"one", title:"<sample>",session:"autopilot-one",report:true,liveness:"running"};
 const two = {...one,id:"two",title:"Second",session:"autopilot-two"};
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
@@ -135,6 +135,65 @@ test("exact active session, native grid, binary output, reconnect and disposal",
     h.tasks=[];await h.tick();
     assert.equal(ids.sessions.children.length,0);assert.equal(ids.status.dataset.state,"idle");
     assert.equal(ids.empty.textContent,"No active tasks");
+});
+
+test("a task whose session ended is listed apart from running ones, as ended and not closed, with its last sighting and the way to close it", async () => {
+    const h=harness(), {ids}=h;await settle();
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    const seen=at=>({state:"active",at:Date.now()/1000-at});
+    const next="close it with `autopilot stop left --outcome achieved|partial|failed`, or relaunch it with `autopilot launch left -- <cli> <arguments>`";
+    const left={id:"left",title:"Left behind",session:"",report:true,liveness:"ended",detail:"session gone",
+        attention:false,created:1,last_seen:seen(2*86400+3*3600+5),next};
+    const blind={id:"blind",title:"Blind",session:"",liveness:"unknown",detail:"tmux: command not found",last_seen:seen(125)};
+    const fresh={id:"fresh",title:"Fresh",session:"",liveness:"not launched",last_seen:null,created:1};
+    assert.equal(ids["other-title"].hidden,true);
+    h.tasks=[one,blind,fresh,left];await h.tick();
+    // running sessions in the first list, every other open task below its own heading
+    assert.deepEqual(ids.sessions.children.map(row=>row.title),["<sample>"]);
+    assert.deepEqual(ids.other.children.map(row=>row.dataset.state),["unknown","not launched","ended"]);
+    assert.equal(ids.count.textContent,"1");assert.equal(ids["other-count"].textContent,"3");
+    assert.equal(ids["other-title"].hidden,false);
+    assert.match(html,/id="other-title" hidden>Other open tasks/);
+    const [unknownRow,freshRow,endedRow]=ids.other.children;
+    assert.equal(endedRow.children[1].textContent,"Session ended · not closed · Last seen active, 2d 3h ago");
+    assert.equal(endedRow.title,"Left behind · Session ended · not closed");
+    assert.equal(unknownRow.children[1].textContent,"Session state unknown · Last seen active, 2m ago");
+    assert.match(freshRow.children[1].textContent,/^Not launched · Opened /);
+    for (const row of ids.other.children) assert.doesNotMatch(row.text(),/Live pane|Needs attention|running/i);
+    assert.match(css,/#other button\[data-state=ended\] small[^{]*\{color:var\(--amber\)\}/);
+    assert.match(css,/#other button strong \{color:var\(--muted\)\}/);
+    // the task view: no terminal, the plain words, the last sighting and the command
+    assert.equal(h.sockets.length,1);
+    endedRow.onclick();
+    assert.ok(h.sockets[0].closed);assert.equal(h.sockets.length,1);
+    assert.equal(ids["status-text"].textContent,"Session ended · not closed");
+    assert.equal(ids.status.dataset.state,"ended");
+    assert.equal(ids.empty.textContent,"This task's session has ended, but the task was never closed.\n"
+        +"Last seen active, 2d 3h ago.\nNext: "+next+".");
+    assert.equal(ids.empty.dataset.selectable,"true");assert.equal(ids.retry.hidden,true);
+    assert.match(css,/#empty\[data-selectable=true\] \{pointer-events:auto;user-select:text\}/);
+    assert.match(css,/#status:is\(\[data-state=ended\],\[data-state=unknown\]\) \{color:var\(--amber\)\}/);
+    unknownRow.onclick();
+    assert.equal(ids["status-text"].textContent,"Session state unknown");assert.equal(ids.status.dataset.state,"unknown");
+    assert.equal(ids.empty.textContent,"Could not tell whether this task's session is alive (tmux: command not found).\nLast seen active, 2m ago.");
+    assert.equal(ids.empty.dataset.selectable,"false");
+    freshRow.onclick();
+    assert.equal(ids["status-text"].textContent,"Not launched");assert.equal(ids.status.dataset.state,"idle");
+    assert.equal(ids.empty.textContent,"No session has been launched for this task yet.");
+    // a record without the time of its last look says so by leaving the age out
+    h.tasks=[{...left,last_seen:{state:"quiet",at:null}},{...blind,last_seen:null}];await h.tick();
+    assert.equal(ids.other.children[0].children[1].textContent,"Session ended · not closed · Last seen quiet");
+    assert.equal(ids.other.children[1].children[1].textContent,"Session state unknown");
+    ids.other.children[1].onclick();
+    assert.equal(ids.empty.textContent,"Could not tell whether this task's session is alive (tmux: command not found).");
+    assert.equal(ids.count.textContent,"0");
+    // relaunched: the same row moves back among the running sessions and attaches
+    ids.other.children[0].focus();
+    h.tasks=[{...left,session:"autopilot-left",liveness:"running",attention:true}];await h.tick();
+    assert.equal(ids.sessions.children[0],endedRow);assert.equal(ids.other.children.length,0);
+    assert.equal(endedRow.children[1].textContent.split(" · ")[0],"Needs attention");assert.equal(endedRow.title,"Left behind");
+    assert.equal(ids["other-title"].hidden,true);assert.equal(h.document.activeElement,endedRow);
+    assert.ok(h.sockets.at(-1).url.includes("/terminal/left?"));
 });
 
 test("four actual meters, pending values, network directions and unavailable samples", async () => {

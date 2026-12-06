@@ -23,9 +23,10 @@ class Check:
     detail: str
     required: bool = True
     remedy: str = ""
+    flag: str = ""  # what to call a check that is not ok when it is neither missing nor absent
 
     def line(self) -> str:
-        mark = "ok" if self.ok else ("MISSING" if self.required else "absent")
+        mark = "ok" if self.ok else (self.flag or ("MISSING" if self.required else "absent"))
         text = "%-8s %s: %s" % (mark, self.name, self.detail)
         return text + (" -> " + self.remedy if self.remedy and not self.ok else "")
 

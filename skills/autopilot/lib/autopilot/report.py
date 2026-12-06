@@ -21,11 +21,15 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import charts
 from .ledger import iso
+from .liveness import NOT_LAUNCHED, Standing, age
 from .playbook import BUILT_IN, LessonBook, Playbook
 from .runner import Runner
 from .task import AVOIDED, BLOCKED, CLEAR, HITS, INEFFICIENT, SCOPES, STATUSES, Task, Timeline
+from .tmux import ENDED, KEPT, RUNNING, UNKNOWN, Census
 
 Text = Any  # a string shown in every language, or {language: string}
+# What the header says of an open task, by where it stands at the refresh.
+LIVE = {RUNNING: "live.running", ENDED: "live.ended", UNKNOWN: "live.unknown", NOT_LAUNCHED: "live.idle"}
 LEVERAGE = ("high", "medium", "low")
 PLAN_STATUS = ("proposed", "trial", "validated", "promoted")
 VERDICTS = ("achieved", "partial", "failed", "running")
@@ -91,6 +95,11 @@ class Words:
     def t(self, key: str, **values: Any) -> str:
         """A chrome string, in every language."""
         return self._wrap([escape(strings.get(key, self.english.get(key, key)).format(**values))
+                           for _, strings in self.locales], "span")
+
+    def code(self, key: str, **values: Any) -> str:
+        """A chrome string that names a command between backticks, in every language."""
+        return self._wrap([self._inline(strings.get(key, self.english.get(key, key)).format(**values))
                            for _, strings in self.locales], "span")
 
     def phase(self, name: str) -> str:
@@ -212,8 +221,9 @@ class Analysis:
 class Report:
     def __init__(self, task: Task, entries: List[Dict[str, Any]], chain_problems: List[str],
                  analysis: Analysis, words: Words, lessons: LessonBook, playbook: Playbook,
-                 version: str, now: float):
+                 version: str, now: float, census: Census):
         self.task = task
+        self.standing = Standing.of(task, census, now)
         self.entries = entries
         self.chain_problems = chain_problems
         self.analysis = analysis
@@ -255,12 +265,36 @@ class Report:
         return '<p class="interim">%s</p>' % self.w.t("analysis.interim") if self.running else ""
 
     def _live(self) -> str:
-        """Said plainly at the top while the task runs: that it does, and how fresh this is."""
+        """Said plainly at the top while the task is open: where it stands, and how fresh this is.
+
+        Whether the session is alive was asked of tmux for this refresh and is said
+        as of this refresh.  What the session was last seen doing is history: it is
+        labelled as last seen, with its time and age.  A session that ended without
+        the task being closed is named as that, with the command that closes it.
+        The state is also written into the element (``data-session``), so that a
+        later look at the task can tell whether this page still agrees (``stated``).
+        """
         if not self.running:
             return ""
-        return ('<div class="live"><b>%s</b><span>%s</span><span>%s</span></div>' % (
-            self.w.t("live.running"), self.w.t("live.refreshed", time=iso(self.now)),
-            self.w.t("live.hint")))
+        standing = self.standing
+        lines = ["<b>%s</b>" % self.w.t(LIVE[standing.liveness], reason=standing.detail)]
+        if standing.seen_at is not None:
+            lines.append(self.w.t("live.seen." + standing.seen, time=iso(standing.seen_at),
+                                  age=age(self.now - standing.seen_at)))
+        if standing.liveness == ENDED:
+            lines.append(self.w.code("live.close", task=self.task.id))
+            if standing.detail != KEPT:
+                lines.append(self.w.code("live.relaunch", task=self.task.id))
+        lines += [self.w.t("live.refreshed", time=iso(self.now)), self.w.t("live.hint")]
+        return '<div class="live" data-session="%s">%s%s</div>' % (
+            standing.liveness, lines[0], "".join("<span>%s</span>" % line for line in lines[1:]))
+
+    @staticmethod
+    def stated(html: str) -> str:
+        """The session state a rendered report states in its header; empty when it
+        states none: a closed task's report, or one rendered before this was kept."""
+        found = re.search(r'<div class="live" data-session="([^"]*)"', html)
+        return found.group(1) if found else ""
 
     def _title(self, item: Dict[str, Any]) -> str:
         return self.w.say(self.analysis.obstacle(item, "title"))
@@ -299,7 +333,8 @@ class Report:
         verdict = self.analysis.data.get("verdict")
         if verdict not in VERDICTS:
             verdict = "running" if self.task.data["status"] == "open" else "partial"
-        return verdict
+        # "In progress" is not said of an open task whose session has ended
+        return "ended" if verdict == "running" and self.standing.liveness == ENDED else verdict
 
     def _track(self) -> str:
         marks = self.task.timeline.marks

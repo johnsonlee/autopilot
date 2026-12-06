@@ -8,9 +8,10 @@ that merely shares a prefix.
 """
 from __future__ import annotations
 
+import re
 import shlex
 from dataclasses import dataclass
-from typing import List, Optional, Sequence
+from typing import FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from .runner import CommandError, Runner
 
@@ -107,6 +108,54 @@ class TmuxSession:
 
     def kill(self) -> None:
         self.runner.run(["tmux", "kill-session", "-t", self._session])
+
+
+RUNNING, ENDED, UNKNOWN = "running", "ended", "unknown"
+GONE, KEPT = "session gone", "command exited, last screen kept"
+# One line per pane of the server, whoever started its session: a nested supervisor's
+# sessions live on the same server and are told apart by their exact names.
+_PANES = "#{pane_dead} #{session_name} #{session_id}\t#{socket_path}"
+_PANE = re.compile(r"^([01]) (autopilot-[a-z0-9-]+) (\$[0-9]+)\t(/[^\n]+)$", re.M)
+# What tmux 3.4 says, with exit status 1, when no server runs: before the first session
+# (no socket yet) and after the last one ended.  Then no session exists, and that is known.
+_NO_SERVER = re.compile(r"no server running|error connecting to .*\(No such file or directory\)")
+
+
+@dataclass(frozen=True)
+class Census:
+    """The autopilot sessions the tmux server has at this moment, asked once.
+
+    ``panes`` maps each session with a live pane to ``(socket path, session
+    id)``; ``kept`` names the sessions whose command has exited and whose
+    last screen tmux keeps (``remain-on-exit``).  When tmux could not be
+    asked, or answered with an error other than "no server", nothing is
+    known (``reason`` says why) and no session is called alive or ended.
+    """
+    known: bool
+    panes: Mapping[str, Tuple[str, str]]
+    kept: FrozenSet[str] = frozenset()
+    reason: str = ""
+
+    def state(self, name: str) -> Tuple[str, str]:
+        """``(running | ended | unknown, detail)`` of the session of that exact name."""
+        if not self.known:
+            return UNKNOWN, self.reason
+        if name in self.panes:
+            return RUNNING, ""
+        return ENDED, KEPT if name in self.kept else GONE
+
+
+def census(runner: Runner, timeout: float = 2.0) -> Census:
+    """Ask tmux which sessions exist now: one command, however many tasks are listed."""
+    result = runner.run(["tmux", "list-panes", "-a", "-F", _PANES], timeout=timeout)
+    if not result.ok:
+        if _NO_SERVER.search(result.err):
+            return Census(True, {})
+        reason = (result.err.strip().splitlines() or ["tmux exited %d" % result.code])[0]
+        return Census(False, {}, reason=reason[:200])
+    found = _PANE.findall(result.out)
+    panes = {name: (socket, session) for dead, name, session, socket in found if dead == "0"}
+    return Census(True, panes, frozenset(name for dead, name, _, _ in found if dead == "1") - set(panes))
 
 
 def sessions(runner: Runner) -> List[str]:

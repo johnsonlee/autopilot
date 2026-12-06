@@ -60,6 +60,72 @@ class ConsoleTest(Case):
         self.assertEqual(self.snapshot()["tasks"], [])
         self.assertIsNone(self.console.resolve("live"))
 
+    def test_open_tasks_are_listed_by_what_their_session_is_now(self):
+        now = time.time()
+        for name, session, state, at in (("live", "autopilot-live", "quiet", now - 60), ("gone", "autopilot-gone", "active", now - 7200),
+                                         ("fresh", "", "", None), ("old", "autopilot-old", "active", None)):
+            task = Task.create(self.home, name.title(), 10, name)
+            task.data.update(session=session, state=state, reported="a prompt")
+            if at:
+                task.data["state_at"] = at
+            task.save()
+        done = Task.create(self.home, "Done", 10, "done")
+        done.close("achieved", 20)
+        done.save()
+        self.runner.on(["tmux"], Result(0, "0 autopilot-live $1\t/server\n1 autopilot-old $2\t/server"))
+        rows = self.snapshot()["tasks"]
+        self.assertEqual([(r["id"], r["liveness"], r["session"], r["attention"]) for r in rows], [
+            ("live", "running", "autopilot-live", True), ("fresh", "not launched", "", False),
+            ("gone", "ended", "", False), ("old", "ended", "", False)])
+        gone, old = rows[2], rows[3]
+        self.assertEqual((gone["standing"], gone["detail"], gone["last_seen"]["state"], gone["last_seen"]["at"]),
+                         ("session ended, not closed", "session gone", "active", now - 7200))
+        self.assertGreaterEqual(gone["last_seen"]["age_seconds"], 7200)
+        self.assertIn("autopilot stop gone --outcome achieved|partial|failed", gone["next"])
+        self.assertEqual((old["detail"], old["last_seen"]), ("command exited, last screen kept",
+                                                             {"state": "active", "at": None, "age_seconds": None}))
+        self.assertIsNone(rows[1]["last_seen"])
+        # tmux cannot say: nothing is called alive or ended, and no terminal is offered
+        self.runner.on(["tmux"], Result(1, "", "error connecting to /server (Permission denied)"))
+        rows = self.snapshot()["tasks"]
+        self.assertEqual([(r["id"], r["liveness"], r["session"], r["attention"]) for r in rows], [
+            ("gone", "unknown", "", False), ("live", "unknown", "", False), ("old", "unknown", "", False),
+            ("fresh", "not launched", "", False)])
+        self.assertEqual(rows[0]["detail"], "error connecting to /server (Permission denied)")
+        detail = json.loads(self.request("/api/tasks/gone")[0])
+        self.assertEqual((detail["liveness"], detail["next"]), ("unknown", ""))
+        closed = json.loads(self.request("/api/tasks/done")[0])
+        self.assertEqual((closed["liveness"], closed["outcome"], closed["observed"]), ("closed", "achieved", None))
+        # a time that is no time makes the record unreadable, as a bad creation time does
+        task.data["state_at"] = float("nan")
+        task.save()
+        self.assertEqual((len(self.snapshot()["tasks"]), self.snapshot()["skipped"]), (3, 1))
+
+    def test_a_report_is_rendered_again_once_when_it_no_longer_says_what_the_session_is(self):
+        task = Task.create(self.home, "Left", 10, "left")
+        task.data.update(session="autopilot-left", state="active")
+        task.save()
+        report = self.home.report(task.id)
+        report.parent.mkdir()
+        calls = []
+        console = Console(self.home, self.runner, SKILL / "assets" / "console", calls.append)
+        self.runner.on(["tmux"], Result(0, "0 autopilot-left $1\t/server"))
+        console.overview()  # no report to read: one attempt, and no more while nothing changes
+        console.overview()
+        self.assertEqual(calls, ["left"])
+        report.write_text('<div class="live" data-session="running">')
+        console.overview()
+        self.assertEqual(calls, ["left"])  # the report agrees
+        self.runner.on(["tmux"], Result(1, "", "no server running on /server"))
+        console.overview()
+        console.detail(console.task("left"), {})
+        self.assertEqual(calls, ["left", "left"])  # the session ended: once
+        report.write_text('<div class="live" data-session="ended">')
+        console.overview()
+        self.assertEqual(calls, ["left", "left"])
+        self.console.overview()  # a console without the means renders nothing
+        self.assertEqual(report.read_text(), '<div class="live" data-session="ended">')
+
     def test_inline_report_version_and_embedding_policy(self):
         task = Task.create(self.home, "Inline", 10, "inline")
         report = self.home.report(task.id)
