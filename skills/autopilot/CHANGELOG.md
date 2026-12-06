@@ -4,6 +4,44 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- `autopilot doctor` names the open tasks whose session has ended and that nobody closed
+  (`UNCLOSED open tasks: ...`, with when each was last seen and the command that closes it), so
+  a supervisor sees at the next preflight what was left open. It is a note and never fails the
+  preflight.
+- `autopilot status --json` carries where each task stands as data under `facts`: `liveness`
+  (`running`, `ended`, `unknown`, `not launched`, `closed`), `last_seen` with `state`, `at` and
+  `age_seconds`, and `next`.
+
+### Fixed
+
+- A task whose session is gone is no longer shown as active or running. Whether a session is
+  alive is asked of tmux each time `status`, the console or a report is produced (one
+  `tmux list-panes -a` for all tasks) and is told apart from what the session was last seen
+  doing, which is now history: `last seen: active, 2d 3h ago (<time>)`. An open task whose
+  session has ended reads `session ended, not closed`, with the command that closes it; when
+  tmux is missing or answers with an error it reads `session state unknown`, never alive or
+  ended; a closed task shows its outcome and no execution state. `status`, the console's list
+  and task data, and the report's header say the same.
+- `autopilot status` no longer prints a `state` column or key. The list gives each task's
+  standing, a count of each and, under `ended:`, the command that closes each unclosed task;
+  `status <task>` gives `standing`, `last_seen`, `next` and, for a closed task, `outcome`.
+- The console lists running sessions first and the other open tasks under their own heading; a
+  task whose session ended shows when it was last seen and how to close it where its terminal
+  would be, and "Needs attention" is no longer said of a session that is gone.
+- A report no longer says "This task is still running" of a task whose session has ended: its
+  header states where the task stood at the refresh, and `status`, `doctor` and the console
+  render an open task's report again when that is no longer what tmux reports. Such a refresh
+  writes the report only: no ledger entry, no change to the task.
+
+### Changed
+
+- SKILL.md's closing step says to close the task with `autopilot stop` before telling the user
+  it is delivered, and what an open task looks like afterwards if that is skipped.
+
 ## [0.14.0] - 2026-12-05
 
 ### Added

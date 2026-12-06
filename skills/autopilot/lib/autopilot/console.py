@@ -1,4 +1,10 @@
-"""A loopback-only, read-only view of supervisor records."""
+"""A loopback-only, read-only view of supervisor records.
+
+Whether a task's session is alive is asked of tmux for every frame, and a task
+whose session has ended is listed as that, apart from the ones that run.  The
+one thing it writes is a rendering: an open task's report is rendered again
+when its header no longer says what the session is now (``Console.agree``).
+"""
 from __future__ import annotations
 
 import json
@@ -17,9 +23,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import terminal
 from .console_stats import SystemStatus
 from .archive import Archive, LEDGER, REPORT
+from .liveness import ORDER, Standing
 from .redact import Redactor
+from .report import Report
 from .storage import Preserve, open_directory, read_regular
 from .task import Task, check_task_id
+from .tmux import RUNNING, census
 
 INVALID = (OSError, Preserve, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError, EOFError, tarfile.TarError, zlib.error)
 LIMIT = 64 * 1024 * 1024
@@ -50,10 +59,12 @@ def report_version(path):
 
 
 class Console:
-    def __init__(self, home, runner, assets):
+    def __init__(self, home, runner, assets, refresh=None):
         self.home = home
         self.runner = runner
         self.assets = assets
+        self.refresh = refresh  # renders a task's report again; None serves reports as they are
+        self.stated = {}  # task id: (report version, the session state that report states)
         self.archive = Archive(home.supervisor, time.time)
         self.clean = Redactor().redact
         self.stats = SystemStatus(home.data, runner)
@@ -85,24 +96,53 @@ class Console:
                 raise
             return self.archive.verified_members(task.id, archive)[name]
 
-    def live_sessions(self):
-        panes = self.runner.run(["tmux", "list-panes", "-a", "-F",
-                                 "#{pane_dead} #{session_name} #{session_id}\t#{socket_path}"], timeout=2)
-        return {m[1]: (m[3], m[2]) for m in re.finditer(
-            r"^0 (autopilot-[a-z0-9-]+) (\$[0-9]+)\t(/[^\n]+)$", panes.out, re.M)} if panes.ok else {}
-
     def target(self, task, live):
         session = task.data.get("session") or ""
         if task.data["status"] == "open" and re.fullmatch(
                 "autopilot-" + re.escape(task.id) + r"(?:-(?:[2-9]|[1-9][0-9]))?", session):
-            return live.get(session)
+            return live.panes.get(session)
         return None
 
     def resolve(self, name):
-        return self.target(self.task(name), self.live_sessions())
+        return self.target(self.task(name), census(self.runner))
+
+    def standing(self, task, live):
+        """Where the task stands at this request, as `status` says it, redacted for a
+        browser: liveness from tmux now, the last observed state as history with its time."""
+        facts = Standing.of(task, live, time.time()).to_dict()
+        seen = facts.get("last_seen")
+        if seen:
+            seen["state"] = self.clean(str(seen["state"]))
+            if seen["at"] is not None:
+                timestamp(seen["at"])
+        return {key: self.clean(value) if isinstance(value, str) else value for key, value in facts.items()}
+
+    def agree(self, name, liveness):
+        """Keep the task's report saying what its session is now (see ``App.agree``).
+
+        The report is read again only when the file changed, and a refresh is tried
+        once per file and state, so a frame costs one ``stat`` per open task and a
+        report that cannot be rendered is not rendered again every frame.
+        """
+        if not self.refresh:
+            return
+        path = self.home.report(name)
+        version = report_version(path)
+        with self.page_lock:
+            known = self.stated.get(name)
+        if not known or known[0] != version:
+            try:
+                known = (version, Report.stated(read_regular(path, LIMIT).decode()))
+            except INVALID:
+                known = (version, "")
+        if known[1] != liveness:
+            self.refresh(name)
+            known = (version, liveness)
+        with self.page_lock:
+            self.stated[name] = known
 
     def overview(self):
-        live = self.live_sessions()
+        live = census(self.runner)
         archives, warning = self.archives()
         rows, skipped = [], 0
         for name in self.home.task_ids():
@@ -110,13 +150,17 @@ class Console:
                 task = self.task(name)
                 if task.data["status"] == "open":
                     d = task.data
+                    standing = self.standing(task, live)
+                    running = standing["liveness"] == RUNNING
+                    self.agree(name, standing["liveness"])
                     version = report_version(self.home.report(name)) or archives.get(name, {}).get("files", {}).get(REPORT, {}).get("sha256")
-                    rows.append(dict(id=name, title=self.clean(d["title"]), created=timestamp(d["created"]),
-                                     session=d["session"] if self.target(task, live) else "",
-                                     attention=bool(d.get("reported")), report=bool(version), report_version=version))
+                    # A prompt reported while the session ran says nothing once it is gone.
+                    rows.append(dict(standing, id=name, title=self.clean(d["title"]), created=timestamp(d["created"]),
+                                     session=d["session"] if running and self.target(task, live) else "",
+                                     attention=running and bool(d.get("reported")), report=bool(version), report_version=version))
             except INVALID:
                 skipped += 1
-        rows.sort(key=lambda r: (not r["attention"], not r["session"], -r["created"], r["id"]))
+        rows.sort(key=lambda r: (not r["attention"], ORDER.index(r["liveness"]), -r["created"], r["id"]))
         return {"tasks": rows, "skipped": skipped, "warning": warning, "system": self.stats.snapshot()}
 
     def ledger(self, task, archive):
@@ -149,7 +193,12 @@ class Console:
         except INVALID:
             warnings.append("Journal unavailable.")
             journal = []
-        return dict(journal_offset=len(lines) - len(journal) if journal else 0, events=events, observed=observed, journal=journal, warnings=warnings)
+        standing = self.standing(task, census(self.runner))
+        if standing["status"] == "open":
+            self.agree(task.id, standing["liveness"])
+        else:
+            observed = None  # a closed task shows its outcome and no execution state
+        return dict(standing, journal_offset=len(lines) - len(journal) if journal else 0, events=events, observed=observed, journal=journal, warnings=warnings)
 
     def active_pane(self, target):
         cmd = ["tmux", "-N", "-S", target[0]]

@@ -327,10 +327,12 @@ class TaskFlowTest(CliCase):
         self.assertIn("event: quiet", self.ok("watch", "t1", "--timeout", "60", "--quiet", "4"))
         self.assertIn("state: quiet", self.ok("peek", "t1", "--lines", "3", "--record"))
         status = self.ok("status", "t1")
-        for expected in ("session: autopilot-t1 (alive)", "round: 1 ENG-1", "phase: quiet",
+        for expected in ("standing: running\n", "session: autopilot-t1 (running)\n", "round: 1 ENG-1", "phase: quiet",
+                         "last_seen: quiet, 0s ago (2027-01-15T08:00:24Z)\n",
                          "agent: claude (model fable, effort medium)"):
             self.assertIn(expected, status)
-        self.assertIn("t1  open  quiet  Demo", self.ok("status"))
+        self.assertNotIn("\nstate:", status)
+        self.assertIn("t1  open  running (last seen: quiet, 0s ago (2027-01-15T08:00:24Z))  Demo", self.ok("status"))
         code, out = self.run_cli("dispatch", "t1")
         self.assertIn("round 1 has no verified outcome yet", out)
         out = self.ok("round", "t1", "achieved", "tests", "re-run:", "4", "passing")
@@ -343,7 +345,17 @@ class TaskFlowTest(CliCase):
         self.assertNotIn("\navoided:", stopped)
         # other programs read the JSON result: its key is unchanged
         self.assertEqual(json.loads(self.ok("--json", "stop", "t1", "--outcome", "partial"))["avoided"], [])
-        self.assertIn("(not running)", self.ok("status", "t1"))
+        # closed: the outcome, and no execution state, liveness or phase
+        status = self.ok("status", "t1")
+        for expected in ("status: closed\n", "standing: closed, partial\n", "session: autopilot-t1\n",
+                         "outcome: partial\n"):
+            self.assertIn(expected, status)
+        for absent in ("last_seen", "phase", "quiet", "running", "ended", "next:"):
+            self.assertNotIn(absent, status)
+        self.assertIn("t1  closed  partial  Demo\n", self.ok("status"))
+        self.assertEqual(json.loads(self.ok("--json", "status", "t1"))["facts"],
+                         {"task": "t1", "status": "closed", "liveness": "closed", "standing": "closed, partial",
+                          "outcome": "partial"})
 
     def test_dispatch_with_an_explicit_file_that_does_not_submit(self):
         self.launched()

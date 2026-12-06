@@ -333,6 +333,36 @@ function attach() {
     status("Connecting", "connecting", "Attaching to session…");
 }
 
+// Whether a session is alive is what the server found in tmux for this frame
+// (task.liveness). What the session was last seen doing is history: it is only
+// ever shown as "last seen", with its age, and never for a task that runs.
+const standings = {
+    ended:"Session ended · not closed",
+    unknown:"Session state unknown",
+    "not launched":"Not launched"
+};
+function age(seconds) {
+    const s = Math.max(0, Math.floor(seconds));
+    if (s < 60) return s + "s";
+    if (s < 3600) return Math.floor(s / 60) + "m";
+    if (s < 86400) return Math.floor(s / 3600) + "h " + String(Math.floor(s % 3600 / 60)).padStart(2,"0") + "m";
+    return Math.floor(s / 86400) + "d " + Math.floor(s % 86400 / 3600) + "h";
+}
+function lastSeen(task) {
+    const seen = task.last_seen;
+    if (!seen) return "";
+    return "Last seen " + seen.state + (Number.isFinite(seen.at) ? ", " + age(Date.now() / 1000 - seen.at) + " ago" : "");
+}
+function explain(task) {
+    const seen = lastSeen(task);
+    if (task.liveness === "ended") return ["This task's session has ended, but the task was never closed.",
+        seen && seen + ".", "Next: " + task.next + "."].filter(Boolean).join("\n");
+    if (task.liveness === "unknown") return ["Could not tell whether this task's session is alive (" + task.detail + ").",
+        seen && seen + "."].filter(Boolean).join("\n");
+    if (task.liveness === "not launched") return "No session has been launched for this task yet.";
+    return "This task has no live terminal.";
+}
+
 function select(id, force = false) {
     const task = tasks.find(t => t.id === id);
     const next = task?.session || "";
@@ -342,26 +372,34 @@ function select(id, force = false) {
     for (const [key, button] of rows) button.setAttribute("aria-current", String(key === id));
     el("title").textContent = task?.title || "Terminal";
     syncReport(task);
+    el("empty").dataset.selectable = String(task?.liveness === "ended");
     if (session) {
         if (changed || force) attach();
     } else {
         dispose();
-        status(task ? "Unavailable" : "Idle", "idle",
-            task ? "This task has no live terminal." : "No active tasks");
+        const state = task?.liveness === "ended" || task?.liveness === "unknown" ? task.liveness : "idle";
+        status(task ? standings[task.liveness] || "Unavailable" : "Idle", state,
+            task ? explain(task) : "No active tasks");
     }
 }
 
 function reconcile(list) {
     tasks = list.filter(t => t.status !== "closed" && t.group !== "Closed");
-    const nav = el("sessions");
+    // Two lists: the sessions that are alive now, then the open tasks without one,
+    // so a task whose session ended never stands among the work in progress.
+    const navs = [el("sessions"), el("other")];
+    const groups = [tasks.filter(t => t.liveness === "running"), tasks.filter(t => t.liveness !== "running")];
     const focused = document.activeElement;
-    const hadNavFocus = nav.contains(focused);
+    const hadNavFocus = navs.some(nav => nav.contains(focused));
     for (const [id, button] of rows) if (!tasks.some(t => t.id === id)) {
         button.remove();
         rows.delete(id);
     }
-    el("count").textContent = String(tasks.length);
-    tasks.forEach((task, index) => {
+    el("count").textContent = String(groups[0].length);
+    el("other-count").textContent = String(groups[1].length);
+    el("other-title").hidden = !groups[1].length;
+    groups.forEach((group, which) => group.forEach((task, index) => {
+        const nav = navs[which];
         let button = rows.get(task.id);
         if (!button) {
             button = document.createElement("button");
@@ -376,16 +414,21 @@ function reconcile(list) {
             rows.set(task.id, button);
         }
         button.children[0].textContent = task.title;
-        const live = task.attention ? "Needs attention" : task.session ? "Live pane" : "No live pane";
-        const opened = new Date(task.created * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
-        button.children[1].textContent = Number.isFinite(task.created) ? live + " · Opened " + opened : live;
-        button.title = task.title;
-        button.setAttribute("aria-label",task.title);
+        button.dataset.state = task.liveness;
+        const opened = Number.isFinite(task.created) ? "Opened " +
+            new Date(task.created * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "";
+        const live = which ? standings[task.liveness] || "No live pane"
+            : task.attention ? "Needs attention" : task.session ? "Live pane" : "No live pane";
+        // An open time says nothing about a session that is gone: its last sighting does.
+        const detail = which && task.liveness !== "not launched" ? lastSeen(task) : opened;
+        button.children[1].textContent = [live, detail].filter(Boolean).join(" · ");
+        button.title = which ? task.title + " · " + live : task.title;
+        button.setAttribute("aria-label",button.title);
         if (nav.children[index] !== button) nav.insertBefore(button, nav.children[index] || null);
-    });
+    }));
     select(tasks.some(t => t.id === selected) ? selected : tasks[0]?.id || "");
     if (hadNavFocus) {
-        const target = nav.contains(focused) ? focused : rows.get(selected) || el("toggle");
+        const target = navs.some(nav => nav.contains(focused)) ? focused : rows.get(selected) || el("toggle");
         if (target !== document.activeElement) target.focus({preventScroll:true});
     }
 }
