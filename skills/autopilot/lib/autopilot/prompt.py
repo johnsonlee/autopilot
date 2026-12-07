@@ -151,10 +151,8 @@ class GoalPrompt:
     def render(self) -> str:
         parts = [self.goal]
         for heading, items in zip(GOAL_SECTIONS, (self.policies, self.tips, self.acceptance)):
-            if items:
-                parts.append("## %s\n%s" % (heading, "\n".join("- " + item for item in items)))
-            elif heading == "Tips":
-                parts.append("## Tips")
+            section = "\n".join(["## " + heading, *("- " + item for item in items)])
+            parts.append(section)
         return "\n\n".join(parts) + "\n"
 
 
