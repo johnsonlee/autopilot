@@ -6,6 +6,12 @@ release workflow turns that section into a version when it is merged, and sets
 
 ## [0.15.1] - 2026-12-07
 
+### Changed
+
+- Dispatch to a goal command verifies the objective and all three template headings before typing. Tips can be empty.
+- Oversized goals keep every template heading and the full Policy and Acceptance criteria inline, with the full brief saved in the task directory. Dispatch refuses if those sections cannot fit.
+- Dispatch reads the current round’s assembled prompt. Supporting file paths go in the prompt itself.
+
 ### Fixed
 
 - The launch procedure starts or reuses the live console and verifies task visibility before sharing its URL.
