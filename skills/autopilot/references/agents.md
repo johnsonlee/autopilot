@@ -12,10 +12,12 @@ repository up to a pull request marked ready. For a CLI with no recipe, derive o
 
 Dispatch uses the current round's assembled prompt. Put any supporting file paths
 in that prompt. Before typing a goal command, dispatch checks the objective,
-Policy, optional Tips and Acceptance criteria. An oversized brief is saved in the
-task directory. The inline goal retains each heading and refers to the full
-brief for details. If that outline also exceeds the limit, dispatch refuses
-before typing. Verify the worker's goal confirmation after dispatch.
+Policy, Tips and Acceptance criteria. An oversized brief is saved in the task
+directory. The inline goal retains each heading and the complete Policy and
+Acceptance criteria. It links to the brief for details that exceed the limit.
+If the policy and criteria cannot fit with the template and file reference,
+dispatch refuses before typing. Move supporting details to files and reference
+them in the brief when necessary. Verify the worker's goal confirmation after dispatch.
 
 ## What the mechanisms need from you
 

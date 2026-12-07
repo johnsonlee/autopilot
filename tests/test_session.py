@@ -567,8 +567,8 @@ class GoalPromptTest(Case):
             self.assertEqual(policy.count(rule), 1, options)
             self.assertNotIn("Co-Authored-By", text.replace(policy, ""), options)
 
-    def test_tips_section_is_omitted_when_empty(self):
-        self.assertNotIn("## Tips", self.compose().render())
+    def test_tips_heading_is_rendered_even_without_tips(self):
+        self.assertIn("\n\n## Tips\n\n## Acceptance criteria\n", self.compose().render())
 
     def test_requires_a_goal_and_a_criterion(self):
         with self.assertRaisesRegex(ValueError, "goal is empty"):

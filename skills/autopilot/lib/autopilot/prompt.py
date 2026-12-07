@@ -24,29 +24,28 @@ def validate_goal_brief(body: str) -> Tuple[str, Tuple[str, ...]]:
     headings = "|".join(re.escape(heading) for heading in GOAL_SECTIONS)
     parts = re.split(r"^## (" + headings + r")[ \t]*$", body, flags=re.MULTILINE)
     names = tuple(parts[1::2])
-    required = (GOAL_SECTIONS[0], GOAL_SECTIONS[-1])
-    if names not in (required, GOAL_SECTIONS):
-        raise ValueError("expected ## Policy, optional ## Tips, then ## Acceptance criteria")
-    for name, content in zip(("objective",) + names, parts[::2]):
-        if not content.strip():
+    if names != GOAL_SECTIONS:
+        raise ValueError("expected ## Policy, ## Tips, then ## Acceptance criteria")
+    objective, *sections = (part.strip() for part in parts[::2])
+    for name, content in zip(("objective",) + names, (objective, *sections)):
+        if name != "Tips" and not content:
             raise ValueError("empty goal section: " + name)
-    return parts[0].strip(), names
+    return objective, tuple(sections)
 
 
 def file_backed_goal(objective: str, sections: Sequence[str], path: str, limit: int) -> str:
     """Keep the goal template inline while the full brief lives in a file."""
     reference = f"Read the full task brief at `{path}` before starting."
-    directions = (
-        "Follow every rule in the brief's Policy section.",
-        "Use the brief's Tips when applicable.",
-        "Meet and verify every item in the brief's Acceptance criteria section before ending the goal.",
-    )
-    parts = [reference]
-    parts.extend(f"## {heading}\n- {rule}" for heading, rule in zip(GOAL_SECTIONS, directions)
-                 if heading in sections)
-    outline = "\n\n".join(parts)
+    policy, tips, acceptance = sections
+    outline = "\n\n".join((reference, f"## Policy\n{policy}", f"## Tips\n{tips}".rstrip(),
+                            f"## Acceptance criteria\n{acceptance}"))
     if len(outline) > limit:
-        raise ValueError("file-backed goal template cannot fit the configured limit")
+        outline = "\n\n".join((reference, f"## Policy\n{policy}",
+                                "## Tips\n- See Tips in the full brief.",
+                                f"## Acceptance criteria\n{acceptance}"))
+    if len(outline) > limit:
+        raise ValueError("inline Policy and Acceptance criteria cannot fit the configured goal limit; "
+                         "move supporting detail to files and reference them in the brief")
     if len(objective) + 2 + len(outline) <= limit:
         return objective + "\n\n" + outline
     return outline
@@ -154,6 +153,8 @@ class GoalPrompt:
         for heading, items in zip(GOAL_SECTIONS, (self.policies, self.tips, self.acceptance)):
             if items:
                 parts.append("## %s\n%s" % (heading, "\n".join("- " + item for item in items)))
+            elif heading == "Tips":
+                parts.append("## Tips")
         return "\n\n".join(parts) + "\n"
 
 

@@ -8,8 +8,8 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Changed
 
-- Dispatch to a goal command verifies the goal template before typing. The objective, Policy and Acceptance criteria are required, and Tips can appear between Policy and Acceptance criteria.
-- Oversized goals keep the template sections in the inline outline and put the full brief in the task directory. Dispatch refuses when even the outline cannot fit.
+- Dispatch to a goal command verifies the objective and all three template headings before typing. Tips can be empty.
+- Oversized goals keep every template heading and the full Policy and Acceptance criteria inline, with the full brief saved in the task directory. Dispatch refuses if those sections cannot fit.
 - Dispatch reads the current round’s assembled prompt. Supporting file paths go in the prompt itself.
 
 ### Fixed
