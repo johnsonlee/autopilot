@@ -6,9 +6,9 @@ release workflow turns that section into a version when it is merged, and sets
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-- `autopilot dispatch --inline` checks the configured goal limit and refuses an oversized brief before typing or creating a round.
+- A goal over the configured command limit is refused before typing or creating a round. Use `autopilot dispatch --goal-file-fallback` to allow a file reference.
 
 ### Fixed
 

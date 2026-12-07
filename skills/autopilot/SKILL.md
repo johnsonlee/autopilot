@@ -81,7 +81,7 @@ help and [record the recipe](references/agents.md#recording-the-recipe) after th
 `prompt` writes `supervisor/<task>/prompts/round-N.md`: your goal, then `## Policy`, `## Tips`
 and `## Acceptance criteria`, already carrying the standing rules and every playbook entry
 matching the tags and the CLI. Apply the [dispatch guidance](references/supervision.md#dispatch-and-correction) before each round or follow-up.
-Read the assembled prompt before dispatching. Honor an [inline goal request](references/agents.md#inline-goals). Pass `--pr`
+Read the assembled prompt before dispatching. Check [goal delivery](references/agents.md#inline-goals). Pass `--pr`
 when a pull request is the deliverable: the inner agent must then keep watching it until it is
 merged (clean, up to date, no conflicts, no unresolved comments, mergeable).
 **Text that names a command goes in through a file** you write with your file tool: in double

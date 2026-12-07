@@ -10,11 +10,10 @@ repository up to a pull request marked ready. For a CLI with no recipe, derive o
 
 ## Inline goals
 
-When the user wants the full goal in the worker's goal command, dispatch with
-`AP dispatch <task> --inline`. Keep the task objective, Policy, Tips and Acceptance
-criteria sections in the brief. If the command reports a length mismatch, shorten
-optional tips and repeated context, retain all policies and acceptance criteria,
-and retry with `--inline`. Verify the worker's own goal confirmation after dispatch.
+With a goal command and a configured length limit, dispatch sends the brief inline
+or refuses before typing. Preserve the objective, Policy, Tips and Acceptance criteria
+when shortening an oversized brief. Use `dispatch --goal-file-fallback` only when a
+file reference is acceptable, and verify the worker's goal confirmation after dispatch.
 
 ## What the mechanisms need from you
 
@@ -22,7 +21,7 @@ and retry with `--inline`. Verify the worker's own goal confirmation after dispa
 |---|---|
 | the command after `--` | autopilot runs exactly this in the tmux session |
 | `--goal-command` | typed before each prompt so the CLI treats the prompt as a goal; a pasted `/goal` arrives as text, so it cannot be part of the prompt itself. The prompt `AP prompt` composes therefore never contains the command: the message the CLI receives begins with it because `AP dispatch` types it and then pastes the composed text. A CLI with no goal command is launched without this option and receives the composed text as a plain message |
-| `--goal-limit <characters>` | the longest goal the goal command accepts. A longer prompt is written to `goals/round-<n>.md` in the task's directory and the goal handed over is a pointer to that file. Without it, an over-long goal is rejected and nothing starts, while `dispatch` still reports `submitted`: that only means the screen changed |
+| `--goal-limit <characters>` | the longest goal the goal command accepts. A longer prompt is refused unless `dispatch --goal-file-fallback` is passed, in which case the goal points to `goals/round-<n>.md`. Without it, an over-long goal is rejected and nothing starts, while `dispatch` still reports `submitted`: that only means the screen changed |
 | `--attention "<regex>"` | blocking prompts that must wake you at once (approval, trust, questions). It is matched where a prompt stands, in the last 8 non-blank lines of the screen, so choose a phrase from the dialog's last lines. Not text that stays at the bottom, such as a "goal achieved" line: it would keep waking you |
 | `--working "<regex>"` | what the CLI shows only while it works (its interrupt hint, for example). Where it stands from the `--attention` match down, the match is displayed text, not a prompt. Without it, a quote near the bottom above a CLI that works without changing the screen wakes you. `send` needs it: while it stands in the last 8 non-blank lines the turn has not ended and guidance waits, and without it `send` types nothing unless given `--working` or `--now` |
 | `--prompt-identity "<regex>"` | optional: the text that tells one such prompt from another, for a CLI whose prompt screens are misjudged |

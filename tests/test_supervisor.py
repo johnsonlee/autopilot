@@ -133,11 +133,11 @@ class RoundTest(SupervisorCase):
         self.assertIn("Do the thing", (supervisor.task.dir / entry["evidence"]["file"]).read_text())
         self.assertEqual(supervisor.task.data["state"], "active")
 
-    def test_a_goal_over_the_command_s_limit_is_handed_over_as_a_file(self):
+    def test_a_goal_over_the_command_s_limit_requires_opt_in_for_file_handoff(self):
         """Claude Code rejects a /goal over 4000 characters: nothing would start."""
         supervisor = self.running([IDLE, "pasted text", "pasted text", BUSY], goal_command="/goal", goal_limit=60)
         long_prompt = "Do the thing\n\n## Acceptance criteria\n- " + "x" * 80
-        result = supervisor.dispatch(self.prompt(supervisor, long_prompt), "")
+        result = supervisor.dispatch(self.prompt(supervisor, long_prompt), "", goal_file_fallback=True)
         goal_file = supervisor.task.work_dir / "goals" / "round-1.md"
         self.assertEqual((result["submitted"], result["goal"]), (True, str(goal_file)))
         self.assertEqual(goal_file.read_text(), long_prompt + "\n")
@@ -152,7 +152,7 @@ class RoundTest(SupervisorCase):
         supervisor = self.running([IDLE], goal_command="/goal", goal_limit=60)
         prompt = self.prompt(supervisor, "x" * 55)
         with self.assertRaisesRegex(Refused, "61 characters, exceeding the 60-character limit"):
-            supervisor.dispatch(prompt, "", inline=True)
+            supervisor.dispatch(prompt, "")
         self.assertEqual(self.sim.sent, [])
         self.assertEqual(supervisor.task.round, 0)
         self.assertFalse((supervisor.task.work_dir / "goals").exists())

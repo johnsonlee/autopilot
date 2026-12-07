@@ -323,7 +323,7 @@ class TaskFlowTest(CliCase):
         brief = self.root / "inline.md"
         brief.write_text("Do it\n\n## Policy\n- Keep scope\n\n## Tips\n- Verify changes\n\n"
                          "## Acceptance criteria\n- Done", encoding="utf-8")
-        self.assertIn("submitted: True", self.ok("dispatch", "t1", "--inline", "--label", "ENG-1",
+        self.assertIn("submitted: True", self.ok("dispatch", "t1", "--label", "ENG-1",
                                                 "--file", str(brief)))
         self.assertEqual(self.sim.sent[1], ["<paste>", brief.read_text()])
         self.assertEqual(self.sim.sent[0], ["/goal "])
