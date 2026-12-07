@@ -8,13 +8,14 @@ Codex (`codex`) and Devin for Terminal (`devin`), and each says how far it was r
 one carried a smoke task and a review checkpoint cycle in a throwaway home, and one task with a
 repository up to a pull request marked ready. For a CLI with no recipe, derive one.
 
-## Inline goals
+## Inline and file-backed goals
 
-Dispatch checks the objective, Policy, optional Tips and Acceptance criteria before
-typing a goal command. With a configured length limit, dispatch sends the brief
-inline or refuses before typing. Preserve the objective, Policy, Tips and Acceptance criteria
-when shortening an oversized brief. Use `dispatch --goal-file-fallback` only when a
-file reference is acceptable, and verify the worker's goal confirmation after dispatch.
+Dispatch uses the current round's assembled prompt. Put any supporting file paths
+in that prompt. Before typing a goal command, dispatch checks the objective,
+Policy, optional Tips and Acceptance criteria. An oversized brief is saved in the
+task directory. The inline goal retains each heading and refers to the full
+brief for details. If that outline also exceeds the limit, dispatch refuses
+before typing. Verify the worker's goal confirmation after dispatch.
 
 ## What the mechanisms need from you
 
@@ -22,7 +23,7 @@ file reference is acceptable, and verify the worker's goal confirmation after di
 |---|---|
 | the command after `--` | autopilot runs exactly this in the tmux session |
 | `--goal-command` | typed before each prompt so the CLI treats the prompt as a goal; a pasted `/goal` arrives as text, so it cannot be part of the prompt itself. The prompt `AP prompt` composes therefore never contains the command: the message the CLI receives begins with it because `AP dispatch` types it and then pastes the composed text. A CLI with no goal command is launched without this option and receives the composed text as a plain message |
-| `--goal-limit <characters>` | the longest goal the goal command accepts. A longer prompt is refused unless `dispatch --goal-file-fallback` is passed, in which case the goal points to `goals/round-<n>.md`. Without it, an over-long goal is rejected and nothing starts, while `dispatch` still reports `submitted`: that only means the screen changed |
+| `--goal-limit <characters>` | the longest goal the goal command accepts. A longer prompt is saved to `goals/round-<n>.md` and the goal retains the template headings with a reference to the full brief. Without it, an over-long goal is rejected and nothing starts, while `dispatch` still reports `submitted`: that only means the screen changed |
 | `--attention "<regex>"` | blocking prompts that must wake you at once (approval, trust, questions). It is matched where a prompt stands, in the last 8 non-blank lines of the screen, so choose a phrase from the dialog's last lines. Not text that stays at the bottom, such as a "goal achieved" line: it would keep waking you |
 | `--working "<regex>"` | what the CLI shows only while it works (its interrupt hint, for example). Where it stands from the `--attention` match down, the match is displayed text, not a prompt. Without it, a quote near the bottom above a CLI that works without changing the screen wakes you. `send` needs it: while it stands in the last 8 non-blank lines the turn has not ended and guidance waits, and without it `send` types nothing unless given `--working` or `--now` |
 | `--prompt-identity "<regex>"` | optional: the text that tells one such prompt from another, for a CLI whose prompt screens are misjudged |

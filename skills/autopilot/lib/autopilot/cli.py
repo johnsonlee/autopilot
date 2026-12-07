@@ -716,9 +716,8 @@ class App:
 
     def cmd_dispatch(self, args: argparse.Namespace) -> Outcome:
         supervisor = self.supervisor(args.task)
-        prompt = Path(args.file) if args.file else supervisor.task.prompt_path(supervisor.task.round + 1)
-        result = supervisor.dispatch(prompt, args.label or "", guard=not args.no_guard,
-                                     goal_file_fallback=args.goal_file_fallback)
+        prompt = supervisor.task.prompt_path(supervisor.task.round + 1)
+        result = supervisor.dispatch(prompt, args.label or "", guard=not args.no_guard)
         return (0 if result["submitted"] else 5), result
 
     # -- intervening ------------------------------------------------------
@@ -1392,9 +1391,6 @@ def build_parser() -> argparse.ArgumentParser:
     sub = add("dispatch", "cmd_dispatch", "hand the goal prompt to the inner agent (starts a round)")
     sub.add_argument("task")
     sub.add_argument("--label", help="round label, e.g. a ticket id")
-    sub.add_argument("--file", help="prompt file (default: the one `prompt` wrote)")
-    sub.add_argument("--goal-file-fallback", action="store_true",
-                     help="pass a file reference if the goal exceeds the configured command limit")
     sub.add_argument("--no-guard", action="store_true",
                      help="type the goal although a prompt is read at the bottom of the screen "
                           "(the --attention pattern, or a selection dialog), where dispatch "

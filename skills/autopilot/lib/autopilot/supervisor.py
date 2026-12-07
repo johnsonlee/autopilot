@@ -16,16 +16,13 @@ from .checkpoint import ACKNOWLEDGED, DELIVERED, ENTERED, Checkpoints
 from .ledger import Ledger
 from .observe import ACTIVE, ATTENTION, EXITED, QUIET, MenuDriver, Observation, Observer, Watcher
 from .playbook import Entry
-from .prompt import validate_goal_brief
+from .prompt import file_backed_goal, validate_goal_brief
 from .redact import Redactor
 from .resources import Capacity, ResourceProbe, Snapshot
 from .runner import Runner
 from .task import ACHIEVED, AVOIDED, BLOCKED, CLEAR, HITS, INEFFICIENT, Task
 from .tmux import TmuxSession, sessions
 
-GOAL_IN_FILE = ("Read the file %s in full, then achieve the goal it describes. It holds the task, "
-                "the policies, the tips and the acceptance criteria. This goal is achieved only "
-                "when every acceptance criterion in that file is met and proven.")
 QUIET_AFTER = 15.0
 SAMPLE_EVERY = 2.0
 SEND_WAIT = 540.0  # how long `send` waits for the turn to end, like one `watch`
@@ -284,13 +281,13 @@ class Supervisor:
         self.ledger.append("refused", {"action": action, **data, "reason": str(refusal),
                                        "waited": round(self.clock() - started, 1)})
 
-    def dispatch(self, prompt: Path, label: str, guard: bool = True, *, goal_file_fallback: bool = False) -> Dict[str, Any]:
+    def dispatch(self, prompt: Path, label: str, guard: bool = True) -> Dict[str, Any]:
         """Start a round: hand the goal prompt to the inner agent.
 
         The CLI's goal command, when it has one, is typed first and the prompt
         pasted after it: a pasted ``/goal`` arrives as text, not as a command.
-        A prompt over ``goal_limit`` is refused before typing unless the
-        supervisor explicitly requests a file pointer. A screen change
+        A prompt over ``goal_limit`` is delivered as a structured file-backed
+        goal if the outline fits. A screen change
         after Enter is the submission signal.
 
         A goal is typed and confirmed with Enter like any other text, so a
@@ -322,26 +319,21 @@ class Supervisor:
         session = self.session
         goal_command = self.task.data.get("goal_command", "")
         limit = int(self.task.data.get("goal_limit") or 0)
+        handed, goal_file = body, ""
         if goal_command:
             try:
-                validate_goal_brief(body)
+                objective, sections = validate_goal_brief(body)
+                budget = limit - len(goal_command) - 1
+                if limit and len(body) > budget:
+                    path = self.task.work_dir / "goals" / ("round-%d.md" % (self.task.round + 1))
+                    handed = file_backed_goal(objective, sections, str(path), budget)
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(body + "\n", encoding="utf-8")
+                    goal_file = str(path)
             except ValueError as error:
                 refusal = Refused("invalid goal brief: " + str(error))
                 self._refused("dispatch", started, refusal, prompt=str(prompt))
                 raise refusal
-        handed, goal_file = body, ""
-        length = len(goal_command) + 1 + len(body)
-        if goal_command and limit and length > limit:
-            if not goal_file_fallback:
-                refusal = Refused(
-                    "inline goal is %d characters, exceeding the %d-character limit: "
-                    "shorten the brief while retaining Policy and Acceptance criteria, or pass --goal-file-fallback" % (length, limit))
-                self._refused("dispatch", started, refusal, prompt=str(prompt))
-                raise refusal
-            path = self.task.work_dir / "goals" / ("round-%d.md" % (self.task.round + 1))
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(body + "\n", encoding="utf-8")
-            handed, goal_file = GOAL_IN_FILE % path, str(path)
         if goal_command:
             session.type(goal_command + " ")
             self.sleep(0.5)

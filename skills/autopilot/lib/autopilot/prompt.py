@@ -14,12 +14,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import List, Sequence
+from typing import List, Sequence, Tuple
 
 GOAL_SECTIONS = ("Policy", "Tips", "Acceptance criteria")
 
 
-def validate_goal_brief(body: str) -> None:
+def validate_goal_brief(body: str) -> Tuple[str, Tuple[str, ...]]:
     """Check the dispatched brief against the same headings used by the renderer."""
     headings = "|".join(re.escape(heading) for heading in GOAL_SECTIONS)
     parts = re.split(r"^## (" + headings + r")[ \t]*$", body, flags=re.MULTILINE)
@@ -30,6 +30,26 @@ def validate_goal_brief(body: str) -> None:
     for name, content in zip(("objective",) + names, parts[::2]):
         if not content.strip():
             raise ValueError("empty goal section: " + name)
+    return parts[0].strip(), names
+
+
+def file_backed_goal(objective: str, sections: Sequence[str], path: str, limit: int) -> str:
+    """Keep the goal template inline while the full brief lives in a file."""
+    reference = f"Read the full task brief at `{path}` before starting."
+    directions = (
+        "Follow every rule in the brief's Policy section.",
+        "Use the brief's Tips when applicable.",
+        "Meet and verify every item in the brief's Acceptance criteria section before ending the goal.",
+    )
+    parts = [reference]
+    parts.extend(f"## {heading}\n- {rule}" for heading, rule in zip(GOAL_SECTIONS, directions)
+                 if heading in sections)
+    outline = "\n\n".join(parts)
+    if len(outline) > limit:
+        raise ValueError("file-backed goal template cannot fit the configured limit")
+    if len(objective) + 2 + len(outline) <= limit:
+        return objective + "\n\n" + outline
+    return outline
 
 
 NO_SUBAGENTS = "Do not start subagents; do all the work in this session."
