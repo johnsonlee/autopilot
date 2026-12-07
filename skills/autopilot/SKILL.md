@@ -91,6 +91,8 @@ take one item per line; `send` and `note` take `--file`, `obstacle` `--cause-fil
 `launch` checks the machine first and refuses when it is saturated (step 5), then returns the
 CLI's first screen. Answer its start-up dialogs with `AP choose` (`dispatch` types nothing while one stands); trust a folder only when it is the user's own or the user named it.
 
+[Start or reuse the live console](references/supervision.md#start-the-live-console) as part of launch.
+
 ### 4. Supervise
 
 Loop until the intended outcome, quality bar and acceptance criteria are supported by evidence:

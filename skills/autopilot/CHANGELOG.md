@@ -10,6 +10,10 @@ release workflow turns that section into a version when it is merged, and sets
 
 - `autopilot dispatch --inline` checks the configured goal limit and refuses an oversized brief before typing or creating a round.
 
+### Fixed
+
+- The launch procedure starts or reuses the live console and verifies task visibility before sharing its URL.
+
 ## [0.15.0] - 2026-12-06
 
 ### Added
