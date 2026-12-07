@@ -8,6 +8,7 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Changed
 
+- Dispatch to a goal command verifies the goal template before typing. The objective, Policy and Acceptance criteria are required, and Tips can appear between Policy and Acceptance criteria.
 - A goal over the configured command limit is refused before typing or creating a round. Use `autopilot dispatch --goal-file-fallback` to allow a file reference.
 
 ### Fixed

@@ -10,8 +10,9 @@ repository up to a pull request marked ready. For a CLI with no recipe, derive o
 
 ## Inline goals
 
-With a goal command and a configured length limit, dispatch sends the brief inline
-or refuses before typing. Preserve the objective, Policy, Tips and Acceptance criteria
+Dispatch checks the objective, Policy, optional Tips and Acceptance criteria before
+typing a goal command. With a configured length limit, dispatch sends the brief
+inline or refuses before typing. Preserve the objective, Policy, Tips and Acceptance criteria
 when shortening an oversized brief. Use `dispatch --goal-file-fallback` only when a
 file reference is acceptable, and verify the worker's goal confirmation after dispatch.
 

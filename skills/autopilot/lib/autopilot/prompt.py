@@ -12,8 +12,25 @@ rather than as a command.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import List, Sequence
+
+GOAL_SECTIONS = ("Policy", "Tips", "Acceptance criteria")
+
+
+def validate_goal_brief(body: str) -> None:
+    """Check the dispatched brief against the same headings used by the renderer."""
+    headings = "|".join(re.escape(heading) for heading in GOAL_SECTIONS)
+    parts = re.split(r"^## (" + headings + r")[ \t]*$", body, flags=re.MULTILINE)
+    names = tuple(parts[1::2])
+    required = (GOAL_SECTIONS[0], GOAL_SECTIONS[-1])
+    if names not in (required, GOAL_SECTIONS):
+        raise ValueError("expected ## Policy, optional ## Tips, then ## Acceptance criteria")
+    for name, content in zip(("objective",) + names, parts[::2]):
+        if not content.strip():
+            raise ValueError("empty goal section: " + name)
+
 
 NO_SUBAGENTS = "Do not start subagents; do all the work in this session."
 BASE_POLICIES = (
@@ -114,8 +131,7 @@ class GoalPrompt:
 
     def render(self) -> str:
         parts = [self.goal]
-        for heading, items in (("Policy", self.policies), ("Tips", self.tips),
-                               ("Acceptance criteria", self.acceptance)):
+        for heading, items in zip(GOAL_SECTIONS, (self.policies, self.tips, self.acceptance)):
             if items:
                 parts.append("## %s\n%s" % (heading, "\n".join("- " + item for item in items)))
         return "\n\n".join(parts) + "\n"

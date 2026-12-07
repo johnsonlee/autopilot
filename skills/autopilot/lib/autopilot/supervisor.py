@@ -16,6 +16,7 @@ from .checkpoint import ACKNOWLEDGED, DELIVERED, ENTERED, Checkpoints
 from .ledger import Ledger
 from .observe import ACTIVE, ATTENTION, EXITED, QUIET, MenuDriver, Observation, Observer, Watcher
 from .playbook import Entry
+from .prompt import validate_goal_brief
 from .redact import Redactor
 from .resources import Capacity, ResourceProbe, Snapshot
 from .runner import Runner
@@ -321,6 +322,13 @@ class Supervisor:
         session = self.session
         goal_command = self.task.data.get("goal_command", "")
         limit = int(self.task.data.get("goal_limit") or 0)
+        if goal_command:
+            try:
+                validate_goal_brief(body)
+            except ValueError as error:
+                refusal = Refused("invalid goal brief: " + str(error))
+                self._refused("dispatch", started, refusal, prompt=str(prompt))
+                raise refusal
         handed, goal_file = body, ""
         length = len(goal_command) + 1 + len(body)
         if goal_command and limit and length > limit:

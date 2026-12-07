@@ -43,7 +43,7 @@ class SupervisorCase(Case):
         self.sim.sessions["autopilot-t1"] = []
         return supervisor
 
-    def prompt(self, supervisor, text="Do the thing\n\n## Acceptance criteria\n- done\n"):
+    def prompt(self, supervisor, text="Do the thing\n\n## Policy\n- Keep scope\n\n## Acceptance criteria\n- done\n"):
         path = supervisor.task.prompt_path(supervisor.task.round + 1)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
@@ -136,7 +136,7 @@ class RoundTest(SupervisorCase):
     def test_a_goal_over_the_command_s_limit_requires_opt_in_for_file_handoff(self):
         """Claude Code rejects a /goal over 4000 characters: nothing would start."""
         supervisor = self.running([IDLE, "pasted text", "pasted text", BUSY], goal_command="/goal", goal_limit=60)
-        long_prompt = "Do the thing\n\n## Acceptance criteria\n- " + "x" * 80
+        long_prompt = "Do the thing\n\n## Policy\n- Keep scope\n\n## Acceptance criteria\n- " + "x" * 80
         result = supervisor.dispatch(self.prompt(supervisor, long_prompt), "", goal_file_fallback=True)
         goal_file = supervisor.task.work_dir / "goals" / "round-1.md"
         self.assertEqual((result["submitted"], result["goal"]), (True, str(goal_file)))
@@ -150,13 +150,28 @@ class RoundTest(SupervisorCase):
 
     def test_inline_goal_over_the_limit_is_refused_before_typing(self):
         supervisor = self.running([IDLE], goal_command="/goal", goal_limit=60)
-        prompt = self.prompt(supervisor, "x" * 55)
-        with self.assertRaisesRegex(Refused, "61 characters, exceeding the 60-character limit"):
+        prompt = self.prompt(supervisor)
+        with self.assertRaisesRegex(Refused, "exceeding the 60-character limit"):
             supervisor.dispatch(prompt, "")
         self.assertEqual(self.sim.sent, [])
         self.assertEqual(supervisor.task.round, 0)
         self.assertFalse((supervisor.task.work_dir / "goals").exists())
         self.assertEqual(supervisor.ledger.entries()[-1]["kind"], "refused")
+
+    def test_goal_command_refuses_missing_reordered_or_empty_sections(self):
+        for body in (
+            "Only a goal",
+            "Goal\n## Acceptance criteria\n- done\n## Policy\n- keep scope",
+            "Goal\n## Policy\n\n## Acceptance criteria\n- done",
+            "## Policy\n- keep scope\n## Acceptance criteria\n- done",
+            "Goal\n## Policy\n- keep scope\n## Acceptance criteria",
+        ):
+            with self.subTest(body=body):
+                supervisor = self.running([IDLE], goal_command="/goal", rounds=[])
+                with self.assertRaisesRegex(Refused, "invalid goal brief"):
+                    supervisor.dispatch(self.prompt(supervisor, body), "", goal_file_fallback=True)
+                self.assertEqual(self.sim.sent, [])
+                self.assertEqual(supervisor.task.round, 0)
 
     def test_a_goal_within_the_limit_or_without_a_goal_command_stays_inline(self):
         supervisor = self.running([IDLE, "pasted text", BUSY], goal_command="/goal", goal_limit=4000)
