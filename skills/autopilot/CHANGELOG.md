@@ -4,6 +4,12 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- `autopilot dispatch --inline` checks the configured goal limit and refuses an oversized brief before typing or creating a round.
+
 ## [0.15.0] - 2026-12-06
 
 ### Added

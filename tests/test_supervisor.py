@@ -148,6 +148,16 @@ class RoundTest(SupervisorCase):
         self.assertTrue(entry["data"]["goal_file"].endswith("/t1/goals/round-1.md"))  # the ledger redacts paths
         self.assertIn("xxxx", (supervisor.task.dir / entry["evidence"]["file"]).read_text())
 
+    def test_inline_goal_over_the_limit_is_refused_before_typing(self):
+        supervisor = self.running([IDLE], goal_command="/goal", goal_limit=60)
+        prompt = self.prompt(supervisor, "x" * 55)
+        with self.assertRaisesRegex(Refused, "61 characters, exceeding the 60-character limit"):
+            supervisor.dispatch(prompt, "", inline=True)
+        self.assertEqual(self.sim.sent, [])
+        self.assertEqual(supervisor.task.round, 0)
+        self.assertFalse((supervisor.task.work_dir / "goals").exists())
+        self.assertEqual(supervisor.ledger.entries()[-1]["kind"], "refused")
+
     def test_a_goal_within_the_limit_or_without_a_goal_command_stays_inline(self):
         supervisor = self.running([IDLE, "pasted text", BUSY], goal_command="/goal", goal_limit=4000)
         result = supervisor.dispatch(self.prompt(supervisor), "")

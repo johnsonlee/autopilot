@@ -8,6 +8,14 @@ Codex (`codex`) and Devin for Terminal (`devin`), and each says how far it was r
 one carried a smoke task and a review checkpoint cycle in a throwaway home, and one task with a
 repository up to a pull request marked ready. For a CLI with no recipe, derive one.
 
+## Inline goals
+
+When the user wants the full goal in the worker's goal command, dispatch with
+`AP dispatch <task> --inline`. Keep the task objective, Policy, Tips and Acceptance
+criteria sections in the brief. If the command reports a length mismatch, shorten
+optional tips and repeated context, retain all policies and acceptance criteria,
+and retry with `--inline`. Verify the worker's own goal confirmation after dispatch.
+
 ## What the mechanisms need from you
 
 | You pass | Why |

@@ -320,7 +320,7 @@ class TaskFlowTest(CliCase):
         self.assertIn("env -u CLAUDECODE claude --model fable --dangerously-skip-permissions",
                       self.runner.argvs("tmux", "new-session")[0])
         self.sim.screens = [IDLE, "pasted", BUSY]
-        self.assertIn("submitted: True", self.ok("dispatch", "t1", "--label", "ENG-1"))
+        self.assertIn("submitted: True", self.ok("dispatch", "t1", "--inline", "--label", "ENG-1"))
         self.assertEqual(self.sim.sent[0], ["/goal "])
         self.sim.screens = [BUSY, BUSY + "\nstep", DONE]
         self.assertIn("event: attention", self.ok("watch", "t1", "--timeout", "60", "--interval", "5"))

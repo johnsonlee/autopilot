@@ -283,14 +283,15 @@ class Supervisor:
         self.ledger.append("refused", {"action": action, **data, "reason": str(refusal),
                                        "waited": round(self.clock() - started, 1)})
 
-    def dispatch(self, prompt: Path, label: str, guard: bool = True) -> Dict[str, Any]:
+    def dispatch(self, prompt: Path, label: str, guard: bool = True, *, inline: bool = False) -> Dict[str, Any]:
         """Start a round: hand the goal prompt to the inner agent.
 
         The CLI's goal command, when it has one, is typed first and the prompt
         pasted after it: a pasted ``/goal`` arrives as text, not as a command.
         A goal command that limits its length rejects a longer prompt, so one
         over ``goal_limit`` is written into the task's own directory and the
-        goal handed over is a pointer to that file.  Submission is confirmed
+        goal handed over is a pointer to that file, unless inline was requested.
+        Submission is confirmed
         by the screen changing after Enter.
 
         A goal is typed and confirmed with Enter like any other text, so a
@@ -323,7 +324,14 @@ class Supervisor:
         goal_command = self.task.data.get("goal_command", "")
         limit = int(self.task.data.get("goal_limit") or 0)
         handed, goal_file = body, ""
-        if goal_command and limit and len(goal_command) + 1 + len(body) > limit:
+        length = len(goal_command) + 1 + len(body)
+        if goal_command and limit and length > limit:
+            if inline:
+                refusal = Refused(
+                    "inline goal is %d characters, exceeding the %d-character limit: "
+                    "shorten the brief while retaining Policy and Acceptance criteria" % (length, limit))
+                self._refused("dispatch", started, refusal, prompt=str(prompt))
+                raise refusal
             path = self.task.work_dir / "goals" / ("round-%d.md" % (self.task.round + 1))
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(body + "\n", encoding="utf-8")
