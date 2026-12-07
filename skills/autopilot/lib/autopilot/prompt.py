@@ -12,8 +12,44 @@ rather than as a command.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
-from typing import List, Sequence
+from typing import List, Sequence, Tuple
+
+GOAL_SECTIONS = ("Policy", "Tips", "Acceptance criteria")
+
+
+def validate_goal_brief(body: str) -> Tuple[str, Tuple[str, ...]]:
+    """Check the dispatched brief against the same headings used by the renderer."""
+    headings = "|".join(re.escape(heading) for heading in GOAL_SECTIONS)
+    parts = re.split(r"^## (" + headings + r")[ \t]*$", body, flags=re.MULTILINE)
+    names = tuple(parts[1::2])
+    if names != GOAL_SECTIONS:
+        raise ValueError("expected ## Policy, ## Tips, then ## Acceptance criteria")
+    objective, *sections = (part.strip() for part in parts[::2])
+    for name, content in zip(("objective",) + names, (objective, *sections)):
+        if name != "Tips" and not content:
+            raise ValueError("empty goal section: " + name)
+    return objective, tuple(sections)
+
+
+def file_backed_goal(objective: str, sections: Sequence[str], path: str, limit: int) -> str:
+    """Keep the goal template inline while the full brief lives in a file."""
+    reference = f"Read the full task brief at `{path}` before starting."
+    policy, tips, acceptance = sections
+    outline = "\n\n".join((reference, f"## Policy\n{policy}", f"## Tips\n{tips}".rstrip(),
+                            f"## Acceptance criteria\n{acceptance}"))
+    if len(outline) > limit:
+        outline = "\n\n".join((reference, f"## Policy\n{policy}",
+                                "## Tips\n- See Tips in the full brief.",
+                                f"## Acceptance criteria\n{acceptance}"))
+    if len(outline) > limit:
+        raise ValueError("inline Policy and Acceptance criteria cannot fit the configured goal limit; "
+                         "move supporting detail to files and reference them in the brief")
+    if len(objective) + 2 + len(outline) <= limit:
+        return objective + "\n\n" + outline
+    return outline
+
 
 NO_SUBAGENTS = "Do not start subagents; do all the work in this session."
 BASE_POLICIES = (
@@ -114,10 +150,9 @@ class GoalPrompt:
 
     def render(self) -> str:
         parts = [self.goal]
-        for heading, items in (("Policy", self.policies), ("Tips", self.tips),
-                               ("Acceptance criteria", self.acceptance)):
-            if items:
-                parts.append("## %s\n%s" % (heading, "\n".join("- " + item for item in items)))
+        for heading, items in zip(GOAL_SECTIONS, (self.policies, self.tips, self.acceptance)):
+            section = "\n".join(["## " + heading, *("- " + item for item in items)])
+            parts.append(section)
         return "\n\n".join(parts) + "\n"
 
 

@@ -320,7 +320,11 @@ class TaskFlowTest(CliCase):
         self.assertIn("env -u CLAUDECODE claude --model fable --dangerously-skip-permissions",
                       self.runner.argvs("tmux", "new-session")[0])
         self.sim.screens = [IDLE, "pasted", BUSY]
+        brief = Task.load(self.home, "t1").prompt_path(1)
+        brief.write_text("Do it\n\n## Policy\n- Keep scope\n\n## Tips\n- Verify changes\n\n"
+                         "## Acceptance criteria\n- Done", encoding="utf-8")
         self.assertIn("submitted: True", self.ok("dispatch", "t1", "--label", "ENG-1"))
+        self.assertEqual(self.sim.sent[1], ["<paste>", brief.read_text()])
         self.assertEqual(self.sim.sent[0], ["/goal "])
         self.sim.screens = [BUSY, BUSY + "\nstep", DONE]
         self.assertIn("event: attention", self.ok("watch", "t1", "--timeout", "60", "--interval", "5"))
@@ -357,11 +361,10 @@ class TaskFlowTest(CliCase):
                          {"task": "t1", "status": "closed", "liveness": "closed", "standing": "closed, partial",
                           "outcome": "partial"})
 
-    def test_dispatch_with_an_explicit_file_that_does_not_submit(self):
+    def test_dispatch_that_does_not_submit(self):
         self.launched()
-        prompt = self.root / "p.md"
-        prompt.write_text("Goal")
-        code, out = self.run_cli("dispatch", "t1", "--file", str(prompt))
+        self.ok("prompt", "t1", "--goal", "Goal", "--accept", "verified")
+        code, out = self.run_cli("dispatch", "t1")
         self.assertEqual(code, 5)
         self.assertIn("submitted: False", out)
         code, out = self.run_cli("launch", "t1", "--", "claude")
