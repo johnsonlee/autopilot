@@ -51,6 +51,14 @@ Automated checks support these reviews; they do not replace them. If required ev
 unavailable, state the gap and keep the outcome partial rather than calling it verified or
 quietly lowering the bar. Do not shift routine quality assurance to the user.
 
+## Start the live console
+
+After launching the worker, start or reuse the loopback console. If none is running, run
+`AP serve --port 0` as a persistent background process and capture its printed URL.
+Check that the URL responds and that `/api/tasks` includes the task ID. Give the user
+the verified URL with the task name. A follow-up round can reuse the existing server.
+Continue the observation and response loop while the console is available to the user.
+
 ## Reading the session
 
 `AP watch` does not interpret the screen; it tells you when to look.
