@@ -4,6 +4,15 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- `autopilot agents --current <cli>` chooses the inner agent's CLI for a request without
+  `--agent`: among the installed CLIs that have a launch recipe, other than the supervisor's
+  own, the only one is chosen, several are put to the user, and with none the supervisor's
+  own CLI is used. The procedure runs it at preflight.
+
 ## [0.15.3] - 2026-12-08
 
 ### Fixed
