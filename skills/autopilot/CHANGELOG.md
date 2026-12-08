@@ -4,6 +4,12 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Fixed
+
+- Keep failed task setup and exited tmux sessions out of the console lists while preserving task records.
+
 ## [0.15.2] - 2026-12-08
 
 ### Changed

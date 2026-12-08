@@ -15,6 +15,7 @@ from tests.test_compounding import make_skill
 from tests.test_foundations import png
 
 from autopilot.cli import SKILL_ROOT, App, _arguments_first, build_parser, emit, main
+from autopilot.console import Console
 from autopilot.playbook import Entry
 from autopilot.pr_template import PullRequestTemplate
 from autopilot.prompt import BASE_POLICIES, NO_SUBAGENTS
@@ -215,6 +216,28 @@ class TaskFlowTest(CliCase):
             self.run_cli("stop", "t2")  # the outcome is never assumed
         self.ok("stop", "t2", "--outcome", "achieved", "--remove-worktrees", runner=git)
         self.assertFalse(self.home.worktree("t2", "upstream").exists())
+
+    def test_worktree_setup_failure_does_not_leave_open_console_task(self):
+        git = Runner()
+        first, second = self.root / "first", self.root / "second"
+        for upstream in (first, second):
+            upstream.mkdir()
+            git.run(["git", "-C", str(upstream), "init", "-q", "-b", "main"], check=True)
+            git.run(["git", "-C", str(upstream), "-c", "user.name=t", "-c", "user.email=t@t",
+                     "commit", "-q", "--allow-empty", "-m", "initial"], check=True)
+        self.new_task()
+        code, out = self.run_cli("task", "new", "--title", "Broken checkout", "--id", "broken",
+                                 "--agent", "codex", "--repo", str(first), "--repo", "%s@main" % second,
+                                 runner=git)
+        self.assertEqual(code, 2, out)
+        self.assertIn("fatal:", out)
+        failed = Task.load(self.home, "broken")
+        self.assertEqual((failed.data["status"], failed.data["outcome"]), ("closed", "failed"))
+        self.assertEqual([repo["slug"] for repo in failed.data["repos"]], ["local/first"])
+        self.assertTrue(self.home.worktree("broken", "first").is_dir())
+        self.assertFalse(self.home.worktree("broken", "second").exists())
+        console = Console(self.home, self.runner, SKILL / "assets" / "console")
+        self.assertEqual([row["id"] for row in console.overview()["tasks"]], ["t1"])
 
     def test_prompt_carries_playbook_entries_and_load(self):
         self.new_task()

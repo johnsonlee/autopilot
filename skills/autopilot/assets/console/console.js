@@ -337,7 +337,6 @@ function attach() {
 // (task.liveness). What the session was last seen doing is history: it is only
 // ever shown as "last seen", with its age, and never for a task that runs.
 const standings = {
-    ended:"Session ended · not closed",
     unknown:"Session state unknown",
     "not launched":"Not launched"
 };
@@ -355,8 +354,6 @@ function lastSeen(task) {
 }
 function explain(task) {
     const seen = lastSeen(task);
-    if (task.liveness === "ended") return ["This task's session has ended, but the task was never closed.",
-        seen && seen + ".", "Next: " + task.next + "."].filter(Boolean).join("\n");
     if (task.liveness === "unknown") return ["Could not tell whether this task's session is alive (" + task.detail + ").",
         seen && seen + "."].filter(Boolean).join("\n");
     if (task.liveness === "not launched") return "No session has been launched for this task yet.";
@@ -372,21 +369,19 @@ function select(id, force = false) {
     for (const [key, button] of rows) button.setAttribute("aria-current", String(key === id));
     el("title").textContent = task?.title || "Terminal";
     syncReport(task);
-    el("empty").dataset.selectable = String(task?.liveness === "ended");
     if (session) {
         if (changed || force) attach();
     } else {
         dispose();
-        const state = task?.liveness === "ended" || task?.liveness === "unknown" ? task.liveness : "idle";
+        const state = task?.liveness === "unknown" ? "unknown" : "idle";
         status(task ? standings[task.liveness] || "Unavailable" : "Idle", state,
             task ? explain(task) : "No active tasks");
     }
 }
 
 function reconcile(list) {
-    tasks = list.filter(t => t.status !== "closed" && t.group !== "Closed");
-    // Two lists: the sessions that are alive now, then the open tasks without one,
-    // so a task whose session ended never stands among the work in progress.
+    tasks = list.filter(t => t.status !== "closed" && t.group !== "Closed" && t.liveness !== "ended");
+    // Keep unlaunched tasks and uncertain sessions accessible while tmux state is unresolved.
     const navs = [el("sessions"), el("other")];
     const groups = [tasks.filter(t => t.liveness === "running"), tasks.filter(t => t.liveness !== "running")];
     const focused = document.activeElement;
