@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:  # by hand, for when pull_request events are delayed
+  # A pull request restores the tools from the caches of main, and nothing else fills
+  # them: a merge made by auto-merge starts no run on main. The daily run does, also
+  # after a new runner image, and it keeps the caches from expiring unused.
+  schedule:
+    - cron: "41 3 * * *"
 
 permissions:
   contents: read
