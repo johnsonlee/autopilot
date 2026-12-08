@@ -28,7 +28,9 @@ and `--json` for structured output. For repeated approval prompts, see
   its own. They share one machine: `launch` counts every running session (step 5).
 - **No subagents** by default, for you and for the inner agent. Only `--allow-subagents`
   on `task new`, at the user's request, lifts it for the inner agent.
-- **Same CLI, same model** as you by default (`--agent`, `--model` pick others); effort `medium`.
+- **Inner CLI.** `--agent`, else what `AP agents` says: the only other installed CLI; with
+  several, ask the user; with none, yours. Model: `--model`, else yours on your own CLI.
+  Effort `medium`.
 - **Any CLI.** Nothing here is tied to a particular agent CLI: you work out how to drive one
   from its `--help`, and what you learn is kept as a launch recipe in the playbook.
 - **MCP first.** Use an MCP tool when one fits; otherwise the bundled scripts or an API call.
@@ -44,6 +46,7 @@ and `--json` for structured output. For repeated approval prompts, see
 ### 1. Preflight
 
 ```
+AP agents --current <your cli>   # when no --agent was given
 AP doctor --agent <cli>          # tools, auth, MCP, the four roots, unclosed tasks
 AP playbook list --audience outer --agent <cli>   # lessons and the launch recipe; read them now
 ```
@@ -111,7 +114,7 @@ For a dialog, interruption, handoff or checkpoint, use the
 Inspect blocking prompts before answering. Use `AP secret` for credentials.
 Record phase changes with `AP phase` and material findings with `AP note`.
 
-Tell the user what changed after every wake-up, in one or two lines. `AP status <task>` and `AP peek <task>` give the current picture at any time.
+Tell the user what changed after every wake-up, in one or two lines. `AP status <task>` and `AP peek <task>` show the current picture.
 
 Use the [correction guidance](references/supervision.md#dispatch-and-correction) when reviewing progress or revising the brief.
 
@@ -176,7 +179,7 @@ AP playbook promote <key>        # write a validated lesson back; opens a PR if 
 ```
 
 A lesson is validated when two tasks avoided its obstacle with its current revision applied, with no relapse.
-Promotion adds an indexed playbook entry and a line under `[Unreleased]` in the CHANGELOG, on its own branch of the repository's clone (`AP origin sync` makes it: the shared clone of that repository); it never appends to this file and never sets a version (a merge does).
+Promotion adds an indexed playbook entry and a line under `[Unreleased]` in the CHANGELOG, on its own branch of the repository's clone (`AP origin sync` makes it); it never appends to this file and never sets a version (a merge does).
 With push access it is contributed as a pull request. The clone is never used in place of this skill's own files: the candidate keeps applying until a release that ships it is installed; `AP lesson list` then says `SHIPPED` and `AP lesson remove <key>` retires it.
 
 ## Finding task files
@@ -186,6 +189,6 @@ Autopilot state root. For journals, shared clones, worktrees, dictionaries and c
 [the storage layout](references/layout.md#the-roots). Inspect cleanup eligibility with
 `AP maintenance --dry-run`.
 
-Attach with `tmux attach -t <session>`. The session is `autopilot-<task-id>`, with a suffix
+Attach with `tmux attach -t <session>`: `autopilot-<task-id>`, with a suffix
 such as `-2` when the name is taken. The [playbook index](playbook/INDEX.md) lists validated
 lessons and scripts.

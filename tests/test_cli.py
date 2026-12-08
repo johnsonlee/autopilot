@@ -162,6 +162,33 @@ class BasicsTest(CliCase):
         self.assertIn("installed tmux with Homebrew", out)
         self.assertIn("MISSING  tmux", out)
 
+    def test_agents(self):
+        # several other CLIs installed: the user chooses
+        out = self.ok("agents", "--current", "devin")
+        self.assertIn("available: claude, codex\n", out)
+        self.assertIn("agent: (ask)\n", out)
+        self.assertIn("decision: ASK the user to choose one of: claude, codex\n", out)
+        # one other CLI installed: it is the choice
+        self.runner.missing = {"codex"}
+        chosen = json.loads(self.ok("--json", "agents", "--current", "devin"))
+        self.assertEqual(chosen, {"current": "devin", "available": "claude", "agent": "claude",
+                                  "decision": "the only other agent CLI installed"})
+        self.runner.missing = {"claude"}
+        self.assertIn("agent: codex\n", self.ok("agents", "--current", "devin"))
+        # none: the supervisor's own CLI, whether or not it has a recipe
+        self.runner.missing = {"claude", "codex", "devin"}
+        for current in ("devin", "other"):
+            out = self.ok("agents", "--current", current)
+            self.assertIn("available: (none)\n", out)
+            self.assertIn("agent: %s\n" % current, out)
+        # a CLI with no recipe counts every installed CLI that has one
+        self.runner.missing = set()
+        self.assertIn("one of: claude, codex, devin\n", self.ok("agents", "--current", "other"))
+        # a candidate launch recipe makes its CLI a choice too
+        self.ok("lesson", "add", "launch-other", "--audience", "outer", "--tag", "launch", "--only-agent", "other",
+                "--title", "Launch recipe for other", "--body", "Launch it.")
+        self.assertIn("available: claude, codex, other\n", self.ok("agents", "--current", "devin"))
+
     def test_resources(self):
         out = self.ok("resources", "--sample", "0")
         self.assertIn("level: green", out)

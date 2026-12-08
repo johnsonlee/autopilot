@@ -190,8 +190,9 @@ the task in your own words.
 /autopilot [--agent <cli>] [--model <model>] [--effort <level>] <task>
 ```
 
-Unless you say otherwise, the working agent uses the same CLI and model as the session you are
-in, at effort `medium`.
+Unless you say otherwise, the working agent runs in another agent CLI installed on your
+machine: when there is exactly one it is used, and when there are several you are asked which.
+When there is none, it uses the same CLI and model as the session you are in. Effort is `medium`.
 
 These show the shape of requests in different fields. Each one names files or a repository
 that you would have to have:
@@ -493,8 +494,9 @@ installs a missing tmux with Homebrew.
   lessons back.
 
 **Options of a request.** `--agent <cli>`, `--model <model>` and `--effort <level>` choose the
-inner agent's CLI, model and effort. The defaults are the CLI and model of the session you are
-in, and effort `medium`.
+inner agent's CLI, model and effort. By default the CLI is the
+only other agent CLI installed that has a launch recipe; with several you are asked to choose,
+and with none it is the CLI and model of the session you are in. Effort defaults to `medium`.
 
 **Where things are kept.** autopilot follows the XDG Base Directory layout: the records of
 what it did are state, the code your tasks work on is data,
