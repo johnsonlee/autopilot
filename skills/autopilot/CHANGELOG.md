@@ -12,6 +12,13 @@ release workflow turns that section into a version when it is merged, and sets
   `--agent`: among the installed CLIs that have a launch recipe, other than the supervisor's
   own, the only one is chosen, several are put to the user, and with none the supervisor's
   own CLI is used. The procedure runs it at preflight.
+- A hard rule: a change to autopilot itself (procedure, CLI, references, playbook, assets) is
+  contributed to its repository as a pull request, never left as a local edit of the
+  installed copy or of a clone. `references/compounding.md` says how.
+
+### Changed
+
+- Recommend a comparable available worker promptly when an agent, model or effort preference cannot be used, and preserve task state when handing off.
 
 ## [0.15.3] - 2026-12-08
 
