@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-latest, python: "3.9"}    # the version of the Python that ships with macOS
+          - {os: macos-latest, python: "3.9"}    # the Python that ships with macOS
           - {os: macos-latest, python: "3.13"}
           - {os: ubuntu-latest, python: "3.9"}
           - {os: ubuntu-latest, python: "3.10"}
@@ -25,9 +25,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # What the tests need beyond the runner image (coverage, tmux on macOS, and a
-      # Python the image no longer carries) is installed once and kept in a cache; later runs
-      # restore it instead of installing it again. The key names the runner image and
-      # this file, so a new image or a change here installs afresh.
+      # Python the image no longer carries) is installed once and kept in a cache; later
+      # runs restore it instead of installing it again. The key names the runner image
+      # and this file, so a new image or a change here installs afresh.
       - name: Name the runner image
         id: image
         run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
@@ -39,9 +39,10 @@ jobs:
             ~/.cache/ci-tools
             ~/.local/share/uv/python
           key: ci-tools-${{ matrix.os }}-${{ runner.arch }}-python${{ matrix.python }}-${{ steps.image.outputs.version }}-${{ hashFiles('.github/workflows/ci.yml') }}
-      # Python 3.9 is not on either runner image. uv installs it under ~/.local/share/uv,
-      # which the cache above keeps; setup-python would download it on every run, and on
-      # macOS installs it outside any directory a cache can restore.
+      # setup-python has no Python 3.9 on either image: it would download one on every
+      # run, and on macOS to a place no cache can restore. uv finds one instead: the
+      # system's on macOS, and on Ubuntu one it installs under ~/.local/share/uv, which
+      # the cache above keeps.
       - uses: actions/setup-python@v7
         if: ${{ matrix.python != '3.9' }}
         with:
