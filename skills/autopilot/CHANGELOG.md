@@ -4,13 +4,15 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
-## [0.15.1] - 2026-12-07
+## [Unreleased]
 
 ### Changed
 
 - Dispatch to a goal command verifies the objective and all three template headings before typing. Tips can be empty.
 - Oversized goals keep every template heading and the full Policy and Acceptance criteria inline, with the full brief saved in the task directory. Dispatch refuses if those sections cannot fit.
 - Dispatch reads the current round’s assembled prompt. Supporting file paths go in the prompt itself.
+
+## [0.15.1] - 2026-12-07
 
 ### Fixed
 

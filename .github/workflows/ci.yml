@@ -72,3 +72,22 @@ jobs:
           git show FETCH_HEAD:skills/autopilot/SKILL.md > base-SKILL.md 2>/dev/null || : > base-SKILL.md
       - name: A pull request must not change the version
         run: skills/autopilot/bin/autopilot version --base-manifest base-SKILL.md
+      - name: Keep published changelog entries intact
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          changelog=skills/autopilot/CHANGELOG.md
+          git fetch --depth=1 origin "$BASE_REF"
+          published() {
+            sed -n '/^## \[[0-9]/,$p'
+          }
+          if diff -q <(git show "FETCH_HEAD:$changelog" | published) <(published < "$changelog"); then
+            exit 0
+          fi
+          version=$(sed -n 's/^  version: "\{0,1\}\([0-9][0-9.]*\)"\{0,1\}$/\1/p' base-SKILL.md)
+          if [ -n "$version" ] && git fetch --depth=1 origin "refs/tags/v$version" &&
+            diff -q <(git show "FETCH_HEAD:$changelog" | published) <(published < "$changelog"); then
+            exit 0
+          fi
+          echo "::error file=$changelog::Put release notes under [Unreleased]. Published entries must match the released changelog."
+          exit 1
