@@ -20,7 +20,8 @@ written for, installed on this machine, other than yours, and prints the decisio
 - none: your own CLI.
 
 The model follows the CLI: your own model only when the inner CLI is your own, otherwise the
-chosen CLI's default unless the request gave `--model`.
+chosen CLI's default unless the request gave `--model`. When the chosen CLI then cannot be
+used, see [Worker availability and handoff](supervision.md#worker-availability-and-handoff).
 
 ## Inline and file-backed goals
 
