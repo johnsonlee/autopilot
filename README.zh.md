@@ -133,7 +133,7 @@ ls ~/.local/state/autopilot/supervisor
 /autopilot [--agent <cli>] [--model <model>] [--effort <level>] <task>
 ```
 
-除非你另行指定，执行任务的 agent 使用与你当前会话相同的 CLI 和模型，effort 为 `medium`。
+除非你另行指定，执行任务的 agent 运行在你机器上安装的另一个 agent CLI 中：恰好只有一个时直接使用它，有多个时会询问你选哪一个。一个都没有时，它使用与你当前会话相同的 CLI 和模型。effort 为 `medium`。
 
 下面这些展示了不同领域里请求的样子。每一条都提到了需要你自己具备的文件或仓库：
 
@@ -327,7 +327,7 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 - 一个在终端里运行的 agent CLI。
 - `gh`，可选：pull request 关卡（`autopilot pr status`）和把经验贡献回来都靠它。
 
-**请求的选项**。`--agent <cli>`、`--model <model>` 和 `--effort <level>` 选择内层 agent 的 CLI、模型和 effort。默认值是你当前会话的 CLI 和模型，effort 为 `medium`。
+**请求的选项**。`--agent <cli>`、`--model <model>` 和 `--effort <level>` 选择内层 agent 的 CLI、模型和 effort。默认情况下，CLI 是本机安装的、带有启动配方的唯一另一个 agent CLI；有多个时会请你选择，一个都没有时则是你当前会话的 CLI 和模型。effort 默认为 `medium`。
 
 **东西放在哪里**。autopilot 遵循 XDG Base Directory 布局：autopilot 所做之事的记录属于状态，你的任务所处理的代码属于数据，你自己添加的词典属于配置，可以重新获取的内容属于缓存。`XDG_STATE_HOME`、`XDG_DATA_HOME`、`XDG_CONFIG_HOME` 和 `XDG_CACHE_HOME` 设为绝对路径时各自移动一个根目录，`autopilot doctor` 会打印全部四个。随版本发布的内容（CLI、playbook、报告模板、内置词典）不属于以上任何一类：它们只从已安装的 skill 自身读取，克隆绝不会被用来顶替它：克隆是用来贡献经验的工作区。
 
