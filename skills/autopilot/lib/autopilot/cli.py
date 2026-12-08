@@ -48,7 +48,7 @@ from .runner import CommandError, Runner
 from .skill import LOCAL, PUSHED, SETTLED, Contribution, Contributions, Origin, Skill
 from .supervisor import SEND_WAIT, Refused, Supervisor
 from .storage import Policy, Preserve, durable_json, lease, read_regular, storage_state
-from .task import OUTCOMES, SCOPES, STATUSES, Task, check_task_id
+from .task import OUTCOMES, SCOPES, STATUSES, Task, check_task_id, new_task_id
 from .tmux import ENDED, RUNNING, UNKNOWN, census
 
 Outcome = Tuple[int, Dict[str, Any]]
@@ -549,24 +549,31 @@ class App:
     def cmd_task_new(self, args: argparse.Namespace) -> Outcome:
         agent = args.agent
         self.home.ensure()
-        task = Task.create(self.home, args.title, self.clock(), args.id or "")
-        task.data.update(agent=agent, model=args.model or "", effort=args.effort,
-                         allow_subagents=args.allow_subagents)
-        for source in args.repo:
-            spec, _, branch = source.partition("@")
-            repository = SharedRepository(self.home, self.runner, spec)
-            with repository_use(self.home, repository.slug, self.clock):
-                repository.sync()
-                branch = branch or "autopilot/" + task.id
-                path = repository.worktree(task.id, branch, args.base or "")
-                task.data["repos"].append({"slug": repository.slug, "path": str(path), "branch": branch})
+        now = self.clock()
+        task_id = args.id or new_task_id(args.title, now)
+        with lease(self.home, "task-creation:" + task_id, exclusive=True):
+            task = Task.create(self.home, args.title, now, task_id, persist=False)
+            task.data.update(agent=agent, model=args.model or "", effort=args.effort,
+                             allow_subagents=args.allow_subagents)
+            try:
+                for source in args.repo:
+                    spec, _, branch = source.partition("@")
+                    repository = SharedRepository(self.home, self.runner, spec)
+                    with repository_use(self.home, repository.slug, self.clock):
+                        repository.sync()
+                        branch = branch or "autopilot/" + task.id
+                        path = repository.worktree(task.id, branch, args.base or "")
+                        task.data["repos"].append({"slug": repository.slug, "path": str(path), "branch": branch})
+                        with catalog(self.home) as db, db:
+                            register(db, "worktree", task.id + "/" + repository.name, path, self.clock(), touch=True)
+                Ledger(task.dir, self.clock).append("task", {
+                    "title": args.title, "agent": agent, "model": args.model or "(cli default)",
+                    "effort": args.effort, "repos": [repo["slug"] for repo in task.data["repos"]]})
+            except (Exception, KeyboardInterrupt):
+                task.close("failed", self.clock())
                 task.save()
-                with catalog(self.home) as db, db:
-                    register(db, "worktree", task.id + "/" + repository.name, path, self.clock(), touch=True)
-        task.save()
-        Ledger(task.dir, self.clock).append("task", {
-            "title": args.title, "agent": agent, "model": args.model or "(cli default)",
-            "effort": args.effort, "repos": [repo["slug"] for repo in task.data["repos"]]})
+                raise
+            task.save()
         return 0, {"task": task.id, "agent": agent, "supervisor_dir": str(task.dir),
                    "work_dir": str(task.work_dir),
                    "worktrees": [repo["path"] for repo in task.data["repos"]]}

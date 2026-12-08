@@ -172,7 +172,8 @@ class Task:
         self.obstacles = Obstacles(data["obstacles"])
 
     @classmethod
-    def create(cls, home: Home, title: str, now: float, task_id: str = "") -> "Task":
+    def create(cls, home: Home, title: str, now: float, task_id: str = "",
+               *, persist: bool = True) -> "Task":
         task_id = check_task_id(task_id or new_task_id(title, now))
         if task_id in home.RESERVED:
             raise ValueError("task id %r is reserved: the supervisor keeps a directory of its own by that name" % task_id)
@@ -186,7 +187,8 @@ class Task:
         }
         task = cls(home, data)
         home.task_dir(task_id).mkdir(parents=True, exist_ok=True)
-        task.save()
+        if persist:
+            task.save()
         return task
 
     @classmethod
