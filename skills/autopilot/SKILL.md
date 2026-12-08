@@ -11,7 +11,7 @@ metadata:
 
 **Turn user intent into deliverable outcomes without a human in the loop.** Autopilot is
 general purpose, designed for repetitive, long-horizon tasks that iterate over many versions.
-It keeps evolving through its compounding system (step 7).
+It keeps evolving itself through its own compounding system (step 7).
 
 As **outer agent**, understand the user's intent and acceptance tolerance bar. Hold dispatch,
 coordination, correction and acceptance to both. The **inner agent** implements the work in
@@ -28,7 +28,7 @@ and `--json` for structured output. For repeated approval prompts, see
   its own. They share one machine: `launch` counts every running session (step 5).
 - **No subagents** by default, for you and for the inner agent. Only `--allow-subagents`
   on `task new`, at the user's request, lifts it for the inner agent.
-- **Worker preferences.** No `--agent`: [`AP agents` picks the CLI](references/agents.md#choosing-the-inner-cli). Medium effort. See [fallback](references/supervision.md#worker-availability-and-handoff).
+- **Worker preferences.** No `--agent`: [`AP agents` picks the CLI](references/agents.md#choosing-the-inner-cli). Medium effort. [Fallback](references/supervision.md#worker-availability-and-handoff).
 - **Changing this skill** means a [pull request to its repository](references/compounding.md#changing-the-skill-itself), never only a local edit.
 - **Any CLI.** Nothing here is tied to a particular agent CLI: you work out how to drive one
   from its `--help`, and what you learn is kept as a launch recipe in the playbook.
@@ -178,8 +178,8 @@ AP playbook promote <key>        # write a validated lesson back; opens a PR if 
 ```
 
 A lesson is validated when two tasks avoided its obstacle with its current revision applied, with no relapse.
-Promotion commits an indexed playbook entry and a CHANGELOG line on its own branch of the repository's clone (`AP origin sync` makes it); only a merge sets a version.
-With push access it becomes a pull request. The clone never stands in for this skill's files: the candidate keeps applying until a release that ships it is installed; `AP lesson list` then says `SHIPPED` and `AP lesson remove <key>` retires it.
+Promotion commits an indexed playbook entry and a CHANGELOG line on its own branch of the repository's clone (`AP origin sync` makes it); a merge sets the version.
+With push access it becomes a pull request. The candidate keeps applying until a release that ships it is installed; `AP lesson list` then says `SHIPPED` and `AP lesson remove <key>` retires it.
 
 ## Finding task files
 
