@@ -28,7 +28,7 @@ and `--json` for structured output. For repeated approval prompts, see
   its own. They share one machine: `launch` counts every running session (step 5).
 - **No subagents** by default, for you and for the inner agent. Only `--allow-subagents`
   on `task new`, at the user's request, lifts it for the inner agent.
-- **Same CLI, same model** as you by default (`--agent`, `--model` pick others); effort `medium`.
+- **Worker preferences.** Same CLI and model, medium effort by default. See [fallback](references/supervision.md#worker-availability-and-handoff).
 - **Any CLI.** Nothing here is tied to a particular agent CLI: you work out how to drive one
   from its `--help`, and what you learn is kept as a launch recipe in the playbook.
 - **MCP first.** Use an MCP tool when one fits; otherwise the bundled scripts or an API call.
