@@ -496,6 +496,26 @@ class App:
         return (1 if failed else 0), {"agent": args.agent, "fixed": fixed,
                                       "checks": [check.line() for check in checks]}
 
+    def cmd_agents(self, args: argparse.Namespace) -> Outcome:
+        """Which CLI the inner agent runs in when the request names none.
+
+        The candidates are the CLIs a launch recipe in force is written for,
+        installed here, other than the one the supervisor runs in: one such
+        CLI is the choice, several are the user's to choose from, and with
+        none the inner agent runs in the supervisor's own CLI.
+        """
+        recipes = [entry for entry, _, _ in self.known_lessons().values() if "launch" in entry.tags]
+        known = sorted({agent for entry in recipes for agent in entry.agents})
+        others = [agent for agent in known if agent != args.current and self.runner.which(agent)]
+        if len(others) == 1:
+            agent, decision = others[0], "the only other agent CLI installed"
+        elif others:
+            agent, decision = "", "ASK the user to choose one of: %s" % ", ".join(others)
+        else:
+            agent, decision = args.current, "no other agent CLI installed: the one you run in"
+        return 0, {"current": args.current, "available": ", ".join(others) or "(none)",
+                   "agent": agent or "(ask)", "decision": decision}
+
     def _unclosed(self) -> List[Check]:
         """The preflight's look at the open tasks: one line that names every task whose
         session has ended and that nobody closed, so that the supervisor who left it
@@ -1330,6 +1350,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--agent", required=True,
                      help="the inner agent's CLI by its executable name, e.g. claude, codex or devin")
     sub.add_argument("--fix", action="store_true", help="install a missing tmux with Homebrew")
+    sub = add("agents", "cmd_agents", "choose the inner agent's CLI for a request that names none: "
+                                      "the other agent CLIs installed here that have a launch recipe")
+    sub.add_argument("--current", required=True,
+                     help="the CLI you are running in, by its executable name, e.g. claude, codex or devin")
     origin = group("origin", "the skill's own repository clone")
     add("sync", "cmd_origin", "clone or update it: the shared clone of that repository, "
                               "$XDG_DATA_HOME/autopilot/repositories/<owner>/<repository> (the one a task "
@@ -1345,7 +1369,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--title", required=True)
     sub.add_argument("--id")
     sub.add_argument("--agent", required=True,
-                     help="CLI for the inner agent: by default the one you are running in")
+                     help="CLI for the inner agent: without a request for one, what `autopilot agents` says")
     sub.add_argument("--model", help="model for the inner agent (default: the CLI's)")
     sub.add_argument("--effort", default=DEFAULT_EFFORT,
                      help="effort for the inner agent (default: %s; \"\" for a CLI that has no "
