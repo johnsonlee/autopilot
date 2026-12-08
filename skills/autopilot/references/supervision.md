@@ -105,12 +105,29 @@ A hung agent is interrupted with `AP keys <task> Escape`.
 | You see | Do |
 |---|---|
 | a dialog or permission prompt | decide; `AP choose <task> "<option pattern>"` or `AP keys`; free text it asks for: `AP send --answer` |
+| the requested worker cannot continue | [Recommend a comparable alternative and hand off](#worker-availability-and-handoff) |
 | it needs a secret | `AP secret <task> --keychain <service>` (or `--env`, `--file`), or ask the user to `tmux attach` and type it |
 | it is going the wrong or slow way | `AP send <task> "<specific guidance>"`: typed when its turn ends; `--now` if it cannot wait (that can interrupt its work). At a prompt that stands (your `--attention` pattern, or a selection dialog) both type nothing and say so: look first (`AP peek`), [limits](#nothing-is-typed-into-a-prompt) |
 | it stopped early | check the criteria yourself, then `AP send` what is missing |
 | it must wait for your review (`prompt --checkpoint`) | `AP checkpoint watch <task>`, review, `AP checkpoint deliver <task> --revise\|--release --file <review>`: [how](#review-checkpoints) |
 | a new phase began | `AP phase <task> <explore\|implement\|verify\|deliver\|...>` |
 | anything worth keeping | `AP note <task> "<finding or decision>"` |
+
+### Worker availability and handoff
+
+Treat requested agent, model and effort as preferences. Use them when available and honor an
+explicit requirement to use a particular worker. Check availability at launch and when a worker
+reports a quota limit, outage or unsupported model. Record the actual failure and any known
+recovery time. On the same wake-up, tell the user and recommend the closest available option
+with comparable capability for the task. Check that the alternative can use the tools, access
+and working environment the task needs. If no comparable option is available, explain the
+material tradeoff of the best available option and give the user the choice to wait.
+
+Use an alternative already authorized by the user's instructions, or obtain their choice before
+switching. Before handoff, record the current revision, uncommitted work, live jobs, evidence and
+remaining acceptance criteria. Prevent concurrent ownership if the original worker can resume.
+Dispatch the same objective, policies and acceptance criteria to the replacement and verify
+that it started. Restarting with the original worker later is a separate handoff.
 
 ### A session that itself supervises
 
