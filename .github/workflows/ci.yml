@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-latest, python: "3.9"}    # the Python that ships with macOS
+          - {os: macos-latest, python: "3.9"}    # the version of the Python that ships with macOS
           - {os: macos-latest, python: "3.13"}
           - {os: ubuntu-latest, python: "3.9"}
           - {os: ubuntu-latest, python: "3.10"}
@@ -38,12 +38,12 @@ jobs:
           path: |
             ~/.cache/ci-tools
             ~/.local/share/uv/python
-            ${{ matrix.os == 'macos-latest' && matrix.python == '3.9' && format('{0}/Python/3.9*', runner.tool_cache) || '' }}
           key: ci-tools-${{ matrix.os }}-${{ runner.arch }}-python${{ matrix.python }}-${{ steps.image.outputs.version }}-${{ hashFiles('.github/workflows/ci.yml') }}
-      # On macOS, Python 3.9 is installed into the tool cache, which the step above
-      # restores: with it there, this step finds the interpreter and downloads nothing.
+      # Python 3.9 is not on either runner image. uv installs it under ~/.local/share/uv,
+      # which the cache above keeps; setup-python would download it on every run, and on
+      # macOS installs it outside any directory a cache can restore.
       - uses: actions/setup-python@v7
-        if: ${{ !(matrix.os == 'ubuntu-latest' && matrix.python == '3.9') }}
+        if: ${{ matrix.python != '3.9' }}
         with:
           python-version: ${{ matrix.python }}
       - name: Install the tools (only when none are cached for this runner image)
@@ -63,8 +63,7 @@ jobs:
             done
             tar -C "$(brew --prefix)" -cf "$tools/brew-tmux.tar" "${kept[@]}"
           fi
-          if [ "${{ matrix.os }}-${{ matrix.python }}" = "ubuntu-latest-3.9" ]; then
-            # Python 3.9 is no longer prebuilt for this runner image
+          if [ "${{ matrix.python }}" = "3.9" ]; then
             curl -LsSf https://astral.sh/uv/install.sh | sh
             "$HOME/.local/bin/uv" venv --seed --python 3.9 "$tools/venv"
           else
