@@ -44,6 +44,8 @@ Python 3.9, 3.10 and 3.13.
 What the tests need beyond the runner image (coverage, tmux on macOS, and Python 3.9 where
 the image has none) is installed once per runner image and kept in the Actions cache; later runs restore
 it. A change to that workflow file, or a new runner image, installs afresh.
+A pull request reads the caches of `main`, which a daily run of CI on `main` fills; after a change
+to the workflow file, `gh workflow run ci.yml --ref main` fills them at once.
 The console frontend has a separate CI job using Node.js 22. Run its terminal, theme, sidebar and navigation
 checks locally with `node --test tests/console_frontend.cjs`; no npm dependencies are needed.
 The production server uses Python and tmux. The browser uses the pinned xterm and fit assets in
