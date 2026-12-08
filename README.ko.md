@@ -133,7 +133,7 @@ ls ~/.local/state/autopilot/supervisor
 /autopilot [--agent <cli>] [--model <model>] [--effort <level>] <task>
 ```
 
-따로 지정하지 않으면 작업을 수행하는 에이전트는 현재 세션과 같은 CLI와 모델을 effort `medium`으로 사용합니다.
+따로 지정하지 않으면 작업을 수행하는 에이전트는 이 컴퓨터에 설치된 다른 에이전트 CLI에서 실행됩니다. 정확히 하나면 그것을 사용하고, 여러 개면 어느 것을 쓸지 묻습니다. 하나도 없으면 현재 세션과 같은 CLI와 모델을 사용합니다. effort는 `medium`입니다.
 
 다음은 여러 분야에서 요청이 어떤 모습인지 보여 줍니다. 각 요청은 여러분이 갖고 있어야 하는 파일이나 저장소를 지정합니다:
 
@@ -327,7 +327,7 @@ Devin 레시피는 처음에 CLI의 도움말과 문서에서 도출한 뒤, 실
 - 터미널에서 실행되는 에이전트 CLI.
 - `gh`(선택 사항). 풀 리퀘스트 게이트(`autopilot pr status`)와 교훈을 기여하는 데 쓰입니다.
 
-**요청 옵션.** `--agent <cli>`, `--model <model>`, `--effort <level>`은 안쪽 에이전트의 CLI, 모델, effort를 선택합니다. 기본값은 현재 세션의 CLI와 모델, 그리고 effort `medium`입니다.
+**요청 옵션.** `--agent <cli>`, `--model <model>`, `--effort <level>`은 안쪽 에이전트의 CLI, 모델, effort를 선택합니다. 기본적으로 CLI는 시작 레시피가 있는, 설치된 유일한 다른 에이전트 CLI입니다. 여러 개면 선택하도록 묻고, 하나도 없으면 현재 세션의 CLI와 모델이 됩니다. effort의 기본값은 `medium`입니다.
 
 **보관 위치.** autopilot은 XDG Base Directory 레이아웃을 따릅니다. autopilot이 한 일의 기록은 상태, 작업이 다루는 코드는 데이터, 여러분이 추가하는 사전은 설정, 다시 가져올 수 있는 것은 캐시입니다. `XDG_STATE_HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`은 절대 경로로 설정하면 각각 루트 하나를 옮기며, `autopilot doctor`가 네 개를 모두 출력합니다. 버전과 함께 제공되는 것(CLI, 플레이북, 보고서 템플릿, 기본 사전)은 이 중 어느 것에도 속하지 않습니다. 설치된 스킬 자체에서 읽으며, 클론이 그 자리를 대신하는 일은 없습니다. 클론은 교훈을 기여하기 위한 작업 공간입니다.
 

@@ -223,6 +223,29 @@ and `autopilot_sandbox.py` (n12, n13, n16) in a prompt composed with
 - SKILL.md is the procedure and stays under 200 lines. Knowledge goes in the playbook.
 - `AP playbook lint` enforces all of this and runs in CI.
 
+## Changing the skill itself
+
+**Every change to autopilot itself goes back to its repository as a pull request. A change
+that exists only on this machine is not done.** This holds for the procedure (SKILL.md), the
+CLI, the references, the playbook and the assets; for a change the user asked for and one a
+task showed to be needed; for you and for an inner agent.
+
+- Never edit the installed copy in place: the next `npx skills update` overwrites it, and no
+  other user gets the change. An edit in a clone that is not pushed is the same loss, later.
+- Work on a branch of the repository named by `metadata.repository` in SKILL.md: a task
+  created with `--repo <that repository>` gets a worktree of the shared clone, and a checkout
+  the user already has serves as well.
+- Follow that repository's CONTRIBUTING.md: its checks pass, the change is described under
+  `[Unreleased]` in the CHANGELOG, the version is left alone, and the description passes
+  `AP pr body --file <file>`.
+- Push the branch and open the pull request as part of the work, unasked, and give the user
+  its URL. Then watch it like any pull request that is a deliverable (`AP pr status`).
+- Without push access, say so and leave the branch committed for the user to push: nothing
+  goes to the default branch, and there is no fork fallback.
+
+A lesson takes the same road with one command: `AP playbook promote` (the loop, steps 5 and 6).
+The installed copy changes when a release that carries the change is installed (below).
+
 ## Staying current
 
 `npx skills update autopilot` updates the installed copy, which is the one source of the

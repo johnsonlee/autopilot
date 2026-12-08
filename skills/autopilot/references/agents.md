@@ -8,6 +8,21 @@ Codex (`codex`) and Devin for Terminal (`devin`), and each says how far it was r
 one carried a smoke task and a review checkpoint cycle in a throwaway home, and one task with a
 repository up to a pull request marked ready. For a CLI with no recipe, derive one.
 
+## Choosing the inner CLI
+
+A request that names a CLI with `--agent` gets that CLI. For one that does not, run
+`AP agents --current <the CLI you run in>`. It looks for the CLIs a launch recipe in force is
+written for, installed on this machine, other than yours, and prints the decision as `agent:`:
+
+- one such CLI: it is the inner CLI, with no question to the user;
+- several: `agent: (ask)`. Ask the user to choose among the CLIs listed under `available:`,
+  with your question tool where you have one, and wait for the answer;
+- none: your own CLI.
+
+The model follows the CLI: your own model only when the inner CLI is your own, otherwise the
+chosen CLI's default unless the request gave `--model`. When the chosen CLI then cannot be
+used, see [Worker availability and handoff](supervision.md#worker-availability-and-handoff).
+
 ## Inline and file-backed goals
 
 Dispatch uses the current round's assembled prompt. Put any supporting file paths
