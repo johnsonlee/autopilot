@@ -14,14 +14,47 @@ permissions:
 jobs:
   body:
     name: body follows the template
-    # The release workflow's own pull request carries the changelog section instead.
-    if: ${{ !(startsWith(github.head_ref, 'release/v') && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Save the pull request body
+        if: ${{ !(startsWith(github.head_ref, 'release/v') && github.event.pull_request.head.repo.full_name == github.repository) }}
         env:
           BODY: ${{ github.event.pull_request.body }}
         run: printf '%s' "$BODY" > pr-body.md
       - name: Check it against the template
+        if: ${{ !(startsWith(github.head_ref, 'release/v') && github.event.pull_request.head.repo.full_name == github.repository) }}
         run: skills/autopilot/bin/autopilot pr body --template .github/pull_request_template.md --file pr-body.md
+      - name: Check commit co-authors
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          import re
+          import subprocess
+
+          commits = subprocess.check_output([
+              "git", "log", "-z", "--format=%h%x00%B",
+              f"{os.environ['BASE']}..{os.environ['HEAD']}",
+          ]).decode("utf-8", errors="replace").split("\0")[:-1]
+          trailer = re.compile(r"^[ \t]*co-authored-by[ \t]*:[ \t]*(.*)", re.I)
+          allowed = {
+              "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+              "dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+          }
+          rejected = set()
+          for sha, message in zip(commits[::2], commits[1::2]):
+              for line in message.splitlines():
+                  match = trailer.match(line)
+                  if match and match[1].strip().lower() not in allowed:
+                      rejected.add(sha)
+
+          for sha in sorted(rejected):
+              print(f"::error::Commit {sha} has a disallowed Co-authored-by trailer.")
+          raise SystemExit(bool(rejected))
+          PYTHON

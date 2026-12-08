@@ -69,6 +69,10 @@ changes with it. Check a description before you open the pull request:
 skills/autopilot/bin/autopilot pr body --file <file>
 ```
 
+The required PR check rejects any commit message with a Co-authored-by line
+unless it names the GitHub Actions or Dependabot bot with its GitHub noreply
+address. Remove other co-author lines before pushing.
+
 Every pull request from a branch of this repository, which takes write access to push, gets
 auto-merge enabled ([.github/workflows/auto-merge.yml](.github/workflows/auto-merge.yml)): it
 merges itself once the required checks are green and its review threads are resolved. Pull
