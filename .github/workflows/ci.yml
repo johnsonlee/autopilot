@@ -24,8 +24,8 @@ jobs:
           - {os: ubuntu-latest, python: "3.13"}
     steps:
       - uses: actions/checkout@v7
-      # What the tests need beyond the runner image (tmux, coverage, and a Python the
-      # image no longer carries) is installed once and kept in a cache; later runs
+      # What the tests need beyond the runner image (coverage, tmux on macOS, and a
+      # Python the image no longer carries) is installed once and kept in a cache; later runs
       # restore it instead of installing it again. The key names the runner image and
       # this file, so a new image or a change here installs afresh.
       - name: Name the runner image
@@ -51,26 +51,17 @@ jobs:
         run: |
           tools="$HOME/.cache/ci-tools"
           rm -rf "$tools" && mkdir -p "$tools"
-          if command -v tmux >/dev/null; then
-            echo "tmux is part of the runner image"
-          elif [ "$RUNNER_OS" = "Linux" ]; then
-            # Only downloaded here: the next step installs the packages, on every run
-            mkdir -p "$tools/debs/partial"
-            sudo apt-get update -q
-            sudo apt-get install -y -q --download-only -o Dir::Cache::archives="$tools/debs" tmux
-            sudo chown -R "$(id -u):$(id -g)" "$tools/debs"
-            rm -rf "$tools/debs/partial" "$tools/debs/lock"
-          else
+          if [ "$RUNNER_OS" = "macOS" ] && ! command -v tmux >/dev/null; then
             # Keep tmux and the formulae it brought with it: their kegs, and the links
             # under opt/ that the binaries load their libraries through
             brew list --formula -1 | sort > "$RUNNER_TEMP/formulae-before"
             brew install tmux
             brew list --formula -1 | sort > "$RUNNER_TEMP/formulae-after"
-            kept="bin/tmux"
+            kept=(bin/tmux)
             for formula in $(comm -13 "$RUNNER_TEMP/formulae-before" "$RUNNER_TEMP/formulae-after"); do
-              kept="$kept Cellar/$formula opt/$formula"
+              kept+=("Cellar/$formula" "opt/$formula")
             done
-            tar -C "$(brew --prefix)" -cf "$tools/brew-tmux.tar" $kept
+            tar -C "$(brew --prefix)" -cf "$tools/brew-tmux.tar" "${kept[@]}"
           fi
           if [ "${{ matrix.os }}-${{ matrix.python }}" = "ubuntu-latest-3.9" ]; then
             # Python 3.9 is no longer prebuilt for this runner image
@@ -83,12 +74,12 @@ jobs:
       - name: Put the tools in place
         run: |
           tools="$HOME/.cache/ci-tools"
-          if ! command -v tmux >/dev/null; then
-            if [ "$RUNNER_OS" = "Linux" ]; then
-              sudo dpkg -i "$tools"/debs/*.deb
-            else
-              tar -C "$(brew --prefix)" -xf "$tools/brew-tmux.tar"
-            fi
+          if command -v tmux >/dev/null; then
+            echo "tmux is already here"  # part of the Ubuntu image, or installed by the step above
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            tar -C "$(brew --prefix)" -xf "$tools/brew-tmux.tar"
+          else
+            sudo apt-get update -q && sudo apt-get install -y -q tmux  # an image without tmux
           fi
           echo "$tools/venv/bin" >> "$GITHUB_PATH"
           tmux -V

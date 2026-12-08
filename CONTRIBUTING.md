@@ -41,8 +41,8 @@ before make runs, finds a link to an interpreter outside them, and stops for app
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs both on macOS and Ubuntu, on
 Python 3.9, 3.10 and 3.13.
-What the tests need beyond the runner image (tmux, coverage, and Python 3.9 where the image
-has none) is installed once per runner image and kept in the Actions cache; later runs restore
+What the tests need beyond the runner image (coverage, tmux on macOS, and Python 3.9 where
+the image has none) is installed once per runner image and kept in the Actions cache; later runs restore
 it. A change to that workflow file, or a new runner image, installs afresh.
 The console frontend has a separate CI job using Node.js 22. Run its terminal, theme, sidebar and navigation
 checks locally with `node --test tests/console_frontend.cjs`; no npm dependencies are needed.
