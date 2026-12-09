@@ -73,7 +73,7 @@ claude
 
 ここからは、リクエストを入力したセッションが supervisor（監督役）になります。supervisor は次のことを行います。
 
-1. マシンを点検し（`autopilot doctor`）、足りないものがあれば知らせます。お使いの CLI が、supervisor 自身の `autopilot` コマンドの承認を求めてくることがあります。supervisor は、そのプロンプトを出なくする許可ルールを 1 つ提案します（[詳細](skills/autopilot/references/agents.md#running-the-cli-without-approvals)）。
+1. マシンを点検し（`autopilot doctor`）、足りないものがあれば知らせます。お使いの CLI が、supervisor 自身の `autopilot` コマンドの承認を求めてくることがあります。supervisor は、そのプロンプトを出なくする許可ルールを 1 つ提案します（[詳細](skills/autopilot/references/agent-clis.md#running-the-cli-without-approvals)）。
 2. リクエストを、測定可能な受け入れ基準を持つゴールに変え、作業を行うエージェントに渡すプロンプトを決まったテンプレートから組み立てます。テンプレートは、ゴールに続けて、内容のあるセクションを Policy、Tips、Acceptance criteria の順に並べたものです。測定可能にできない基準があれば、開始する前にあなたに尋ねます。上のリクエストの場合、Claude Code に送信されるメッセージは次のようになります。このブロックは抜粋した例示です。実際の実行を記録したものでも、常設のポリシーの全文でもありません。`[...]` は省略した箇所を示します。
 
    ```
@@ -99,7 +99,7 @@ claude
    - Keep watching the deliverable until every criterion above holds; prove each one with evidence, not expectation.
    ```
 
-   これは実際に送信されるメッセージです。supervisor が自分で `/goal` を入力し、そのあとに組み立てたテキスト（ゴールと、内容のあるセクション）を貼り付けます。ほかの CLI では、その起動レシピが指定するゴールの入力方法を使います（[仕組みの詳細](skills/autopilot/references/agents.md#what-the-mechanisms-need-from-you)）。
+   これは実際に送信されるメッセージです。supervisor が自分で `/goal` を入力し、そのあとに組み立てたテキスト（ゴールと、内容のあるセクション）を貼り付けます。ほかの CLI では、その起動レシピが指定するゴールの入力方法を使います（[仕組みの詳細](skills/autopilot/references/agent-clis.md#what-the-mechanisms-need-from-you)）。
 
    この例は、README のどの言語版でも同一になるよう、英語のまま掲載しています。各部分は順に、ゴール（あなたのリクエスト）、Policy（作業を行うエージェントが守るルール）、Tips（過去の実行から得られた、このタスクに該当する教訓）、Acceptance criteria（受け入れ基準）です。ここでの受け入れ基準は、フォルダーとファイルがリクエストで指定したパスにあること、用語が重複なくちょうど 20 個あること、どの用語も初めてセーリングをする人が知っておくべきものであること、アルファベット順に並んでいること、各定義がちょうど 1 文であること、25 語を超える定義がないこと、です。あなたは意図を述べるだけです。受け入れ基準を自分で書く必要はありません。リクエストに基準が書かれていなければ、supervisor があなたの意図から測定可能な基準を導き出し、導き出せないときは開始する前にあなたに尋ねます。`autopilot prompt` は、ゴール、ポリシー、ヒント、基準を 1 つにまとめるだけで、それらを考え出すわけではありません。あなたがそれを実行したり、何かの項目を埋めたりすることもありません。ここに示した Tips の 1 件は、このタスクに該当したプレイブックのガイダンスの一例です。該当するものがなければ、プロンプトに Tips のセクションはありません。そのあと supervisor は、各基準を自分のコマンドで自ら確認します。
 
@@ -285,7 +285,7 @@ flowchart LR
 5. **検証とレポート**。supervisor は各基準を確認し、`autopilot round` で結果を記録し、`autopilot stop` でタスクを閉じます。レポートは、タスクの作成から終了まで、タスクの記録を変えるコマンドのたびに生成し直されます。`autopilot report` は必要なときに生成します。タスクを閉じると、タスク横断レポートも更新され、そのウィンドウから外れたタスクの元の記録がアーカイブされます。
 6. **複利**。障害とその対処法は、起きたその場で記録されます。それらがその後どうなるかは、次のセクションで説明します。
 
-これらのコマンドをあなたが入力することはありません。入力するのは外側のエージェントです。その手順は [skills/autopilot/SKILL.md](skills/autopilot/SKILL.md) にあり、セッションをどう読み取り、いつ介入すると判断するかは [references/supervision.md](skills/autopilot/references/supervision.md) にあります。
+これらのコマンドをあなたが入力することはありません。入力するのは外側のエージェントです。その手順は [skills/autopilot/SKILL.md](skills/autopilot/SKILL.md) にあり、セッションをどう読み取るかは [references/session.md](skills/autopilot/references/session.md) に、いつ介入すると判断するかは [references/supervision.md](skills/autopilot/references/supervision.md) にあります。
 
 ## 進化の仕組み
 
@@ -316,7 +316,7 @@ autopilot には CLI ごとのアダプターがありません。supervisor は
 
 Devin のレシピは、まず CLI のヘルプとドキュメントから導き出し、その後、実際のセッションで修正したものです。記述の一つひとつに出どころを明記しており、どのセッションでも確認できていない事柄は、未検証と記したままにしています。
 
-それ以外の CLI は `--agent` で指定します。supervisor は [references/agents.md](skills/autopilot/references/agents.md) に書かれた方法で起動コマンドを導き出します。これらの仕組みは tmux の画面を読み、キーを入力するものなので、特定の CLI に縛られる部分はありません。goal コマンドを持たない CLI には、プロンプトを通常のメッセージとして渡します。
+それ以外の CLI は `--agent` で指定します。supervisor は [references/agent-clis.md](skills/autopilot/references/agent-clis.md) に書かれた方法で起動コマンドを導き出します。これらの仕組みは tmux の画面を読み、キーを入力するものなので、特定の CLI に縛られる部分はありません。goal コマンドを持たない CLI には、プロンプトを通常のメッセージとして渡します。
 
 ## 設定
 
@@ -360,7 +360,7 @@ Devin のレシピは、まず CLI のヘルプとドキュメントから導き
 
 **レポートの言語**。常に英語、加えてあなたのロケールの言語です。中国語、日本語、韓国語の辞書が同梱されており、ほかの言語も追加できます（[references/report.md](skills/autopilot/references/report.md)）。
 
-**supervisor の承認プロンプト**。`autopilot` 実行ファイルに対する許可ルールを 1 つ加えれば出なくなります。このルールは、CLI が行うすべてのことを信頼するものです。[references/agents.md](skills/autopilot/references/agents.md#running-the-cli-without-approvals) を参照してください。
+**supervisor の承認プロンプト**。`autopilot` 実行ファイルに対する許可ルールを 1 つ加えれば出なくなります。このルールは、CLI が行うすべてのことを信頼するものです。[references/agent-clis.md](skills/autopilot/references/agent-clis.md#running-the-cli-without-approvals) を参照してください。
 
 ## セキュリティ
 

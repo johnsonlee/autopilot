@@ -1,5 +1,7 @@
 # Where things live, and who owns them
 
+Contents: [The roots](#the-roots) · [Paths a prompt names](#paths-a-prompt-names) · [Storage maintenance](#storage-maintenance)
+
 Three kinds of file. Which kind a file is decides where it is read from and who may write it.
 
 | Kind | What | Read from | Written by |
@@ -73,7 +75,7 @@ and no prompt names a path in them.
   and named there, so it needs no directory of its own.
 
 For a CLI whose reads are not confined (Devin's bypass mode) no option is needed; a recipe
-says which case its CLI is ([agents.md](agents.md#deriving-a-launch-command)).
+says which case its CLI is ([agent-clis.md](agent-clis.md#deriving-a-launch-command)).
 
 ## Storage maintenance
 

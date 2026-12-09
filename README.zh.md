@@ -73,7 +73,7 @@ Agent 会话，作为一条消息发送：
 
 从这里开始，你输入请求的那个会话就成了 supervisor（监督者）。它接下来会做这些事：
 
-1. 检查这台机器（`autopilot doctor`），缺少什么会告诉你。你的 CLI 可能会请你批准 supervisor 自己的 `autopilot` 命令；supervisor 会提供一条允许规则，让这些提示不再出现（[详情](skills/autopilot/references/agents.md#running-the-cli-without-approvals)）。
+1. 检查这台机器（`autopilot doctor`），缺少什么会告诉你。你的 CLI 可能会请你批准 supervisor 自己的 `autopilot` 命令；supervisor 会提供一条允许规则，让这些提示不再出现（[详情](skills/autopilot/references/agent-clis.md#running-the-cli-without-approvals)）。
 2. 把你的请求变成一个带有可度量验收标准的目标，并按一个固定的模板为执行任务的 agent 组装提示词：先是目标，后面是有内容的各个部分，顺序为 Policy、Tips、Acceptance criteria。如果某条标准无法做到可度量，它会在开始之前问你。对于上面的请求，提交给 Claude Code 的消息是下面这个样子。这个代码块是一份节选的示意：它不是某次运行的实际记录，也不是完整的常设策略，`[...]` 表示省略的内容。
 
    ```
@@ -99,7 +99,7 @@ Agent 会话，作为一条消息发送：
    - Keep watching the deliverable until every criterion above holds; prove each one with evidence, not expectation.
    ```
 
-   这是实际提交的消息：supervisor 自己输入 `/goal`，然后粘贴组装好的文本（目标以及有内容的各个部分）。其他 CLI 使用其启动配方指定的目标输入方式（[具体机制](skills/autopilot/references/agents.md#what-the-mechanisms-need-from-you)）。
+   这是实际提交的消息：supervisor 自己输入 `/goal`，然后粘贴组装好的文本（目标以及有内容的各个部分）。其他 CLI 使用其启动配方指定的目标输入方式（[具体机制](skills/autopilot/references/agent-clis.md#what-the-mechanisms-need-from-you)）。
 
    这个例子以英文原样展示，好让它在 README 的每个语言版本里完全相同。它的各个部分依次是：目标（你的请求）；Policy，执行任务的 agent 必须遵守的规则；Tips，以往执行留下的、与这个任务相匹配的经验；Acceptance criteria，验收标准，这里是：文件夹和文件位于请求指定的路径，恰好 20 个术语且不重复，每个术语都是初次出海的人应该知道的，按字母顺序排列，每条定义恰好一句话，没有任何定义超过 25 个词。你只需要说出意图，不必自己写验收标准：请求里没有写明标准时，supervisor 会从你的意图推导出可度量的标准，推导不出来就在开始之前问你。`autopilot prompt` 只负责把目标、策略、技巧和标准拼装在一起，并不负责把它们想出来；你不用运行它，也不用填写任何字段。这里展示的那一条 Tips，是 playbook 中与这个任务相匹配的指引的一个例子；没有匹配的指引时，提示词里就没有 Tips 这一部分。之后，supervisor 会用自己的命令亲自检查每一条标准。
 
@@ -285,7 +285,7 @@ flowchart LR
 5. **验证并报告**。supervisor 检查每一条标准，用 `autopilot round` 记录结果，用 `autopilot stop` 关闭任务。从任务创建到关闭，每条改变任务记录的命令执行后报告都会重新生成；`autopilot report` 则按需生成。关闭任务的同时还会刷新跨任务报告，并把已经离开其窗口的任务的原始记录归档。
 6. **复利**。障碍及其解法在发生时就被记录下来；下一节讲的是它们之后的去向。
 
-这些命令不用你来输入，由外层 agent 输入。它遵循的流程是 [skills/autopilot/SKILL.md](skills/autopilot/SKILL.md)，它怎样读取会话、怎样决定介入，则写在 [references/supervision.md](skills/autopilot/references/supervision.md) 里。
+这些命令不用你来输入，由外层 agent 输入。它遵循的流程是 [skills/autopilot/SKILL.md](skills/autopilot/SKILL.md)，它怎样读取会话写在 [references/session.md](skills/autopilot/references/session.md) 里，怎样决定介入则写在 [references/supervision.md](skills/autopilot/references/supervision.md) 里。
 
 ## 如何进化
 
@@ -316,7 +316,7 @@ autopilot 没有针对各个 CLI 的适配器。supervisor 根据 CLI 的 `--hel
 
 Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，随后由实际会话加以修正。它为每条说法标明了出处，凡是没有任何会话展示过的内容，仍然标为未验证。
 
-对于其他任何 CLI，用 `--agent` 指定它；supervisor 会按 [references/agents.md](skills/autopilot/references/agents.md) 的说明推导出启动命令。这些机制靠读取 tmux 屏幕和输入按键来工作，所以不依赖任何特定的 CLI。没有 goal 命令的 CLI 会以普通消息的形式收到提示词。
+对于其他任何 CLI，用 `--agent` 指定它；supervisor 会按 [references/agent-clis.md](skills/autopilot/references/agent-clis.md) 的说明推导出启动命令。这些机制靠读取 tmux 屏幕和输入按键来工作，所以不依赖任何特定的 CLI。没有 goal 命令的 CLI 会以普通消息的形式收到提示词。
 
 ## 配置
 
@@ -359,7 +359,7 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 **报告语言**。总是包含英文，外加你的区域设置所对应的语言；中文、日文和韩文的词典已经内置，其他语言可以自行添加（[references/report.md](skills/autopilot/references/report.md)）。
 
-**supervisor 的审批提示**。为 `autopilot` 可执行文件加一条允许规则就能消除它们；这条规则信任该 CLI 所做的一切。见 [references/agents.md](skills/autopilot/references/agents.md#running-the-cli-without-approvals)。
+**supervisor 的审批提示**。为 `autopilot` 可执行文件加一条允许规则就能消除它们；这条规则信任该 CLI 所做的一切。见 [references/agent-clis.md](skills/autopilot/references/agent-clis.md#running-the-cli-without-approvals)。
 
 ## 安全
 

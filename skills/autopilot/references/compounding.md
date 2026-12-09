@@ -1,5 +1,7 @@
 # The compounding system
 
+Contents: [The loop](#the-loop) · [Writing a lesson](#writing-a-lesson) · [Self-verifying lessons](#self-verifying-lessons) · [Across tasks](#across-tasks) · [A rule, not a list: the command forms on record](#a-rule-not-a-list-the-command-forms-on-record) · [Rules of the playbook](#rules-of-the-playbook) · [Changing the skill itself](#changing-the-skill-itself) · [Staying current](#staying-current)
+
 The aim: an obstacle costs time once. After that, every task starts with its remedy.
 
 ## The loop
@@ -220,7 +222,14 @@ and `autopilot_sandbox.py` (n12, n13, n16) in a prompt composed with
 - The first paragraph of the body is the line injected into prompts: make it an instruction.
 - Scripts are stdlib Python at `playbook/scripts/<name>.py`, general rather than task-specific,
   and ship with `tests/playbook/test_<name>.py`; the coverage gate applies to them.
-- SKILL.md is the procedure and stays under 200 lines. Knowledge goes in the playbook.
+- SKILL.md is the procedure and stays within 200 lines and 4,000 tokens
+  (estimated at 3.5 bytes a token). Knowledge goes in the
+  playbook. A rule that holds for every task stays in SKILL.md in full; what moves to a
+  reference is detail for one situation, and SKILL.md says at that step when to read it.
+- A reference is read with one call of a file tool, which may return only its beginning:
+  it stays within 20,000 bytes, links to its sections before the first of them once it is
+  longer than 100 lines, and is not named like an agent CLI's instruction file. Every
+  relative link in SKILL.md and the references leads to a file and a heading that exist.
 - `AP playbook lint` enforces all of this and runs in CI.
 
 ## Changing the skill itself

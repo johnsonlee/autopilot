@@ -366,6 +366,40 @@ class SkillTest(Case):
         self.assertEqual(skill.lint(), ["SKILL.md has 201 lines (limit 200): move detail into references/ "
                                        "or the playbook"])
 
+    def test_lint_keeps_the_references_readable_in_full(self):
+        """A reference an agent is sent to is read with one call of its file tool: the link
+        has to lead somewhere, and the file has to fit what that call returns."""
+        skill = make_skill(self.root)
+        references = skill.root / "references"
+        references.mkdir()
+        (references / "short.md").write_text("# Short\n\n## One\n\n```\n## not a heading\n[x](gone.md)\n```\n")
+        with skill.manifest.open("a") as stream:
+            stream.write("[a](references/short.md#one) [b](#body) [c](https://example.com/x.md)\n")
+        self.assertEqual(skill.lint(), [])
+        with skill.manifest.open("a") as stream:
+            stream.write("[d](references/gone.md) [e](references/short.md#two)\n")
+        self.assertEqual(skill.lint(), [
+            "SKILL.md links to references/gone.md, which does not exist",
+            "SKILL.md links to references/short.md#two, and short.md has no such heading"])
+        skill.manifest.write_text(skill.manifest.read_text().replace("[d](references/gone.md) ", "")
+                                  .replace("#two", "#one"))
+        filler = "line\n" * 100
+        (references / "plain.md").write_text("# No sections\n" + filler)
+        (references / "long.md").write_text(
+            "# Long\n\nContents: [One: a `b`](#one-a-b)\n\n## One: a `b`\n" + filler + "## Two\n[up](short.md)\n")
+        (references / "AGENTS.md").write_text("# Rules\n" + "x" * 20000)
+        self.assertEqual(skill.lint(), [
+            "references/AGENTS.md is named like an agent CLI's instruction file, which loads it as one, "
+            "cut to its own limit: rename it",
+            "references/AGENTS.md has 20008 bytes (limit 20000): one read of a file may return no more, "
+            "so split it",
+            "references/long.md has more than 100 lines and does not link to these sections before the "
+            "first of them: Two"])
+        (references / "AGENTS.md").unlink()
+        (references / "long.md").write_text(
+            (references / "long.md").read_text().replace("(#one-a-b)", "(#one-a-b) [Two](#two)"))
+        self.assertEqual(skill.lint(), [])
+
     def test_lint_guards_the_skill_shape(self):
         skill = make_skill(self.root)
         self.assertEqual(skill.lint(), [])
