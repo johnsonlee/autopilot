@@ -101,7 +101,7 @@ What the session you typed into does from here. It has become the supervisor:
 1. It checks the machine (`autopilot doctor`) and tells you if something is missing. Your CLI
    may ask you to approve the supervisor's own `autopilot` commands; the supervisor offers one
    allow rule that ends those prompts
-   ([details](skills/autopilot/references/agents.md#running-the-cli-without-approvals)).
+   ([details](skills/autopilot/references/agent-clis.md#running-the-cli-without-approvals)).
 2. It turns your request into a goal with measurable acceptance criteria, and composes the
    prompt for the working agent from a fixed template: the goal, followed by the sections
    that have content, in the order Policy, Tips, Acceptance criteria. If a criterion cannot
@@ -135,7 +135,7 @@ What the session you typed into does from here. It has become the supervisor:
    This is the message as it is submitted: the supervisor enters `/goal` itself and then
    pastes the composed text (the goal and the sections that have content). Another CLI uses
    the goal entry its launch recipe names
-   ([the mechanics](skills/autopilot/references/agents.md#what-the-mechanisms-need-from-you)).
+   ([the mechanics](skills/autopilot/references/agent-clis.md#what-the-mechanisms-need-from-you)).
 
    You only state the intent. You do not have to write acceptance criteria: when your request
    states none, the supervisor derives measurable ones from your intent, and asks you before
@@ -419,8 +419,9 @@ The outer agent does all of this through the `autopilot` CLI, in six steps:
    is about what becomes of them.
 
 You do not type these commands; the outer agent does. The procedure it follows is
-[skills/autopilot/SKILL.md](skills/autopilot/SKILL.md), and how it reads the session and
-decides to step in is in
+[skills/autopilot/SKILL.md](skills/autopilot/SKILL.md), how it reads the session is in
+[references/session.md](skills/autopilot/references/session.md),
+and how it decides to step in is in
 [references/supervision.md](skills/autopilot/references/supervision.md).
 
 ## How it evolves
@@ -478,7 +479,7 @@ by live sessions. It marks each statement with where it comes from, and what no 
 shown stays marked as unverified.
 
 For any other CLI, name it with `--agent`; the supervisor derives the launch command as
-described in [references/agents.md](skills/autopilot/references/agents.md). The mechanisms
+described in [references/agent-clis.md](skills/autopilot/references/agent-clis.md). The mechanisms
 read the tmux screen and type keys, so nothing is tied to one CLI. A CLI without a goal
 command receives the prompt as a plain message.
 
@@ -546,7 +547,7 @@ Japanese and Korean are bundled and others can be added
 
 **Approval prompts of the supervisor.** One allow rule for the `autopilot` executable ends
 them; it trusts everything the CLI does. See
-[references/agents.md](skills/autopilot/references/agents.md#running-the-cli-without-approvals).
+[references/agent-clis.md](skills/autopilot/references/agent-clis.md#running-the-cli-without-approvals).
 
 ## Security
 

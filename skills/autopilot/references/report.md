@@ -1,5 +1,7 @@
 # The evolution report
 
+Contents: [Kept current while the task runs](#kept-current-while-the-task-runs) · [Languages](#languages) · [Remembered language and theme](#remembered-language-and-theme) · [analysis.json](#analysisjson) · [The cross-task report](#the-cross-task-report) · [The archive](#the-archive)
+
 Every task has a report at `supervisor/<task>/reports/index.html` from `AP task new` on, kept
 current while the task runs ([below](#kept-current-while-the-task-runs)); `AP report <task>`
 renders it on request. It is one self-contained file, themes Auto/Light/Dark, every report

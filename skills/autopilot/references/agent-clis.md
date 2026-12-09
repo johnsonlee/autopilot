@@ -1,5 +1,7 @@
 # Driving any agent CLI
 
+Contents: [Choosing the inner CLI](#choosing-the-inner-cli) · [Inline and file-backed goals](#inline-and-file-backed-goals) · [What the mechanisms need from you](#what-the-mechanisms-need-from-you) · [Running the CLI without approvals](#running-the-cli-without-approvals) · [Global instructions and skills](#global-instructions-and-skills) · [Deriving a launch command](#deriving-a-launch-command) · [Recording the recipe](#recording-the-recipe) · [Known quirks worth checking on any CLI](#known-quirks-worth-checking-on-any-cli)
+
 Autopilot has no per-CLI adapters. Its mechanisms are the same for every agent CLI;
 what differs between CLIs is knowledge, and knowledge lives in the playbook as a launch recipe
 (`AP playbook list --audience outer --agent <cli>`: each filter narrows by itself, so the
@@ -181,7 +183,7 @@ left out (a goal command, the mark beside a dialog's selected option).
   not a prompt: `attention` needs the match in the last 8 non-blank lines, unchanged from
   its line down on two looks in a row, with no `--working` text there. A CLI can work
   without changing the screen, so only `--working` clears a quote near the bottom for
-  certain. Limits: [supervision.md](supervision.md).
+  certain. Limits: [session.md](session.md#reading-the-session).
 - A prompt is reported once. The match is looked for at the bottom, but the identity is the
   whole screen: two prompts are the same when their whole screens match apart
   from clockwork (elapsed timers, clock times, token counters, spinner glyphs); a figure
@@ -203,12 +205,12 @@ left out (a goal command, the mark beside a dialog's selected option).
   rather than adding the interpreter's directory to the session.
 - Text sent into a turn in progress is queued by some CLIs and interrupts the running tool
   call in others, or either, depending on the moment. `AP send` waits for the turn to end
-  unless told `--now` ([supervision.md](supervision.md)); record in the recipe what the CLI
+  unless told `--now` ([session.md](session.md#guidance-must-not-cost-work-in-progress)); record in the recipe what the CLI
   shows for a queued message when you see it.
 - An agent held to a goal cannot wait by ending its turn: the CLI's goal check continues the
   turn, the agent repeats a status line, and the CLI may pause the goal after a number of such
   endings while the session stays alive. Give a task that waits for your review
-  `AP prompt --checkpoint` ([supervision.md](supervision.md#review-checkpoints)): the wait is
+  `AP prompt --checkpoint` ([checkpoints.md](checkpoints.md)): the wait is
   then one command. Record in the recipe how long the CLI lets one command run, what it shows
   when it pauses a goal, and what resumes it.
 - A file the inner agent writes with its file tools is not executable, so a script it keeps

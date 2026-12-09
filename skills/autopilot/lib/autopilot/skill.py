@@ -36,7 +36,23 @@ from .runner import Runner
 
 SKILL_PATH = Path("skills") / "autopilot"
 MAX_SKILL_LINES = 200
-MAX_SKILL_BYTES = 12 * 1024
+# The procedure is in the supervisor's context for the whole task: at most 4,000
+# tokens.  No tokenizer ships with Python and each model has its own, so the count is
+# an estimate on the careful side: 3.5 UTF-8 bytes a token (2 tokens for 7 bytes),
+# where English prose runs nearer 4.
+MAX_SKILL_TOKENS = 4000
+# What an agent reads of a reference is what its file tool returns in one call, and
+# that can stop without saying so (20,000 characters in one CLI on record).  A
+# reference fits that, and a long one opens with its contents, so a reader who was
+# given only its beginning still knows what the rest holds.
+MAX_REFERENCE_BYTES = 20000
+MAX_REFERENCE_LINES_WITHOUT_CONTENTS = 100
+# Names an agent CLI loads as its own instructions wherever it meets them, on a
+# file system that ignores case too.
+INSTRUCTION_FILES = ("agents.md", "claude.md")
+_FENCED = re.compile(r"^```.*?^```", re.S | re.M)
+_HEADING = re.compile(r"^(#+)[ \t]+(.+?)[ \t]*$", re.M)
+_LINK = re.compile(r"\]\(([^)\s]+)\)")
 UNRELEASED = "Unreleased"
 INITIAL = "0.0.0"
 _VERSION = re.compile(r"^(\s+version:\s*)\"?(\d+\.\d+\.\d+)\"?\s*$", re.M)
@@ -51,6 +67,15 @@ def _declared_version(manifest: str) -> str:
     front = re.match(r"\A---\n(.*?)\n---\n", manifest, re.S)
     found = _VERSION.search(front.group(1)) if front else None
     return found.group(2) if found else ""
+
+
+def _anchor(heading: str) -> str:
+    """The fragment a Markdown renderer gives a heading."""
+    return re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
+
+
+def _headings(path: Path) -> List["re.Match[str]"]:
+    return list(_HEADING.finditer(_FENCED.sub("", path.read_text(encoding="utf-8"))))
 
 
 class Skill:
@@ -206,6 +231,44 @@ class Skill:
                 entry.title, entry.id, entry.audience, entry.kind,
                 ", ".join(tasks) or "review")])
 
+    def _lint_documents(self) -> List[str]:
+        """What keeps the procedure and its references readable in full: every link
+        leads somewhere, and no reference is longer than one read returns, named like
+        an instruction file, or long without saying up front what it holds."""
+        problems: List[str] = []
+        references = sorted((self.root / "references").glob("*.md"))
+        for path in [self.manifest] + references:
+            name = path.relative_to(self.root).as_posix()
+            for link in _LINK.findall(_FENCED.sub("", path.read_text(encoding="utf-8"))):
+                if "://" in link:
+                    continue
+                file, _, fragment = link.partition("#")
+                target = path.parent / file if file else path
+                if not target.is_file():
+                    problems.append("%s links to %s, which does not exist" % (name, link))
+                elif fragment and fragment not in {_anchor(h.group(2)) for h in _headings(target)}:
+                    problems.append("%s links to %s, and %s has no such heading"
+                                    % (name, link, target.name))
+        for path in references:
+            name = path.relative_to(self.root).as_posix()
+            raw = path.read_bytes()
+            if path.name.lower() in INSTRUCTION_FILES:
+                problems.append("%s is named like an agent CLI's instruction file, which loads it "
+                                "as one, cut to its own limit: rename it" % name)
+            if len(raw) > MAX_REFERENCE_BYTES:
+                problems.append("%s has %d bytes (limit %d): one read of a file may return no more, "
+                                "so split it" % (name, len(raw), MAX_REFERENCE_BYTES))
+            sections = [h for h in _headings(path) if len(h.group(1)) == 2]
+            if len(raw.splitlines()) <= MAX_REFERENCE_LINES_WITHOUT_CONTENTS or not sections:
+                continue
+            opening = _FENCED.sub("", raw.decode("utf-8"))[:sections[0].start()]
+            missing = [h.group(2) for h in sections if "(#%s)" % _anchor(h.group(2)) not in opening]
+            if missing:
+                problems.append("%s has more than %d lines and does not link to these sections "
+                                "before the first of them: %s"
+                                % (name, MAX_REFERENCE_LINES_WITHOUT_CONTENTS, ", ".join(missing)))
+        return problems
+
     def lint(self) -> List[str]:
         problems = list(self.playbook.lint())
         try:
@@ -217,9 +280,12 @@ class Skill:
         if lines > MAX_SKILL_LINES:
             problems.append("SKILL.md has %d lines (limit %d): move detail into references/ "
                             "or the playbook" % (lines, MAX_SKILL_LINES))
-        if len(raw) > MAX_SKILL_BYTES:
-            problems.append("SKILL.md has %d bytes (limit %d): move detail into references/ "
-                            "or the playbook" % (len(raw), MAX_SKILL_BYTES))
+        tokens = -(-len(raw) * 2 // 7)
+        if tokens > MAX_SKILL_TOKENS:
+            problems.append("SKILL.md has about %d tokens (limit %d, estimated at 3.5 bytes a token "
+                            "from %d bytes): move detail into references/ or the playbook"
+                            % (tokens, MAX_SKILL_TOKENS, len(raw)))
+        problems.extend(self._lint_documents())
         text = self.changelog.read_text(encoding="utf-8") if self.changelog.exists() else ""
         latest = _RELEASED.search(text)
         released = latest.group(1) if latest else INITIAL

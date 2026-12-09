@@ -415,7 +415,7 @@ class OverlayTest(LayoutCase):
         recipe = (SKILL / "playbook" / "entries" / "launch-claude.md").read_text(encoding="utf-8")
         self.assertIn("add `--add-dir <work_dir>` (printed by `task new` and `status`)", recipe)
         self.assertIn("`--add-dir <the skill directory>` (the `skill` path printed by `AP version`", recipe)
-        reference = (SKILL / "references" / "agents.md").read_text(encoding="utf-8")
+        reference = (SKILL / "references" / "agent-clis.md").read_text(encoding="utf-8")
         self.assertIn("give the CLI the task\n     directory (`work_dir`) too", reference)
         self.assertIn("the skill directory the prompt names", reference)
         layout = (SKILL / "references" / "layout.md").read_text(encoding="utf-8")

@@ -4,6 +4,30 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- SKILL.md states in full four rules that had moved into references or shrunk to a link:
+  merging, force-pushing and deleting are the user's decisions; automatic review when a task
+  touches production systems; which model an inner CLI gets; a replacement worker only when
+  the user authorized or chose it. It says when to pass `--checkpoint`, names `--goal-limit`
+  on the launch line, and says when to read the references on security, the session and
+  self-verifying lessons. Nothing was removed from it.
+- Skill lint limits SKILL.md to 4,000 tokens instead of 12 KiB, still within 200 lines. It
+  has no tokenizer and estimates a token at 3.5 bytes, which allows 14,000 bytes: at 12 KiB
+  a rule could be added only by removing another.
+- `references/supervision.md` is split so that one read of a file returns each part whole:
+  reading and typing into the session is now `references/session.md`, review checkpoints
+  `references/checkpoints.md`. Its last four sections lay beyond the 20,000 characters one
+  agent CLI's file tool returns.
+- `references/agents.md` is renamed `references/agent-clis.md`: on a file system that
+  ignores case an agent CLI loaded it as an `AGENTS.md` instruction file, cut short.
+- References longer than 100 lines open with their contents.
+- Skill lint checks that every relative link in SKILL.md and the references leads to an
+  existing file and heading, that a reference is at most 20,000 bytes, that one longer than
+  100 lines links to its sections up front, and that none is named like an instruction file.
+
 ## [0.15.4] - 2026-12-08
 
 ### Added

@@ -73,7 +73,7 @@ claude
 
 이제부터 요청을 입력한 세션이 supervisor(감독자)가 됩니다. supervisor가 하는 일은 다음과 같습니다.
 
-1. 머신을 점검하고(`autopilot doctor`) 빠진 것이 있으면 알려 줍니다. 사용 중인 CLI가 supervisor 자신의 `autopilot` 명령을 승인해 달라고 요청할 수 있습니다. supervisor는 그런 프롬프트를 없애는 허용 규칙 하나를 제안합니다([자세히](skills/autopilot/references/agents.md#running-the-cli-without-approvals)).
+1. 머신을 점검하고(`autopilot doctor`) 빠진 것이 있으면 알려 줍니다. 사용 중인 CLI가 supervisor 자신의 `autopilot` 명령을 승인해 달라고 요청할 수 있습니다. supervisor는 그런 프롬프트를 없애는 허용 규칙 하나를 제안합니다([자세히](skills/autopilot/references/agent-clis.md#running-the-cli-without-approvals)).
 2. 요청을 측정 가능한 인수 기준이 있는 목표로 바꾸고, 작업을 수행하는 에이전트에게 줄 프롬프트를 정해진 템플릿에 따라 구성합니다. 템플릿은 목표 다음에, 내용이 있는 섹션을 Policy, Tips, Acceptance criteria 순으로 둡니다. 측정 가능하게 만들 수 없는 기준이 있으면 시작하기 전에 여러분에게 묻습니다. 위 요청의 경우 Claude Code에 제출되는 메시지는 다음과 같은 모습입니다. 이 블록은 축약한 예시입니다. 실제 실행을 캡처한 것도, 상시 정책의 전문도 아니며, `[...]`는 생략한 부분을 나타냅니다.
 
    ```
@@ -99,7 +99,7 @@ claude
    - Keep watching the deliverable until every criterion above holds; prove each one with evidence, not expectation.
    ```
 
-   이것은 실제로 제출되는 메시지입니다. supervisor가 `/goal`을 직접 입력한 다음 구성한 텍스트(목표와 내용이 있는 섹션)를 붙여 넣습니다. 다른 CLI는 그 실행 레시피가 지정하는 목표 입력 방식을 사용합니다([동작 방식](skills/autopilot/references/agents.md#what-the-mechanisms-need-from-you)).
+   이것은 실제로 제출되는 메시지입니다. supervisor가 `/goal`을 직접 입력한 다음 구성한 텍스트(목표와 내용이 있는 섹션)를 붙여 넣습니다. 다른 CLI는 그 실행 레시피가 지정하는 목표 입력 방식을 사용합니다([동작 방식](skills/autopilot/references/agent-clis.md#what-the-mechanisms-need-from-you)).
 
    이 예시는 README의 모든 언어 버전에서 동일하도록 영어 그대로 실었습니다. 각 부분은 차례로 목표(여러분의 요청), Policy(작업을 수행하는 에이전트가 지켜야 하는 규칙), Tips(이전 실행에서 얻은, 이 작업에 해당하는 교훈), Acceptance criteria(인수 기준)입니다. 여기서 인수 기준은 폴더와 파일이 요청에서 지정한 경로에 있을 것, 용어가 중복 없이 정확히 20개일 것, 모든 용어가 요트를 처음 타는 사람이 알아야 할 용어일 것, 알파벳순일 것, 각 정의가 정확히 한 문장일 것, 25단어를 넘는 정의가 없을 것입니다. 여러분은 의도만 말하면 됩니다. 인수 기준을 직접 쓸 필요가 없습니다. 요청에 기준이 적혀 있지 않으면 supervisor가 여러분의 의도에서 측정 가능한 기준을 도출하고, 도출할 수 없으면 시작하기 전에 여러분에게 묻습니다. `autopilot prompt`는 목표, 정책, 팁, 기준을 하나로 모을 뿐이며, 그것들을 생각해 내지는 않습니다. 여러분이 그 명령을 실행하거나 어떤 항목을 채울 필요도 없습니다. 여기에 보인 Tips 한 줄은 이 작업에 해당한 플레이북 안내의 한 예입니다. 해당하는 것이 없으면 프롬프트에 Tips 섹션이 없습니다. 그 뒤 supervisor는 각 기준을 자신의 명령으로 직접 확인합니다.
 
@@ -285,7 +285,7 @@ flowchart LR
 5. **검증과 보고.** supervisor는 각 기준을 확인하고, `autopilot round`로 결과를 기록하고, `autopilot stop`으로 작업을 닫습니다. 보고서는 작업 생성부터 종료까지, 작업 기록을 바꾸는 명령이 끝날 때마다 다시 생성됩니다. `autopilot report`는 필요할 때 생성합니다. 작업을 닫으면 교차 작업 보고서도 갱신되고, 그 창에서 벗어난 작업의 원본 기록이 보관됩니다.
 6. **복리.** 장애물과 그 해결책은 발생하는 즉시 기록됩니다. 그것들이 이후 어떻게 되는지는 다음 섹션에서 다룹니다.
 
-이 명령들은 여러분이 입력하지 않습니다. 바깥쪽 에이전트가 입력합니다. 바깥쪽 에이전트가 따르는 절차는 [skills/autopilot/SKILL.md](skills/autopilot/SKILL.md)이고, 세션을 어떻게 읽고 언제 개입하기로 판단하는지는 [references/supervision.md](skills/autopilot/references/supervision.md)에 있습니다.
+이 명령들은 여러분이 입력하지 않습니다. 바깥쪽 에이전트가 입력합니다. 바깥쪽 에이전트가 따르는 절차는 [skills/autopilot/SKILL.md](skills/autopilot/SKILL.md)이고, 세션을 어떻게 읽는지는 [references/session.md](skills/autopilot/references/session.md)에, 언제 개입하기로 판단하는지는 [references/supervision.md](skills/autopilot/references/supervision.md)에 있습니다.
 
 ## 진화 방식
 
@@ -316,7 +316,7 @@ autopilot에는 CLI별 어댑터가 없습니다. supervisor는 CLI의 `--help`�
 
 Devin 레시피는 처음에 CLI의 도움말과 문서에서 도출한 뒤, 실제 세션으로 바로잡은 것입니다. 각 서술마다 출처를 밝히며, 어떤 세션에서도 확인하지 못한 내용은 미검증으로 표시해 둡니다.
 
-그 밖의 CLI는 `--agent`로 지정합니다. supervisor는 [references/agents.md](skills/autopilot/references/agents.md)에 설명된 대로 시작 명령을 도출합니다. 이 메커니즘은 tmux 화면을 읽고 키를 입력하는 방식이므로 특정 CLI에 묶인 것이 없습니다. goal 명령이 없는 CLI는 프롬프트를 일반 메시지로 받습니다.
+그 밖의 CLI는 `--agent`로 지정합니다. supervisor는 [references/agent-clis.md](skills/autopilot/references/agent-clis.md)에 설명된 대로 시작 명령을 도출합니다. 이 메커니즘은 tmux 화면을 읽고 키를 입력하는 방식이므로 특정 CLI에 묶인 것이 없습니다. goal 명령이 없는 CLI는 프롬프트를 일반 메시지로 받습니다.
 
 ## 설정
 
@@ -361,7 +361,7 @@ Devin 레시피는 처음에 CLI의 도움말과 문서에서 도출한 뒤, 실
 
 **보고서 언어.** 항상 영어이며, 로캘의 언어가 추가됩니다. 중국어, 일본어, 한국어 사전이 들어 있고 다른 언어도 추가할 수 있습니다([references/report.md](skills/autopilot/references/report.md)).
 
-**supervisor의 승인 프롬프트.** `autopilot` 실행 파일에 대한 허용 규칙 하나로 없앨 수 있습니다. 이 규칙은 CLI가 하는 모든 일을 신뢰합니다. [references/agents.md](skills/autopilot/references/agents.md#running-the-cli-without-approvals)를 참고하세요.
+**supervisor의 승인 프롬프트.** `autopilot` 실행 파일에 대한 허용 규칙 하나로 없앨 수 있습니다. 이 규칙은 CLI가 하는 모든 일을 신뢰합니다. [references/agent-clis.md](skills/autopilot/references/agent-clis.md#running-the-cli-without-approvals)를 참고하세요.
 
 ## 보안
 

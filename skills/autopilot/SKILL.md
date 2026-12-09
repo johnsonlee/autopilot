@@ -20,7 +20,7 @@ Criteria are a floor: exceed them through coherent, complete delivery within sco
 
 `AP` means `<this skill's directory>/bin/autopilot`. Run it directly. Use `-h` for options
 and `--json` for structured output. For repeated approval prompts, see
-[Running the CLI without approvals](references/agents.md#running-the-cli-without-approvals).
+[Running the CLI without approvals](references/agent-clis.md#running-the-cli-without-approvals).
 
 ## Hard rules
 
@@ -28,7 +28,7 @@ and `--json` for structured output. For repeated approval prompts, see
   its own. They share one machine: `launch` counts every running session (step 5).
 - **No subagents** by default, for you and for the inner agent. Only `--allow-subagents`
   on `task new`, at the user's request, lifts it for the inner agent.
-- **Worker preferences.** No `--agent`: [`AP agents` picks the CLI](references/agents.md#choosing-the-inner-cli). Medium effort. [Fallback](references/supervision.md#worker-availability-and-handoff).
+- **Worker preferences.** No `--agent`: [`AP agents` picks the CLI](references/agent-clis.md#choosing-the-inner-cli). No `--model`: your own model when the inner CLI is yours, else that CLI's default. Medium effort. When a worker cannot be used, tell the user and switch only to one they authorized or chose: read [the handoff](references/supervision.md#worker-availability-and-handoff) first.
 - **Changing this skill** means a [pull request to its repository](references/compounding.md#changing-the-skill-itself), never only a local edit.
 - **Any CLI.** Nothing here is tied to a particular agent CLI: you work out how to drive one
   from its `--help`, and what you learn is kept as a launch recipe in the playbook.
@@ -37,7 +37,8 @@ and `--json` for structured output. For repeated approval prompts, see
   that is not permitted, ask the user.
 - **Never leak credentials or PII.** Never read, echo or paste a secret yourself; use
   `AP secret`. Opaque system identifiers (UUID, ADID, IDFA, member, account, order ids)
-  are not PII: pass them complete. Details: [references/security.md](references/security.md).
+  are not PII: pass them complete. Before handling a secret or a screenshot, read [references/security.md](references/security.md).
+- **Merging, force-pushing and deleting are the user's decisions** unless the goal says otherwise.
 - **Evidence over claims.** Independently verify the outcome, quality bar and criteria. Never accept the inner agent's "done" or substitute passing tests for evidence of the user's experience.
 
 ## Procedure
@@ -69,23 +70,25 @@ it again ([which, and what a failure looks like](references/report.md#kept-curre
 AP prompt <task> --goal-file <file> --accept-file <file> [--policy-file <file>] \
           [--tip-file <file>] [--tag <tag>]... [--pr] [--checkpoint]
 AP launch <task> [--goal-command /goal] [--attention "<regex>"] [--working "<regex>"] \
-          [--unset <VAR>]... -- <cli> <arguments>
+          [--goal-limit <characters>] [--unset <VAR>]... -- <cli> <arguments>
 AP dispatch <task> [--label <round label>]
 ```
 
 Use the playbook recipe for the chosen CLI. At every launch, locate the user's
-[global instructions and skills](references/agents.md#global-instructions-and-skills) and
+[global instructions and skills](references/agent-clis.md#global-instructions-and-skills) and
 make them readable from the start. Disable subagents unless authorized. Use the CLI's
-permission bypass by default or automatic review when the user requests caution.
-For a new CLI, [derive the command](references/agents.md#deriving-a-launch-command) from its
-help and [record the recipe](references/agents.md#recording-the-recipe) after the first task.
+permission bypass by default or automatic review when the user requests caution or the task touches production systems.
+For a new CLI, [derive the command](references/agent-clis.md#deriving-a-launch-command) from its
+help and [record the recipe](references/agent-clis.md#recording-the-recipe) after the first task.
 
 `prompt` writes `supervisor/<task>/prompts/round-N.md`: your goal, then `## Policy`, `## Tips`
 and `## Acceptance criteria`, already carrying the standing rules and every playbook entry
 matching the tags and the CLI. Apply the [dispatch guidance](references/supervision.md#dispatch-and-correction) before each round or follow-up.
-Read the assembled prompt before dispatching. Check [goal delivery](references/agents.md#inline-and-file-backed-goals). Pass `--pr`
+Read the assembled prompt before dispatching. Check [goal delivery](references/agent-clis.md#inline-and-file-backed-goals). Pass `--pr`
 when a pull request is the deliverable: the inner agent must then keep watching it until it is
-merged (clean, up to date, no conflicts, no unresolved comments, mergeable).
+merged (clean, up to date, no conflicts, no unresolved comments, mergeable). Pass `--checkpoint`
+when it must wait for your review before a step (a draft pull request, a plan): read
+[Review checkpoints](references/checkpoints.md) before you compose that prompt.
 **Text that names a command goes in through a file** you write with your file tool: in double
 quotes the shell runs backticks and `$(...)` first. `--accept-file`, `--policy-file` and `--tip-file`
 take one item per line; `send` and `note` take `--file`, `obstacle` `--cause-file` and `--note-file`.
@@ -114,6 +117,7 @@ Inspect blocking prompts before answering. Use `AP secret` for credentials.
 Record phase changes with `AP phase` and material findings with `AP note`.
 
 Tell the user what changed after every wake-up, in one or two lines. `AP status <task>` and `AP peek <task>` show the current picture.
+Before the first `AP send` or `AP choose`, read [Reading and typing into the session](references/session.md).
 
 Use the [correction guidance](references/supervision.md#dispatch-and-correction) when reviewing progress or revising the brief.
 
@@ -135,7 +139,8 @@ passed to systems, never written into a lesson:
 [Writing a lesson](references/compounding.md#writing-a-lesson).
 
 Give a lesson `--detect` and `--applies` patterns whenever they show on screen: such lessons
-verify themselves (hits, and avoidances backed by evidence, are recorded automatically). More:
+verify themselves (hits, and avoidances backed by evidence, are recorded automatically):
+[how to write the two patterns](references/compounding.md#self-verifying-lessons). More:
 [references/supervision.md](references/supervision.md), [references/compounding.md](references/compounding.md).
 
 ### 5. Respect the machine
@@ -154,7 +159,7 @@ repository, wherever you run it). Record evidence, limitations and demonstrated 
 `AP round <task> achieved|partial|failed "<what you checked>"`. A round has no outcome until
 you give it one; the next round cannot start without it, and only `achieved` lets an obstacle
 count as avoided by the lesson applied. At each round outcome, before `AP round`, update
-`supervisor/<task>/analysis.json` (schema in [references/report.md](references/report.md)) in English
+`supervisor/<task>/analysis.json` (schema in [references/report.md](references/report.md#analysisjson)) in English
 and in the user's language, with verdict `running` until the last round: the report then carries
 your interim analysis, not only the final one. After the last round, close the task before
 you tell the user it is delivered: only `AP stop` ends it. Left open, it stands as

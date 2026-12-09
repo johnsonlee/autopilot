@@ -36,8 +36,15 @@ before make runs, finds a link to an interpreter outside them, and stops for app
   fails.
 - `make lint` runs `autopilot playbook lint` on the working tree, which checks the skill's
   organisation. The complete UTF-8 [SKILL.md](skills/autopilot/SKILL.md), including frontmatter
-  and line endings, must fit both limits: 200 lines and 12 KiB (12,288 bytes). Keep core
+  and line endings, must fit both limits: 200 lines and 4,000 tokens. The lint has no tokenizer and
+  estimates a token at 3.5 bytes, so the file may hold 14,000 bytes. Keep core
   responsibilities in the entrypoint and link to conditional guidance where it is needed.
+  A rule that holds for every task stays in SKILL.md in full; a link says when to read its
+  target. The lint also checks what an agent needs to read a reference in full: every
+  relative link in SKILL.md and `references/` leads to a file and a heading that exist, a
+  reference is at most 20,000 bytes (one read of a file may return no more), one longer than
+  100 lines links to its sections before the first of them, and none is named `AGENTS.md` or
+  `CLAUDE.md` in any letter case (an agent CLI loads such a file as its instructions).
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs both on macOS and Ubuntu, on
 Python 3.9, 3.10 and 3.13.
