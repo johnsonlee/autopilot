@@ -8,6 +8,9 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Changed
 
+- Achieved round and task outcomes require an independent quality review and a
+  supporting evidence file. The ledger retains both for later inspection.
+
 - The Console shows the Autopilot name beside its logo on desktop and tablet.
 - Switching between Conversation and Report changes only the center content. Both views share the task list
   and system sidebar. The task list highlights the selection, and the phone

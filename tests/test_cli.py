@@ -81,6 +81,36 @@ class BasicsTest(CliCase):
             self.assertEqual(main(None, app=self.app()), 0)
         self.assertIn("version: ", self.out.getvalue())
 
+    def test_quality_review_gates_achieved_round_and_task_before_closing(self):
+        self.new_task()
+        task = Task.load(self.home, "t1")
+        task.start_round("review", self.clock())
+        task.save()
+        path = Path(self.quality_review(task.id))
+        valid = json.loads(path.read_text())
+        for command in (("round", task.id, "achieved"), ("stop", task.id, "--outcome", "achieved")):
+            self.assertIn("requires --quality-review", self.run_cli(*command)[1])
+            for changes, error in (({"round": 0}, "current task and round"),
+                                   ({"task": "other"}, "current task and round"),
+                                   ({"verdict": "meets"}, "exceeds"),
+                                   ({"observed": "  "}, "nonempty observed"),
+                                   ({"evidence": "absent.txt"}, "absent.txt")):
+                path.write_text(json.dumps({**valid, **changes}))
+                code, out = self.run_cli(*command, "--quality-review", str(path))
+                self.assertEqual(code, 2, out)
+                self.assertIn(error, out)
+            self.assertTrue(Task.load(self.home, task.id).round_open)
+        path.write_text(json.dumps(valid))
+        evidence = self.root / valid["evidence"]
+        evidence.write_text("")
+        self.assertIn("file is empty", self.run_cli(*command, "--quality-review", str(path))[1])
+        evidence.write_text("Observed the delivered revision under the recorded conditions.")
+        self.ok(*command, "--quality-review", str(path))
+        evidence.unlink()
+        entries = [json.loads(line) for line in (task.dir / "ledger.jsonl").read_text().splitlines()]
+        record, = (entry for entry in entries if entry["kind"] == "quality_review")
+        self.assertIn("Observed the delivered revision", (task.dir / record["evidence"]["file"]).read_text())
+
     def test_version_and_notes(self):
         out = self.ok("version")
         self.assertIn("version: " + Skill(SKILL).version, out)
@@ -241,7 +271,7 @@ class TaskFlowTest(CliCase):
         self.runner.on(["tmux", "has-session"], Result(1))
         with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
             self.run_cli("stop", "t2")  # the outcome is never assumed
-        self.ok("stop", "t2", "--outcome", "achieved", "--remove-worktrees", runner=git)
+        self.ok("stop", "t2", "--outcome", "achieved", "--quality-review", self.quality_review("t2"), "--remove-worktrees", runner=git)
         self.assertFalse(self.home.worktree("t2", "upstream").exists())
 
     def test_worktree_setup_failure_does_not_leave_open_console_task(self):
@@ -389,7 +419,7 @@ class TaskFlowTest(CliCase):
         self.assertIn("t1  open  running (last seen: quiet, 0s ago (2027-01-15T08:00:24Z))  Demo", self.ok("status"))
         code, out = self.run_cli("dispatch", "t1")
         self.assertIn("round 1 has no verified outcome yet", out)
-        out = self.ok("round", "t1", "achieved", "tests", "re-run:", "4", "passing")
+        out = self.ok("round", "t1", "achieved", "tests", "re-run:", "4", "passing", "--quality-review", self.quality_review("t1"))
         # what is avoided is the obstacle; the ids listed are the lessons applied
         self.assertEqual(out, "round: 1\noutcome: achieved\nobstacles avoided, by the lesson applied:\n")
         self.assertEqual(Task.load(self.home, "t1").data["rounds"][0]["outcome"], "achieved")

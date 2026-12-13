@@ -185,9 +185,9 @@ class LayoutCase(Case):
         self.ok("dispatch", "t1")
         self.sim.screens = [IDLE]
         self.ok("checkpoint", "enter", "--dir", str(self.home.task_dir("t1")), "--note", "look")
-        self.ok("round", "t1", "achieved", "checked")
+        self.ok("round", "t1", "achieved", "checked", "--quality-review", self.quality_review("t1"))
         self.ok("report", "t1")
-        self.ok("stop", "t1", "--outcome", "achieved")
+        self.ok("stop", "t1", "--outcome", "achieved", "--quality-review", self.quality_review("t1"))
         for command in (["status"], ["status", "t1"], ["ledger", "t1"], ["lesson", "list"], ["retro", "status"],
                         ["playbook", "list"], ["version"], ["resources", "--sample", "0"]):
             self.ok(*command)
@@ -345,7 +345,7 @@ class DictionariesTest(LayoutCase):
         self.assertEqual(len(ledger[-1]["data"]["dictionaries"]), 3)
         self.assertEqual(self.run_cli("report", "t1", "--lang", "yy")[0], 2,
                          "a dictionary among the run-time artifacts is not a user's extension: it is not read")
-        self.ok("stop", "t1", "--outcome", "achieved")
+        self.ok("stop", "t1", "--outcome", "achieved", "--quality-review", self.quality_review("t1"))
         self.assertIn("dictionaries:\n  en: built-in\n  zh: built-in with 2 string(s) from %s\n" % (locales / "zh.json"),
                       self.ok("retro", "refresh", "--lang", "zh"))
         self.assertIn("dictionaries:\n  (none read: nothing was rendered)\n", self.ok("retro", "refresh"))

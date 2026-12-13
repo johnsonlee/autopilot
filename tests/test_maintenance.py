@@ -544,7 +544,7 @@ class MaintenanceTest(Case):
         clone = self.home.repository("local", "source")
         (clone / ".git/info/exclude").write_text("private-note\n")
         (tree / "private-note").write_text("ignored user data")
-        stopped = self.cli("stop", "git-safety", "--outcome", "achieved", "--remove-worktrees")
+        stopped = self.cli("stop", "git-safety", "--outcome", "achieved", "--quality-review", self.quality_review("git-safety"), "--remove-worktrees")
         self.assertEqual(stopped["worktrees"][0]["result"], "preserved")
         self.assertEqual((tree / "private-note").read_text(), "ignored user data")
         # Keep the fake clock well beyond the real CLI closure timestamp.
@@ -1445,7 +1445,7 @@ class MaintenanceTest(Case):
         missing = self.home.worktree(task.id, "repo")
         task.data["repos"] = [{"slug": "owner/repo", "branch": "main", "path": str(missing)}]
         task.save()
-        code, output = self.run_cli("--json", "stop", task.id, "--outcome", "achieved",
+        code, output = self.run_cli("--json", "stop", task.id, "--outcome", "achieved", "--quality-review", self.quality_review(task.id),
                                     "--remove-worktrees")
         self.assertEqual(code, 0, output)
         worktree, = json.loads(output)["worktrees"]

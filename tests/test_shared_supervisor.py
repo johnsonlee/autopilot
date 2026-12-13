@@ -398,9 +398,9 @@ class SharedSupervisorTest(Case):
                 self.assertIn("until MERGED", out)
             self.assertEqual(Task.load(self.home, task.id).data["status"], "open")
         self.pr_view(state="MERGED")
-        code, out = self.run_cli("round", task.id, "achieved")
+        code, out = self.run_cli("round", task.id, "achieved", "--quality-review", self.quality_review(task.id))
         self.assertEqual(code, 0, out)
-        code, out = self.run_cli("stop", task.id, "--outcome", "achieved")
+        code, out = self.run_cli("stop", task.id, "--outcome", "achieved", "--quality-review", self.quality_review(task.id))
         self.assertEqual(code, 0, out)
 
     def test_legacy_pr_brief_is_gated_and_cannot_use_an_unrelated_repo(self):

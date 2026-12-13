@@ -764,7 +764,7 @@ class LifecycleTest(CliCase):
         self.ok("task", "new", "--title", "Task " + task_id, "--id", task_id, "--agent", "claude")
         for key, status in obstacles:
             self.ok("obstacle", task_id, key, "--status", status, "--title", "Obstacle " + key, "--note", "seen")
-        return self.ok("stop", task_id, "--outcome", "achieved")
+        return self.ok("stop", task_id, "--outcome", "achieved", "--quality-review", self.quality_review(task_id))
 
     def test_round_then_stop_refreshes_the_aggregates_and_the_report(self):
         self.launched()
@@ -772,9 +772,9 @@ class LifecycleTest(CliCase):
         self.sim.screens = [IDLE, "pasted", BUSY]
         self.ok("dispatch", "t1")
         self.assertFalse(self.home.retro.exists())
-        self.ok("round", "t1", "achieved", "checked")
+        self.ok("round", "t1", "achieved", "checked", "--quality-review", self.quality_review("t1"))
         self.assertFalse(self.home.retro.exists())  # a round closes no task
-        out = self.ok("stop", "t1", "--outcome", "achieved")
+        out = self.ok("stop", "t1", "--outcome", "achieved", "--quality-review", self.quality_review("t1"))
         self.assertIn("retro: refreshed all; archived 0; synthesis not needed", out)
         self.assertEqual(([task["id"] for task in self.facts()["tasks"]], self.facts()["totals"]["rounds"]),
                          (["t1"], 1))
@@ -859,7 +859,7 @@ class LifecycleTest(CliCase):
         self.assertIn("records: archived (`autopilot retro restore t1` brings them back)", self.ok("status", "t1"))
         ledger = self.ok("ledger", "t1", "--tail", "1")
         self.assertIn("records: archived\nchain: intact", ledger)
-        self.assertIn("#00002 ", ledger)
+        self.assertIn("#00003 ", ledger)
         self.assertEqual(sorted(path.name for path in self.home.supervision("t1").iterdir()), [".lock", "records.html", "task.json"])
         self.assertIn("fixtures:\n  t2\n", self.ok("retro", "fixture", "t2"))
         self.assertIn("fixtures:\n  (none)\n", self.ok("retro", "fixture", "t2", "--remove"))
@@ -875,7 +875,7 @@ class LifecycleTest(CliCase):
         self.assertIn("moved:\n  t1: read again\n", self.ok("retro", "refresh", "--rebuild"))
         self.assertIn("rendered:\n  (nothing changed: no new snapshot)", self.ok("retro", "refresh"))
         out = self.ok("retro", "restore", "t1")
-        self.assertIn("files: 3", out)  # the ledger, its head, and the report every task has
+        self.assertIn("files: 4", out)  # ledger, head, quality evidence and report
         self.assertIn("records: raw", self.ok("status", "t1"))
         self.assertIn("archivable:\n  t1\n", self.ok("retro", "archive", "--dry-run"))
         self.assertEqual(self.run_cli("retro", "restore", "t1"),
@@ -889,10 +889,10 @@ class LifecycleTest(CliCase):
         self.assertIn("records: restored from the archive; the next closure archives them again", out)
         self.assertIn("chain: intact", out)
         self.assertTrue(self.home.report("t1").exists())
-        self.assertIn("entries: 3\nrecords: raw\nchain: intact", self.ok("ledger", "t1"))
+        self.assertIn("entries: 4\nrecords: raw\nchain: intact", self.ok("ledger", "t1"))
         self.assertIn("retro: refreshed all; archived 2", self.closed("t4"))  # t1 again, and t3
         self.assertFalse(self.home.report("t1").exists())
-        self.assertIn("entries: 3\nrecords: archived\nchain: intact", self.ok("ledger", "t1"))
+        self.assertIn("entries: 4\nrecords: archived\nchain: intact", self.ok("ledger", "t1"))
         self.assertEqual(self.app().archive.cold("t1")("reports/index.html")[:15], b"<!doctype html>")
         self.assertEqual(self.run_cli("ledger", "t2", "--recover", "nothing is wrong"),
                          (2, "error: the ledger matches its head record: there is nothing to recover\n"))
@@ -908,12 +908,12 @@ class LifecycleTest(CliCase):
         self.assertEqual(code, 1)
         packed = self.home.archive / self.app().archive.entry("t1")["archive"]
         for expected in (
-                "entries: 2\nrecords: CONFLICT: raw append-only records stand beside the archive and contradict "
+                "entries: 3\nrecords: CONFLICT: raw append-only records stand beside the archive and contradict "
                 "it; the archived chain is shown\nchain: BROKEN\n",
                 "t1: the raw ledger.jsonl contradicts its archived copy and is not an extension of it.",
                 "neither replaces the other and nothing was merged: both are kept (raw: %s; archived: in %s, "
                 "which opens with `tar xzf`)" % (raw, packed),
-                "until you have compared them and moved the wrong one away", "#00002 "):
+                "until you have compared them and moved the wrong one away", "#00003 "):
             self.assertIn(expected, out)
         self.assertNotIn("error:", out)
         self.assertEqual(len([line for line in out.splitlines() if line.startswith("  t1: ")]), 1)
@@ -942,7 +942,7 @@ class LifecycleTest(CliCase):
             Archive(home.supervisor, self.clock).store(task_id, {})
             return loaded
 
-        entries = 2
+        entries = 3
         (self.home.supervision("t1") / "analysis.json").write_text(json.dumps({"summary": "Late."}))
         for command in (["note", "t1", "found later"],
                         ["obstacle", "t1", "late", "--status", "blocked", "--title", "Late", "--origin", "supervisor"],

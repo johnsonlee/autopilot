@@ -155,7 +155,7 @@ decision, counting every live autopilot session.
 
 ### 6. Verify, report, close
 
-Apply [independent review](references/supervision.md#independent-review) before closing. Use `AP pr status --task <task> <pr>` for a PR.
+For every achieved round and task, pass `--quality-review FILE`. Apply [independent review](references/supervision.md#independent-review) before closing. Use `AP pr status --task <task> <pr>` for a PR.
 Keep PRs clean and under supervision until GitHub reports MERGED. Register the URL with
 `AP supervisor track <task> <url>` or pass `--pr <url>` to record verified PR delivery. Use
 `AP round <task> achieved|partial|failed "<what you checked>"`. A round has no outcome until
