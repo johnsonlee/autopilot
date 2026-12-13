@@ -209,7 +209,7 @@ class Console:
 
     def conversation(self, task_id, query):
         self.messages.save_task(self.task(task_id).data, import_only=True)
-        cursor = parse_qs(query, strict_parsing=True)
+        cursor = parse_qs(query, strict_parsing=True) if query else {}
         if set(cursor) - {"before", "after"} or any(len(values) != 1 for values in cursor.values()):
             raise ValueError("invalid conversation query")
         return self.messages.conversation(Principal(USER), task_id,
