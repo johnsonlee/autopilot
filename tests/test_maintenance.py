@@ -506,6 +506,42 @@ class MaintenanceTest(Case):
         self.assertEqual(after["kinds"]["clone"]["count"], 1, after)
         self.assertFalse(clone.exists())
 
+    def test_issue_140_a_clone_devin_messaging_was_configured_in_is_still_retired(self):
+        """configure -> worktree gone -> managed retirement, for the lock as it is kept now
+        and as earlier versions left it; anything else in Git's metadata still preserves."""
+        from autopilot.agent_messaging import configure
+
+        source = self.remote()
+        later = time.time() + 400 * DAY
+
+        homes = []
+
+        def retired(lock=None):
+            homes.append(self.root / ("home-%d" % len(homes)))  # each in a home of its own
+            for kind, (variable, _) in BASES.items():
+                self.env[variable] = str(homes[-1] / kind)
+            self.home = Home.from_env(self.env)
+            clone = self.home.repository("local", "source")
+            clone.parent.mkdir(parents=True)
+            self.git("clone", "--no-hardlinks", source, clone)
+            worktree = homes[-1] / "worktree"
+            self.git("worktree", "add", "-b", "task", worktree, cwd=clone)
+            configure(["devin"], worktree, self.root / "ap", self.home)
+            self.assertTrue((worktree / ".devin/mcp_config.local.json").is_file())
+            self.assertIn("/.devin/mcp_config.local.json", (clone / ".git/info/exclude").read_text())
+            self.assertEqual(sorted(item.name for item in (clone / ".git/info").iterdir()), ["exclude"])
+            self.git("worktree", "remove", "--force", worktree, cwd=clone)
+            self.git("branch", "-D", "task", cwd=clone)
+            if lock is not None:
+                (clone / ".git/info/autopilot-messaging.lock").write_text(lock)
+            result = self.app(clock=lambda: later).maintenance.run()
+            return not clone.exists(), [item["reason"] for item in result["preserved"]]
+
+        self.assertEqual(retired(), (True, []))
+        self.assertEqual(retired(lock=""), (True, []), "the empty lock earlier versions left")
+        self.assertEqual(retired(lock="not ours: ours was always empty"),
+                         (False, ["custom Git hooks, metadata or object sharing"]))
+
     def test_clone_accepts_proven_behind_upstream_and_preserves_unknown_ancestry(self):
         manager, clone, identity = self.stage_clone()
         remote = self.root / "source"
@@ -630,7 +666,7 @@ class MaintenanceTest(Case):
                 manager._clone(slug, 0, identity, Policy(), False)
             return SimpleNamespace(name="autopilot-leases")
 
-        seen = SimpleNamespace(alive=True, tail=lambda count: "ready")
+        seen = SimpleNamespace(alive=True, unknown=False, tail=lambda count: "ready")
         with mock.patch("autopilot.supervisor.TmuxSession.open", side_effect=open_session), \
                 mock.patch("autopilot.supervisor.Supervisor._settle", return_value=seen):
             code, output = self.run_cli("launch", "leases", "--", "true")
@@ -869,11 +905,13 @@ class MaintenanceTest(Case):
         raw.unlink()
         with self.assertRaisesRegex(Preserve, "ledger cannot be verified"):
             archive.expire(task.id, 180 * DAY, lambda files: {"ledger": None})
-        with mock.patch.object(archive_module, "require_unused", side_effect=lambda _path: task.dir.joinpath(
-                "task.json").write_text('{"new":"content"}')):
+        record = task.dir / "task.json"
+        original = record.read_bytes()
+        with mock.patch.object(archive_module, "require_unused", side_effect=lambda _path: record.write_text(
+                '{"new":"content"}')):
             with self.assertRaisesRegex(Preserve, "metadata changed"):
                 archive.expire(task.id, 180 * DAY, summarize)
-        task.save()
+        record.write_bytes(original)
         (task.dir / EXPIRY_REPORT).write_bytes(b"unknown staged material")
         with self.assertRaisesRegex(Preserve, "unrecognized staged expiry report"):
             archive.expire(task.id, 180 * DAY, summarize)

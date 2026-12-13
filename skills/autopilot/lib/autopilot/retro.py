@@ -78,13 +78,20 @@ def _task_facts(data: Dict[str, Any]) -> Dict[str, Any]:
                           for s in sightings]}
     applied = {key: snapshot["revision"] for number in sorted(data["applied"], key=int)
                for key, snapshot in data["applied"][number].items()}
+    # The same per round: a later round may carry another revision of a lesson, and a
+    # situation observed in one round says nothing about the revision of another.
+    lessons = [{"round": int(number),
+                "applied": {key: snapshot["revision"]
+                            for key, snapshot in data["applied"].get(number, {}).items()},
+                "applicable": sorted(data["applicable"].get(number, []))}
+               for number in sorted(set(data["applied"]) | set(data["applicable"]), key=int)]
     closed = data["closed"]
     return {"readable": True, "title": data["title"], "status": data["status"],
             "outcome": data["outcome"], "created": data["created"], "closed": closed,
             "duration": round(closed - started, 3) if closed else None, "rounds": len(rounds),
             "agent": data["agent"], "model": data["model"], "effort": data.get("effort", ""),
             "repos": [repo["slug"] for repo in data["repos"]], "obstacles": obstacles,
-            "applied": applied,
+            "applied": applied, "lessons": lessons,
             "applicable": sorted({key for keys in data["applicable"].values() for key in keys})}
 
 
@@ -139,7 +146,12 @@ def _revisions(window: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     rows: Dict[Any, Dict[str, List[str]]] = {}
     for task in window:
-        pairs = set(task["applied"].items())
+        rounds = task.get("lessons")
+        if rounds is None:  # facts read before rounds were kept apart: one revision per lesson
+            rounds = [{"applied": task["applied"], "applicable": task["applicable"]}]
+        applicable = {(key, revision) for entry in rounds for key, revision in entry["applied"].items()
+                      if key in entry["applicable"]}
+        pairs = {pair for entry in rounds for pair in entry["applied"].items()}
         pairs |= {(key, sighting["revision"]) for key, item in task["obstacles"].items()
                   for sighting in item["sightings"] if sighting["revision"]}
         for key, revision in sorted(pairs):
@@ -152,7 +164,7 @@ def _revisions(window: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 row["hit"].append(task["id"])
             elif AVOIDED in seen:
                 row[AVOIDED].append(task["id"])
-            elif key in task["applicable"]:
+            elif (key, revision) in applicable:
                 row[EXPOSED].append(task["id"])
             else:
                 row[CLEAR].append(task["id"])
@@ -334,7 +346,10 @@ class Retro:
         for task_id in task_ids:
             cursor = self.cursor(task_id, entries)
             before = cursors.get(task_id, {})
-            if rebuild or cursor != before:
+            known = facts.get(task_id, {})
+            # facts indexed before lessons were kept per round are read once more
+            outdated = known.get("readable") and "lessons" not in known and "expiry" not in cursor
+            if rebuild or outdated or cursor != before:
                 facts[task_id] = self.facts(task_id, cursor)
                 cursors[task_id] = cursor
                 moved.append("%s: %s" % (task_id, ", ".join(

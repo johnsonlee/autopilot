@@ -86,6 +86,7 @@ function harness(stored=null,denied=false) {
         setItem(_,value) { if (denied) throw Error(); h.saved=JSON.parse(value); }
     };
     h.chat = {one:[],two:[]};
+    h.lists = [];
     h.sent = [];
     const fetch = async (url,options) => {
         if (url.startsWith("/reports/")) return h.report(url, options);
@@ -102,7 +103,9 @@ function harness(stored=null,denied=false) {
             }
             return {ok:!h.offline && !h.chatOffline,json:async()=>({messages:h.chat[name],cursor:2})};
         }
-        return {ok:!h.offline,json:async()=>({tasks:h.tasks,system:h.system})};
+        h.lists.push(url);
+        const page = typeof h.tasks === "function" ? h.tasks(url) : {tasks:h.tasks};
+        return {ok:!h.offline,json:async()=>({...page,system:h.system})};
     };
     vm.runInNewContext(source,{document,window,AbortController,location:{},localStorage,
         matchMedia:()=>media,fetch,setTimeout(fn) { h.tick=fn; }});
@@ -313,6 +316,48 @@ test("conversation sends through the supervisor only and renders live messages a
     assert.match(ids["send-error"].textContent,/could not be sent/i);
     assert.equal(ids.draft.value,"keep me");
     assert.ok(!html.includes("WebSocket") && !html.includes("vendor/xterm"));
+});
+
+test("older closed conversations are asked for a page at a time and can be selected",async () => {
+    // What the server does: every closed conversation with an unread reply, then the
+    // most recent others, as many as `closed` asks for (20 at first), 45 in all here.
+    const h=harness(), {ids}=h;
+    const closed = {...one,session:"",status:"closed",liveness:"ended"};
+    const waiting = {...closed,id:"old",title:"Old reply",unread:1};
+    const others = Array.from({length:45},(_,n) => ({...closed,id:"c"+n,title:"Closed "+n}));
+    h.chat.old=[{id:7,content:"the reply",sender:"supervisor",status:"unread",created_at:3}];
+    for (const task of others) h.chat[task.id]=[];
+    h.tasks = url => {
+        const shown = Number(new URL(url,"http://console").searchParams.get("closed") || 20);
+        return {tasks:[waiting,...others.slice(0,shown)],older:shown < others.length};
+    };
+    const more = ids["older-conversations"];
+    await settle();await h.tick();await settle();
+    assert.equal(h.lists.at(-1),"/api/tasks");
+    assert.equal(ids.other.children.length,21);
+    assert.match(ids.other.children[0].text(),/Old reply.*1 unread/);
+    assert.equal(more.hidden,false);
+    await more.onclick();
+    assert.equal(h.lists.at(-1),"/api/tasks?closed=40");
+    assert.equal(ids.other.children.length,41);
+    assert.equal(more.hidden,false);
+    await h.tick();await settle();
+    assert.equal(h.lists.at(-1),"/api/tasks?closed=40","a later poll keeps the pages already shown");
+    await more.onclick();
+    assert.equal(h.lists.at(-1),"/api/tasks?closed=60");
+    assert.equal(ids.other.children.length,46);
+    assert.equal(more.hidden,true);
+    const last=ids.other.children.at(-1);
+    last.onclick();await settle();
+    assert.equal(h.document.title,"Closed 44 · Autopilot");
+    assert.equal(last["aria-current"],"true");
+    assert.equal(ids["compose-fields"].hidden,true);
+    ids.other.children[0].onclick();await settle();
+    assert.equal(h.document.title,"Old reply · Autopilot");
+    assert.equal(ids.messages.children[0].children[1].textContent,"the reply");
+    h.offline=true;
+    await more.onclick();
+    assert.equal(ids.other.children.length,46,"a failed request leaves the list as it was");
 });
 
 test("closed conversations show connection status with sending controls hidden",async () => {

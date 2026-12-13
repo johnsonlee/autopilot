@@ -18,6 +18,7 @@ from .archive import Archive, ArchiveError, ExpirySavings
 from .directory_page import directory_page
 from .git_storage import GitProof
 from .home import Home
+from .repo import worktree_names
 from .retro import Retro
 from .storage import (DAY, Busy, Inventory, Policy, Preserve, bounded_command, checked, component, durable_json,
                       lease, open_directory, read_regular, require_unused, storage_state,
@@ -271,7 +272,7 @@ class Maintenance:
             if not immediate and self.clock() - task["closed"] < policy.worktree_days * DAY:
                 raise Preserve("worktree is younger than retention")
             matches = [repo for repo in task["repos"] if repo["path"] == str(path)]
-            if len(matches) != 1 or matches[0]["slug"].split("/")[-1] != repository:
+            if len(matches) != 1 or repository not in worktree_names(matches[0]["slug"]):
                 raise Preserve("worktree ownership is unknown")
             slug = matches[0]["slug"]
             with lease(self.home, repo_key(slug), exclusive=True, blocking=False):
@@ -283,7 +284,7 @@ class Maintenance:
     def stop_worktree(self, task_id: str, repo: dict) -> dict:
         try:
             policy = Policy.load(self.home)
-            reclaimed = self._worktree(task_id + "/" + repo["slug"].split("/")[-1], policy,
+            reclaimed = self._worktree(task_id + "/" + Path(repo["path"]).name, policy,
                                        False, immediate=True)
         except (Preserve, OSError, ValueError, KeyError) as error:
             return {"result": "preserved", "reason": str(error), "path": repo["path"]}

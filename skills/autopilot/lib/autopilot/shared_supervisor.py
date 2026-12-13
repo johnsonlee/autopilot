@@ -475,7 +475,10 @@ class SharedSupervisor:
         elif current and current.state("") == ENTERED:
             kind, identity = "checkpoint", current.id
         elif mark == prior and (prompt or dialog):
-            kind, identity = "attention", prompt or dialog
+            # ``since`` is when this prompt came to stand: the same on every look at one
+            # uninterrupted prompt, another when the same prompt returns after work, so
+            # an acknowledgement of the earlier occurrence does not hide the later one.
+            kind, identity = "attention", [prompt or dialog, since]
         elif mark == prior and now - since >= 15:
             kind, identity = "quiet", seen.digest
         else:

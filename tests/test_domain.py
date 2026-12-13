@@ -132,7 +132,9 @@ class TaskTest(Case):
         self.assertEqual(obstacles.open_over_time(0, 100), [(0, 0), (10, 1), (20, 2), (40, 1), (100, 1)])
         obstacles.sight("a", BLOCKED, 1, 50)
         self.assertIsNone(obstacles.get("a")["resolved_at"])
-        self.assertEqual(obstacles.open_over_time(0, 15)[-1], (20, 2))
+        self.assertEqual(obstacles.open_over_time(0, 100),
+                         [(0, 0), (10, 1), (20, 2), (40, 1), (50, 2), (100, 2)])
+        self.assertEqual(obstacles.open_over_time(0, 15)[-1], (50, 2))
 
 
 def shot(**changes):

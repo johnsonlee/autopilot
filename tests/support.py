@@ -118,6 +118,31 @@ class FakeRunner(Runner):
         return None if name in self.missing else "/usr/bin/" + name
 
 
+def remote_tags(runner, git, tags=()):
+    """Let ``runner`` answer what a release asks Git about tags: a remote that holds
+    ``tags`` (``{"v1.0.0": commit}``) and takes the ones pushed to it, a history in which
+    the manifest's only commit is ``released``, and commit names that resolve to themselves.
+    Returns the remote's tags, by ref."""
+    remote = {"refs/tags/" + tag: commit for tag, commit in dict(tags).items()}
+    local = {}
+
+    def listed(argv, _):
+        found = [ref for ref in argv if ref in remote]
+        return Result(0 if found else 2, "".join("%s\t%s\n" % (remote[ref], ref) for ref in found))
+
+    def pushed(argv, _):
+        if argv[-1] in local:
+            remote["refs/tags/" + argv[-1]] = local[argv[-1]]
+        return Result(0)
+    runner.on(git + ["ls-remote"], listed)
+    runner.on(git + ["tag"], lambda argv, _: local.update({argv[-2]: argv[-1]}) or Result(0))
+    runner.on(git + ["push"], pushed)
+    runner.on(git + ["rev-parse"], lambda argv, _: Result(0, argv[-1].replace("^{commit}", "") + "\n"))
+    runner.on(git + ["rev-list"], Result(0, "released\n"))
+    runner.on(git + ["show"], lambda argv, _: Result(0, Path(git[2], argv[-1].partition(":")[2]).read_text()))
+    return remote
+
+
 class TmuxSim:
     """A tmux server with scripted screens: each capture shows the next one."""
 
@@ -150,7 +175,8 @@ class TmuxSim:
         return argv[argv.index("-t") + 1].lstrip("=").rstrip(":")
 
     def _has(self, argv, _):
-        return Result(0 if self._name(argv) in self.sessions else 1)
+        name = self._name(argv)
+        return Result(0) if name in self.sessions else Result(1, "", "can't find session: " + name)
 
     def _new(self, argv, _):
         name = argv[argv.index("-s") + 1]

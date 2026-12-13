@@ -187,8 +187,9 @@ class ConsoleTest(Case):
         (self.home.supervisor / "corrupt/task.json").write_text("[")
         self.request("/api/tasks/alias", 404)
         self.assertGreaterEqual(self.snapshot()["skipped"], 2)
-        bad.data.update(id="bad", created="yesterday")
-        bad.save()
+        with self.assertRaisesRegex(RuntimeError, "not a readable record of task bad"):
+            bad.save()  # a record of another task is never written over
+        (bad.dir / "task.json").write_text(json.dumps(dict(bad.data, created="yesterday")))
         self.assertEqual(len(self.snapshot()["tasks"]), 1)
         (task.dir / "task.json").unlink()
         self.request("/api/tasks/sample", 404)

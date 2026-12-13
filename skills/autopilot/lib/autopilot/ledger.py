@@ -75,7 +75,9 @@ class Ledger:
         raw = self._bytes("ledger.jsonl")
         if raw is None:
             return []
-        return [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
+        # One record per "\n" and nothing else: a string may hold U+2028 or U+0085, which
+        # JSON writes as they are and ``str.splitlines`` takes for the end of a line.
+        return [json.loads(line) for line in raw.decode("utf-8").split("\n") if line.strip()]
 
     def append(self, kind: str, data: Optional[Dict[str, Any]] = None,
                evidence: Optional[str] = None) -> Dict[str, Any]:

@@ -216,11 +216,22 @@ class Messaging:
                    WHERE receiver = ? AND status = 'unread' GROUP BY task_id""", (receiver,))}
 
     def closed_conversations(self, limit=20):
+        """``(records, older)``: the closed tasks that have a conversation with the user.
+
+        Every one that holds a message the user has not read comes first,
+        however long ago it was closed and however many there are: a reply
+        nobody can select is a reply lost.  Then the most recently updated of
+        the others, ``limit`` of them; ``older`` says that more exist, and a
+        larger ``limit`` reaches them.
+        """
+        unread = "EXISTS (SELECT 1 FROM messages WHERE task_id=t.id AND receiver='user' AND status='unread')"
+        query = """SELECT record FROM tasks AS t WHERE status='closed' AND EXISTS (
+                     SELECT 1 FROM messages WHERE task_id=t.id AND channel='user')
+                     AND %s ORDER BY updated_at DESC, id LIMIT ?"""
         with self.connect() as db:
-            rows = db.execute("""SELECT record FROM tasks AS t WHERE status='closed' AND EXISTS (
-                                  SELECT 1 FROM messages WHERE task_id=t.id AND channel='user')
-                                  ORDER BY updated_at DESC, id LIMIT ?""", (limit,))
-            return [json.loads(row[0]) for row in rows]
+            waiting = [json.loads(row[0]) for row in db.execute(query % unread, (-1,))]
+            recent = [json.loads(row[0]) for row in db.execute(query % ("NOT " + unread), (limit + 1,))]
+        return waiting + recent[:limit], len(recent) > limit
 
     def scheduled(self):
         with self.connect() as db:
@@ -266,6 +277,10 @@ class Messaging:
             ids = [row["id"] for row in messages if row["receiver"] == USER and row["status"] == "unread"]
             if ids:
                 version = self.mark_read(db, ids)
+                # Read, a closed conversation is listed by recency, no longer for its unread
+                # reply: it is the most recent then, so reading it does not make it vanish.
+                db.execute("UPDATE tasks SET updated_at=? WHERE id=? AND status='closed'",
+                           (self.clock(), task))
                 for row in messages:
                     if row["id"] in ids:
                         row.update(status="read", revision=version, read_at=self.clock())

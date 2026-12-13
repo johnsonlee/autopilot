@@ -17,7 +17,10 @@ user's minimum. Record the rationale, direct user evidence or benchmark in the b
 A grep check can verify an exact manifest entry; it cannot establish usability.
 For richer behavior, reuse a task-specific test such as
 `--check 'python3 tests/check_export.py {artifact}'`. Quote the whole command.
-Relative paths resolve when composing the prompt. The CLI records the arguments,
+The executable and an interpreter's script (the argument right after `python3`, `node`,
+`sh` and the like) resolve when composing the prompt. Every other argument is passed as
+written, so `grep -Fx README.md` looks for that line even where a file of that name
+exists; write `{file:PATH}` for any other file the check reads. The CLI records the arguments,
 hashes of referenced executables and files, the target, and the acceptance criteria.
 It invokes the command without a shell. Trusted checks read artifact bytes from
 stdin or use the separate argument `{artifact}` for a temporary copy of the file.

@@ -7,11 +7,29 @@ import subprocess
 import tempfile
 
 
-def smoke(directory, ap):
-    env = dict(os.environ)
+def isolated(directory, environ=None):
+    """``(environment, tmux socket)`` of a smoke run: a tmux server of its own.
+
+    tmux prefers the server named by TMUX, the one of the terminal the test was started
+    from, to the one TMUX_TMPDIR would give it.  So TMUX is taken out of every command's
+    environment, and the socket the commands then use is returned for the cleanup to name.
+    """
+    env = dict(os.environ if environ is None else environ)
+    for name in ("TMUX", "TMUX_PANE"):
+        env.pop(name, None)
     for name in ("STATE", "CONFIG", "CACHE", "DATA"):
         env["XDG_" + name + "_HOME"] = str(directory / name)
     env["TMUX_TMPDIR"] = str(directory)
+    return env, directory / ("tmux-%d" % os.getuid()) / "default"
+
+
+def cleanup(env, socket):
+    """End the test's own server, by its socket: never the one a variable would select."""
+    subprocess.run(["tmux", "-S", str(socket), "kill-server"], env=env, capture_output=True)
+
+
+def smoke(directory, ap):
+    env, socket = isolated(directory)
 
     def command(*args, expect=0):
         result = subprocess.run([str(ap), "--json", *args], cwd=directory, env=env,
@@ -52,7 +70,7 @@ def smoke(directory, ap):
         command("stop", task, "--outcome", "achieved")
         print("PASS plain dispatch, self-approval refused, lower floor refused, stale result refused, verified closure")
     finally:
-        subprocess.run(["tmux", "kill-server"], env=env, capture_output=True)
+        cleanup(env, socket)
 
 
 if __name__ == "__main__":

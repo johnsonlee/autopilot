@@ -24,7 +24,7 @@ from typing import Callable, List, Optional, Sequence, Tuple
 from .tmux import TmuxSession
 
 ACTIVE, QUIET, EXITED = "active", "quiet", "exited"
-ATTENTION, TIMEOUT = "attention", "timeout"
+ATTENTION, TIMEOUT, UNKNOWN = "attention", "timeout", "unknown"
 # Counters such as 12s, 1m, 1.2k and symbols, taken as one run however many of them stand
 # together: `· 58s (` and `· 1m 0s (` then leave the same single gap between the words.
 _NOT_WORDS = re.compile(r"(?:\d[\w.]*|[\W_])+")
@@ -57,9 +57,13 @@ def _steady(screen: str) -> str:
 
 @dataclass(frozen=True)
 class Observation:
+    """One look at the session.  ``unknown`` means tmux could not be asked: the look
+    says neither that the session is alive nor that it has ended (``detail`` says why),
+    and ``alive`` is then false only so that nothing is typed into it."""
     alive: bool
     detail: str
     screen: str
+    unknown: bool = False
 
     @property
     def digest(self) -> str:
@@ -139,13 +143,15 @@ class Observer:
         screen = self.session.capture(history)
         if status.alive:
             return Observation(True, "", screen)
+        if not status.known:
+            return Observation(False, "session state unknown: " + status.reason, screen, unknown=True)
         detail = "session gone" if status.exit_code is None else "exit code %d" % status.exit_code
         return Observation(False, detail, screen)
 
 
 @dataclass(frozen=True)
 class WatchResult:
-    event: str  # quiet | attention | exited | timeout
+    event: str  # quiet | attention | exited | timeout | unknown
     observation: Observation
     waited: float
     samples: int
@@ -179,13 +185,23 @@ class Watcher:
         the agent writes): asked at every look, it names the event to return
         with as soon as it has one.  An exit and a standing prompt are still
         looked for first at every look, so waiting for a marker never hides
-        them."""
+        them.
+
+        A look tmux could not answer says nothing about the session: it is
+        neither an exit nor a screen, so it is skipped and the next look is
+        awaited.  When the timeout passes on such a look the event is
+        ``unknown``, never ``exited``."""
         start = self.clock()
         digest, still_since, samples, stood = "", start, 0, ""
         while True:
             seen = self.observer.look()
             samples += 1
             now = self.clock()
+            if seen.unknown:
+                if now - start >= timeout:
+                    return WatchResult(UNKNOWN, seen, now - start, samples, now)
+                self.sleep(min(interval, timeout - (now - start)))
+                continue
             if on_sample:
                 on_sample(seen)
             prompt = seen.prompt(attention, identity, working)

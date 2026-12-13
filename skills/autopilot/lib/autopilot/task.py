@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -26,7 +27,57 @@ ACTIVE, QUIET, EXITED = "active", "quiet", "exited"
 ACHIEVED = "achieved"
 OUTCOMES = (ACHIEVED, "partial", "failed")
 
+RESOLVED, REOPENED = "resolved", "reopened"
+
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+
+
+# What the newer look replaces, whoever saved in between.
+_LATEST = ("state", "state_at", "last_observation", "reported")
+# Lists of records that are only ever added to: what two writers added is all kept.
+_APPENDED = ("marks", "obstacles", "sightings", "history")
+_GONE = object()
+
+
+class Conflict(RuntimeError):
+    """Two commands changed the same part of a task's record in ways that cannot both be kept."""
+
+
+def _merged(name: str, base: Any, ours: Any, theirs: Any) -> Any:
+    """``ours`` and ``theirs``, both made from ``base``, as one value.
+
+    A part only one side changed is that side's.  Dictionaries are merged key
+    by key and lists item by item; what both sides added to a list is kept
+    when it is plain values (as a union) or records of an append-only list
+    (``_APPENDED``, in time order where they carry a time, and never two
+    obstacles of one key).  An observation (``_LATEST``) is the newer one's.
+    Anything else both changed differently is a ``Conflict`` named after its part.
+    """
+    if ours == base or ours == theirs:
+        return theirs
+    if theirs == base or name in _LATEST:
+        return ours
+    if isinstance(ours, dict) and isinstance(theirs, dict):
+        before = base if isinstance(base, dict) else {}
+        found = {}
+        for key in list(theirs) + [key for key in ours if key not in theirs]:
+            value = _merged(key, before.get(key, _GONE), ours.get(key, _GONE), theirs.get(key, _GONE))
+            if value is not _GONE:
+                found[key] = value
+        return found
+    if base is _GONE:
+        base = []  # a list both sides began
+    if (isinstance(base, list) and isinstance(ours, list) and isinstance(theirs, list)
+            and min(len(ours), len(theirs)) >= len(base)):
+        head = [_merged(name, *each) for each in zip(base, ours, theirs)]
+        mine, other = ours[len(base):], theirs[len(base):]
+        if not any(isinstance(item, (dict, list)) for item in mine + other):
+            return head + other + [item for item in mine if item not in other]
+        keys = [item.get("key") for item in mine + other if isinstance(item, dict) and "key" in item]
+        if not (mine and other) or (name in _APPENDED and len(keys) == len(set(keys))):
+            timed = all(isinstance(item, dict) and "at" in item for item in mine + other)
+            return head + (sorted(other + mine, key=lambda item: item["at"]) if timed else other + mine)
+    raise Conflict(name)
 
 
 def new_task_id(title: str, now: float) -> str:
@@ -120,15 +171,22 @@ class Obstacles:
             item["cause"] = cause or item["cause"]
         item["sightings"].append({"round": round_no, "status": status, "at": round(at, 3),
                                   "cost": cost, "note": note, "by": by, "revision": revision})
-        if status in HITS:
+        if status in HITS and item["resolved_at"] is not None:
+            # A record resolved before transitions were kept still has that one resolution.
+            item.setdefault("history", [{"at": item["resolved_at"], "event": RESOLVED}]).append(
+                {"at": round(at, 3), "event": REOPENED})
             item["resolved_at"] = None
         return item
 
     def resolve(self, key: str, at: float) -> Dict[str, Any]:
+        """Close the obstacle.  ``resolved_at`` says whether it is closed now; ``history``
+        keeps every resolution and every reopening by a later hit, in the order they
+        happened, so an obstacle that recurs still shows when it was closed."""
         item = self.get(key)
         if item is None:
             raise KeyError("unknown obstacle %r" % key)
         item["resolved_at"] = round(at, 3)
+        item.setdefault("history", []).append({"at": item["resolved_at"], "event": RESOLVED})
         return item
 
     def cell(self, item: Dict[str, Any], round_no: int) -> str:
@@ -154,11 +212,20 @@ class Obstacles:
             hits = [s["at"] for s in item["sightings"] if s["status"] in HITS]
             if not hits:
                 continue
-            events.append((min(hits), 1))
-            if item["resolved_at"] is not None:
-                events.append((item["resolved_at"], -1))
+            history = item.get("history")
+            if history is None:  # a record written before transitions were kept
+                history = [] if item["resolved_at"] is None else [
+                    {"at": item["resolved_at"], "event": RESOLVED}]
+            moves = [(min(hits), True)] + [(move["at"], move["event"] == REOPENED) for move in history]
+            opened = False
+            # sorted by time alone, here and below: moves of one instant keep their order,
+            # so a hit resolved at once opens and then closes, never the reverse
+            for at, opens in sorted(moves, key=lambda move: move[0]):
+                if opens != opened:
+                    opened = opens
+                    events.append((at, 1 if opens else -1))
         series, running = [(start, 0)], 0
-        for at, delta in sorted(events):
+        for at, delta in sorted(events, key=lambda event: event[0]):
             running += delta
             series.append((at, running))
         series.append((max(end, series[-1][0]), running))
@@ -171,6 +238,7 @@ class Task:
         self.data = data
         self.timeline = Timeline(data["marks"])
         self.obstacles = Obstacles(data["obstacles"])
+        self._loaded = copy.deepcopy(data)  # the record as it was when this snapshot was taken
 
     @classmethod
     def create(cls, home: Home, title: str, now: float, task_id: str = "",
@@ -204,11 +272,56 @@ class Task:
         path = self.dir / "task.json"
         scratch = path.with_suffix(".json.tmp")
         store = Messaging(self.home)
-        with store.connect(write=True) as db:
+        with store.connect(write=True) as db:  # one writer at a time, from the read to the rename
+            self._merge(path)
             store.put_task(db, self.data)
             scratch.write_text(json.dumps(self.data, indent=2, ensure_ascii=False) + "\n",
                                encoding="utf-8")
             os.replace(scratch, path)
+        self._loaded = copy.deepcopy(self.data)
+
+    def _merge(self, path: Path) -> None:
+        """Bring in what another process saved since this snapshot was loaded.
+
+        Two commands on one task each load the record, change it and save it (a
+        long ``watch`` beside a ``stop``).  Writing the whole snapshot back would
+        undo whatever the other saved meanwhile, so a save is a three-way merge
+        of the record as loaded, as changed here and as it is on disk now
+        (``_merged``).  What cannot be merged raises ``Conflict`` and nothing is
+        written.  A task closed meanwhile stays closed, and no mark made here
+        is put on its timeline after the closure.  The caller holds the store's
+        write lock, so the read, the scheduling record and the rename are one step.
+        """
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return
+        try:
+            saved = json.loads(text)
+        except ValueError:
+            saved = None
+        if not isinstance(saved, dict) or saved.get("id") != self.id:
+            # never written over: what is there may be all that is left of the record
+            raise Conflict("%s is not a readable record of task %s: nothing was saved and the "
+                           "file was left as it is. Restore it, or move it away, then run this "
+                           "again" % (path, self.id))
+        try:
+            merged = _merged("task", self._loaded, self.data, saved)
+        except Conflict as conflict:
+            raise Conflict("task %s was changed by another command while this one ran, and both "
+                           "changed `%s`: nothing was saved by this one. Run it again"
+                           % (self.id, conflict)) from None
+        if (saved.get("state_at") or 0) > (merged.get("state_at") or 0):
+            # the other command looked later than this one: its look is the latest
+            merged.update({name: saved[name] for name in _LATEST if name in saved})
+        if saved["status"] == "closed" and self._loaded["status"] != "closed":
+            merged["marks"] = [mark for mark in merged["marks"]
+                               if mark in saved["marks"] or mark["at"] <= saved["closed"]]
+        merged = dict(merged)  # the merge may be this very dictionary, emptied next
+        self.data.clear()  # in place: callers hold this dictionary
+        self.data.update(merged)
+        self.timeline.marks = self.data["marks"]
+        self.obstacles.items = self.data["obstacles"]
 
     @property
     def id(self) -> str:
@@ -278,7 +391,7 @@ class Task:
 
     def start_round(self, label: str, at: float) -> int:
         rounds = self.data["rounds"]
-        if rounds:
+        if rounds and rounds[-1]["ended"] is None:  # a finished round keeps the time it ended
             rounds[-1]["ended"] = round(at, 3)
         number = len(rounds) + 1
         rounds.append({"n": number, "label": label or "R%d" % number,
@@ -293,7 +406,7 @@ class Task:
         thing of the past from then on, and is only ever shown with that time."""
         self.data["state"] = state
         self.data["state_at"] = round(at if seen is None else seen, 3)
-        if self.round:
+        if self.round and self.data["status"] != "closed":  # a closed task's timeline has ended
             self.timeline.observe(state, at, self.round)
 
     def last_seen(self) -> Tuple[str, Optional[float]]:
