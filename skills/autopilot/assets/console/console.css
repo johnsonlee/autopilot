@@ -195,7 +195,7 @@ footer svg {width:12px;height:12px}
     .toolbar {padding:2px 0 4px}
     .toolbar .workspace-tabs button {padding-inline:5px}
     .identity {gap:3px}
-    .identity svg {display:none}
+    .identity > svg {display:none}
 }
 @media(pointer:coarse) {
     .icon-button,.action,.themes span,.workspace-tabs button {min-height:44px;display:inline-flex;align-items:center;justify-content:center}
