@@ -2,6 +2,7 @@
     color-scheme:dark;
     --base:#181a22; --rail:#1d202b; --terminal:#12141c; --text:#e6e7f0; --muted:#adb0c3;
     --edge:#383c4b; --hover:#292d38; --selection:#35334d; --accent:#c6bafd;
+    --toolbar-height:56px; --workspace-gap:10px; --workspace-margin:12px;
     --green:#92d5b6; --amber:#e8bd83; --red:#efa1aa; --off:#454956;
     --sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
     --mono:"SFMono-Regular",Menlo,Consolas,monospace;
@@ -23,8 +24,9 @@ button {border:0;background:transparent;cursor:pointer}
 .icons {position:absolute;width:0;height:0;overflow:hidden}
 .sr {position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #conversation-list {display:flex;min-height:0;min-width:0}
-#sidebar {flex:1;display:flex;flex-direction:column;min-height:0;min-width:0;overflow:auto;background:var(--rail);padding:0 10px;border:1px solid var(--edge);border-radius:8px}
-.brand {flex:none;display:flex;align-items:center;gap:8px;min-height:46px;font-size:13px;font-weight:650}
+.sidebar {flex:1;display:flex;flex-direction:column;min-height:0;min-width:0;overflow:auto;background:var(--rail);padding:0 10px;border:1px solid var(--edge);border-radius:8px}
+.sidebar-header {flex:none;display:flex;align-items:center;gap:8px;min-height:46px;border-bottom:1px solid var(--edge)}
+.brand {font-size:13px;font-weight:650}
 .brand > span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #toggle {margin-left:auto}
 h2 {font-size:12px;letter-spacing:.025em;font-weight:600;color:var(--muted)}
@@ -57,7 +59,7 @@ nav button[aria-current=true] strong {color:var(--accent)}
 .meter i,.meter i::before {background:repeating-linear-gradient(90deg,currentColor 0 calc(5% - 2px),transparent calc(5% - 2px) 5%)}
 .meter i::before {content:"";position:absolute;inset:0;color:var(--green);clip-path:inset(0 calc(100% - var(--fill)) 0 0)}
 .meter[data-level=elevated] i::before {color:var(--amber)}.meter[data-level=high] i::before {color:var(--red)}
-[role=separator] {cursor:col-resize;touch-action:none;background:var(--rail)}
+[role=separator] {cursor:col-resize;touch-action:none;background:transparent}
 [role=separator]:hover,[role=separator]:focus-visible {background:var(--accent)}
 body[data-docked=true] {--right-divider:6px;--right-track:var(--system-width)}
 body[data-collapsed=true] {--left-divider:0px}
@@ -65,15 +67,16 @@ body[data-collapsed=true] #divider {visibility:hidden}
 nav button svg {display:none}
 body[data-collapsed=true] #conversation-list #sidebar {display:flex;flex-direction:column;padding:0 4px;align-items:center}
 body[data-collapsed=true] #conversation-list :is(.brand span,.rail-title,nav strong,nav small,#warning) {display:none}
-body[data-collapsed=true] #conversation-list .brand {justify-content:center;padding:4px 0}
+body[data-collapsed=true] #conversation-list .brand {justify-content:center;padding:4px 0;border-bottom:0}
 body[data-collapsed=true] #conversation-list #toggle {margin-left:0}
 body[data-collapsed=true] #conversation-list nav {display:block;width:100%}
 body[data-collapsed=true] #conversation-list nav button {width:100%;height:44px;display:grid;place-items:center;padding:0}
 body[data-collapsed=true] #conversation-list nav svg {display:block}
 body[data-collapsed=true] #conversation-list #other:not(:empty) {border-top:1px solid var(--edge);margin-top:4px;padding-top:4px}
-#system-sidebar {grid-column:-2/-1;grid-row:1/-1;min-width:0;background:var(--rail);border-left:1px solid var(--edge);display:flex;flex-direction:column}
-#system-sidebar > header {flex:none;display:flex;align-items:end;min-height:56px;padding:0 8px;border-bottom:1px solid var(--edge)}
+#system-sidebar {grid-column:-2/-1;grid-row:1/-1;margin:calc(var(--toolbar-height) + var(--workspace-gap)) var(--workspace-margin) 0 0}
+#system-divider {margin-top:calc(var(--toolbar-height) + var(--workspace-gap))}
 #system-sidebar .workspace-tabs {flex:1;border:0}
+#system-sidebar .system {padding-inline:0}
 :is(#system-dialog,#task-picker)[open] {
     position:fixed;inset:0;display:flex;flex-direction:column;width:100%;height:100%;max-width:none;max-height:none;
     margin:0;padding:0;border:0;background:var(--rail);color:var(--text);overflow:hidden;
@@ -91,7 +94,7 @@ body[data-collapsed=true] #conversation-list #other:not(:empty) {border-top:1px 
 .workspace-tabs button:hover {background:var(--hover)}
 .workspace-tabs button[aria-selected=true] {border-color:var(--accent);color:var(--accent)}
 .workspace-tabs svg,.report-toolbar svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;flex:none}
-.workspace-panel {flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;padding-top:10px}
+.workspace-panel {flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;padding-top:var(--workspace-gap)}
 #conversation-panel {display:grid;grid-template-columns:var(--sidebar-width,248px) var(--left-divider,6px) minmax(0,1fr)}
 .thread {min-width:0;min-height:0;display:flex;flex-direction:column}
 #conversation-panel #divider {margin:0 2px}
@@ -100,8 +103,9 @@ body[data-collapsed=true] #conversation-list #other:not(:empty) {border-top:1px 
 #report-message:not(:empty) {padding:12px;color:var(--muted)}
 #report-frame {flex:1;min-height:0}
 #report-frame iframe {display:block;border:1px solid var(--edge);border-radius:8px;width:100%;height:100%;background:var(--terminal);color-scheme:inherit}
-main {container-type:inline-size;min-width:0;min-height:0;display:flex;flex-direction:column;padding:0 12px}
-.toolbar {flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:4px 8px;min-height:56px;min-width:0;border-bottom:1px solid var(--edge)}
+main {container-type:inline-size;min-width:0;min-height:0;display:flex;flex-direction:column;padding:0 var(--workspace-margin)}
+body[data-docked=true] main {padding-right:0}
+.toolbar {flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:4px 8px;min-height:var(--toolbar-height);min-width:0;border-bottom:1px solid var(--edge)}
 .toolbar .workspace-tabs {
     grid-column:2;gap:2px;padding:2px;background:var(--terminal);border:1px solid var(--edge);border-radius:9px;
 }

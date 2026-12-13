@@ -45,8 +45,8 @@ function layout() {
     // Reserve 400px for the workspace and 6px per visible separator.
     const leftMax = clamp(width - 406 - (docked ? 246 : 0), 180, 460);
     const left = clamp(preferred("width",248), 180, leftMax);
-    const rightMax = docked ? Math.min(420, width - (collapsed ? 52 : left + 6) - 406) : 280;
-    const right = clamp(preferred("systemWidth",280), 240, rightMax);
+    const rightMax = docked ? Math.min(420, width - (collapsed ? 52 : left + 6) - 406) : 260;
+    const right = clamp(preferred("systemWidth",260), 240, rightMax);
     const body = document.body;
     body.style.setProperty("--sidebar-width", (collapsed ? 52 : left) + "px");
     body.style.setProperty("--system-width", right + "px");

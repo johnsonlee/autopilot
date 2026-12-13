@@ -12,6 +12,7 @@ release workflow turns that section into a version when it is merged, and sets
   full-screen System status view that returns to the same task and workspace tab.
 - On phones, the task title opens the conversation list and an options menu
   collects the system and theme controls, keeping the workspace header to one row.
+- The desktop conversation and system sidebars use matching frames and header heights.
 - CPU, memory, and disk use the same progress-bar columns in both system views.
 
 ## [0.17.3] - 2026-12-13
