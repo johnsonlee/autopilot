@@ -13,6 +13,9 @@
   <symbol id="i-report" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8m-8 4h6"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
   <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 10a7 7 0 1 0-1 7m2-13v6h-6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-metrics" viewBox="0 0 24 24"><path d="M3 12h4l3-6 4 12 3-6h4"/></symbol>
   <symbol id="i-system" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/></symbol>
   <symbol id="i-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
   <symbol id="i-dark" viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></symbol>
@@ -26,32 +29,39 @@
   <header class="toolbar">
     <div class="identity"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M3 23 15 5h7L10 23zM16 23l7-11 6 11z"/></svg><h1 id="title">Conversations</h1>
       <output id="status" tabindex="0" role="status" aria-live="polite" title="Connecting" data-state="connecting"><span class="sr" id="status-text">Connecting</span></output>
+      <button id="task-picker-toggle" class="icon-button" aria-label="Switch conversation" aria-haspopup="dialog" aria-controls="task-picker" hidden><svg aria-hidden="true"><use href="#i-chevron"/></svg></button>
     </div>
     <div class="workspace-tabs" role="tablist" aria-label="Task workspace">
       <button id="conversation-tab" role="tab" aria-selected="true" aria-controls="conversation-panel" type="button"><svg aria-hidden="true"><use href="#i-chat"/></svg>Conversation</button>
       <button id="report-tab" role="tab" aria-selected="false" aria-controls="report-panel" tabindex="-1" type="button"><svg aria-hidden="true"><use href="#i-report"/></svg>Report</button>
     </div>
-    <div class="actions">
-      <button id="retry" class="action" hidden><svg aria-hidden="true"><use href="#i-retry"/></svg>Reconnect</button>
-      <div class="themes" role="radiogroup" aria-label="Color theme">
-        <label title="System"><input type="radio" name="theme" id="theme-system" value="system" aria-label="System"><span><svg aria-hidden="true"><use href="#i-system"/></svg></span></label>
-        <label title="Light"><input type="radio" name="theme" id="theme-light" value="light" aria-label="Light"><span><svg aria-hidden="true"><use href="#i-light"/></svg></span></label>
-        <label title="Dark"><input type="radio" name="theme" id="theme-dark" value="dark" aria-label="Dark"><span><svg aria-hidden="true"><use href="#i-dark"/></svg></span></label>
+    <div id="toolbar-controls">
+      <button id="options-toggle" class="icon-button" aria-label="Console options" title="Console options" popovertarget="options-popover" hidden><svg aria-hidden="true"><use href="#i-more"/></svg></button>
+      <div id="console-actions" class="actions">
+        <button id="system-toggle" class="action" aria-haspopup="dialog" aria-controls="system-dialog" hidden><svg aria-hidden="true"><use href="#i-metrics"/></svg>System status</button>
+        <button id="retry" class="action" hidden><svg aria-hidden="true"><use href="#i-retry"/></svg>Reconnect</button>
+        <div class="themes" role="radiogroup" aria-label="Color theme">
+          <label title="System"><input type="radio" name="theme" id="theme-system" value="system" aria-label="System"><span><svg aria-hidden="true"><use href="#i-system"/></svg></span></label>
+          <label title="Light"><input type="radio" name="theme" id="theme-light" value="light" aria-label="Light"><span><svg aria-hidden="true"><use href="#i-light"/></svg></span></label>
+          <label title="Dark"><input type="radio" name="theme" id="theme-dark" value="dark" aria-label="Dark"><span><svg aria-hidden="true"><use href="#i-dark"/></svg></span></label>
+        </div>
       </div>
     </div>
   </header>
   <section id="conversation-panel" class="workspace-panel" role="tabpanel" aria-labelledby="conversation-tab" tabindex="0">
-    <aside id="sidebar">
-      <header class="brand">
-        <span>Conversations</span>
-        <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse sidebar" aria-label="Collapse sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
-      </header>
-      <h2 class="rail-title">Active conversations <span id="count">0</span></h2>
-      <nav id="sessions" aria-label="Active conversations"></nav>
-      <h2 class="rail-title" id="other-title" hidden>Other conversations <span id="other-count">0</span></h2>
-      <nav id="other" aria-label="Other conversations"></nav>
-      <p id="warning" role="status"></p>
-    </aside>
+    <div id="conversation-list">
+      <aside id="sidebar">
+        <header class="brand">
+          <span>Conversations</span>
+          <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse sidebar" aria-label="Collapse sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
+        </header>
+        <h2 class="rail-title">Active conversations <span id="count">0</span></h2>
+        <nav id="sessions" aria-label="Active conversations"></nav>
+        <h2 class="rail-title" id="other-title" hidden>Other conversations <span id="other-count">0</span></h2>
+        <nav id="other" aria-label="Other conversations"></nav>
+        <p id="warning" role="status"></p>
+      </aside>
+    </div>
     <div id="divider" role="separator" aria-label="Conversation sidebar width" aria-controls="sidebar" aria-orientation="vertical" tabindex="0"></div>
     <div class="thread">
       <section id="viewport" class="surface" aria-label="Conversation with supervisor">
@@ -77,27 +87,44 @@
     <p id="report-message" role="status"></p><div id="report-frame"></div>
   </section>
 </main>
-<div id="system-divider" role="separator" aria-label="System sidebar width" aria-controls="system-sidebar" aria-orientation="vertical" tabindex="0"></div>
-<aside id="system-sidebar" aria-label="System status">
-  <button id="system-toggle" class="icon-button" aria-label="Open system status" title="Open system status" aria-controls="system-drawer" aria-expanded="false"><svg aria-hidden="true"><use href="#i-system"/></svg></button>
-  <div id="system-drawer">
-    <header>
-      <div class="workspace-tabs" role="tablist" aria-label="System sidebar">
-        <button id="system-tab" role="tab" aria-selected="true" aria-controls="system-panel" type="button"><svg aria-hidden="true"><use href="#i-system"/></svg>System status</button>
-      </div>
-      <button id="system-close" class="icon-button" aria-label="Close system status" title="Close system status"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
-    </header>
-    <section id="system-panel" class="system" role="tabpanel" aria-labelledby="system-tab" tabindex="0">
-      <div class="processors"><div class="meter-row"><span>CPU</span><span id="cpu">Pending</span></div>
-        <div id="cores" role="group" aria-label="Logical core utilization"></div>
-      </div>
-      <div class="meter-row"><span>Memory</span><span id="memory">Pending</span>
-        <div id="memory-meter" class="meter" role="progressbar" aria-label="Memory utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div>
-      <div class="meter-row"><span>Disk</span><span id="disk">Pending</span>
-        <div id="disk-meter" class="meter" role="progressbar" aria-label="Disk utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div>
-      <div class="meter-row"><span>Network</span><span id="network">Pending</span></div>
-    </section>
-  </div>
+<div id="system-divider" hidden role="separator" aria-label="System sidebar width" aria-controls="system-sidebar" aria-orientation="vertical" tabindex="0"></div>
+<aside id="system-sidebar" aria-label="System status" hidden>
+  <header>
+    <div class="workspace-tabs" role="tablist" aria-label="System sidebar">
+      <button id="system-tab" role="tab" aria-selected="true" aria-controls="system-panel" type="button"><svg aria-hidden="true"><use href="#i-system"/></svg>System status</button>
+    </div>
+  </header>
+  <section id="system-panel" class="system" role="tabpanel" aria-labelledby="system-tab" tabindex="0">
+    <div class="processors"><div class="meter-row"><span>CPU</span><span id="cpu">Pending</span></div>
+      <div id="cores" role="group" aria-label="Logical core utilization"></div>
+    </div>
+    <div class="meter-row metric">
+      <span>Memory</span>
+      <div id="memory-meter" class="meter" role="progressbar" aria-label="Memory utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+      <span id="memory"></span>
+      <span id="memory-detail" class="meter-detail">Pending</span>
+    </div>
+    <div class="meter-row metric">
+      <span>Disk</span>
+      <div id="disk-meter" class="meter" role="progressbar" aria-label="Disk utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+      <span id="disk"></span>
+      <span id="disk-detail" class="meter-detail">Pending</span>
+    </div>
+    <div class="meter-row"><span>Network</span><span id="network">Pending</span></div>
+  </section>
 </aside>
+<dialog id="system-dialog" aria-labelledby="system-dialog-title">
+  <header>
+    <h2 id="system-dialog-title">System status</h2>
+    <button id="system-close" class="action" type="button" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg>Close</button>
+  </header>
+</dialog>
+<div id="options-popover" popover></div>
+<dialog id="task-picker" aria-labelledby="task-picker-title">
+  <header>
+    <h2 id="task-picker-title">Conversations</h2>
+    <button id="task-picker-close" class="action" type="button" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg>Close</button>
+  </header>
+</dialog>
 </body>
 </html>

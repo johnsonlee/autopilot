@@ -48,6 +48,16 @@ function harness(stored=null,denied=false) {
         set innerHTML(value) { throw Error("Task data must use text nodes"); }
     }
     const ids = Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(m => [m[1], new Element("div")]));
+    const systemDialog=ids["system-dialog"];
+    ids["system-sidebar"].append(ids["system-panel"]);
+    systemDialog.open=false;
+    systemDialog.showModal=() => { systemDialog.open=true; ids["system-close"].focus(); };
+    systemDialog.close=() => { systemDialog.open=false; ids["system-toggle"].focus(); systemDialog.onclose?.(); };
+    ids["options-popover"].hidePopover=()=>{};
+    ids["toolbar-controls"].append(ids["console-actions"]);
+    ids["conversation-list"].append(ids.sidebar);
+    ids["task-picker"].showModal=()=>{ ids["task-picker"].open=true; };
+    ids["task-picker"].close=()=>{ ids["task-picker"].open=false; };
     document.body = new Element("body");
     document.body.style = {setProperty:(k,v) => document.body.style[k]=v};
     document.documentElement = new Element("html");
@@ -106,21 +116,21 @@ test("four actual meters, pending values, network directions and unavailable sam
     const h=harness(), {ids}=h;await settle();
     h.system={cpu:{state:"pending",cores:[{id:0,state:"pending"}]},network:{state:"unavailable"}};await h.tick();
     const row=ids.cores.children[0], meter=row.children[1];
-    assert.equal(meter.hidden,true);assert.equal(ids.disk.textContent,"Unavailable");
+    assert.equal(meter.hidden,true);assert.equal(ids["disk-detail"].textContent,"Unavailable");
     h.system={cpu:{state:"ready",cores:[{id:0,state:"ready",percent:12.3},{id:4,state:"ready",percent:83}]},
         memory:{used:1024,total:4096},disk:{used:512,total:1024,free:512},network:{state:"ready",up:2048,down:350}};
     await h.tick();
     assert.equal(ids.cpu.textContent,"2 cores");assert.equal(ids.cores.children[0],row);
     assert.equal(row.children[2].textContent,"12%");assert.equal(ids.cores.children[1].children[2].textContent,"83%");
-    assert.match(ids.memory.textContent,/25%.*1.0 KiB.*4.0 KiB/);
-    assert.equal(ids.disk.textContent,"50% · 512 B free");
+    assert.equal(ids.memory.textContent,"25%");assert.equal(ids["memory-detail"].textContent,"1.0 KiB / 4.0 KiB");
+    assert.equal(ids.disk.textContent,"50%");assert.equal(ids["disk-detail"].textContent,"512 B free");
     assert.equal(ids.network.textContent,"↑ 2.0 KiB/s  ↓ 350 B/s");
     assert.equal(meter["aria-valuenow"],"12.3");assert.equal(meter.style["--fill"],"10%");
     assert.equal(ids["memory-meter"].style["--fill"],"25%");assert.equal(ids["disk-meter"].style["--fill"],"50%");
     h.system.cpu.cores=[{id:0,state:"ready",percent:112}];await h.tick();
     assert.equal(ids.cores.children.length,1);assert.equal(meter["aria-valuenow"],"100");assert.equal(meter.dataset.level,"high");
     h.system.cpu.cores[0].percent=-1;await h.tick();assert.equal(meter.style["--fill"],"0%");
-    h.offline=true;await h.tick();assert.equal(ids.memory.textContent,"Unavailable");assert.equal(ids.cores.children.length,0);
+    h.offline=true;await h.tick();assert.equal(ids["memory-detail"].textContent,"Unavailable");assert.equal(ids.cores.children.length,0);
 });
 
 test("report iframe retains scroll across polls and reopening, handles changes, failures and stale requests", async () => {
@@ -175,22 +185,49 @@ test("workspace tabs keep the task, draft and reading position with keyboard nav
     assert.equal(viewport.scrollTop,200);
 });
 
-test("system status is docked by default and opens independently on narrow screens",async () => {
+test("system metrics move between the desktop sidebar and the mobile dialog",async () => {
     const h=harness(), {ids}=h;
+    const dialog=ids["system-dialog"], panel=ids["system-panel"];
     await settle();
-    assert.equal(ids["system-drawer"].hidden,false);
+    assert.equal(ids["system-sidebar"].hidden,false);
+    assert.equal(panel.parent,ids["system-sidebar"]);
     assert.equal(ids["system-divider"].hidden,false);
     assert.equal(ids["system-toggle"].hidden,true);
     h.window.innerWidth=390;h.listeners.resize();
-    assert.equal(ids["system-drawer"].hidden,true);
+    assert.equal(ids["system-sidebar"].hidden,true);
     assert.equal(ids["system-divider"].hidden,true);
     assert.equal(ids["system-toggle"].hidden,false);
+    assert.equal(panel.parent,dialog);
+    assert.equal(panel.role,"region");
+    assert.equal(dialog.open,false);
     ids["system-toggle"].onclick();
-    assert.equal(ids["system-drawer"].hidden,false);
+    assert.equal(dialog.open,true);
     assert.equal(h.document.activeElement,ids["system-close"]);
-    ids["system-drawer"].onkeydown({key:"Escape"});
-    assert.equal(ids["system-drawer"].hidden,true);
-    assert.equal(h.document.activeElement,ids["system-toggle"]);
+    ids["system-close"].onclick();
+    assert.equal(dialog.open,false);
+    assert.equal(h.document.activeElement,ids["options-toggle"]);
+    ids["system-toggle"].onclick();
+    h.window.innerWidth=1200;h.listeners.resize();
+    assert.equal(dialog.open,false);
+    assert.equal(panel.parent,ids["system-sidebar"]);
+    assert.equal(panel.role,"tabpanel");
+    assert.equal(h.document.activeElement,ids["system-tab"]);
+});
+
+test("the phone header opens task selection and keeps actions in the options menu",async () => {
+    const h=harness(), {ids}=h;
+    await settle();h.tasks=[one,two];await h.tick();
+    h.window.innerWidth=390;h.listeners.resize();
+    assert.equal(ids.sidebar.parent,ids["task-picker"]);
+    assert.equal(ids["console-actions"].parent,ids["options-popover"]);
+    ids["task-picker-toggle"].onclick();
+    assert.equal(ids["task-picker"].open,true);
+    ids.sessions.children[1].onclick();
+    assert.equal(ids["task-picker"].open,false);
+    assert.equal(ids.title.textContent,two.title);
+    h.window.innerWidth=1200;h.listeners.resize();
+    assert.equal(ids.sidebar.parent,ids["conversation-list"]);
+    assert.equal(ids["console-actions"].parent,ids["toolbar-controls"]);
 });
 
 test("conversation sends through the supervisor only and renders live messages as text",async () => {
