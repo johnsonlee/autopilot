@@ -18,6 +18,7 @@ from .lock import locked
 from .messaging import INNER, SUPERVISOR, Messaging
 from .observe import Observation
 from .pr import PullRequest
+from .prompt import REVIEW_METHODS
 from .runner import CommandError, Runner
 from .storage import durable_json
 from .task import Task
@@ -39,7 +40,7 @@ GOAL = (
     "through blockers within its policy, and record and close it only on verified evidence. "
     "For achieved outcomes supply --quality-review with your independent observations showing how "
     "the delivered result exceeds the user's minimum; see Independent review in references/supervision.md. "
-    "Continue supervising newly assigned tasks in this workspace while the service runs."
+    "Continue supervising newly assigned tasks in this workspace while the service runs. " + REVIEW_METHODS
 )
 
 

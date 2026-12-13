@@ -15,7 +15,7 @@ from typing import Any, Callable, Dict, List, Tuple
 from .runner import Runner
 
 _FIELDS = ("number,url,title,state,isDraft,mergeable,mergeStateStatus,reviewDecision,"
-           "statusCheckRollup,headRefName,baseRefName")
+           "statusCheckRollup,headRefName,baseRefName,mergeCommit")
 _THREADS = """query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     reviewThreads(first: 100, after: $cursor) {
@@ -42,6 +42,7 @@ class PrStatus:
     checks: Dict[str, int]
     unresolved: int
     blockers: Tuple[str, ...]
+    merge_commit: str
 
     @property
     def merged(self) -> bool:
@@ -104,7 +105,8 @@ class PullRequest:
             if view.get("reviewDecision") == "CHANGES_REQUESTED":
                 blockers.append("changes requested by a reviewer")
         return PrStatus(view["url"], view.get("title", ""), view["state"],
-                        view.get("mergeStateStatus", ""), checks, unresolved, tuple(blockers))
+                        view.get("mergeStateStatus", ""), checks, unresolved, tuple(blockers),
+                        (view.get("mergeCommit") or {}).get("oid", ""))
 
     @staticmethod
     def _checks(rollup: List[Dict[str, Any]]) -> Dict[str, int]:

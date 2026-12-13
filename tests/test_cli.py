@@ -104,12 +104,52 @@ class BasicsTest(CliCase):
         evidence = self.root / valid["evidence"]
         evidence.write_text("")
         self.assertIn("file is empty", self.run_cli(*command, "--quality-review", str(path))[1])
-        evidence.write_text("Observed the delivered revision under the recorded conditions.")
+        self.test_observation = "Observed the delivered revision under the recorded conditions."
+        evidence.write_text(self.test_observation)
         self.ok(*command, "--quality-review", str(path))
         evidence.unlink()
         entries = [json.loads(line) for line in (task.dir / "ledger.jsonl").read_text().splitlines()]
         record, = (entry for entry in entries if entry["kind"] == "quality_review")
         self.assertIn("Observed the delivered revision", (task.dir / record["evidence"]["file"]).read_text())
+
+    def test_actual_dispatch_and_both_completion_commands_reject_three_false_claims(self):
+        self.launched()
+        self.ok("prompt", "t1", "--goal", "Deliver", "--accept", "Both transitions work")
+        self.sim.screens = [IDLE, "pasted", BUSY]
+        self.ok("dispatch", "t1")
+        task = Task.load(self.home, "t1")
+        self.assertIn("Frozen quality bar", task.prompt_path(1).read_text())
+        path = Path(self.quality_review(task.id))
+        original = json.loads(path.read_text())
+        for command in (("round", "t1", "achieved"), ("stop", "t1", "--outcome", "achieved")):
+            def refuse(message):
+                code, out = self.run_cli(*command, "--quality-review", str(path))
+                self.assertEqual(code, 2, out)
+                self.assertIn(message, out)
+                self.assertTrue(Task.load(self.home, "t1").round_open)
+            (self.root / original["evidence"]).write_text("nonempty")
+            refuse("evidence differs")
+            (self.root / original["evidence"]).write_text(self.test_observation)
+            self.test_revision = "a different revision"
+            refuse("different deliverable revision")
+            self.test_revision = self.verified_revision
+            path.write_text(json.dumps({**original, "minimum": "File exists"}))
+            refuse("pre-dispatch quality bar")
+            path.write_text(json.dumps(original))
+            with mock.patch("autopilot.cli.authority", return_value={"contract": self.test_floor}):
+                refuse("receipt is missing")
+            with mock.patch("autopilot.cli.authority", return_value={"contract": {**self.test_floor, "minimum": "lower"}}):
+                refuse("no matching pre-dispatch")
+        self.ok("round", task.id, "achieved", "--quality-review", str(path))
+        self.ok("stop", task.id, "--outcome", "achieved", "--quality-review", str(path))
+
+    def test_a_retry_cannot_replace_the_frozen_contract(self):
+        self.launched()
+        self.ok("prompt", "t1", "--goal", "Deliver", "--accept", "Works")
+        self.sim.screens = [ASK]
+        self.assertEqual(self.run_cli("dispatch", "t1")[0], 2)
+        self.test_floor["minimum"] = "lower"
+        self.assertIn("changed after the first dispatch", self.run_cli("dispatch", "t1")[1])
 
     def test_version_and_notes(self):
         out = self.ok("version")
@@ -404,7 +444,7 @@ class TaskFlowTest(CliCase):
         brief.write_text("Do it\n\n## Policy\n- Keep scope\n\n## Tips\n- Verify changes\n\n"
                          "## Acceptance criteria\n- Done", encoding="utf-8")
         self.assertIn("submitted: True", self.ok("dispatch", "t1", "--label", "ENG-1"))
-        self.assertEqual(self.sim.sent[1], ["<paste>", brief.read_text()])
+        self.assertEqual(self.sim.sent[1], ["<paste>", brief.read_text().strip()])
         self.assertEqual(self.sim.sent[0], ["/goal "])
         self.sim.screens = [BUSY, BUSY + "\nstep", DONE]
         self.assertIn("event: attention", self.ok("watch", "t1", "--timeout", "60", "--interval", "5"))
@@ -1165,7 +1205,9 @@ class DevinRecipeTest(CliCase):
         out = self.ok("dispatch", "s1", "--label", "hello")
         self.assertIn("submitted: True", out)
         self.assertIn("goal: inline", out)
-        self.assertEqual(self.sim.sent[1:], [["/goal "], ["<paste>", text.strip()], ["Enter"]])
+        handed = Task.load(self.home, "s1").prompt_path(1).read_text().strip()
+        self.assertTrue(handed.startswith(text.strip()))
+        self.assertEqual(self.sim.sent[1:], [["/goal "], ["<paste>", handed], ["Enter"]])
         # while Devin works, guidance waits; when the goal is complete, it goes in
         self.sim.screens = [DEVIN_TOOLS]
         code, out = self.run_cli("send", "s1", "use the cache", "--timeout", "20")

@@ -347,7 +347,7 @@ class SharedSupervisorTest(Case):
     def pr_view(self, *, state="OPEN", draft=False):
         url = "https://github.com/acme/demo/pull/7"
         self.runner.on(["gh", "pr", "view"], Result(0, json.dumps({
-            "url": url, "title": "Result", "state": state, "isDraft": draft,
+            "url": url, "title": "Result", "state": state, "isDraft": draft, "mergeCommit": {"oid": "a" * 40},
             "mergeable": "MERGEABLE", "mergeStateStatus": "DRAFT" if draft else "CLEAN",
             "statusCheckRollup": [{"conclusion": "SUCCESS"}],
         })))
@@ -398,6 +398,11 @@ class SharedSupervisorTest(Case):
                 self.assertIn("until MERGED", out)
             self.assertEqual(Task.load(self.home, task.id).data["status"], "open")
         self.pr_view(state="MERGED")
+        wrong = self.authority_response("verify", task, task.round)
+        wrong["receipt"]["merge_commit"] = "b" * 40
+        with mock.patch("autopilot.cli.authority", return_value=wrong):
+            self.assertIn("merged revision", self.run_cli("round", task.id, "achieved", "--quality-review",
+                                                         self.quality_review(task.id))[1])
         code, out = self.run_cli("round", task.id, "achieved", "--quality-review", self.quality_review(task.id))
         self.assertEqual(code, 0, out)
         code, out = self.run_cli("stop", task.id, "--outcome", "achieved", "--quality-review", self.quality_review(task.id))

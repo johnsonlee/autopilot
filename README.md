@@ -557,6 +557,8 @@ to keep control in the calling session, including on machines without the select
 `autopilot supervisor track` to keep checking GitHub while its worker is idle. To record a PR
 deliverable as achieved, provide its URL with `--pr` or register it first. GitHub must report merged. For any achieved round or task, the supervisor also passes an independent review and supporting evidence with `--quality-review FILE`.
 
+Dispatch requires an independently registered quality bar. When the minimum is unclear, both agents benchmark comparable deliverables. They use a coverage model during framing, execution and review, and test plausible counterexamples before acceptance. Configure the [independent verifier](skills/autopilot/references/acceptance-authority.md) before upgrading an active installation.
+
 **Report languages.** English always, plus your locale's language; dictionaries for Chinese,
 Japanese and Korean are bundled and others can be added
 ([references/report.md](skills/autopilot/references/report.md)).

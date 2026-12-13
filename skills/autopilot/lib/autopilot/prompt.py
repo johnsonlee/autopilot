@@ -52,7 +52,17 @@ def file_backed_goal(objective: str, sections: Sequence[str], path: str, limit: 
 
 
 NO_SUBAGENTS = "Do not start subagents; do all the work in this session."
+REVIEW_METHODS = (
+    "Benchmark widely adopted comparable deliverables where the bar is unclear; turn observations "
+    "into acceptance criteria. Use a task-specific coverage model while framing, executing and "
+    "reviewing to identify missing cases. Critically review the integrated result: seek counterexamples "
+    "and narrow claims that the evidence cannot support. Use context and conventional reversible defaults; "
+    "raise only consequential ambiguities that available evidence cannot resolve. Give actionable feedback "
+    "using SBI (situation, behavior, impact). After a material event use AAR: compare expected and actual "
+    "results, explain what to keep or change, and name the next check."
+)
 BASE_POLICIES = (
+    REVIEW_METHODS,
     "Prefer an MCP tool when one fits; when MCP is unavailable fall back to scripts or "
     "direct API calls.",
     "Install missing tools with Homebrew first; ask before using any other installer.",

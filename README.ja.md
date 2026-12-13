@@ -360,6 +360,8 @@ Devin のレシピは、まず CLI のヘルプとドキュメントから導き
 
 **共有監督**。同じ状態ディレクトリで起動したタスクは、1 つの supervisor を共有します。初回起動時に `--supervisor-agent codex|claude|devin` を指定できます。既定は Codex です。`autopilot supervisor status` で tmux セッション、スレッド ID、担当タスク、watchdog のログを確認できます。起動時のダイアログと最初のディスパッチは呼び出し元が担当します。その後は独立した watchdog が、処理の必要なプロンプト、レビューチェックポイント、静止画面、ワーカーの終了を受信箱に登録します。supervisor のペインが終了するかセッションが消えると、watchdog は元の CLI セッションと保存済みのゴールを再開します。タスクの記録と未確認のイベントは再起動後も残ります。`autopilot supervisor pause` はワーカーを実行したまま監督を一時停止します。`autopilot supervisor resume` で監督を再開します。呼び出し元で監督するには `--manual-supervisor` を指定します。選んだ CLI がない環境でも使えます。`autopilot supervisor track` で成果物の PR を登録すると、ワーカーが待機中でも GitHub を確認します。達成を記録するには URL を `--pr` で渡すか事前に登録します。GitHub でのマージ確認が必要です。 すべてのラウンドとタスクで、達成を記録するには監督者が `--quality-review FILE` で独立した評価とその根拠を提出します。
 
+派発前に品質基準と根拠を登録します。基準が不明な場合、両エージェントは普及した同種の成果物を比較し、対象範囲と反例を検討します。稼働中の環境の更新前に[独立した検証器](skills/autopilot/references/acceptance-authority.md)を設定してください。
+
 **レポートの言語**。常に英語、加えてあなたのロケールの言語です。中国語、日本語、韓国語の辞書が同梱されており、ほかの言語も追加できます（[references/report.md](skills/autopilot/references/report.md)）。
 
 **supervisor の承認プロンプト**。`autopilot` 実行ファイルに対する許可ルールを 1 つ加えれば出なくなります。このルールは、CLI が行うすべてのことを信頼するものです。[references/agent-clis.md](skills/autopilot/references/agent-clis.md#running-the-cli-without-approvals) を参照してください。

@@ -6,6 +6,16 @@ The aim: an obstacle costs time once. After that, every task starts with its rem
 
 ## The loop
 
+Use a brief After Action Review (AAR) after a material discrepancy, user correction or
+success worth repeating. Compare the intended outcome with what actually happened.
+Explain which decisions helped, which assumptions failed and what the evidence supports.
+Choose one practice to retain or change. Assign the next check to the agent that can
+perform it and record the result when the relevant situation recurs. The worker contributes
+firsthand observations; the supervisor checks them against the delivered result. Use the
+existing journal, analysis or obstacle record. A one-off observation can stay with the task;
+a recurring remedy enters the lesson loop below.
+[After Action Review guidance](https://www.armyupress.army.mil/Journals/Journal-of-Military-Learning/Journal-of-Military-Learning-Archives/April-2022/Cates-Action-Review/).
+
 1. **Record** each obstacle sighting: `AP obstacle <task> <key> --status ...`
    - `blocked`: progress stopped until someone acted
    - `inefficient`: progress continued but wasted time

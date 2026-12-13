@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 
+from .acceptance import authority, check_receipt, frozen_bar, required
 from .agent_messaging import AGENTS, STATE, WORKER_GUIDANCE, run_worker
 from .archive import (Archive, ArchiveCorrupt, ArchiveExpired, ArchiveMissing, MAX_EXPIRY_PACKED,
                       revive, sha256, write_atomic)
@@ -38,7 +39,7 @@ from .message_mcp import serve_messaging
 from .messaging import Messaging
 from .playbook import (AUDIENCES, BUILT_IN, CANDIDATE, KINDS, PATTERNS, PROSE, Entry, LessonBook,
                        exposure_line)
-from .pr import PullRequest
+from .pr import PrStatus, PullRequest
 from .pr_template import PullRequestTemplate
 from .prompt import GoalPrompt, PR_CRITERION
 from .redact import PngImage, Redactor
@@ -817,8 +818,8 @@ class App:
         supervisor = self.supervisor(args.task)
         number = supervisor.task.round
         if args.outcome == "achieved" and supervisor.task.round_open:
-            self._verify_delivery(supervisor, args.pr or "")
-            self._quality_review(supervisor, args.quality_review)
+            delivery = self._verify_delivery(supervisor, args.pr or "")
+            self._quality_review(supervisor, args.quality_review, delivery)
         avoided = supervisor.finish_round(args.outcome, self._text(args.note, args.note_file, "--note-file"))
         return 0, {"round": number, "outcome": args.outcome, "avoided": avoided}
 
@@ -830,6 +831,18 @@ class App:
             if WORKER_GUIDANCE not in body:
                 self._write_record(supervisor.task, prompt, body.replace(
                     "## Policy\n", "## Policy\n- " + WORKER_GUIDANCE + "\n", 1))
+        if prompt.exists() and not supervisor.task.round_open:
+            number = supervisor.task.round + 1
+            floor, fingerprint = frozen_bar(authority("freeze", supervisor.task, number))
+            bars = supervisor.task.data.setdefault("quality_bars", {})
+            previous = bars.setdefault(str(number), fingerprint)
+            if previous != fingerprint:
+                raise Refused("quality bar changed after the first dispatch attempt")
+            supervisor.task.save()
+            body = prompt.read_text(encoding="utf-8")
+            addition = "- Frozen quality bar: " + json.dumps(floor, ensure_ascii=False)
+            if addition not in body.splitlines():
+                self._write_record(supervisor.task, prompt, body.rstrip() + "\n" + addition + "\n")
         result = supervisor.dispatch(prompt, args.label or "", guard=not args.no_guard)
         if result["submitted"] and supervisor.task.data.get("shared_supervisor"):
             supervisor.task.data["shared_dispatched"] = True
@@ -1017,8 +1030,8 @@ class App:
             with lease(self.home, "retro-membership", exclusive=True):
                 supervisor = self.supervisor(args.task)
                 if args.outcome == "achieved":
-                    self._verify_delivery(supervisor, args.pr or "")
-                    self._quality_review(supervisor, args.quality_review)
+                    delivery = self._verify_delivery(supervisor, args.pr or "")
+                    self._quality_review(supervisor, args.quality_review, delivery)
                 result = supervisor.stop(args.outcome)
         if args.remove_worktrees:
             result["worktrees"] = [self.maintenance.stop_worktree(args.task, repo)
@@ -1029,7 +1042,7 @@ class App:
         result["retro"] = self._retro_trigger("closure", args.task, True)
         return 0, result
 
-    def _quality_review(self, supervisor: Supervisor, filename: str) -> None:
+    def _quality_review(self, supervisor: Supervisor, filename: str, delivery: Optional[PrStatus]) -> None:
         if not filename:
             raise Refused("achieved requires --quality-review FILE; see Independent review in references/supervision.md")
         source = Path(filename)
@@ -1046,10 +1059,21 @@ class App:
         evidence = (source.parent / review["evidence"]).read_text(encoding="utf-8")
         if not evidence.strip():
             raise Refused("quality review evidence file is empty")
+        response = authority("verify", task, task.round)
+        floor, fingerprint = frozen_bar(response)
+        if task.data.get("quality_bars", {}).get(str(task.round)) != fingerprint:
+            raise Refused("no matching pre-dispatch quality bar; dispatch a reviewed round")
+        receipt = response.get("receipt")
+        if not isinstance(receipt, dict):
+            raise Refused("independent acceptance receipt is missing")
+        if delivery and (not delivery.merge_commit or receipt.get("pr") != delivery.url
+                         or receipt.get("merge_commit") != delivery.merge_commit):
+            raise Refused("independent receipt must cover the delivered PR and its merged revision")
+        check_receipt(floor, fingerprint, receipt, review, evidence, required(response, "current_revision"))
         supervisor.record("quality_review", {"round": task.round}, evidence=json.dumps(
-            {**review, "evidence": evidence}, ensure_ascii=False, indent=2))
+            {**review, "evidence": evidence, "contract": floor, "receipt": receipt}, ensure_ascii=False, indent=2))
 
-    def _verify_delivery(self, supervisor: Supervisor, pr: str) -> None:
+    def _verify_delivery(self, supervisor: Supervisor, pr: str) -> Optional[PrStatus]:
         task = supervisor.task
         shared = self.shared_supervisor
         pr = pr or shared.read_record(shared.tracked / task.id).get("url", "")
@@ -1068,6 +1092,7 @@ class App:
             blockers = ", ".join(status.blockers) or status.verdict
             raise Refused(f"{pr} is {status.state} ({blockers}); keep watching until MERGED")
         supervisor.record("delivery", {"pr": status.url, "state": status.state})
+        return status
 
     # -- compounding -------------------------------------------------------
 

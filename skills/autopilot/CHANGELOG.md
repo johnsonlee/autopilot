@@ -4,6 +4,18 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- Both agents use SBI for immediate feedback and brief After Action Reviews to
+  connect material findings to the next verification opportunity.
+
+- Dispatch freezes a sourced quality bar. When user evidence is insufficient the
+  supervisor benchmarks widely adopted comparable deliverables. An achieved outcome
+  requires an independent receipt matching the bar, observations and current revision.
+  Configure the operator-controlled verifier before upgrading active supervisors.
+
 ## [0.17.8] - 2026-12-13
 
 ### Changed

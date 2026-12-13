@@ -544,7 +544,7 @@ class MaintenanceTest(Case):
         clone = self.home.repository("local", "source")
         (clone / ".git/info/exclude").write_text("private-note\n")
         (tree / "private-note").write_text("ignored user data")
-        stopped = self.cli("stop", "git-safety", "--outcome", "achieved", "--quality-review", self.quality_review("git-safety"), "--remove-worktrees")
+        stopped = self.cli("stop", "git-safety", "--outcome", "partial", "--remove-worktrees")
         self.assertEqual(stopped["worktrees"][0]["result"], "preserved")
         self.assertEqual((tree / "private-note").read_text(), "ignored user data")
         # Keep the fake clock well beyond the real CLI closure timestamp.
