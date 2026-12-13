@@ -197,8 +197,8 @@ footer svg {width:12px;height:12px}
         background:linear-gradient(var(--edge),var(--edge)) 0 calc(var(--toolbar-height) - 1px) / 100% 1px no-repeat,var(--base);
     }
     main {padding:0}
-    .toolbar {grid-template-columns:calc(var(--sidebar-width,248px) + var(--left-divider,6px)) minmax(0,1fr) auto;gap:0;padding-right:var(--workspace-margin)}
-    .app-brand {display:flex;align-items:center;padding-left:16px}
+    .toolbar {grid-template-columns:minmax(max-content,calc(var(--sidebar-width,248px) + var(--left-divider,6px))) minmax(0,1fr) auto;gap:0;padding-right:var(--workspace-margin)}
+    .app-brand {display:flex;align-items:center;gap:var(--space-2);padding-left:16px;font-weight:650}
     .workspace-heading {display:flex;align-items:center;justify-content:center;gap:var(--space-4);min-width:0;padding-inline:var(--space-2)}
     .workspace-panel {padding-top:0}
     .sidebar {border:0;border-radius:0;padding-inline:14px}
