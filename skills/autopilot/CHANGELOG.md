@@ -8,7 +8,7 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Changed
 
-- The Console shows the Autopilot name beside its logo on desktop and tablet.
+- The Console shows the Autopilot name beside the same dial logo used in reports on desktop and tablet.
 
 ## [0.17.7] - 2026-12-13
 

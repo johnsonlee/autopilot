@@ -8,6 +8,14 @@ const assets = path.join(__dirname, "../skills/autopilot/assets/console");
 const source = fs.readFileSync(path.join(assets, "console.js"), "utf8");
 const html = fs.readFileSync(path.join(assets, "index.html"), "utf8");
 
+test("Console and Report display the same Autopilot logo", () => {
+    const report = fs.readFileSync(path.join(assets, "../report/template.html"), "utf8");
+    const reportLogo = report.match(/<div class="brand">\s*(<svg\b[\s\S]*?<\/svg>)/);
+    const consoleLogo = html.match(/<div class="app-brand">\s*(<svg\b[\s\S]*?<\/svg>)/);
+    assert.ok(reportLogo && consoleLogo);
+    assert.equal(consoleLogo[1], reportLogo[1]);
+});
+
 function harness(stored=null,denied=false) {
     const document = {};
     class Element {
