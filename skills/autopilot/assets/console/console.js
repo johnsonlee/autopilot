@@ -29,26 +29,52 @@ function separatorRange(id, min, max, now) {
     for (const [key, value] of Object.entries({min,max,now}))
         el(id).setAttribute("aria-value" + key, String(value));
 }
-let systemOpen = false;
+const systemDialog = el("system-dialog");
+const systemPanel = el("system-panel");
+const systemSidebar = el("system-sidebar");
+const taskPicker = el("task-picker");
+const options = el("options-popover");
+const actions = el("console-actions");
+const taskList = el("sidebar");
+let phoneLayout = false;
 function layout() {
     const width = window.innerWidth;
     const collapsed = prefs.collapsed === true;
     const docked = width > 960;
+    const phone = width <= 700;
     // Reserve 400px for the workspace and 6px per visible separator.
-    const leftMax = clamp(width - 406 - (docked ? 246 : 48), 180, 460);
+    const leftMax = clamp(width - 406 - (docked ? 246 : 0), 180, 460);
     const left = clamp(preferred("width",248), 180, leftMax);
-    const rightMax = docked ? Math.min(420, width - (collapsed ? 52 : left + 6) - 406) : 300;
-    const right = clamp(preferred("systemWidth",280), 240, rightMax);
+    const rightMax = docked ? Math.min(420, width - (collapsed ? 52 : left + 6) - 406) : 260;
+    const right = clamp(preferred("systemWidth",260), 240, rightMax);
     const body = document.body;
     body.style.setProperty("--sidebar-width", (collapsed ? 52 : left) + "px");
     body.style.setProperty("--system-width", right + "px");
     body.dataset.collapsed = String(collapsed);
     body.dataset.docked = String(docked);
-    el("system-drawer").hidden = !docked && !systemOpen;
-    el("system-toggle").hidden = docked || systemOpen;
-    el("system-toggle").setAttribute("aria-expanded", String(!docked && systemOpen));
-    el("system-close").hidden = docked;
+    if (phoneLayout !== phone) {
+        phoneLayout = phone;
+        if (!phone) {
+            if (taskPicker.open) taskPicker.close();
+            options.hidePopover();
+        }
+        (phone ? options : el("toolbar-controls")).append(actions);
+        (phone ? taskPicker : el("conversation-list")).append(taskList);
+    }
+    el("options-toggle").hidden = !phone;
+    el("task-picker-toggle").hidden = !phone;
+    const dialogWasOpen = docked && systemDialog.open;
+    if (dialogWasOpen) systemDialog.close();
+    const destination = docked ? systemSidebar : systemDialog;
+    if (!destination.contains(systemPanel)) {
+        systemPanel.setAttribute("role", docked ? "tabpanel" : "region");
+        systemPanel.setAttribute("aria-labelledby", docked ? "system-tab" : "system-dialog-title");
+        destination.append(systemPanel);
+    }
+    systemSidebar.hidden = !docked;
+    el("system-toggle").hidden = docked;
     el("system-divider").hidden = !docked;
+    if (dialogWasOpen) el("system-tab").focus();
     el("toggle").setAttribute("aria-expanded", String(!collapsed));
     el("toggle").title = collapsed ? "Expand sidebar" : "Collapse sidebar";
     el("toggle").setAttribute("aria-label", el("toggle").title);
@@ -58,16 +84,16 @@ function layout() {
 layout();
 window.addEventListener("resize", layout);
 el("toggle").onclick = () => { prefs.collapsed = prefs.collapsed !== true; layout(); save(); };
-function toggleSystem(open) {
-    systemOpen = open;
-    layout();
-    el(open ? "system-close" : "system-toggle").focus();
-}
-el("system-toggle").onclick = () => toggleSystem(true);
-el("system-close").onclick = () => toggleSystem(false);
-el("system-drawer").onkeydown = event => {
-    if (event.key === "Escape" && systemOpen && !el("system-close").hidden) toggleSystem(false);
+el("system-toggle").onclick = () => {
+    if (phoneLayout) options.hidePopover();
+    systemDialog.showModal();
 };
+systemDialog.onclose = () => {
+    if (phoneLayout) el("options-toggle").focus();
+};
+el("task-picker-toggle").onclick = () => taskPicker.showModal();
+el("task-picker-close").onclick = () => taskPicker.close();
+el("system-close").onclick = () => systemDialog.close();
 function resizePanel(id, pref, direction) {
     const bar = el(id);
     function set(value) {
@@ -370,7 +396,10 @@ function reconcile(list) {
             icon.setAttribute("aria-hidden","true");
             icon.append(use);
             button.append(icon);
-            button.onclick = () => select(task.id);
+            button.onclick = () => {
+                select(task.id);
+                if (taskPicker.open) taskPicker.close();
+            };
             rows.set(task.id, button);
         }
         button.children[0].textContent = task.title;
@@ -426,7 +455,7 @@ function processors(cpu) {
         let row = coreRows.get(core.id);
         if (!row) {
             row = document.createElement("div");
-            row.className = "core";
+            row.className = "meter-row metric";
             const label = document.createElement("span");
             label.textContent = String(core.id);
             const meter = document.createElement("div");
@@ -449,12 +478,15 @@ function processors(cpu) {
 function meters(system = {}) {
     const {cpu, memory, disk, network} = system;
     processors(cpu);
-    utilization(el("memory-meter"), memory ? 100 * memory.used / memory.total : null);
-    utilization(el("disk-meter"), disk ? 100 * disk.used / disk.total : null);
+    const memoryPercent = memory ? 100 * memory.used / memory.total : null;
+    const diskPercent = disk ? 100 * disk.used / disk.total : null;
+    utilization(el("memory-meter"), memoryPercent);
+    utilization(el("disk-meter"), diskPercent);
     const fallback = sample => sample?.state === "pending" ? "Sampling…" : "Unavailable";
-    el("memory").textContent = memory ? Math.round(100 * memory.used / memory.total) + "% · " +
-        bytes(memory.used) + " / " + bytes(memory.total) : "Unavailable";
-    el("disk").textContent = disk ? Math.round(100 * disk.used / disk.total) + "% · " + bytes(disk.free) + " free" : "Unavailable";
+    el("memory").textContent = memory ? Math.round(memoryPercent) + "%" : "";
+    el("memory-detail").textContent = memory ? bytes(memory.used) + " / " + bytes(memory.total) : "Unavailable";
+    el("disk").textContent = disk ? Math.round(diskPercent) + "%" : "";
+    el("disk-detail").textContent = disk ? bytes(disk.free) + " free" : "Unavailable";
     el("network").textContent = network?.state === "ready" ?
         "↑ " + bytes(network.up) + "/s  ↓ " + bytes(network.down) + "/s" : fallback(network);
 }
