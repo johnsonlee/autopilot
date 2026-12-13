@@ -96,7 +96,8 @@ invoke the skill the way that CLI invokes skills.
 
 ### 4. Watch it and find the result
 
-What the session you typed into does from here. It has become the supervisor:
+The session you entered the request in prepares and dispatches the task. The shared supervisor
+takes over after dispatch.
 
 1. It checks the machine (`autopilot doctor`) and tells you if something is missing. Your CLI
    may ask you to approve the supervisor's own `autopilot` commands; the supervisor offers one
@@ -155,8 +156,8 @@ What the session you typed into does from here. It has become the supervisor:
    To watch that agent work, or to type into it, run `tmux attach -t SESSION-NAME` with the
    name from that list in place of `SESSION-NAME`. Detach again with `Ctrl-b d`.
 
-4. Each time it looks at that agent, it tells you in one or two lines what changed and what it
-   did about it.
+4. The shared supervisor handles events for the worker. Open the task report to see
+   interventions and progress.
 5. It checks every criterion with its own commands and closes the task. The report has been
    there since the task was created and is kept current while the task runs, so you can open
    it at any moment. The command that renders it on request, `autopilot report`, prints the
@@ -376,9 +377,9 @@ Nobody attends the run. These decisions stay yours:
 
 ## How it works
 
-autopilot runs a task with two agents. The agent you are talking to becomes the **outer
-agent**: supervisor and mentor. It starts an **inner agent** in its own tmux session, which
-does the work under a goal.
+The agent you are talking to prepares the task and starts an **inner agent** in its own tmux
+session. The inner agent works under a goal. The shared **outer supervisor** takes over
+monitoring and verification after dispatch.
 
 ```mermaid
 flowchart LR

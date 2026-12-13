@@ -71,7 +71,7 @@ Agent 会话，作为一条消息发送：
 
 ### 4. 观察运行并找到结果
 
-从这里开始，你输入请求的那个会话就成了 supervisor（监督者）。它接下来会做这些事：
+输入请求的会话会准备并派发任务。派发后，由共享 supervisor 接手。
 
 1. 检查这台机器（`autopilot doctor`），缺少什么会告诉你。你的 CLI 可能会请你批准 supervisor 自己的 `autopilot` 命令；supervisor 会提供一条允许规则，让这些提示不再出现（[详情](skills/autopilot/references/agent-clis.md#running-the-cli-without-approvals)）。
 2. 把你的请求变成一个带有可度量验收标准的目标，并按一个固定的模板为执行任务的 agent 组装提示词：先是目标，后面是有内容的各个部分，顺序为 Policy、Tips、Acceptance criteria。如果某条标准无法做到可度量，它会在开始之前问你。对于上面的请求，提交给 Claude Code 的消息是下面这个样子。这个代码块是一份节选的示意：它不是某次运行的实际记录，也不是完整的常设策略，`[...]` 表示省略的内容。
@@ -111,7 +111,7 @@ Agent 会话，作为一条消息发送：
 
    想观看那个 agent 工作，或者向它输入内容，就运行 `tmux attach -t SESSION-NAME`，把 `SESSION-NAME` 换成列表里的名称。按 `Ctrl-b d` 可以重新脱离会话。
 
-4. 每次查看那个 agent 时，它都会用一两行告诉你发生了什么变化、它为此做了什么。
+4. 共享 supervisor 处理 worker 的事件。打开任务报告可以查看干预记录和进展。
 5. 它用自己的命令检查每一条标准，然后关闭任务。报告从任务创建时就已存在，并在任务运行期间保持最新，你随时可以打开它。按需生成报告的命令 `autopilot report` 会在以 `report:` 开头的一行里打印出文件路径。
 
 当 supervisor 报告任务已达成，并且交付物和报告都已就位时，就说明成功了。Shell，查看交付物并列出这台机器上的任务：
@@ -259,7 +259,7 @@ cat ~/autopilot-batch/out/03-speakers.md
 
 ## 工作原理
 
-autopilot 用两个 agent 来运行一个任务。与你对话的那个 agent 成为**外层 agent**：既是 supervisor，也是导师。它在一个独立的 tmux 会话里启动一个**内层 agent**，由后者在一个目标之下完成工作。
+与你对话的 agent 准备任务，并在独立的 tmux 会话里启动**内层 agent**。内层 agent 按目标执行。任务派发后，共享的**外层 supervisor** 接手监督和验收。
 
 ```mermaid
 flowchart LR
