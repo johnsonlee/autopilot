@@ -57,7 +57,9 @@ REVIEW_METHODS = (
     "into acceptance criteria. Use a task-specific coverage model while framing, executing and "
     "reviewing to identify missing cases. Critically review the integrated result: seek counterexamples "
     "and narrow claims that the evidence cannot support. Use context and conventional reversible defaults; "
-    "raise only consequential ambiguities that available evidence cannot resolve."
+    "raise only consequential ambiguities that available evidence cannot resolve. Give actionable feedback "
+    "using SBI (situation, behavior, impact). After a material event use AAR: compare expected and actual "
+    "results, explain what to keep or change, and name the next check."
 )
 BASE_POLICIES = (
     REVIEW_METHODS,

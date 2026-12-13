@@ -22,6 +22,15 @@ class AcceptanceContractTest(Case):
         self.receipt = {**self.review, "verdict": "exceeds", "contract_sha256": digest(self.raw),
                         "deliverable_sha256": self.version, "evidence_sha256": digest(self.evidence.encode())}
 
+    def test_supervisor_goal_and_dispatched_worker_policy_share_the_review_methods(self):
+        from autopilot.prompt import GoalPrompt
+        from autopilot.shared_supervisor import GOAL
+        prompt = GoalPrompt.compose("deliver", journal="journal", scripts="scripts", autopilot="ap",
+                                    acceptance=["the user can complete the workflow"]).render()
+        for brief in (prompt, GOAL):
+            for method in ("Benchmark", "coverage model", "counterexamples", "SBI", "AAR", "next check"):
+                self.assertIn(method, brief)
+
     def test_floor_distinguishes_user_evidence_from_an_industry_benchmark(self):
         self.assertEqual(contract(self.raw), self.floor)
         for missing in ("adoption", "comparable_because", "observation", "reference"):

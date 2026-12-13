@@ -8,6 +8,9 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Changed
 
+- Both agents use SBI for immediate feedback and brief After Action Reviews to
+  connect material findings to the next verification opportunity.
+
 - Dispatch freezes a sourced quality bar. When user evidence is insufficient the
   supervisor benchmarks widely adopted comparable deliverables. An achieved outcome
   requires an independent receipt matching the bar, observations and current revision.

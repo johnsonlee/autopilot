@@ -68,6 +68,13 @@ advances the intended outcome at the required quality, rather than merely repeat
 request. Include the relevant acceptance brief, current state, constraints, prior decisions
 and verification expectations; do not assume the worker shares your conversation context.
 
+Use SBI for timely feedback in either direction. Name the situation, the observed behavior
+and its impact on the user or the task. Add the next action and how to check it when
+correction is needed. For example: “When I switched to Report, the task list disappeared.
+I had to leave the report to select another task. Keep the list available and try switching
+tasks from Report.” Ground feedback in observations and keep small corrections brief.
+[Center for Creative Leadership on SBI](https://www.ccl.org/articles/leading-effectively-articles/closing-the-gap-between-intent-vs-impact-sbii/).
+
 At each review, compare the emerging result with the acceptance brief, including how its parts
 work together. Intervene when it follows the literal instruction but misses the intended use
 or quality bar. User corrections are evidence about your understanding: revise the brief,
