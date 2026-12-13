@@ -550,13 +550,25 @@ function meters(system = {}) {
     }
 }
 
+// Closed conversations arrive a page at a time, after every one that holds an unread
+// reply: the button asks for one page more, and stays while older ones remain.
+const closedPage = 20;
+let closedShown = closedPage;
+el("older-conversations").onclick = () => { closedShown += closedPage; return refreshTasks().catch(() => {}); };
+async function refreshTasks() {
+    const response = await fetch("/api/tasks" + (closedShown > closedPage ? "?closed=" + closedShown : ""), {cache:"no-store"});
+    if (!response.ok) throw Error();
+    const frame = await response.json();
+    if (stopped) return null;
+    reconcile(frame.tasks);
+    el("older-conversations").hidden = !frame.older;
+    return frame;
+}
+
 async function poll() {
     try {
-        const response = await fetch("/api/tasks", {cache:"no-store"});
-        if (!response.ok) throw Error();
-        const frame = await response.json();
-        if (stopped) return;
-        reconcile(frame.tasks);
+        const frame = await refreshTasks();
+        if (!frame) return;
         meters(frame.system);
         await refreshMessages();
         el("warning").textContent = [frame.warning, frame.skipped ? "Some task records are unavailable." : ""].filter(Boolean).join(" ");

@@ -33,6 +33,7 @@ from .tmux import RUNNING, census
 
 INVALID = (OSError, Preserve, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError, EOFError, tarfile.TarError, zlib.error)
 LIMIT = 64 * 1024 * 1024
+CLOSED_PAGE, CLOSED_LIMIT = 20, 10000  # closed conversations listed at first, and at most
 ASSETS = {"/": ("index.html", "text/html"), "/console.css": ("console.css", "text/css"),
           "/console.js": ("console.js", "text/javascript")}
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
@@ -140,7 +141,11 @@ class Console:
         with self.page_lock:
             self.stated[name] = known
 
-    def overview(self):
+    def overview(self, closed=CLOSED_PAGE):
+        """Every open task, then closed conversations: all with an unread reply and the
+        ``closed`` most recent others (``older`` says whether there are more)."""
+        if not 1 <= closed <= CLOSED_LIMIT:
+            raise ValueError("invalid number of closed conversations")
         live = census(self.runner)
         archives, warning = self.archives()
         unread = self.messages.unread(USER)
@@ -162,13 +167,15 @@ class Console:
             except INVALID:
                 skipped += 1
         rows.sort(key=lambda r: (not r["attention"], ORDER.index(r["liveness"]), -r["created"], r["id"]))
-        for data in self.messages.closed_conversations():
+        conversations, older = self.messages.closed_conversations(closed)
+        for data in conversations:
             task = Task(self.home, data)
             version = report_version(self.home.report(task.id)) or archives.get(task.id, {}).get("files", {}).get(REPORT, {}).get("sha256")
             rows.append(dict(self.standing(task, live), id=task.id, title=self.clean(data["title"]),
                              created=timestamp(data["created"]), session="", attention=False,
                              unread=unread.get(task.id, (0, 0))[0], report=bool(version), report_version=version))
-        return {"tasks": rows, "skipped": skipped, "warning": warning, "system": self.stats.snapshot()}
+        return {"tasks": rows, "skipped": skipped, "warning": warning, "older": older,
+                "system": self.stats.snapshot()}
 
     def ledger(self, task, archive):
         events, warnings = deque(maxlen=40), []
@@ -225,8 +232,12 @@ class Console:
         if path in ASSETS:
             filename, mime = ASSETS[path]
             return mime, (self.assets / filename).read_bytes(), POLICY
-        if path == "/api/tasks":
-            value = self.overview()
+        target = urlsplit(path)
+        if target.path == "/api/tasks":
+            query = parse_qs(target.query, strict_parsing=True) if target.query else {}
+            if set(query) - {"closed"} or any(len(values) != 1 for values in query.values()):
+                raise ValueError("invalid task list query")
+            value = self.overview(*(int(values[0]) for values in query.values()))
         else:
             match = re.fullmatch(r"/(api/tasks|reports)/([a-z0-9][a-z0-9-]{0,63})", path)
             if not match:

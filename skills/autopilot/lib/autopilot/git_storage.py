@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import time
 from pathlib import Path
 from typing import Optional, Set
@@ -16,7 +17,15 @@ GIT_INTERNAL = {
     "HEAD", "branches", "config", "description", "hooks", "index", "info", "logs", "objects",
     "packed-refs", "refs", "FETCH_HEAD", "ORIG_HEAD", "AUTO_MERGE", "COMMIT_EDITMSG", "worktrees",
 }
+# Earlier versions locked Devin's messaging configuration with this file, in ``info/``:
+# it was only ever opened, never written, so the exact name, empty, is autopilot's own.
+LEGACY_MESSAGING_LOCK = "autopilot-messaging.lock"
 WORKTREE_INTERNAL = {"HEAD", "ORIG_HEAD", "commondir", "gitdir", "index", "logs", "COMMIT_EDITMSG"}
+
+
+def _empty(path: Path) -> bool:
+    info = path.lstat()
+    return stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size == 0
 
 
 class GitProof:
@@ -56,6 +65,8 @@ class GitProof:
                     if subpath == "hooks" and entry.name.endswith(".sample"):
                         continue
                     if subpath == "info" and entry.name == "exclude":
+                        continue
+                    if subpath == "info" and entry.name == LEGACY_MESSAGING_LOCK and _empty(entry):
                         continue
                     if subpath == "objects/info" and entry.name in ("packs", "commit-graph"):
                         continue

@@ -5,10 +5,9 @@ import json
 import os
 from pathlib import Path
 
-from .lock import locked
 from .messaging import INNER, Messaging
 from .runner import Runner
-from .storage import durable_json, durable_write, read_regular
+from .storage import durable_json, durable_write, lease, read_regular
 
 NAME = "autopilot_messaging"
 TOKEN = "AUTOPILOT_MESSAGE_TOKEN"
@@ -81,8 +80,11 @@ def configure(command, cwd, launcher, home, runner=None):
         path = root / "mcp_config.local.json"
         entry = {"command": str(launcher), "args": args,
                  "env": {TOKEN: "${env:" + TOKEN + "}", STATE: "${env:" + STATE + "}"}}
-        lock = exclude.parent if exclude else home.root.resolve()
-        with locked(lock / "autopilot-messaging.lock"):
+        # The lock is a lease in autopilot's own state, named after the Git metadata the
+        # worktrees of one clone share: a file inside that metadata would be foreign to
+        # Git, and would keep the clone from ever being retired.
+        with lease(home, "devin-messaging:" + str(exclude.parent if exclude else project),
+                   exclusive=True):
             if exclude:
                 exclude_local_files(exclude)
             try:
