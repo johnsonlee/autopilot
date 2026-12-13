@@ -42,19 +42,25 @@ let phoneLayout = false;
 function layout() {
     const width = window.innerWidth;
     const collapsed = prefs.collapsed === true;
+    const systemCollapsed = prefs.systemCollapsed === true;
     const docked = width > 960;
     const phone = width <= 700;
     const phoneChanged = phoneLayout !== phone;
     const focusedTheme = themes.contains(document.activeElement) ? document.activeElement : null;
-    // Reserve 400px for the workspace and 6px per visible separator.
-    const leftMax = clamp(width - 406 - (docked ? 246 : 0), 180, 460);
-    const left = clamp(preferred("width",248), 180, leftMax);
-    const rightMax = docked ? Math.min(420, width - (collapsed ? 52 : left + 6) - 406) : 248;
-    const right = clamp(preferred("systemWidth",248), 240, rightMax);
+    const railMin = 200, railMax = 420, collapsedWidth = 52, dividerWidth = 6, workspaceMin = 440;
+    const naturalWidth = clamp(Math.round(width * 0.18), 220, 280);
+    const rightReserve = docked ? (systemCollapsed ? collapsedWidth : railMin + dividerWidth) : 0;
+    const leftMax = clamp(width - workspaceMin - dividerWidth - rightReserve, railMin, railMax);
+    const left = clamp(preferred("width",naturalWidth), railMin, leftMax);
+    const leftTrack = collapsed ? collapsedWidth : left;
+    const leftReserve = leftTrack + (collapsed ? 0 : dividerWidth);
+    const rightMax = docked ? clamp(width - workspaceMin - leftReserve - dividerWidth, railMin, railMax) : railMax;
+    const right = clamp(preferred("systemWidth",naturalWidth), railMin, rightMax);
     const body = document.body;
-    body.style.setProperty("--sidebar-width", (collapsed ? 52 : left) + "px");
-    body.style.setProperty("--system-width", right + "px");
+    body.style.setProperty("--sidebar-width", leftTrack + "px");
+    body.style.setProperty("--system-width", (systemCollapsed ? collapsedWidth : right) + "px");
     body.dataset.collapsed = String(collapsed);
+    body.dataset.systemCollapsed = String(systemCollapsed);
     body.dataset.docked = String(docked);
     if (phoneChanged) {
         phoneLayout = phone;
@@ -84,17 +90,30 @@ function layout() {
     }
     systemSidebar.hidden = !docked;
     el("system-toggle").hidden = docked;
-    el("system-divider").hidden = !docked;
-    if (dialogWasOpen) el("system-tab").focus();
-    el("toggle").setAttribute("aria-expanded", String(!collapsed));
-    el("toggle").title = collapsed ? "Expand sidebar" : "Collapse sidebar";
-    el("toggle").setAttribute("aria-label", el("toggle").title);
-    separatorRange("divider",180,leftMax,left);
-    separatorRange("system-divider",240,rightMax,right);
+    el("system-divider").hidden = !docked || systemCollapsed;
+    systemPanel.hidden = docked && systemCollapsed;
+    if (dialogWasOpen) el(systemCollapsed ? "system-rail-toggle" : "system-tab").focus();
+    sidebarToggleState("toggle", "conversation", collapsed);
+    sidebarToggleState("system-rail-toggle", "system", systemCollapsed);
+    separatorRange("divider",railMin,leftMax,left);
+    separatorRange("system-divider",railMin,rightMax,right);
+}
+function sidebarToggleState(id, sidebar, collapsed) {
+    const button = el(id);
+    const title = (collapsed ? "Expand " : "Collapse ") + sidebar + " sidebar";
+    button.setAttribute("aria-expanded", String(!collapsed));
+    button.setAttribute("aria-label", title);
+    button.title = title;
 }
 layout();
 window.addEventListener("resize", layout);
-el("toggle").onclick = () => { prefs.collapsed = prefs.collapsed !== true; layout(); save(); };
+for (const [id, pref] of [["toggle", "collapsed"], ["system-rail-toggle", "systemCollapsed"]]) {
+    el(id).onclick = () => {
+        prefs[pref] = prefs[pref] !== true;
+        layout();
+        save();
+    };
+}
 el("system-toggle").onclick = () => {
     if (phoneLayout) options.hidePopover();
     systemDialog.showModal();
@@ -366,6 +385,7 @@ function select(id, force = false) {
     selected = id;
     for (const [key, button] of rows) button.setAttribute("aria-current", String(key === id));
     el("title").textContent = task?.title || "Conversations";
+    el("thread-heading").hidden = !task;
     syncReport(task);
     const canSend = Boolean(task && task.status !== "closed");
     el("compose").hidden = !task;
@@ -453,10 +473,16 @@ function utilization(meter, value) {
     const percent = Math.max(0, Math.min(100, value));
     meter.setAttribute("aria-valuenow", String(Math.round(percent * 10) / 10));
     meter.dataset.level = percent >= 90 ? "high" : percent >= 75 ? "elevated" : "normal";
-    meter.style.setProperty("--fill", percent + "%");
+    meter.style.setProperty("--fill", Math.round(percent / 5) * 5 + "%");
 }
 
 const coreRows = new Map();
+const coreToggle = el("cpu-core-count");
+coreToggle.onclick = () => {
+    const expanded = coreToggle.getAttribute("aria-expanded") !== "true";
+    coreToggle.setAttribute("aria-expanded", String(expanded));
+    el("cores").hidden = !expanded;
+};
 function processors(cpu) {
     const cores = cpu?.cores || [];
     for (const [id, row] of coreRows) if (!cores.some(core => core.id === id)) {
@@ -464,8 +490,9 @@ function processors(cpu) {
         coreRows.delete(id);
     }
     const list = el("cores");
-    el("cpu-details").hidden = !cores.length;
-    el("cpu-core-count").textContent = cores.length + (cores.length === 1 ? " logical core" : " logical cores");
+    coreToggle.hidden = !cores.length;
+    coreToggle.textContent = cores.length + (cores.length === 1 ? " core" : " cores");
+    list.hidden = !cores.length || coreToggle.getAttribute("aria-expanded") !== "true";
     let total = 0, sampled = 0;
     cores.forEach((core, index) => {
         let row = coreRows.get(core.id);
@@ -481,7 +508,9 @@ function processors(cpu) {
             meter.setAttribute("aria-valuemin","0");
             meter.setAttribute("aria-valuemax","100");
             meter.append(document.createElement("i"));
-            row.append(label, meter, document.createElement("span"));
+            const percentage = document.createElement("span");
+            percentage.className = "meter-value";
+            row.append(label, meter, percentage);
             coreRows.set(core.id, row);
         }
         const ready = core.state === "ready" && Number.isFinite(core.percent);
@@ -491,12 +520,14 @@ function processors(cpu) {
             sampled++;
         }
         utilization(row.children[1], value);
-        row.children[2].textContent = ready ? Math.round(value) + "%" : "Pending";
+        row.children[2].textContent = ready ? Math.round(value) + "%" : "—";
         if (list.children[index] !== row) list.insertBefore(row,list.children[index] || null);
     });
     const average = sampled ? total / sampled : null;
     utilization(el("cpu-meter"), average);
-    el("cpu").textContent = sampled ? Math.round(average) + "%" : cores.length ? "Sampling…" : "Unavailable";
+    el("cpu").textContent = sampled ? Math.round(average) + "%" : "";
+    el("cpu-detail").hidden = Boolean(sampled);
+    el("cpu-detail").textContent = cores.length ? "Sampling…" : "Unavailable";
 }
 
 function meters(system = {}) {

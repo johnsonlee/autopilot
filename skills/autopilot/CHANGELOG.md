@@ -4,6 +4,18 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- The console gives the conversation the available space at every width. Desktop
+  sidebars have matching collapse controls and preserve manually adjusted widths.
+- The desktop conversation keeps message history separate from the bottom composer
+  across the available workspace, with sender and receipt information alongside
+  each borderless bubble.
+- System utilization uses htop-style segmented bars with percentages immediately
+  to their right and consistently aligned CPU, memory, and disk headings.
+
 ## [0.17.5] - 2026-12-13
 
 ### Changed
