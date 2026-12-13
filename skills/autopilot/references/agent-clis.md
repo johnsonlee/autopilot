@@ -49,8 +49,8 @@ them in the brief when necessary. Verify the worker's goal confirmation after di
 | `--unset <VAR>` | hides your own session's variables from the inner CLI |
 
 Everything else is generic: `watch` judges progress by the words on screen, `choose` drives
-any selection dialog by reading it. Nothing stops the inner agent from using this skill
-itself: a nested supervisor's sessions are counted at `launch` like any other.
+any selection dialog by reading it. In a nested run, `launch` counts the sessions of
+both supervisors against the same machine capacity.
 
 ## Running the CLI without approvals
 

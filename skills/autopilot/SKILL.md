@@ -26,8 +26,6 @@ and `--json` for structured output. For repeated approval prompts, see
 
 - **Always simplify first.** Test the premise against the user's goal. Drop false assumptions, irrelevant work and needless dependencies. Solve the remaining problem directly and verify the outcome. Never substitute infrastructure, paperwork or a handoff for a fix.
 
-- **Nesting is allowed.** An inner agent may use this skill and supervise inner agents of
-  its own. They share one machine: `launch` counts every running session (step 5).
 - **No subagents** by default, for you and for the inner agent. Only `--allow-subagents`
   on `task new`, at the user's request, lifts it for the inner agent.
 - **Worker preferences.** No `--agent`: [`AP agents` picks the CLI](references/agent-clis.md#choosing-the-inner-cli). No `--model`: your own model when the inner CLI is yours, else that CLI's default. Medium effort. When a worker cannot be used, tell the user and switch only to one they authorized or chose: read [the handoff](references/supervision.md#worker-availability-and-handoff) first.
