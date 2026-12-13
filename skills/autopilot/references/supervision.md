@@ -1,6 +1,6 @@
 # Supervision
 
-Contents: [Intent and acceptance](#intent-and-acceptance) · [Dispatch and correction](#dispatch-and-correction) · [Independent review](#independent-review) · [Start the live console](#start-the-live-console) · [Responding to a wake-up](#responding-to-a-wake-up) · [Worker availability and handoff](#worker-availability-and-handoff) · [When to intervene](#when-to-intervene) · [Rounds and phases](#rounds-and-phases) · [Where a task stands](#where-a-task-stands) · [Progress and audit](#progress-and-audit)
+Contents: [Working methods for both agents](#working-methods-for-both-agents) · [Intent and acceptance](#intent-and-acceptance) · [Dispatch and correction](#dispatch-and-correction) · [Independent review](#independent-review) · [Start the live console](#start-the-live-console) · [Responding to a wake-up](#responding-to-a-wake-up) · [Worker availability and handoff](#worker-availability-and-handoff) · [When to intervene](#when-to-intervene) · [Rounds and phases](#rounds-and-phases) · [Where a task stands](#where-a-task-stands) · [Progress and audit](#progress-and-audit)
 
 ## Working methods for both agents
 
