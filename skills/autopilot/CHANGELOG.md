@@ -4,6 +4,14 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- The console groups conversations and task reports in the center workspace and
+  shows system status in the right sidebar. On narrow screens, system status
+  opens from the right edge.
+
 ## [0.17.0] - 2026-12-13
 
 ### Added
