@@ -56,7 +56,8 @@ REVIEW_METHODS = (
     "Benchmark widely adopted comparable deliverables where the bar is unclear; turn observations "
     "into acceptance criteria. Use a task-specific coverage model while framing, executing and "
     "reviewing to identify missing cases. Critically review the integrated result: seek counterexamples "
-    "and narrow claims that the evidence cannot support."
+    "and narrow claims that the evidence cannot support. Use context and conventional reversible defaults; "
+    "raise only consequential ambiguities that available evidence cannot resolve."
 )
 BASE_POLICIES = (
     REVIEW_METHODS,

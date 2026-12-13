@@ -40,7 +40,11 @@ When the user's minimum is unclear, benchmark widely adopted comparable delivera
 before dispatch. Compare the same user activity, input and operating conditions. Record
 the reference and version, evidence of adoption, why it is comparable, what you actually
 observed and the concrete minimum that follows. Keep explicit user constraints binding.
-Mark benchmark-derived expectations separately from user testimony. A list of product
+Use established conventions and low-cost reversible defaults for routine details. Resolve
+ambiguity with available context, direct inspection or a small experiment first. Ask one
+focused question only when plausible alternatives would materially change the outcome,
+permission or cost and those sources cannot resolve the decision. Keep independent work
+moving. Mark benchmark-derived expectations separately from user testimony. A list of product
 names or a popularity ranking alone does not establish a usable bar. If the comparison
 still leaves a material preference unresolved, identify it and seek targeted clarification.
 
