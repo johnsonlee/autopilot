@@ -516,7 +516,10 @@ async function poll() {
         el("warning").textContent = [frame.warning, frame.skipped ? "Some task records are unavailable." : ""].filter(Boolean).join(" ");
     } catch {
         meters();
-        if (!stopped) el("warning").textContent = "Conversation list unavailable. Retrying…";
+        if (!stopped) {
+            el("warning").textContent = "Conversation list unavailable. Retrying…";
+            await refreshMessages();
+        }
     } finally {
         if (!stopped) setTimeout(poll, 1500);
     }

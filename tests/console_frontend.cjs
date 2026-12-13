@@ -276,6 +276,10 @@ test("closed conversations show connection status with sending controls hidden",
     h.chatOffline=true;await h.tick();
     assert.equal(ids.status.dataset.state,"lost");
     assert.equal(ids.retry.hidden,false);
+    h.chatOffline=false;await h.tick();
+    assert.equal(ids.status.dataset.state,"attached");
+    h.offline=true;await h.tick();
+    assert.equal(ids.status.dataset.state,"lost");
 });
 
 test("reading the report leaves new conversation messages unread until the conversation opens",async () => {
