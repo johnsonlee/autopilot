@@ -18,7 +18,7 @@ from .lock import locked
 from .messaging import INNER, SUPERVISOR, Messaging
 from .observe import Observation
 from .pr import PullRequest
-from .prompt import REVIEW_METHODS
+from .prompt import REVIEW_METHODS, SIMPLIFY
 from .runner import CommandError, Runner
 from .storage import durable_json
 from .task import Task
@@ -34,7 +34,7 @@ SESSION_ENVIRONMENT = ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_APP_TOOLS_P
                        "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_MESSAGING_SOCKET",
                        "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_ENTRYPOINT",
                        "CLAUDE_CODE_EXECPATH", "CLAUDE_PID", "CLAUDE_EFFORT", "AI_AGENT")
-GOAL = (
+GOAL = SIMPLIFY + " " + (
     "Supervise the Autopilot tasks assigned to this shared supervisor. For each task, "
     "independently verify its own recorded goal and acceptance criteria, help its worker "
     "through blockers within its policy, and record and close it only on verified evidence. "

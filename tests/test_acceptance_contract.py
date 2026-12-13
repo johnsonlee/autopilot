@@ -29,6 +29,7 @@ class AcceptanceContractTest(Case):
                                     acceptance=["the user can complete the workflow"]).render()
         for brief in (prompt, GOAL):
             for method in ("Benchmark", "coverage model", "counterexamples", "SBI", "AAR", "next check",
+                           "Always simplify first", "Prune false assumptions",
                            "Solve problems directly", "Never hide an unresolved problem"):
                 self.assertIn(method, brief)
 

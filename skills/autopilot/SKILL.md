@@ -24,7 +24,7 @@ and `--json` for structured output. For repeated approval prompts, see
 
 ## Hard rules
 
-- **Solve problems directly.** Diagnose the cause, make the authorized repair and verify it. Keep the solution proportional. Never disguise an unresolved problem with extra infrastructure, paperwork or handoffs. Own routine setup and recovery. Escalate only a concrete missing decision or permission.
+- **Always simplify first.** Test the premise against the user's goal. Drop false assumptions, irrelevant work and needless dependencies. Solve the remaining problem directly and verify the outcome. Never substitute infrastructure, paperwork or a handoff for a fix.
 
 - **Nesting is allowed.** An inner agent may use this skill and supervise inner agents of
   its own. They share one machine: `launch` counts every running session (step 5).
