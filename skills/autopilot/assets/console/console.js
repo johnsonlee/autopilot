@@ -385,7 +385,7 @@ function select(id, force = false) {
     selected = id;
     for (const [key, button] of rows) button.setAttribute("aria-current", String(key === id));
     el("title").textContent = task?.title || "Conversations";
-    el("thread-heading").hidden = !task;
+    el("title").title = el("title").textContent;
     syncReport(task);
     const canSend = Boolean(task && task.status !== "closed");
     el("compose").hidden = !task;
