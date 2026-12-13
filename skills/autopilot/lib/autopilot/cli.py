@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 
+from .agent_messaging import AGENTS, STATE, WORKER_GUIDANCE, run_worker
 from .archive import (Archive, ArchiveCorrupt, ArchiveExpired, ArchiveMissing, MAX_EXPIRY_PACKED,
                       revive, sha256, write_atomic)
 from .checkpoint import ACKNOWLEDGED, ENTERED, POLL, RELEASE, REVISE, WAIT, WAITING, Checkpoints
@@ -33,6 +34,8 @@ from .ledger import RECOVERY, Ledger, iso
 from .liveness import CLOSED, NOT_LAUNCHED, ORDER, OUTCOME, Standing
 from .lock import task_lock
 from .maintenance import Maintenance, catalog, register, repository_use
+from .message_mcp import serve_messaging
+from .messaging import Messaging
 from .playbook import (AUDIENCES, BUILT_IN, CANDIDATE, KINDS, PATTERNS, PROSE, Entry, LessonBook,
                        exposure_line)
 from .pr import PullRequest
@@ -647,6 +650,13 @@ class App:
                    "work_dir": str(task.work_dir),
                    "worktrees": [repo["path"] for repo in task.data["repos"]]}
 
+    def cmd_message_worker(self, args: argparse.Namespace) -> Outcome:
+        if not args.extra:
+            raise ValueError("pass the worker command after --")
+        run_worker(Task.load(self.home, args.task), args.extra,
+                   self.installed.root / "bin" / "autopilot", self.env)
+        return 0, {}
+
     def cmd_serve(self, args: argparse.Namespace) -> Outcome:
         console = Console(self.home, self.runner, self.installed.root / "assets" / "console",
                           self.refresh_report)
@@ -741,6 +751,7 @@ class App:
             checkpoint=shlex.quote(str(task.work_dir)) if args.checkpoint else "")
         path = task.prompt_path(task.round + 1)
         self._write_record(task, path, prompt.render())
+        task.data["goal"] = goal or ""
         if args.pr:
             task.data["requires_merge"] = True
         task.apply(task.round + 1, {entry.id: {"revision": entry.revision(root), "entry": entry.dump(),
@@ -781,12 +792,20 @@ class App:
                 locks.enter_context(repository_use(self.home, slug, self.clock))
             if len(repos) == 1 and not args.cwd and not Path(repos[0]["path"]).is_dir():
                 raise Refused("the task worktree is unavailable; provide a working directory with --cwd")
+            command = args.extra
+            managed = bool(shared and self._worker_enabled and command and Path(command[0]).name in AGENTS)
+            if managed:
+                command = ["env", f"{STATE}={self.home.root.resolve().parent}",
+                           str(self.installed.root / "bin" / "autopilot"), "messaging", "worker",
+                           args.task, "--", *command]
             result = supervisor.launch(
-                args.extra, unset=args.unset, goal_command=args.goal_command or "",
+                command, unset=args.unset, goal_command=args.goal_command or "",
                 goal_limit=args.goal_limit, attention=args.attention or "",
                 identity=args.prompt_identity or "", working=args.working or "",
                 force=args.force, cwd=args.cwd or "", ready_timeout=args.ready_timeout)
             supervisor.task.data["shared_supervisor"] = shared
+            if managed:
+                supervisor.task.data["messaging"] = True
             supervisor.task.save()
         if shared and self._worker_enabled:
             self.shared_supervisor.ensure()
@@ -805,6 +824,11 @@ class App:
     def cmd_dispatch(self, args: argparse.Namespace) -> Outcome:
         supervisor = self.supervisor(args.task)
         prompt = supervisor.task.prompt_path(supervisor.task.round + 1)
+        if supervisor.task.data.get("messaging"):
+            body = prompt.read_text(encoding="utf-8")
+            if WORKER_GUIDANCE not in body:
+                self._write_record(supervisor.task, prompt, body.replace(
+                    "## Policy\n", "## Policy\n- " + WORKER_GUIDANCE + "\n", 1))
         result = supervisor.dispatch(prompt, args.label or "", guard=not args.no_guard)
         if result["submitted"] and supervisor.task.data.get("shared_supervisor"):
             supervisor.task.data["shared_dispatched"] = True
@@ -1411,9 +1435,13 @@ def build_parser() -> argparse.ArgumentParser:
         sub = commands.add_parser(name, help=summary)
         return sub.add_subparsers(dest="action", required=True)
 
-    sub = add("serve", "cmd_serve", "open a local task terminal with scroll navigation")
+    sub = add("serve", "cmd_serve", "open local task conversations with the supervisor")
     sub.add_argument("--port", type=int, default=8765, help="loopback port (0 picks a free port)")
     sub.add_argument("--open", action="store_true", help="open the URL in your browser")
+    messaging = group("messaging", "run the built-in messaging MCP")
+    add("mcp", "cmd_messaging_mcp", "serve messaging over stdio", messaging)
+    sub = add("worker", "cmd_message_worker", "launch an inner agent with a task-scoped MCP", messaging)
+    sub.add_argument("task")
     shared = group("supervisor", "inspect and control the shared supervisor")
     add("status", "cmd_shared_status", "show the shared supervisor and assigned tasks", shared)
     add("pause", "cmd_shared_pause", "pause shared supervision without closing tasks", shared)
@@ -1860,6 +1888,10 @@ def main(argv: Optional[Sequence[str]] = None, app: Optional[App] = None) -> int
         split = argv.index("--")
         argv, extra = argv[:split], argv[split + 1:]
     args = build_parser().parse_args(_arguments_first(argv))
+    if args.handler == "cmd_messaging_mcp":
+        serve_messaging(Messaging(app.home, app.clock, app.sleep),
+                        app.env.get("AUTOPILOT_MESSAGE_TOKEN", ""), app.stdin, app.out)
+        return 0
     args.extra = extra
     watched = app.report_watch(args)
     try:

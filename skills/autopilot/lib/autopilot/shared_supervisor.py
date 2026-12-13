@@ -11,9 +11,11 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, Mapping, TextIO
 from uuid import UUID, uuid4
 
+from .agent_messaging import STATE, SUPERVISOR_GUIDANCE, TOKEN, WAKE, configure
 from .checkpoint import Checkpoints, ENTERED
 from .home import Home
 from .lock import locked
+from .messaging import INNER, SUPERVISOR, Messaging
 from .observe import Observation
 from .pr import PullRequest
 from .runner import CommandError, Runner
@@ -88,6 +90,8 @@ class SharedSupervisor:
         self.paused = self.root / "paused"
         self.pending = self.root / "pending"
         self.tracked = self.root / "tracked-prs"
+        self.messages = Messaging(home, clock, sleep)
+        self.woken = {}
 
     @property
     def agent(self) -> str:
@@ -107,13 +111,17 @@ class SharedSupervisor:
             return agent
 
     def tasks(self) -> Iterator[Task]:
+        for record in self.messages.scheduled():
+            yield Task(self.home, record)
+
+    def import_legacy_tasks(self) -> None:
         for task_id in self.home.task_ids():
             try:
                 task = Task.load(self.home, task_id)
-            except KeyError:  # archival may remove a record between listing and loading
+            except (KeyError, OSError, ValueError):
+                # The previous version kept only snapshots, some of which may already be archived.
                 continue
-            if task.data["status"] == "open" and task.data.get("shared_supervisor"):
-                yield task
+            self.messages.save_task(task.data, import_only=True)
 
     def ensure(self) -> None:
         """Spawn a detached contender; the lock admits exactly one watchdog."""
@@ -153,6 +161,7 @@ class SharedSupervisor:
 
     def watchdog(self, log: Callable[[str], None]) -> None:
         with locked(self.root / "watchdog.lock", blocking=False):
+            self.import_legacy_tasks()
             failures = 0
             previous: Dict[str, Any] = {}
             while True:
@@ -233,7 +242,9 @@ class SharedSupervisor:
             "As soon as its URL is known, register it using supervisor track TASK URL so "
             "inbox continues checking GitHub even when the worker is idle. "
             "Pass the full PR URL to stop --outcome achieved --pr; a draft, ready PR, or green "
-            "CI never proves delivery. Do not start subagents."
+            "CI never proves delivery. Send any final user update before closing its task. "
+            "Do not start subagents."
+            " " + SUPERVISOR_GUIDANCE
         )
 
     def wait_for_dispatch(self) -> None:
@@ -246,6 +257,9 @@ class SharedSupervisor:
         saved = self.read_record(path)
         if not saved:
             saved = {"goal": GOAL + " " + self.instruction()}
+            durable_json(path, saved)
+        elif SUPERVISOR_GUIDANCE not in saved["goal"]:
+            saved = {"goal": saved["goal"] + " " + SUPERVISOR_GUIDANCE}
             durable_json(path, saved)
         return "/goal " + saved["goal"]
 
@@ -260,7 +274,8 @@ class SharedSupervisor:
                    "--add-dir", str(self.home.root), str(self.home.data),
                    *identity, "--", self.cli_goal()]
         missing = False
-        with subprocess.Popen(command, cwd=self.root, env=dict(env), stdout=subprocess.PIPE,
+        with subprocess.Popen(configure(command, self.root, self.launcher, self.home),
+                              cwd=self.root, env=dict(env), stdout=subprocess.PIPE,
                               text=True) as child:
             for line in child.stdout:
                 message = json.loads(line)
@@ -325,15 +340,18 @@ class SharedSupervisor:
         self.wait_for_dispatch()
         # The print process loses native goal state on exit. Reapply exactly the saved
         # objective after opening the original conversation, never a new conversation.
-        with subprocess.Popen(["devin", "--process-model", "in-process",
+        command = ["devin", "--process-model", "in-process",
                                "--permission-mode", "normal", "--respect-workspace-trust", "false",
-                               "--resume", session, "--print", self.cli_goal()], cwd=cwd,
+                               "--resume", session, "--print", self.cli_goal()]
+        with subprocess.Popen(configure(command, cwd, self.launcher, self.home, self.runner), cwd=cwd,
                               env=dict(env)) as child:
             child.wait()
 
     def run(self, log: Callable[[str], None]) -> None:
         with locked(self.root / "session.lock", blocking=False):
             env = {name: value for name, value in self.env.items() if name not in SESSION_ENVIRONMENT}
+            env[TOKEN] = self.messages.issue(SUPERVISOR)
+            env[STATE] = str(self.home.root.resolve().parent)
             agent = self.agent
             if agent == "claude":
                 self.claude(env, log)
@@ -341,8 +359,9 @@ class SharedSupervisor:
             if agent == "devin":
                 self.devin(env, log)
                 return
-            with subprocess.Popen(["codex", "app-server", "--enable", "goals", "--disable",
-                                   "multi_agent"], cwd=self.root, env=env, text=True,
+            command = ["codex", "app-server", "--enable", "goals", "--disable", "multi_agent"]
+            with subprocess.Popen(configure(command, self.root, self.launcher, self.home),
+                                  cwd=self.root, env=env, text=True,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE) as server:
                 try:
                     self.conversation(Protocol(server.stdout, server.stdin, log), log)
@@ -356,16 +375,30 @@ class SharedSupervisor:
         if not observed.known:
             return
         self.pending.mkdir(parents=True, exist_ok=True, mode=0o700)
+        unread = self.messages.unread(INNER)
         for task in self.tasks():
             if not task.data.get("shared_dispatched"):
                 continue  # the launcher owns initial dialogs and dispatch
             state, _reason = observed.state(task.data["session"])
-            screen = TmuxSession(self.runner, task.data["session"]).capture() if state == RUNNING else ""
-            event = self.event(task, Observation(state == RUNNING, "", screen), previous, self.clock())
+            session = TmuxSession(self.runner, task.data["session"])
+            screen = session.capture() if state == RUNNING else ""
+            seen = Observation(state == RUNNING, "", screen)
+            event = self.event(task, seen, previous, self.clock())
             if event:
                 path = self.pending / task.id
                 if self.read_record(path).get("token") != event["token"]:
                     durable_json(path, event)
+                if (event["event"] == "quiet" and task.data.get("messaging") and task.id in unread
+                        and not seen.working(task.data.get("working", ""))):
+                    self.wake(task.id, session, unread[task.id][1])
+
+    def wake(self, task_id, session, message):
+        now = self.clock()
+        previous, at = self.woken.get(task_id, (None, 0))
+        if message != previous or now - at >= 60:
+            session.paste(WAKE)
+            session.keys("Enter")
+            self.woken[task_id] = (message, now)
 
     @staticmethod
     def read_record(path: Path) -> Dict[str, Any]:
@@ -388,8 +421,11 @@ class SharedSupervisor:
                       for directory in (self.root / "pr-events", self.pending)]
             events = [event for event in events if event and
                       self.read_record(self.ack_path(event)).get("token") != event["token"]]
-            if events or not tasks or self.clock() >= deadline:
-                return {"tasks": tasks, "events": sorted(events, key=lambda event: event["event"] == "quiet")}
+            unread = self.messages.unread(SUPERVISOR)
+            messages = [{"task": task, "event": "messages", "unread": unread[task][0]}
+                        for task in tasks if task in unread]
+            if messages or events or not tasks or self.clock() >= deadline:
+                return {"tasks": tasks, "events": messages + sorted(events, key=lambda event: event["event"] == "quiet")}
             self.sleep(min(1, max(0, deadline - self.clock())))
 
     def track_pr(self, task: Task, pr: str) -> None:

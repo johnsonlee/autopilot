@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .home import Home
+from .messaging import Messaging
 
 BLOCKED, INEFFICIENT, AVOIDED, CLEAR = "blocked", "inefficient", "avoided", "clear"
 STATUSES = (BLOCKED, INEFFICIENT, AVOIDED)  # most to least severe
@@ -202,9 +203,12 @@ class Task:
         self.dir.mkdir(parents=True, exist_ok=True)
         path = self.dir / "task.json"
         scratch = path.with_suffix(".json.tmp")
-        scratch.write_text(json.dumps(self.data, indent=2, ensure_ascii=False) + "\n",
-                           encoding="utf-8")
-        os.replace(scratch, path)
+        store = Messaging(self.home)
+        with store.connect(write=True) as db:
+            store.put_task(db, self.data)
+            scratch.write_text(json.dumps(self.data, indent=2, ensure_ascii=False) + "\n",
+                               encoding="utf-8")
+            os.replace(scratch, path)
 
     @property
     def id(self) -> str:

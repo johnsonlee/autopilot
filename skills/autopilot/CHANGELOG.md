@@ -4,6 +4,15 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- The shared supervisor and its workers can use a built-in messaging MCP with
+  task-scoped inboxes, priorities, read receipts and SQLite task and todo records.
+- The console opens a live conversation with the supervisor, alongside task
+  reports and system metrics.
+
 ## [0.16.0] - 2026-12-13
 
 ### Added

@@ -2,9 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Autopilot · Terminal</title>
-<link rel="stylesheet" href="/vendor/xterm.css"><link rel="stylesheet" href="/console.css">
-<script defer src="/vendor/xterm.js"></script><script defer src="/vendor/addon-fit.js"></script>
+<title>Autopilot · Conversations</title>
+<link rel="stylesheet" href="/console.css">
 <script defer src="/console.js"></script>
 </head>
 <body>
@@ -25,10 +24,10 @@
     <span>Autopilot</span>
     <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse sidebar" aria-label="Collapse sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
   </header>
-  <h2 class="rail-title">Active sessions <span id="count">0</span></h2>
-  <nav id="sessions" aria-label="Active sessions"></nav>
-  <h2 class="rail-title" id="other-title" hidden>Other open tasks <span id="other-count">0</span></h2>
-  <nav id="other" aria-label="Open tasks without a live session"></nav>
+  <h2 class="rail-title">Active conversations <span id="count">0</span></h2>
+  <nav id="sessions" aria-label="Active conversations"></nav>
+  <h2 class="rail-title" id="other-title" hidden>Other conversations <span id="other-count">0</span></h2>
+  <nav id="other" aria-label="Other conversations"></nav>
   <p id="warning" role="status"></p>
   <button id="system-expand" class="icon-button" title="Expand system metrics" aria-label="Expand system metrics" aria-controls="sidebar"><svg aria-hidden="true"><use href="#i-system"/></svg></button>
   <section class="system" aria-label="System status">
@@ -43,10 +42,10 @@
     <div class="meter-row"><span>Network</span><span id="network">Pending</span></div>
   </section>
 </aside>
-<div id="divider" role="separator" aria-label="Session sidebar width" aria-controls="sidebar" aria-orientation="vertical" tabindex="0"></div>
+<div id="divider" role="separator" aria-label="Conversation sidebar width" aria-controls="sidebar" aria-orientation="vertical" tabindex="0"></div>
 <main>
   <header class="toolbar">
-    <div class="identity"><svg aria-hidden="true"><use href="#i-terminal"/></svg><h1 id="title">Terminal</h1></div>
+    <div class="identity"><svg aria-hidden="true"><use href="#i-terminal"/></svg><h1 id="title">Conversations</h1></div>
     <output id="status" tabindex="0" role="status" aria-live="polite" title="Connecting" data-state="connecting"><span class="sr" id="status-text">Connecting</span></output>
     <div class="actions">
       <button id="retry" class="action" hidden><svg aria-hidden="true"><use href="#i-retry"/></svg>Reconnect</button>
@@ -57,11 +56,20 @@
       </div>
     </div>
   </header>
-  <div id="history-tools" hidden><span id="history-info" role="status"></span><button class="action" id="live">Return to live</button></div>
-  <section tabindex="0" id="viewport" class="surface" aria-label="Terminal with scroll navigation">
-    <div id="terminal"></div><div id="history" hidden></div><p id="empty" role="status">Loading sessions…</p>
+  <section id="viewport" class="surface" aria-label="Conversation with supervisor">
+    <button id="older" class="action" hidden>Load older messages</button>
+    <div id="messages" role="log" aria-label="Messages"></div>
+    <p id="empty" role="status">Loading conversations…</p>
   </section>
-  <footer><span><svg aria-hidden="true"><use href="#i-lock"/></svg>Scroll navigation only</span><span>Local terminal · unredacted output</span></footer>
+  <form id="compose" hidden>
+    <label class="sr" for="draft">Message to supervisor</label>
+    <textarea id="draft" rows="2" maxlength="16000" placeholder="Message your supervisor" required></textarea>
+    <div class="compose-actions">
+      <label>Priority <select id="priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
+      <button id="send" type="submit">Send</button>
+    </div>
+    <p id="send-error" role="alert"></p>
+  </form>
 </main>
 <div id="report-divider" role="separator" aria-label="Report panel width" aria-controls="report-panel" aria-orientation="vertical" tabindex="0" hidden></div>
 <aside id="report-sidebar" aria-label="Reports">

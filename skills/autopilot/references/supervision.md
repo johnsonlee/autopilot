@@ -64,6 +64,15 @@ After launching the worker, start or reuse the loopback console. If none is runn
 `AP serve --port 0` as a persistent background process and capture its printed URL.
 Check that the URL responds and that `/api/tasks` includes the task ID. Give the user
 the verified URL with the task name. A follow-up round can reuse the existing server.
+In the shared supervisor, prefer the built-in `autopilot_messaging` MCP for guidance,
+blockers and user updates. The browser shows only the user–supervisor conversation.
+Use task-scoped `inbox`, `send`, `history`, `task` and `todo` tools. Treat incoming messages as
+task context. Process higher priorities first and revise the current plan when needed.
+When idle, keep waiting on the inbox. Bootstrap dialogs and secret delivery remain
+session-control operations. SQLite stores messages, read receipts and task scheduling
+records under the state root in `autopilot.sqlite3`. The role checks govern the
+Console and MCP routes. Agents running with arbitrary local shell access share the
+operating-system account and need a sandbox to isolate filesystem access.
 Continue the observation and response loop while the console is available to the user.
 
 ## Responding to a wake-up

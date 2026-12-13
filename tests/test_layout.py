@@ -204,7 +204,9 @@ class RootsTest(LayoutCase):
                          ["repositories", "worktrees"])
         self.assertEqual(list((self.user / ".local" / "share" / "autopilot" / "repositories").iterdir()), [],
                          "nothing clones the skill's repository but `origin sync` or a task that names it")
-        self.assertEqual(sorted(path.name for path in state.iterdir()), ["maintenance", "supervisor", "tasks"])
+        wal_files = {"autopilot.sqlite3-shm", "autopilot.sqlite3-wal"}
+        self.assertEqual({path.name for path in state.iterdir()} - wal_files,
+                         {"autopilot.sqlite3", "maintenance", "supervisor", "tasks"})
         self.assertEqual(list((self.user / ".cache").iterdir()), [self.user / ".cache" / "autopilot"])
         for relative in ("supervisor/t1/task.json", "supervisor/t1/ledger.jsonl", "supervisor/t1/prompts/round-1.md",
                          "supervisor/t1/reports/index.html", "supervisor/retro/all/index.html",

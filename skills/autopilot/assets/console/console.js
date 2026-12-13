@@ -1,6 +1,6 @@
 "use strict";
 const el = id => document.getElementById(id);
-let tasks = [], selected = "", session = "", view = null, stopped = false;
+let tasks = [], selected = "", conversation = null, stopped = false;
 const rows = new Map();
 
 const prefs = {};
@@ -9,20 +9,10 @@ function save() {
     try { localStorage.setItem("autopilot.console", JSON.stringify(prefs)); } catch {}
 }
 const media = matchMedia("(prefers-color-scheme: dark)");
-const palettes = {
-    dark:{background:"#12141c",foreground:"#e6e7f0",cursor:"#c3bfff",selectionBackground:"#444360",
-        black:"#1a1b24",red:"#ef858c",green:"#98c99e",yellow:"#e1bc83",blue:"#8eace9",magenta:"#c89cd9",cyan:"#83cbca",white:"#dadce5",
-        brightBlack:"#7f8599",brightRed:"#ff9da5",brightGreen:"#b4e2b8",brightYellow:"#f5d8a3",brightBlue:"#afc7ff",brightMagenta:"#e0bae9",brightCyan:"#a4e4df",brightWhite:"#ffffff"},
-    light:{background:"#fdfdfd",foreground:"#242634",cursor:"#544788",selectionBackground:"#dcd9ee",
-        black:"#212331",red:"#a63343",green:"#2e653d",yellow:"#805b19",blue:"#3559a0",magenta:"#824583",cyan:"#196a73",white:"#767985",
-        brightBlack:"#565a69",brightRed:"#bb3847",brightGreen:"#377449",brightYellow:"#90641b",brightBlue:"#476abd",brightMagenta:"#925999",brightCyan:"#27757c",brightWhite:"#9295a2"}
-};
 function theme() {
     const mode = prefs.theme;
     const name = mode === "system" ? (media.matches ? "dark" : "light") : mode;
     document.documentElement.dataset.theme = name;
-    if (view) view.term.options.theme = palettes[name];
-    if (view?.history?.term) view.history.term.options.theme = palettes[name];
 }
 prefs.theme = ["light","dark"].includes(prefs.theme) ? prefs.theme : "system";
 for (const mode of ["system","light","dark"]) {
@@ -148,190 +138,112 @@ function status(text, state, message = "") {
     el("status").dataset.state = state;
     el("empty").textContent = message;
     el("empty").hidden = !message;
-    el("retry").hidden = state !== "lost" || !session;
+    el("retry").hidden = state !== "lost" || !selected;
 }
 
-function dispose() {
-    if (!view) return;
-    leaveHistory(false);
-    const {socket, observer, term, cleanupFit} = view;
-    view = null;
-    observer.disconnect();
-    cleanupFit();
-    socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
-    socket.close();
-    term.dispose();
-    el("terminal").replaceChildren();
-}
-
-function leaveHistory(focus = true) {
-    const history = view?.history;
-    if (!history) return;
-    view.history = null;
-    history.abort.abort();
-    history.term?.dispose();
-    el("history").replaceChildren();
-    el("history").hidden = el("history-tools").hidden = true;
-    el("terminal").dataset.covered = "false";
-    if (focus) el("viewport").focus({preventScroll:true});
-}
-
-async function showHistory(owner) {
-    if (owner.history || owner.gesture >= 0) return;
-    const history = {abort:new AbortController(), offset:owner.gesture};
-    owner.history = history;
-    el("history-tools").hidden = false;
-    el("history-info").textContent = "Loading pane history…";
-    try {
-        const response = await fetch("/api/history/" + encodeURIComponent(selected),
-            {cache:"no-store",signal:history.abort.signal});
-        if (!response.ok) throw Error();
-        const capture = await response.json();
-        if (view !== owner || owner.history !== history) return;
-        const term = new Terminal({...owner.options,cols:owner.term.cols,rows:owner.term.rows,
-            convertEol:true,scrollback:8000,theme:palettes[document.documentElement.dataset.theme]});
-        history.term = term;
-        el("history").hidden = false;
-        el("terminal").dataset.covered = "true";
-        term.open(el("history"));
-        term.write(capture.text, () => {
-            if (view !== owner || owner.history !== history) return;
-            term.scrollToBottom();
-            term.scrollLines(history.offset);
-            el("history-info").textContent = capture.retained ? "Pane history · frozen" : "No earlier lines retained";
-        });
-    } catch {
-        if (view === owner && owner.history === history) el("history-info").textContent = "Pane history unavailable";
-    }
-}
-el("live").onclick = () => leaveHistory();
-
-function scrollIntent(lines) {
-    if (!view || view.socket.readyState !== WebSocket.OPEN) return;
-    if (view.history) {
-        view.history.offset += lines;
-        view.history.term?.scrollLines(lines);
-    } else {
-        const now = performance.now();
-        if (now < view.nextPage) return;
-        view.nextPage = now + 160;
-        view.gesture = lines;
-        view.socket.send(lines < 0 ? "page-up" : "page-down");
-    }
-}
+const headers = {"X-Autopilot-Console": "1"};
 const viewport = el("viewport");
-viewport.addEventListener("keydown", event => {
-    if (!view || event.ctrlKey || event.altKey || event.metaKey) return;
-    if (event.key === "Escape" && view.history) {
-        event.preventDefault(); event.stopPropagation(); leaveHistory();
-    } else if (event.key === "PageUp" || event.key === "PageDown") {
-        event.preventDefault(); event.stopPropagation();
-        scrollIntent((event.key === "PageUp" ? -1 : 1) * Math.max(1,view.term.rows - 1));
-    }
-}, true);
-viewport.addEventListener("wheel", event => {
-    if (!view || event.ctrlKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-    event.preventDefault(); event.stopPropagation();
-    const amount = event.deltaY * (event.deltaMode === 1 ? 1 : event.deltaMode === 2 ? view.term.rows : 1 / 16);
-    if (Math.sign(amount) !== Math.sign(view.wheel)) view.wheel = 0;
-    view.wheel += amount;
-    const threshold = view.history ? 1 : 3;
-    if (Math.abs(view.wheel) >= threshold) {
-        const lines = Math.trunc(view.wheel);
-        view.wheel -= lines;
-        scrollIntent(lines);
-    }
-}, {capture:true,passive:false});
-
-function fittedGrid(term, fit, host) {
-    const proposed = fit.proposeDimensions();
-    if (!proposed) return;
-    let cols = proposed.cols;
-    const screen = host.querySelector(".xterm-screen")?.getBoundingClientRect();
-    if (screen?.width && term.cols) {
-        const bounds = host.getBoundingClientRect();
-        const visual = window.visualViewport;
-        const screenRight = visual ? visual.offsetLeft + visual.width : document.documentElement.clientWidth;
-        const right = Math.min(bounds.left + host.clientWidth, bounds.right, screenRight,
-            document.documentElement.clientWidth);
-        // DOM text uses fractional CSS pixels; allow one layout unit per glyph
-        // beyond the rounded canvas metric so the last glyph keeps its full width.
-        const cell = (Math.ceil(screen.width / term.cols * 64) + 1) / 64;
-        const scroller = host.querySelector(".xterm-viewport");
-        const nativeGutter = scroller ? scroller.offsetWidth - scroller.clientWidth : 0;
-        const available = right - bounds.left - Math.max(0,nativeGutter) - 1;
-        cols = Math.floor(available / cell);
-        host.dataset.fit = Math.round(available) + "px available / " + cell.toFixed(2) + "px per cell";
-    }
-    cols = Math.max(2, Math.min(512,cols));
-    const rows = Math.max(1, Math.min(256,proposed.rows));
-    if (term.cols !== cols || term.rows !== rows) term.resize(cols,rows);
-    host.dataset.grid = cols + "×" + rows;
+const messages = el("messages");
+const drafts = new Map();
+function endpoint(task) {
+    return "/api/messages/" + encodeURIComponent(task);
 }
 
-function attach() {
-    dispose();
-    const options = {
-        disableStdin:true, cursorBlink:false, fontSize:13, fontFamily:'Source Code Pro for Powerline, Menlo, Consolas, monospace',
-        theme:palettes[document.documentElement.dataset.theme], scrollback:2000,
-        linkHandler:{activate() {}}
-    };
-    const term = new Terminal(options);
-    const fit = new FitAddon.FitAddon();
-    term.loadAddon(fit);
-    term.open(el("terminal"));
-    function fitGrid() {
-        fittedGrid(term, fit, el("terminal"));
+function renderMessage(item, thread) {
+    const existing = thread.rows.get(item.id);
+    if (existing) {
+        existing.querySelector(".receipt").textContent = item.sender === "user" && item.status === "read" ? "Read" : "";
+        return;
     }
-    fitGrid();
-    const socket = new WebSocket("ws://" + location.host + "/terminal/" + encodeURIComponent(selected)
-        + "?cols=" + term.cols + "&rows=" + term.rows);
-    socket.binaryType = "arraybuffer";
-    let dimensions = "";
-    function adjust() {
-        if (view?.socket !== socket) return;
-        fitGrid();
-        view.history?.term?.resize(term.cols,term.rows);
-        const size = term.cols + " " + term.rows;
-        if (socket.readyState === WebSocket.OPEN && dimensions !== size) {
-            socket.send("resize " + size);
-            dimensions = size;
-        }
+    const article = document.createElement("article");
+    article.className = "message";
+    article.dataset.sender = item.sender;
+    const meta = document.createElement("header");
+    const author = document.createElement("strong");
+    author.textContent = item.sender === "user" ? "You" : "Supervisor";
+    const time = document.createElement("time");
+    const date = new Date(item.created_at * 1000);
+    time.textContent = date.toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"});
+    const receipt = document.createElement("span");
+    receipt.className = "receipt";
+    receipt.textContent = item.sender === "user" && item.status === "read" ? "Read" : "";
+    if (item.priority >= 2) {
+        const urgency = document.createElement("span");
+        urgency.className = "urgency";
+        urgency.textContent = item.priority === 3 ? "Urgent" : "High";
+        meta.append(urgency);
     }
-    function lost() {
-        if (view?.socket !== socket) return;
-        dispose();
-        status("Disconnected", "lost", "Terminal disconnected.");
-    }
-    const observer = new ResizeObserver(adjust);
-    const cleanupFit = () => {
-        document.fonts?.removeEventListener("loadingdone", adjust);
-        window.visualViewport?.removeEventListener("resize", adjust);
-        window.removeEventListener("resize", adjust);
-    };
-    view = {socket, observer, term, options, cleanupFit, nextPage:0, wheel:0};
-    document.fonts?.ready.then(adjust);
-    requestAnimationFrame(adjust);
-    document.fonts?.addEventListener("loadingdone", adjust);
-    window.visualViewport?.addEventListener("resize", adjust);
-    observer.observe(el("terminal"));
-    observer.observe(el("viewport"));
-    const screen = el("terminal").querySelector(".xterm-screen");
-    if (screen) observer.observe(screen);
-    window.addEventListener("resize", adjust);
-    socket.onopen = adjust;
-    socket.onclose = socket.onerror = lost;
-    socket.onmessage = event => {
-        if (view?.socket !== socket) return;
-        if (typeof event.data === "string") {
-            if (event.data === "history") showHistory(view);
-            return;
-        }
-        term.write(new Uint8Array(event.data));
-        status("Attached", "attached");
-    };
-    status("Connecting", "connecting", "Attaching to session…");
+    meta.prepend(author, time);
+    meta.append(receipt);
+    const content = document.createElement("p");
+    content.textContent = item.content;
+    article.append(meta, content);
+    const index = [...thread.rows.keys()].filter(id => id > item.id).sort((a,b) => a-b)[0];
+    messages.insertBefore(article, thread.rows.get(index) || null);
+    thread.rows.set(item.id, article);
 }
+
+async function refreshMessages(older = false) {
+    const thread = conversation;
+    if (!thread || thread.pending) return;
+    const first = thread.rows.size ? Math.min(...thread.rows.keys()) : 0;
+    const query = older ? "?before=" + first : thread.cursor === null ? "" : "?after=" + thread.cursor;
+    const wasNearBottom = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 70;
+    const oldHeight = viewport.scrollHeight, oldOffset = viewport.scrollTop;
+    thread.pending = true;
+    try {
+        const response = await fetch(endpoint(thread.id) + query, {headers, cache:"no-store",
+                                                                 signal:thread.controller.signal});
+        if (!response.ok) throw Error();
+        const frame = await response.json();
+        if (conversation !== thread) return;
+        for (const item of frame.messages) {
+            if (older || item.id >= first || thread.rows.has(item.id)) renderMessage(item, thread);
+        }
+        if (older || thread.cursor === null) el("older").hidden = frame.messages.length < 50;
+        if (!older) thread.cursor = frame.cursor;
+        status("Connected", "attached", thread.rows.size ? "" : "Start a conversation with your supervisor.");
+        if (older) viewport.scrollTop = oldOffset + viewport.scrollHeight - oldHeight;
+        else if (wasNearBottom) viewport.scrollTop = viewport.scrollHeight;
+    } catch {
+        if (conversation === thread) status("Conversation unavailable", "lost",
+            thread.rows.size ? "" : "Could not load messages. Retrying…");
+    } finally {
+        thread.pending = false;
+    }
+}
+
+el("older").onclick = () => refreshMessages(true);
+el("compose").onsubmit = async event => {
+    event.preventDefault();
+    const thread = conversation;
+    const draft = el("draft");
+    const content = draft.value;
+    if (!thread || thread.sending || !content.trim()) return;
+    thread.sending = true;
+    el("send").disabled = true;
+    el("send-error").textContent = "";
+    try {
+        const response = await fetch(endpoint(thread.id), {method:"POST",
+            headers:{...headers, "Content-Type":"application/json"},
+            body:JSON.stringify({content, priority:el("priority").value})});
+        if (!response.ok) throw Error();
+        const message = await response.json();
+        if (drafts.get(thread.id) === content) drafts.delete(thread.id);
+        if (conversation === thread) {
+            if (draft.value === content) draft.value = "";
+            renderMessage(message, thread);
+            status("Connected", "attached");
+            viewport.scrollTop = viewport.scrollHeight;
+        }
+    } catch {
+        if (conversation === thread) el("send-error").textContent = "Message could not be sent. Try again.";
+    } finally {
+        thread.sending = false;
+        if (conversation === thread) el("send").disabled = false;
+    }
+};
+el("draft").oninput = () => { if (selected) drafts.set(selected, el("draft").value); };
 
 // Whether a session is alive is what the server found in tmux for this frame
 // (task.liveness). What the session was last seen doing is history: it is only
@@ -352,35 +264,29 @@ function lastSeen(task) {
     if (!seen) return "";
     return "Last seen " + seen.state + (Number.isFinite(seen.at) ? ", " + age(Date.now() / 1000 - seen.at) + " ago" : "");
 }
-function explain(task) {
-    const seen = lastSeen(task);
-    if (task.liveness === "unknown") return ["Could not tell whether this task's session is alive (" + task.detail + ").",
-        seen && seen + "."].filter(Boolean).join("\n");
-    if (task.liveness === "not launched") return "No session has been launched for this task yet.";
-    return "This task has no live terminal.";
-}
-
 function select(id, force = false) {
     const task = tasks.find(t => t.id === id);
-    const next = task?.session || "";
-    const changed = selected !== id || session !== next;
+    const changed = selected !== id;
     selected = id;
-    session = next;
     for (const [key, button] of rows) button.setAttribute("aria-current", String(key === id));
-    el("title").textContent = task?.title || "Terminal";
+    el("title").textContent = task?.title || "Conversations";
     syncReport(task);
-    if (session) {
-        if (changed || force) attach();
-    } else {
-        dispose();
-        const state = task?.liveness === "unknown" ? "unknown" : "idle";
-        status(task ? standings[task.liveness] || "Unavailable" : "Idle", state,
-            task ? explain(task) : "No active tasks");
+    el("compose").hidden = !task || task.status === "closed";
+    if (changed) {
+        conversation?.controller.abort();
+        conversation = task ? {id, cursor:null, rows:new Map(), controller:new AbortController()} : null;
+        messages.replaceChildren();
+        el("older").hidden = true;
+        el("draft").value = drafts.get(id) || "";
+        el("send-error").textContent = "";
+        el("send").disabled = false;
     }
+    if (!task) status("Idle", "idle", "No open conversations");
+    else if (changed || force) refreshMessages();
 }
 
 function reconcile(list) {
-    tasks = list.filter(t => t.status !== "closed" && t.group !== "Closed" && t.liveness !== "ended");
+    tasks = list;
     // Keep unlaunched tasks and uncertain sessions accessible while tmux state is unresolved.
     const navs = [el("sessions"), el("other")];
     const groups = [tasks.filter(t => t.liveness === "running"), tasks.filter(t => t.liveness !== "running")];
@@ -412,12 +318,13 @@ function reconcile(list) {
         button.dataset.state = task.liveness;
         const opened = Number.isFinite(task.created) ? "Opened " +
             new Date(task.created * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "";
-        const live = which ? standings[task.liveness] || "No live pane"
-            : task.attention ? "Needs attention" : task.session ? "Live pane" : "No live pane";
+        const live = task.status === "closed" ? "Closed" : which ? standings[task.liveness] || "Worker exited"
+            : task.attention ? "Needs attention" : "Active";
+        const unread = task.unread ? task.unread + " unread" : "";
         // An open time says nothing about a session that is gone: its last sighting does.
         const detail = which && task.liveness !== "not launched" ? lastSeen(task) : opened;
-        button.children[1].textContent = [live, detail].filter(Boolean).join(" · ");
-        button.title = which ? task.title + " · " + live : task.title;
+        button.children[1].textContent = [unread, live, detail].filter(Boolean).join(" · ");
+        button.title = [task.title, unread].filter(Boolean).join(" · ");
         button.setAttribute("aria-label",button.title);
         if (nav.children[index] !== button) nav.insertBefore(button, nav.children[index] || null);
     }));
@@ -501,15 +408,16 @@ async function poll() {
         if (stopped) return;
         reconcile(frame.tasks);
         meters(frame.system);
+        await refreshMessages();
         el("warning").textContent = [frame.warning, frame.skipped ? "Some task records are unavailable." : ""].filter(Boolean).join(" ");
     } catch {
         meters();
-        if (!stopped) el("warning").textContent = "Session list unavailable. Retrying…";
+        if (!stopped) el("warning").textContent = "Conversation list unavailable. Retrying…";
     } finally {
         if (!stopped) setTimeout(poll, 1500);
     }
 }
 el("retry").onclick = () => select(selected, true);
-window.addEventListener("pagehide", () => { stopped = true; dispose(); });
+window.addEventListener("pagehide", () => { stopped = true; conversation?.controller.abort(); });
 window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 poll();
