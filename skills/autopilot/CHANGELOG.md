@@ -9,8 +9,8 @@ release workflow turns that section into a version when it is merged, and sets
 ### Changed
 
 - The Console shows the Autopilot name beside its logo on desktop and tablet.
-- Task titles appear inside the selected Conversation or Report panel, below the
-  workspace navigation.
+- Switching between Conversation and Report changes only the content beneath
+  the task title. Both views share the task list and system sidebar.
 
 ## [0.17.7] - 2026-12-13
 

@@ -44,7 +44,7 @@
       </div>
     </div>
   </header>
-  <section id="conversation-panel" class="workspace-panel" role="tabpanel" aria-labelledby="conversation-tab" tabindex="0">
+  <div id="workspace">
     <div id="conversation-list">
       <aside id="sidebar" class="sidebar">
         <header class="sidebar-header brand">
@@ -63,35 +63,37 @@
       <div id="task-heading" class="task-title"><h1 id="title">Conversations</h1>
         <button id="task-picker-toggle" class="icon-button" aria-label="Switch conversation" aria-haspopup="dialog" aria-controls="task-picker" hidden><svg aria-hidden="true"><use href="#i-chevron"/></svg></button>
       </div>
-      <section id="viewport" class="surface" aria-label="Conversation with supervisor">
-        <button id="older" class="action" hidden>Load older messages</button>
-        <div id="messages" role="log" aria-label="Messages"></div>
-        <p id="empty" role="status">Loading conversations…</p>
-      </section>
-      <form id="compose" hidden>
-        <div id="compose-fields">
-          <label class="sr" for="draft">Message to supervisor</label>
-          <textarea id="draft" rows="2" maxlength="16000" placeholder="Message your supervisor" required></textarea>
-          <div class="compose-actions">
-            <label>Priority <select id="priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
-            <button id="send" type="submit">Send</button>
+      <section id="conversation-panel" class="workspace-panel" role="tabpanel" aria-labelledby="conversation-tab" tabindex="0">
+        <section id="viewport" class="surface" aria-label="Conversation with supervisor">
+          <button id="older" class="action" hidden>Load older messages</button>
+          <div id="messages" role="log" aria-label="Messages"></div>
+          <p id="empty" role="status">Loading conversations…</p>
+        </section>
+        <form id="compose" hidden>
+          <div id="compose-fields">
+            <label class="sr" for="draft">Message to supervisor</label>
+            <textarea id="draft" rows="2" maxlength="16000" placeholder="Message your supervisor" required></textarea>
+            <div class="compose-actions">
+              <label>Priority <select id="priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
+              <button id="send" type="submit">Send</button>
+            </div>
           </div>
+          <output id="status" class="sr" role="status" aria-live="polite" data-state="connecting">Connecting to conversation</output>
+          <div id="connection-notice" hidden>
+            <span>Conversation disconnected</span>
+            <button id="retry" class="action" type="button">Reconnect</button>
+          </div>
+          <p id="send-error" role="alert"></p>
+        </form>
+      </section>
+      <section id="report-panel" class="workspace-panel" role="tabpanel" aria-labelledby="report-tab" tabindex="0" hidden>
+        <div class="report-toolbar" id="report-toolbar">
+          <button id="report-refresh" class="action" title="Refresh report"><svg aria-hidden="true"><use href="#i-retry"/></svg>Refresh report</button>
         </div>
-        <output id="status" class="sr" role="status" aria-live="polite" data-state="connecting">Connecting to conversation</output>
-        <div id="connection-notice" hidden>
-          <span>Conversation disconnected</span>
-          <button id="retry" class="action" type="button">Reconnect</button>
-        </div>
-        <p id="send-error" role="alert"></p>
-      </form>
+        <p id="report-message" role="status"></p><div id="report-frame"></div>
+      </section>
     </div>
-  </section>
-  <section id="report-panel" class="workspace-panel" role="tabpanel" aria-labelledby="report-tab" tabindex="0" hidden>
-    <div class="report-toolbar" id="report-toolbar">
-      <button id="report-refresh" class="action" title="Refresh report"><svg aria-hidden="true"><use href="#i-retry"/></svg>Refresh report</button>
-    </div>
-    <p id="report-message" role="status"></p><div id="report-frame"></div>
-  </section>
+  </div>
 </main>
 <div id="desktop-theme" hidden></div>
 <div id="system-divider" hidden role="separator" aria-label="System sidebar width" aria-controls="system-sidebar" aria-orientation="vertical" tabindex="0"></div>
