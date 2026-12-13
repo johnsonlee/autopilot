@@ -49,8 +49,8 @@ function layout() {
     // Reserve 400px for the workspace and 6px per visible separator.
     const leftMax = clamp(width - 406 - (docked ? 246 : 0), 180, 460);
     const left = clamp(preferred("width",248), 180, leftMax);
-    const rightMax = docked ? Math.min(420, width - (collapsed ? 52 : left + 6) - 406) : 260;
-    const right = clamp(preferred("systemWidth",260), 240, rightMax);
+    const rightMax = docked ? Math.min(420, width - (collapsed ? 52 : left + 6) - 406) : 248;
+    const right = clamp(preferred("systemWidth",248), 240, rightMax);
     const body = document.body;
     body.style.setProperty("--sidebar-width", (collapsed ? 52 : left) + "px");
     body.style.setProperty("--system-width", right + "px");
@@ -205,12 +205,12 @@ for (const name of workspaceTabs) {
 el("report-refresh").onclick = () => syncReport(tasks.find(t => t.id === selected),true);
 
 function status(text, state, message = "") {
-    if (el("status-text").textContent !== text) el("status-text").textContent = text;
-    el("status").title = text;
-    el("status").dataset.state = state;
+    const indicator = el("status");
+    if (indicator.textContent !== text) indicator.textContent = text;
+    indicator.dataset.state = state;
     el("empty").textContent = message;
     el("empty").hidden = !message;
-    el("retry").hidden = state !== "lost" || !selected;
+    el("connection-notice").hidden = state !== "lost" || !selected;
 }
 
 const headers = {"X-Autopilot-Console": "1"};
@@ -314,7 +314,7 @@ el("compose").onsubmit = async event => {
     const thread = conversation;
     const draft = el("draft");
     const content = draft.value;
-    if (!thread || el("send").hidden || thread.sending || !content.trim()) return;
+    if (!thread || el("compose-fields").hidden || thread.sending || !content.trim()) return;
     thread.sending = true;
     el("send").disabled = true;
     el("send-error").textContent = "";
@@ -367,9 +367,10 @@ function select(id, force = false) {
     for (const [key, button] of rows) button.setAttribute("aria-current", String(key === id));
     el("title").textContent = task?.title || "Conversations";
     syncReport(task);
+    const canSend = Boolean(task && task.status !== "closed");
     el("compose").hidden = !task;
-    const readOnly = task?.status === "closed";
-    for (const id of ["compose-draft", "compose-priority", "send"]) el(id).hidden = readOnly;
+    el("compose-fields").hidden = !canSend;
+    el("compose").dataset.readOnly = String(!canSend);
     if (changed) {
         conversation?.controller.abort();
         conversation = task ? {id, cursor:null, rows:new Map(), controller:new AbortController(), scrollOffset:0, followLatest:true} : null;
@@ -395,8 +396,9 @@ function reconcile(list) {
         rows.delete(id);
     }
     el("count").textContent = String(groups[0].length);
+    el("active-title").hidden = !groups[0].length;
     el("other-count").textContent = String(groups[1].length);
-    el("other-title").hidden = !groups[1].length;
+    el("other-title").hidden = !groups[0].length || !groups[1].length;
     groups.forEach((group, which) => group.forEach((task, index) => {
         const nav = navs[which];
         let button = rows.get(task.id);
@@ -451,7 +453,7 @@ function utilization(meter, value) {
     const percent = Math.max(0, Math.min(100, value));
     meter.setAttribute("aria-valuenow", String(Math.round(percent * 10) / 10));
     meter.dataset.level = percent >= 90 ? "high" : percent >= 75 ? "elevated" : "normal";
-    meter.style.setProperty("--fill", Math.round(percent / 5) * 5 + "%");
+    meter.style.setProperty("--fill", percent + "%");
 }
 
 const coreRows = new Map();
@@ -462,8 +464,9 @@ function processors(cpu) {
         coreRows.delete(id);
     }
     const list = el("cores");
-    list.hidden = !cores.length;
-    el("cpu").textContent = cores.length ? cores.length + (cores.length === 1 ? " core" : " cores") : "Unavailable";
+    el("cpu-details").hidden = !cores.length;
+    el("cpu-core-count").textContent = cores.length + (cores.length === 1 ? " logical core" : " logical cores");
+    let total = 0, sampled = 0;
     cores.forEach((core, index) => {
         let row = coreRows.get(core.id);
         if (!row) {
@@ -481,11 +484,19 @@ function processors(cpu) {
             row.append(label, meter, document.createElement("span"));
             coreRows.set(core.id, row);
         }
-        const value = core.state === "ready" ? core.percent : null;
+        const ready = core.state === "ready" && Number.isFinite(core.percent);
+        const value = ready ? clamp(core.percent, 0, 100) : null;
+        if (ready) {
+            total += value;
+            sampled++;
+        }
         utilization(row.children[1], value);
-        row.children[2].textContent = Number.isFinite(value) ? Math.round(Math.min(100, Math.max(0,value))) + "%" : "Pending";
+        row.children[2].textContent = ready ? Math.round(value) + "%" : "Pending";
         if (list.children[index] !== row) list.insertBefore(row,list.children[index] || null);
     });
+    const average = sampled ? total / sampled : null;
+    utilization(el("cpu-meter"), average);
+    el("cpu").textContent = sampled ? Math.round(average) + "%" : cores.length ? "Sampling…" : "Unavailable";
 }
 
 function meters(system = {}) {
@@ -500,8 +511,13 @@ function meters(system = {}) {
     el("memory-detail").textContent = memory ? bytes(memory.used) + " / " + bytes(memory.total) : "Unavailable";
     el("disk").textContent = disk ? Math.round(diskPercent) + "%" : "";
     el("disk-detail").textContent = disk ? bytes(disk.free) + " free" : "Unavailable";
-    el("network").textContent = network?.state === "ready" ?
-        "↑ " + bytes(network.up) + "/s  ↓ " + bytes(network.down) + "/s" : fallback(network);
+    const networkReady = network?.state === "ready";
+    el("network-rates").hidden = !networkReady;
+    el("network").textContent = networkReady ? "" : fallback(network);
+    if (networkReady) {
+        el("network-upload").textContent = bytes(network.up) + "/s";
+        el("network-download").textContent = bytes(network.down) + "/s";
+    }
 }
 
 async function poll() {

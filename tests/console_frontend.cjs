@@ -121,12 +121,16 @@ test("four actual meters, pending values, network directions and unavailable sam
     h.system={cpu:{state:"ready",cores:[{id:0,state:"ready",percent:12.3},{id:4,state:"ready",percent:83}]},
         memory:{used:1024,total:4096},disk:{used:512,total:1024,free:512},network:{state:"ready",up:2048,down:350}};
     await h.tick();
-    assert.equal(ids.cpu.textContent,"2 cores");assert.equal(ids.cores.children[0],row);
+    assert.equal(ids.cpu.textContent,"48%");
+    assert.equal(ids["cpu-meter"]["aria-valuenow"],"47.7");
+    assert.equal(ids["cpu-core-count"].textContent,"2 logical cores");assert.equal(ids.cores.children[0],row);
     assert.equal(row.children[2].textContent,"12%");assert.equal(ids.cores.children[1].children[2].textContent,"83%");
     assert.equal(ids.memory.textContent,"25%");assert.equal(ids["memory-detail"].textContent,"1.0 KiB / 4.0 KiB");
     assert.equal(ids.disk.textContent,"50%");assert.equal(ids["disk-detail"].textContent,"512 B free");
-    assert.equal(ids.network.textContent,"↑ 2.0 KiB/s  ↓ 350 B/s");
-    assert.equal(meter["aria-valuenow"],"12.3");assert.equal(meter.style["--fill"],"10%");
+    assert.equal(ids["network-rates"].hidden,false);
+    assert.equal(ids["network-upload"].textContent,"2.0 KiB/s");
+    assert.equal(ids["network-download"].textContent,"350 B/s");
+    assert.equal(meter["aria-valuenow"],"12.3");assert.equal(meter.style["--fill"],"12.3%");
     assert.equal(ids["memory-meter"].style["--fill"],"25%");assert.equal(ids["disk-meter"].style["--fill"],"50%");
     h.system.cpu.cores=[{id:0,state:"ready",percent:112}];await h.tick();
     assert.equal(ids.cores.children.length,1);assert.equal(meter["aria-valuenow"],"100");assert.equal(meter.dataset.level,"high");
@@ -270,14 +274,15 @@ test("closed conversations show connection status with sending controls hidden",
     const h=harness(), {ids}=h;
     await settle();h.tasks=[{...one,status:"closed"}];await h.tick();await settle();
     assert.equal(ids.compose.hidden,false);
-    assert.equal(ids["compose-draft"].hidden,true);
-    assert.equal(ids.send.hidden,true);
+    assert.equal(ids["compose-fields"].hidden,true);
     assert.equal(ids.status.dataset.state,"attached");
+    assert.equal(ids["connection-notice"].hidden,true);
     h.chatOffline=true;await h.tick();
     assert.equal(ids.status.dataset.state,"lost");
-    assert.equal(ids.retry.hidden,false);
+    assert.equal(ids["connection-notice"].hidden,false);
     h.chatOffline=false;await h.tick();
     assert.equal(ids.status.dataset.state,"attached");
+    assert.equal(ids["connection-notice"].hidden,true);
     h.offline=true;await h.tick();
     assert.equal(ids.status.dataset.state,"lost");
 });
