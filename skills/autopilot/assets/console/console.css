@@ -93,8 +93,19 @@ body[data-collapsed=true] #other:not(:empty) {border-top:1px solid var(--edge);m
 }
 main {container-type:inline-size;min-width:0;min-height:0;display:flex;flex-direction:column;padding:0 12px}
 .toolbar {flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:4px 8px;min-height:56px;min-width:0;border-bottom:1px solid var(--edge)}
-.toolbar .workspace-tabs {grid-column:2;border:0}
-.toolbar .workspace-tabs button {white-space:nowrap}
+.toolbar .workspace-tabs {
+    grid-column:2;gap:2px;padding:2px;background:var(--terminal);border:1px solid var(--edge);border-radius:9px;
+}
+.toolbar .workspace-tabs button {
+    justify-content:center;gap:6px;min-height:30px;padding:3px 8px;border:1px solid transparent;border-radius:6px;
+    font-size:13px;white-space:nowrap;
+}
+.toolbar .workspace-tabs button[aria-selected=true] {
+    border-color:var(--edge);background:var(--selection);color:var(--accent);
+}
+@media(forced-colors:active) {
+    .toolbar .workspace-tabs button[aria-selected=true] {border-color:Highlight;color:Highlight}
+}
 .toolbar svg,footer svg,nav svg,.icon-button svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;flex:none}
 .identity {min-width:0;display:flex;align-items:center;gap:8px}
 .identity svg {width:23px;height:27px;color:var(--accent)}
@@ -167,13 +178,14 @@ footer svg {width:12px;height:12px}
 }
 @container (max-width:420px) {
     .toolbar {padding:2px 0 4px}
-    .toolbar .workspace-tabs button {padding-inline:6px}
+    .toolbar .workspace-tabs button {padding-inline:5px}
     .identity {gap:3px}
     .identity svg {display:none}
     .actions {grid-row:2;grid-column:1/-1}
 }
 @media(pointer:coarse) {
     .icon-button,.action,.themes span,.workspace-tabs button {min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+    .toolbar .workspace-tabs button {min-height:44px}
     .icon-button,.themes span {min-width:44px}
 }
 @media(prefers-reduced-motion:reduce) {#status[data-state=attached]::before {animation:none}}

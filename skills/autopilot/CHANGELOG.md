@@ -4,6 +4,13 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- The console uses a compact segmented control for the Conversation and Report
+  tabs in the task header.
+
 ## [0.17.2] - 2026-12-13
 
 ### Changed
