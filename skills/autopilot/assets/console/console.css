@@ -204,16 +204,16 @@ footer svg {width:12px;height:12px}
     #conversation-panel #divider {margin:0}
     .thread {background:var(--terminal)}
     .thread-heading {display:flex;align-items:center;min-height:51px;flex:none;padding:0 var(--space-6)}
-    .thread-heading h2 {width:100%;max-width:var(--reading-width);margin-inline:auto;color:var(--text);font-size:14px}
+    .thread-heading h2 {color:var(--text);font-size:14px}
     .surface {flex:1 1 0;width:100%;padding:0 var(--space-6) var(--space-4);border:0;border-radius:0;background:transparent}
-    #messages {gap:var(--space-4)}
+    #messages {max-width:none}
     .message {padding:0;background:none}
     .message[data-sender=user] {background:none}
     .message header {padding-inline:2px}
     .message[data-sender=user] header {justify-content:flex-end}
     .message p {padding:10px 14px;background:var(--rail);border-radius:12px 12px 12px 4px}
     .message[data-sender=user] p {background:var(--selection);border-radius:12px 12px 4px 12px}
-    #compose {width:min(calc(100% - 48px),var(--reading-width));align-self:center;padding:var(--space-3) 0 var(--space-6)}
+    #compose {width:calc(100% - 48px);align-self:center;padding:var(--space-3) 0 var(--space-6)}
     #report-panel {padding:12px 16px 16px}
     #report-frame iframe {border:0}
 }

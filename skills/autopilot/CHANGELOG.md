@@ -10,7 +10,8 @@ release workflow turns that section into a version when it is merged, and sets
 
 - Both desktop sidebars use matching collapse controls and remember their own widths.
 - The desktop conversation keeps message history separate from the bottom composer
-  and displays sender and receipt information alongside each borderless bubble.
+  across the available workspace, with sender and receipt information alongside
+  each borderless bubble.
 - System utilization uses htop-style segmented bars with percentages immediately
   to their right and consistently aligned CPU, memory, and disk headings.
 
