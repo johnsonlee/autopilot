@@ -314,7 +314,7 @@ el("compose").onsubmit = async event => {
     const thread = conversation;
     const draft = el("draft");
     const content = draft.value;
-    if (!thread || el("send").hidden || thread.sending || !content.trim()) return;
+    if (!thread || el("compose-fields").hidden || thread.sending || !content.trim()) return;
     thread.sending = true;
     el("send").disabled = true;
     el("send-error").textContent = "";
@@ -369,7 +369,7 @@ function select(id, force = false) {
     syncReport(task);
     const canSend = Boolean(task && task.status !== "closed");
     el("compose").hidden = !task;
-    for (const id of ["compose-draft", "send-actions", "send"]) el(id).hidden = !canSend;
+    el("compose-fields").hidden = !canSend;
     el("compose").dataset.readOnly = String(!canSend);
     if (changed) {
         conversation?.controller.abort();
@@ -453,7 +453,7 @@ function utilization(meter, value) {
     const percent = Math.max(0, Math.min(100, value));
     meter.setAttribute("aria-valuenow", String(Math.round(percent * 10) / 10));
     meter.dataset.level = percent >= 90 ? "high" : percent >= 75 ? "elevated" : "normal";
-    meter.style.setProperty("--fill", Math.round(percent / 5) * 5 + "%");
+    meter.style.setProperty("--fill", percent + "%");
 }
 
 const coreRows = new Map();
@@ -464,8 +464,9 @@ function processors(cpu) {
         coreRows.delete(id);
     }
     const list = el("cores");
-    list.hidden = !cores.length;
-    el("cpu").textContent = cores.length ? cores.length + (cores.length === 1 ? " core" : " cores") : "Unavailable";
+    el("cpu-details").hidden = !cores.length;
+    el("cpu-core-count").textContent = cores.length + (cores.length === 1 ? " logical core" : " logical cores");
+    let total = 0, sampled = 0;
     cores.forEach((core, index) => {
         let row = coreRows.get(core.id);
         if (!row) {
@@ -483,11 +484,19 @@ function processors(cpu) {
             row.append(label, meter, document.createElement("span"));
             coreRows.set(core.id, row);
         }
-        const value = core.state === "ready" ? core.percent : null;
+        const ready = core.state === "ready" && Number.isFinite(core.percent);
+        const value = ready ? clamp(core.percent, 0, 100) : null;
+        if (ready) {
+            total += value;
+            sampled++;
+        }
         utilization(row.children[1], value);
-        row.children[2].textContent = Number.isFinite(value) ? Math.round(Math.min(100, Math.max(0,value))) + "%" : "Pending";
+        row.children[2].textContent = ready ? Math.round(value) + "%" : "Pending";
         if (list.children[index] !== row) list.insertBefore(row,list.children[index] || null);
     });
+    const average = sampled ? total / sampled : null;
+    utilization(el("cpu-meter"), average);
+    el("cpu").textContent = sampled ? Math.round(average) + "%" : cores.length ? "Sampling…" : "Unavailable";
 }
 
 function meters(system = {}) {

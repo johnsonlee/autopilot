@@ -12,11 +12,11 @@ release workflow turns that section into a version when it is merged, and sets
   the system sidebar.
 - Conversation bubbles use background color without borders. The connection
   indicator and reconnect action sit next to the sending controls.
-- The console uses a continuous desktop header, matching sidebar surfaces and a
+- The console uses a continuous desktop header, consistent sidebars and a
   shared reading width for the conversation and composer. Connection notices
   appear when a conversation disconnects.
-- System status sections use consistent headings and spacing. Network upload
-  and download rates have separate rows.
+- System status uses aligned CPU, memory, and disk summaries with individual
+  CPU core readings available on demand and separate upload and download rates.
 
 ## [0.17.4] - 2026-12-13
 

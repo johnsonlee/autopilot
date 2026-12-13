@@ -68,18 +68,18 @@
         <p id="empty" role="status">Loading conversations…</p>
       </section>
       <form id="compose" hidden>
-        <div id="compose-draft">
+        <div id="compose-fields">
           <label class="sr" for="draft">Message to supervisor</label>
           <textarea id="draft" rows="2" maxlength="16000" placeholder="Message your supervisor" required></textarea>
+          <div class="compose-actions">
+            <label>Priority <select id="priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
+            <button id="send" type="submit">Send</button>
+          </div>
         </div>
         <output id="status" class="sr" role="status" aria-live="polite" data-state="connecting">Connecting to conversation</output>
         <div id="connection-notice" hidden>
           <span>Conversation disconnected</span>
           <button id="retry" class="action" type="button">Reconnect</button>
-        </div>
-        <div class="compose-actions" id="send-actions">
-          <label id="compose-priority">Priority <select id="priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
-          <button id="send" type="submit">Send</button>
         </div>
         <p id="send-error" role="alert"></p>
       </form>
@@ -103,18 +103,22 @@
   <section id="system-panel" class="system" role="tabpanel" aria-labelledby="system-tab" tabindex="0">
     <section class="system-section" aria-labelledby="cpu-title">
       <header class="metric-heading"><h3 id="cpu-title">CPU</h3><span id="cpu">Pending</span></header>
-      <div id="cores" role="group" aria-label="Logical core utilization"></div>
+      <div id="cpu-meter" class="meter" role="progressbar" aria-label="Average CPU utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+      <details id="cpu-details" hidden>
+        <summary id="cpu-core-count">Logical cores</summary>
+        <div id="cores" role="group" aria-label="Logical core utilization"></div>
+      </details>
     </section>
     <section class="system-section" aria-labelledby="memory-title">
       <header class="metric-heading"><h3 id="memory-title">Memory</h3><span id="memory"></span></header>
-      <div class="meter-row metric">
+      <div class="metric-body">
         <div id="memory-meter" class="meter" role="progressbar" aria-label="Memory utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
         <span id="memory-detail" class="meter-detail">Pending</span>
       </div>
     </section>
     <section class="system-section" aria-labelledby="disk-title">
       <header class="metric-heading"><h3 id="disk-title">Disk</h3><span id="disk"></span></header>
-      <div class="meter-row metric">
+      <div class="metric-body">
         <div id="disk-meter" class="meter" role="progressbar" aria-label="Disk utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
         <span id="disk-detail" class="meter-detail">Pending</span>
       </div>
