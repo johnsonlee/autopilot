@@ -1,6 +1,7 @@
 """Run the ordinary check selected before dispatch on the actual delivery."""
 from __future__ import annotations
 
+import re
 import shlex
 import shutil
 import subprocess
@@ -11,19 +12,46 @@ from .acceptance import digest, frozen_bar
 from .runner import Runner
 
 
+FILE = re.compile(r"\{file:(.+)\}\Z", re.S)
+# Commands whose first argument, when it is a file, is the program they run.
+INTERPRETER = re.compile(r"(?:python|pypy)[\d.]*|node|nodejs|deno|bun|ruby|perl|php|sh|bash|zsh|dash|ksh")
+
+
 def prepare(command, artifact):
+    """Freeze the check: its arguments, and the hash of every file it is made of.
+
+    Whether a word is a path cannot be told from a file of that name existing:
+    ``grep -Fx README.md`` looks for a line.  So an argument is passed to the
+    check exactly as written, except where its role is not in doubt:
+
+    - the executable, found as the shell would find it;
+    - the script of an interpreter, the argument right after it unless that
+      is an option (``python3 tests/check_export.py {artifact}``);
+    - a file declared as one, anywhere: ``{file:tests/expected.json}``.
+
+    These are resolved from the directory the prompt is prepared in and
+    hashed, a missing declared file is an error, and an argument that is the
+    absolute path of a file is hashed and left as written.
+    """
     if not command or not artifact:
         raise ValueError("--check and --artifact must be supplied together")
     argv = shlex.split(command)
     executable = shutil.which(argv[0]) if argv else None
     if not executable:
         raise ValueError("quality check executable not found")
-    argv[0] = executable
-    files = {}
-    for i, arg in enumerate(argv):
-        path = Path(arg)
-        if path.is_file():
+    script = 1 if INTERPRETER.fullmatch(Path(argv[0]).name) else 0
+    # absolute, since the check runs in another directory; not resolved, since the link
+    # of a virtual environment is what makes its interpreter that environment's
+    argv[0] = executable = str(Path(executable).absolute())
+    files = {executable: digest(Path(executable).read_bytes())}
+    for i, arg in enumerate(argv[1:], start=1):
+        declared = FILE.match(arg)
+        path = Path(declared.group(1) if declared else arg)
+        if declared and not path.is_file():
+            raise ValueError("quality check file not found: " + declared.group(1))
+        if declared or (i == script and not arg.startswith("-") and path.is_file()):
             argv[i] = str(path.resolve())
+        if Path(argv[i]).is_absolute() and path.is_file():
             files[argv[i]] = digest(path.read_bytes())
     return {"argv": argv, "files": files, "artifact": str(Path(artifact).resolve())}
 

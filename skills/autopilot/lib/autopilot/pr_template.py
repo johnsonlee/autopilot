@@ -1,6 +1,8 @@
 """A pull request template read as a schema for the pull request's body.
 
-Every ``## Heading`` in the template is a required section.  A body satisfies
+Every ``## Heading`` in the template is a required section.  A heading is one
+that GitHub renders as such: a line inside a fenced code block or an HTML
+comment is an example or a note, in the template and in a body alike.  A body satisfies
 the template when each section is present and says something: not empty, not
 the template's own comment or placeholder, not "N/A".  A section may carry
 checks, written in the template as ``<!-- check: <name> -->``:
@@ -19,17 +21,40 @@ LOCATIONS = (".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.
              "pull_request_template.md", "PULL_REQUEST_TEMPLATE.md",
              "docs/pull_request_template.md", "docs/PULL_REQUEST_TEMPLATE.md")
 CHECKS = {"number": (re.compile(r"\d"), "needs a number: quantify it")}
-_HEADING = re.compile(r"^##[ \t]+(.+?)[ \t]*$", re.M)
+_HEADING = re.compile(r"##[ \t]+(.+?)[ \t]*$")
+_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
 _COMMENT = re.compile(r"<!--.*?-->", re.S)
 _CHECK = re.compile(r"<!--\s*check:\s*([\w-]+)\s*-->")
 _SAYS_NOTHING = ("n/a", "na", "none", "tbd", "todo", "-", "...", "…")
 
 
 def _sections(text: str) -> List[Tuple[str, str]]:
-    """``(heading, raw text)`` for each ``## `` section, in order."""
-    headings = list(_HEADING.finditer(text))
-    return [(found.group(1), text[found.end():following.start() if following else len(text)])
-            for found, following in zip(headings, headings[1:] + [None])]
+    """``(heading, raw text)`` for each ``## `` section, in order.
+
+    Lines are read as Markdown reads them: a fence stays open until a fence
+    of the same character, at least as long and with nothing after it; an
+    HTML comment until its ``-->``.  A ``## `` line inside either is text of
+    the section it stands in.
+    """
+    headings: List[Tuple[str, int, int]] = []  # title, where its line starts, where it ends
+    fence, comment, offset = "", False, 0
+    for line in text.splitlines(keepends=True):
+        opened = _FENCE.match(line)
+        heading = _HEADING.match(line.rstrip("\r\n"))
+        if comment:
+            comment = "-->" not in line
+        elif fence:
+            if opened and opened.group(1).startswith(fence) and not line[opened.end():].strip():
+                fence = ""
+        elif opened:
+            fence = opened.group(1)
+        elif heading:
+            headings.append((heading.group(1), offset, offset + len(line)))
+        else:
+            comment = "-->" not in line.rpartition("<!--")[2] if "<!--" in line else False
+        offset += len(line)
+    ends = [start for _title, start, _end in headings[1:]] + [len(text)]
+    return [(title, text[end:following]) for (title, _start, end), following in zip(headings, ends)]
 
 
 def _content(raw: str) -> str:

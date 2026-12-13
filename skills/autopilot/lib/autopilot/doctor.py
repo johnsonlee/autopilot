@@ -14,6 +14,7 @@ from .home import Home
 from .runner import Runner
 
 MIN_PYTHON = (3, 9)
+PROBE_TIMEOUT = 10.0  # seconds a tool gets to say its version
 
 
 @dataclass(frozen=True)
@@ -41,7 +42,14 @@ class Doctor:
         path = self.runner.which(name)
         if not path:
             return Check(name, False, "not installed", required, remedy)
-        version = self.runner.run([name] + version_args).out.strip().splitlines()
+        probe = self.runner.run([name] + version_args, timeout=PROBE_TIMEOUT)
+        if not probe.ok:
+            # found, but it does not run: as unusable as a tool that is not installed
+            said = (probe.err or probe.out).strip().splitlines()
+            return Check(name, False, "%s does not run (exit %d: %s)" % (
+                path, probe.code, said[0][:200] if said else "no output"), required, remedy,
+                flag="BROKEN" if required else "broken")
+        version = probe.out.strip().splitlines()
         return Check(name, True, version[0] if version else path, required)
 
     def checks(self, agent: str) -> List[Check]:

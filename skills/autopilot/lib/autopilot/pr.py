@@ -151,8 +151,9 @@ class PullRequest:
         while current.verdict not in ("merged", "closed"):
             if (current.verdict, current.blockers) != (first.verdict, first.blockers):
                 return "changed", current
-            if clock() - start >= timeout:
+            remaining = timeout - (clock() - start)
+            if remaining <= 0:
                 return "timeout", current
-            sleep(interval)
+            sleep(min(interval, remaining))  # never past the time the caller allowed
             current = self.status()
         return current.verdict, current
