@@ -96,7 +96,8 @@ invoke the skill the way that CLI invokes skills.
 
 ### 4. Watch it and find the result
 
-What the session you typed into does from here. It has become the supervisor:
+The session you entered the request in prepares and dispatches the task. The shared supervisor
+takes over after dispatch.
 
 1. It checks the machine (`autopilot doctor`) and tells you if something is missing. Your CLI
    may ask you to approve the supervisor's own `autopilot` commands; the supervisor offers one
@@ -155,8 +156,8 @@ What the session you typed into does from here. It has become the supervisor:
    To watch that agent work, or to type into it, run `tmux attach -t SESSION-NAME` with the
    name from that list in place of `SESSION-NAME`. Detach again with `Ctrl-b d`.
 
-4. Each time it looks at that agent, it tells you in one or two lines what changed and what it
-   did about it.
+4. The shared supervisor handles events for the worker. Open the task report to see
+   interventions and progress.
 5. It checks every criterion with its own commands and closes the task. The report has been
    there since the task was created and is kept current while the task runs, so you can open
    it at any moment. The command that renders it on request, `autopilot report`, prints the
@@ -376,9 +377,9 @@ Nobody attends the run. These decisions stay yours:
 
 ## How it works
 
-autopilot runs a task with two agents. The agent you are talking to becomes the **outer
-agent**: supervisor and mentor. It starts an **inner agent** in its own tmux session, which
-does the work under a goal.
+The agent you are talking to prepares the task and starts an **inner agent** in its own tmux
+session. The inner agent works under a goal. The shared **outer supervisor** takes over
+monitoring and verification after dispatch.
 
 ```mermaid
 flowchart LR
@@ -406,7 +407,9 @@ The outer agent does all of this through the `autopilot` CLI, in six steps:
    Acceptance criteria, with matching lessons already in it. `autopilot launch` starts the
    inner CLI in tmux, after checking with `autopilot resources` that the machine is not
    saturated, and `autopilot dispatch` hands it the goal, which starts a round.
-4. **Supervise.** `autopilot watch` blocks until the inner agent needs attention: a blocking
+4. **Supervise.** The first launch starts a shared supervisor. After dispatch, the
+   supervisor attends to each task through a shared inbox. For foreground supervision,
+   launch with `--manual-supervisor` and use `autopilot watch`. It blocks until the inner agent needs attention: a blocking
    prompt, or a screen with no new words for a while (a timer or a spinner does not count as
    progress). The supervisor reads the screen and acts: `autopilot choose` for a dialog,
    `autopilot send` for guidance, `autopilot secret` when a secret is needed.
@@ -540,6 +543,19 @@ quick start's request names the folder to write to.
 level: `green`, `yellow` or `red`. `autopilot launch` checks it first and refuses to start
 another inner agent on a saturated machine (the supervisor can override with `--force`). Under
 load, stall detection waits longer and the running agent is told to serialize heavy work.
+
+**Shared supervision.** Tasks launched under the same state root use one supervisor. The first launch accepts
+`--supervisor-agent codex|claude|devin` and defaults to Codex.
+Use `autopilot supervisor status` for its tmux session, thread ID, assigned tasks and watchdog
+log. The caller handles startup dialogs and the first dispatch. Afterwards, a detached
+watchdog queues attention prompts, review checkpoints, quiet screens and worker exits.
+When the supervisor pane dies or the session disappears, the watchdog reopens the original
+CLI session and saved goal. Task records and unacknowledged events survive that restart.
+`autopilot supervisor pause` stops supervision while leaving the workers running.
+`autopilot supervisor resume` resumes the service. Launch with `--manual-supervisor`
+to keep control in the calling session, including on machines without the selected CLI. Register a delivery PR with
+`autopilot supervisor track` to keep checking GitHub while its worker is idle. To record a PR
+deliverable as achieved, provide its URL with `--pr` or register it first. GitHub must report merged.
 
 **Report languages.** English always, plus your locale's language; dictionaries for Chinese,
 Japanese and Korean are bundled and others can be added

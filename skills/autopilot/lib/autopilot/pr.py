@@ -72,11 +72,18 @@ class PullRequest:
         self.ref = ref
         self.repo = repo
 
+    @staticmethod
+    def identity(url: str) -> Tuple[str, str]:
+        match = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/([1-9]\d*)", url)
+        if not match:
+            raise ValueError("a full GitHub pull request URL is required")
+        return match.group(1), match.group(2)
+
     def status(self) -> PrStatus:
         command = ["gh", "pr", "view", self.ref, "--json", _FIELDS]
         if self.repo:
             command += ["--repo", self.repo]
-        view = json.loads(self.runner.run(command, check=True).out)
+        view = json.loads(self.runner.run(command, check=True, timeout=10).out)
         checks = self._checks(view.get("statusCheckRollup") or [])
         unresolved = self._unresolved(view["url"])
         blockers: List[str] = []
@@ -123,7 +130,7 @@ class PullRequest:
                        "-F", "name=" + name, "-F", "number=" + number]
             if cursor:
                 command += ["-f", "cursor=" + cursor]
-            page = json.loads(self.runner.run(command, check=True).out)
+            page = json.loads(self.runner.run(command, check=True, timeout=10).out)
             threads = page["data"]["repository"]["pullRequest"]["reviewThreads"]
             unresolved += sum(1 for node in threads["nodes"] if not node["isResolved"])
             if not threads["pageInfo"]["hasNextPage"]:

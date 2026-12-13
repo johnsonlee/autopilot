@@ -37,7 +37,7 @@ from .playbook import (AUDIENCES, BUILT_IN, CANDIDATE, KINDS, PATTERNS, PROSE, E
                        exposure_line)
 from .pr import PullRequest
 from .pr_template import PullRequestTemplate
-from .prompt import GoalPrompt
+from .prompt import GoalPrompt, PR_CRITERION
 from .redact import PngImage, Redactor
 from .release import Releaser
 from .report import Analysis, Locales, Report, Words, local_language
@@ -45,6 +45,7 @@ from .repo import SharedRepository
 from .resources import Capacity, ResourceProbe
 from .retro import DEFAULT_SCOPE, ORIGINS, Retro
 from .runner import CommandError, Runner
+from .shared_supervisor import SUPERVISOR_AGENTS, SharedSupervisor
 from .skill import LOCAL, PUSHED, SETTLED, Contribution, Contributions, Origin, Skill
 from .supervisor import SEND_WAIT, Refused, Supervisor
 from .storage import Policy, Preserve, durable_json, lease, read_regular, storage_state
@@ -118,6 +119,54 @@ class App:
                                 self.clock, self.sleep, lessons)
         supervisor.heartbeat = self._maintenance_tick
         return supervisor
+
+    @property
+    def shared_supervisor(self) -> SharedSupervisor:
+        return SharedSupervisor(self.home, self.runner, self.installed.root / "bin" / "autopilot",
+                                self.env, self.clock, self.sleep)
+
+    def cmd_shared_watchdog(self, args: argparse.Namespace) -> Outcome:
+        try:
+            self.shared_supervisor.watchdog(lambda message: print(message, flush=True))
+        except BlockingIOError:
+            return 0, {}
+        return 0, {}
+
+    def cmd_shared_run(self, args: argparse.Namespace) -> Outcome:
+        self.shared_supervisor.run(lambda message: print(message, flush=True))
+        return 0, {}
+
+    def cmd_shared_status(self, args: argparse.Namespace) -> Outcome:
+        shared = self.shared_supervisor
+        status, reason = census(self.runner).state(shared.session)
+        return 0, {"session": shared.session, "agent": shared.agent, "state": status, "detail": reason,
+                   "thread": shared.thread().get("id", ""), "paused": shared.paused.exists(),
+                   "tasks": [task.id for task in shared.tasks()],
+                   "watchdog_log": str(shared.root / "watchdog.log")}
+
+    def cmd_shared_inbox(self, args: argparse.Namespace) -> Outcome:
+        return 0, self.shared_supervisor.inbox(args.timeout)
+
+    def cmd_shared_ack(self, args: argparse.Namespace) -> Outcome:
+        self.shared_supervisor.ack(args.task, args.token)
+        return 0, {"task": args.task, "acknowledged": args.token}
+
+    def cmd_shared_track(self, args: argparse.Namespace) -> Outcome:
+        task = Task.load(self.home, args.task)
+        self.shared_supervisor.track_pr(task, args.pr)
+        return 0, {"task": task.id, "pr": args.pr}
+
+    def cmd_shared_pause(self, args: argparse.Namespace) -> Outcome:
+        shared = self.shared_supervisor
+        shared.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        shared.paused.touch()
+        return 0, {"paused": True, "session": shared.session}
+
+    def cmd_shared_resume(self, args: argparse.Namespace) -> Outcome:
+        shared = self.shared_supervisor
+        shared.paused.unlink(missing_ok=True)
+        shared.ensure()
+        return 0, {"paused": False, "session": shared.session}
 
     @property
     def maintenance(self) -> Maintenance:
@@ -692,6 +741,8 @@ class App:
             checkpoint=shlex.quote(str(task.work_dir)) if args.checkpoint else "")
         path = task.prompt_path(task.round + 1)
         self._write_record(task, path, prompt.render())
+        if args.pr:
+            task.data["requires_merge"] = True
         task.apply(task.round + 1, {entry.id: {"revision": entry.revision(root), "entry": entry.dump(),
                                                "source": source}
                                     for entry, root, source in chosen})
@@ -703,6 +754,9 @@ class App:
                    "playbook": sources, "machine": capacity.level}
 
     def cmd_launch(self, args: argparse.Namespace) -> Outcome:
+        shared = not args.manual_supervisor
+        if shared and (self._worker_enabled or args.supervisor_agent):
+            self.shared_supervisor.configure(args.supervisor_agent or "")
         launch_tasks = {args.task}
         additional_repo = ""
         if args.cwd:
@@ -732,12 +786,19 @@ class App:
                 goal_limit=args.goal_limit, attention=args.attention or "",
                 identity=args.prompt_identity or "", working=args.working or "",
                 force=args.force, cwd=args.cwd or "", ready_timeout=args.ready_timeout)
+            supervisor.task.data["shared_supervisor"] = shared
+            supervisor.task.save()
+        if shared and self._worker_enabled:
+            self.shared_supervisor.ensure()
+            result["supervisor"] = self.shared_supervisor.session
         return 0, result
 
     def cmd_round(self, args: argparse.Namespace) -> Outcome:
         """Record the outcome you verified for the round that is open."""
         supervisor = self.supervisor(args.task)
         number = supervisor.task.round
+        if args.outcome == "achieved" and supervisor.task.round_open:
+            self._verify_delivery(supervisor, args.pr or "")
         avoided = supervisor.finish_round(args.outcome, self._text(args.note, args.note_file, "--note-file"))
         return 0, {"round": number, "outcome": args.outcome, "avoided": avoided}
 
@@ -745,6 +806,9 @@ class App:
         supervisor = self.supervisor(args.task)
         prompt = supervisor.task.prompt_path(supervisor.task.round + 1)
         result = supervisor.dispatch(prompt, args.label or "", guard=not args.no_guard)
+        if result["submitted"] and supervisor.task.data.get("shared_supervisor"):
+            supervisor.task.data["shared_dispatched"] = True
+            supervisor.task.save()
         return (0 if result["submitted"] else 5), result
 
     # -- intervening ------------------------------------------------------
@@ -927,6 +991,8 @@ class App:
         with lease(self.home, "launch:" + args.task, exclusive=True):
             with lease(self.home, "retro-membership", exclusive=True):
                 supervisor = self.supervisor(args.task)
+                if args.outcome == "achieved":
+                    self._verify_delivery(supervisor, args.pr or "")
                 result = supervisor.stop(args.outcome)
         if args.remove_worktrees:
             result["worktrees"] = [self.maintenance.stop_worktree(args.task, repo)
@@ -936,6 +1002,26 @@ class App:
         # A closure moves the window: refresh the cross-task report, archive what left it.
         result["retro"] = self._retro_trigger("closure", args.task, True)
         return 0, result
+
+    def _verify_delivery(self, supervisor: Supervisor, pr: str) -> None:
+        task = supervisor.task
+        shared = self.shared_supervisor
+        pr = pr or shared.read_record(shared.tracked / task.id).get("url", "")
+        # Earlier versions put the merged-PR criterion only in the round brief.
+        requires_merge = task.data.get("requires_merge") or any(
+            PR_CRITERION.split(":", 1)[0] + ":" in path.read_text(encoding="utf-8")
+            for path in (task.dir / "prompts").glob("round-*.md"))
+        if not requires_merge and not pr:
+            return
+        if not pr:
+            raise Refused("an achieved PR task requires --pr with the full GitHub pull request URL")
+        shared.track_pr(task, pr)
+        repo, number = PullRequest.identity(pr)
+        status = PullRequest(self.runner, number, repo).status()
+        if not status.merged:
+            blockers = ", ".join(status.blockers) or status.verdict
+            raise Refused(f"{pr} is {status.state} ({blockers}); keep watching until MERGED")
+        supervisor.record("delivery", {"pr": status.url, "state": status.state})
 
     # -- compounding -------------------------------------------------------
 
@@ -1328,6 +1414,20 @@ def build_parser() -> argparse.ArgumentParser:
     sub = add("serve", "cmd_serve", "open a local task terminal with scroll navigation")
     sub.add_argument("--port", type=int, default=8765, help="loopback port (0 picks a free port)")
     sub.add_argument("--open", action="store_true", help="open the URL in your browser")
+    shared = group("supervisor", "inspect and control the shared supervisor")
+    add("status", "cmd_shared_status", "show the shared supervisor and assigned tasks", shared)
+    add("pause", "cmd_shared_pause", "pause shared supervision without closing tasks", shared)
+    add("resume", "cmd_shared_resume", "enable the watchdog and resume shared supervision", shared)
+    add("watchdog", "cmd_shared_watchdog", "monitor and restore the supervisor tmux session", shared)
+    add("run", "cmd_shared_run", "run the shared goal in the supervisor session", shared)
+    sub = add("inbox", "cmd_shared_inbox", "wait for changes across assigned tasks", shared)
+    sub.add_argument("--timeout", type=float, default=45)
+    sub = add("ack", "cmd_shared_ack", "acknowledge a handled supervision event", shared)
+    sub.add_argument("task")
+    sub.add_argument("token")
+    sub = add("track", "cmd_shared_track", "add a task's PR to the shared inbox", shared)
+    sub.add_argument("task")
+    sub.add_argument("pr")
     sub = add("maintenance", "cmd_maintenance", "reclaim eligible managed storage")
     sub.add_argument("--dry-run", action="store_true", help="show eligible storage without removing it")
     sub.add_argument("--automatic", action="store_true", help=argparse.SUPPRESS)
@@ -1417,6 +1517,10 @@ def build_parser() -> argparse.ArgumentParser:
                      help="the text that tells one such prompt from another, when comparing the "
                           "whole screen misjudges this CLI")
     sub.add_argument("--force", action="store_true", help="start even when the machine is saturated")
+    sub.add_argument("--manual-supervisor", action="store_true",
+                     help="keep this task with the calling supervisor")
+    sub.add_argument("--supervisor-agent", choices=SUPERVISOR_AGENTS,
+                     help="choose the shared supervisor on the first launch (defaults to codex)")
     sub.add_argument("--cwd")
     sub.add_argument("--ready-timeout", type=float, default=30.0)
     sub = add("dispatch", "cmd_dispatch", "hand the goal prompt to the inner agent (starts a round)")
@@ -1428,6 +1532,7 @@ def build_parser() -> argparse.ArgumentParser:
                           "otherwise types nothing: only after you looked and it is displayed "
                           "text. A dialog that is up is answered first, with choose or keys")
     sub = add("round", "cmd_round", "record the outcome you verified for the open round")
+    sub.add_argument("--pr", metavar="URL", help="verify this PR is merged before recording achieved")
     sub.add_argument("task")
     sub.add_argument("outcome", choices=OUTCOMES)
     sub.add_argument("note", nargs="*", help="what you checked")
@@ -1565,6 +1670,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--recover", metavar="REASON",
                      help="continue a ledger that no longer matches its head record, stating why")
     sub = add("stop", "cmd_stop", "end the session and close the task")
+    sub.add_argument("--pr", metavar="URL", help="verify this PR is merged before closing as achieved")
     sub.add_argument("task")
     sub.add_argument("--outcome", required=True, choices=OUTCOMES,
                      help="what you verified; also closes a round that is still open")

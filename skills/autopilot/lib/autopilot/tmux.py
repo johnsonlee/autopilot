@@ -115,7 +115,7 @@ GONE, KEPT = "session gone", "command exited, last screen kept"
 # One line per pane of the server, whoever started its session: a nested supervisor's
 # sessions live on the same server and are told apart by their exact names.
 _PANES = "#{pane_dead} #{session_name} #{session_id}\t#{socket_path}"
-_PANE = re.compile(r"^([01]) (autopilot-[a-z0-9-]+) (\$[0-9]+)\t(/[^\n]+)$", re.M)
+_PANE = re.compile(r"^([01]) ((?:autopilot|ap-supervisor)-[a-z0-9-]+) (\$[0-9]+)\t(/[^\n]+)$", re.M)
 # What tmux 3.4 says, with exit status 1, when no server runs: before the first session
 # (no socket yet) and after the last one ended.  Then no session exists, and that is known.
 _NO_SERVER = re.compile(r"no server running|error connecting to .*\(No such file or directory\)")

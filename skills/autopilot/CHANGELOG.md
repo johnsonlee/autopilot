@@ -4,6 +4,17 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Tasks in the same state root share a Codex supervisor that starts with the first
+  launch. A detached watchdog queues worker events and restores the saved supervisor
+  session and goal after its tmux session ends. Codex, Claude Code and Devin for Terminal
+  can each be selected as the shared supervisor.
+- Track delivery PRs through the shared inbox. Recording an achieved PR round or task
+  requires fresh GitHub evidence that the PR merged.
+
 ## [0.15.5] - 2026-12-09
 
 ### Changed

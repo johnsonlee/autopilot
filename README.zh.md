@@ -71,7 +71,7 @@ Agent 会话，作为一条消息发送：
 
 ### 4. 观察运行并找到结果
 
-从这里开始，你输入请求的那个会话就成了 supervisor（监督者）。它接下来会做这些事：
+输入请求的会话会准备并派发任务。派发后，由共享 supervisor 接手。
 
 1. 检查这台机器（`autopilot doctor`），缺少什么会告诉你。你的 CLI 可能会请你批准 supervisor 自己的 `autopilot` 命令；supervisor 会提供一条允许规则，让这些提示不再出现（[详情](skills/autopilot/references/agent-clis.md#running-the-cli-without-approvals)）。
 2. 把你的请求变成一个带有可度量验收标准的目标，并按一个固定的模板为执行任务的 agent 组装提示词：先是目标，后面是有内容的各个部分，顺序为 Policy、Tips、Acceptance criteria。如果某条标准无法做到可度量，它会在开始之前问你。对于上面的请求，提交给 Claude Code 的消息是下面这个样子。这个代码块是一份节选的示意：它不是某次运行的实际记录，也不是完整的常设策略，`[...]` 表示省略的内容。
@@ -111,7 +111,7 @@ Agent 会话，作为一条消息发送：
 
    想观看那个 agent 工作，或者向它输入内容，就运行 `tmux attach -t SESSION-NAME`，把 `SESSION-NAME` 换成列表里的名称。按 `Ctrl-b d` 可以重新脱离会话。
 
-4. 每次查看那个 agent 时，它都会用一两行告诉你发生了什么变化、它为此做了什么。
+4. 共享 supervisor 处理 worker 的事件。打开任务报告可以查看干预记录和进展。
 5. 它用自己的命令检查每一条标准，然后关闭任务。报告从任务创建时就已存在，并在任务运行期间保持最新，你随时可以打开它。按需生成报告的命令 `autopilot report` 会在以 `report:` 开头的一行里打印出文件路径。
 
 当 supervisor 报告任务已达成，并且交付物和报告都已就位时，就说明成功了。Shell，查看交付物并列出这台机器上的任务：
@@ -259,7 +259,7 @@ cat ~/autopilot-batch/out/03-speakers.md
 
 ## 工作原理
 
-autopilot 用两个 agent 来运行一个任务。与你对话的那个 agent 成为**外层 agent**：既是 supervisor，也是导师。它在一个独立的 tmux 会话里启动一个**内层 agent**，由后者在一个目标之下完成工作。
+与你对话的 agent 准备任务，并在独立的 tmux 会话里启动**内层 agent**。内层 agent 按目标执行。任务派发后，共享的**外层 supervisor** 接手监督和验收。
 
 ```mermaid
 flowchart LR
@@ -281,7 +281,7 @@ flowchart LR
 1. **预检**。`autopilot doctor` 检查工具、`gh` 的登录状态和 MCP 服务器；`autopilot playbook list` 把经验和该 CLI 的启动配方交给 supervisor。
 2. **定义**。`autopilot task new` 创建任务。指定了仓库的任务会在共享克隆上得到自己的 worktree。
 3. **启动**。`autopilot prompt` 组装目标：先是你的目标，然后是 Policy、Tips 和 Acceptance criteria，匹配的经验已经包含在内。`autopilot launch` 先用 `autopilot resources` 确认机器没有饱和，再在 tmux 里启动内层 CLI；`autopilot dispatch` 把目标交给它，一轮就此开始。
-4. **监督**。`autopilot watch` 会一直阻塞，直到内层 agent 需要关注：出现阻塞性的提示，或者屏幕有一段时间没有新的文字（计时器或转圈动画不算进展）。supervisor 读取屏幕并采取行动：对话框用 `autopilot choose`，指引用 `autopilot send`，需要机密时用 `autopilot secret`。
+4. **监督**。第一次启动任务时会启动共享 supervisor。派发后，它通过共享收件箱处理每个任务的事件。如需在当前会话监督，启动时传入 `--manual-supervisor`，再运行 `autopilot watch`。它会一直阻塞，直到内层 agent 需要关注：出现阻塞性的提示，或者屏幕有一段时间没有新的文字（计时器或转圈动画不算进展）。supervisor 读取屏幕并采取行动：对话框用 `autopilot choose`，指引用 `autopilot send`，需要机密时用 `autopilot secret`。
 5. **验证并报告**。supervisor 检查每一条标准，用 `autopilot round` 记录结果，用 `autopilot stop` 关闭任务。从任务创建到关闭，每条改变任务记录的命令执行后报告都会重新生成；`autopilot report` 则按需生成。关闭任务的同时还会刷新跨任务报告，并把已经离开其窗口的任务的原始记录归档。
 6. **复利**。障碍及其解法在发生时就被记录下来；下一节讲的是它们之后的去向。
 
@@ -356,6 +356,8 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 没有指定仓库的任务在 `~/.local/state/autopilot/tasks/<task-id>/` 里运行（以上都是默认路径），这就是快速开始里的请求要写明写入哪个文件夹的原因。
 
 **机器负载**。`autopilot resources` 读取负载、内存、磁盘和网络，并报告一个级别：`green`、`yellow` 或 `red`。`autopilot launch` 会先检查它，在已经饱和的机器上拒绝再启动一个内层 agent（supervisor 可以用 `--force` 强制启动）。负载高时，停滞检测会等待更久，并且会让正在运行的 agent 把繁重的工作串行执行。
+
+**共享监督**。同一状态目录下启动的任务共用一个 supervisor。首次启动可用 `--supervisor-agent codex|claude|devin` 选择 CLI，默认是 Codex。用 `autopilot supervisor status` 查看 tmux 会话、线程 ID、分配的任务及 watchdog 日志。发起方处理启动对话框和首次派发。之后，独立 watchdog 将需要关注的提示、评审检查点、静默画面和 worker 退出写入收件箱。supervisor pane 退出或会话消失时，watchdog 会重新打开原来的 CLI 会话和保存的 goal。任务记录和未确认的事件在恢复后仍可读取。用 `autopilot supervisor pause` 暂停监督，worker 可以继续运行。用 `autopilot supervisor resume` 恢复。传入 `--manual-supervisor` 可由当前会话监督，也适用于未安装所选 CLI 的机器。通过 `autopilot supervisor track` 登记交付 PR，即使 worker 空闲也会继续检查 GitHub。记录达成前需用 `--pr` 提供 PR URL，或事先登记。GitHub 必须确认已合并。
 
 **报告语言**。总是包含英文，外加你的区域设置所对应的语言；中文、日文和韩文的词典已经内置，其他语言可以自行添加（[references/report.md](skills/autopilot/references/report.md)）。
 

@@ -100,6 +100,8 @@ CLI's first screen. Answer its start-up dialogs with `AP choose` (`dispatch` typ
 
 ### 4. Supervise
 
+After dispatch, check the shared supervisor with `AP supervisor status`.
+Select the CLI with `--supervisor-agent` at first launch. With `--manual-supervisor`, use the loop below.
 Loop until the intended outcome, quality bar and acceptance criteria are supported by evidence:
 
 ```
@@ -153,9 +155,9 @@ decision, counting every live autopilot session.
 
 ### 6. Verify, report, close
 
-Before closing, apply the [independent review](references/supervision.md#independent-review) to the integrated result and every criterion.
-Use your own checks (`AP pr status --task <task> <pr>` for a pull request: the task names the
-repository, wherever you run it). Record evidence, limitations and demonstrated improvements with
+Apply [independent review](references/supervision.md#independent-review) before closing. Use `AP pr status --task <task> <pr>` for a PR.
+Keep PRs clean and under supervision until GitHub reports MERGED. Register the URL with
+`AP supervisor track <task> <url>` or pass `--pr <url>` to record verified PR delivery. Use
 `AP round <task> achieved|partial|failed "<what you checked>"`. A round has no outcome until
 you give it one; the next round cannot start without it, and only `achieved` lets an obstacle
 count as avoided by the lesson applied. At each round outcome, before `AP round`, update

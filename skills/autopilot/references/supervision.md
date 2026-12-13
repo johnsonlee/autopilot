@@ -23,7 +23,12 @@ remains. Claim an improvement only with evidence of its value to the user.
 
 Before choosing an implementation, write a concise acceptance brief in the goal file: the
 intended outcome and use context, the acceptance tolerance bar and its supporting evidence,
-scope and constraints, and any material assumptions. Define observable criteria and the
+scope and constraints, and any material assumptions. When the deliverable is a pull request,
+require GitHub to report MERGED. While open, keep monitoring it and resolve CI, conflicts,
+branch lag and review blockers within scope. A draft, Ready status or green CI is an
+intermediate state. Use `AP supervisor track <task> <url>` for shared monitoring. Record
+`achieved` only after merger, using the tracked URL or passing it with `--pr <url>`.
+Define observable criteria and the
 evidence needed to verify each. Quantify what is meaningfully measurable; for qualitative
 work, name concrete review scenarios and reference standards rather than inventing scores.
 Use available context and professional judgment for routine decisions. Ask only when missing

@@ -71,7 +71,7 @@ claude
 
 ### 4. 지켜보고 결과 확인하기
 
-이제부터 요청을 입력한 세션이 supervisor(감독자)가 됩니다. supervisor가 하는 일은 다음과 같습니다.
+요청을 입력한 세션이 작업을 준비하고 디스패치합니다. 이후에는 공유 supervisor가 이어받습니다.
 
 1. 머신을 점검하고(`autopilot doctor`) 빠진 것이 있으면 알려 줍니다. 사용 중인 CLI가 supervisor 자신의 `autopilot` 명령을 승인해 달라고 요청할 수 있습니다. supervisor는 그런 프롬프트를 없애는 허용 규칙 하나를 제안합니다([자세히](skills/autopilot/references/agent-clis.md#running-the-cli-without-approvals)).
 2. 요청을 측정 가능한 인수 기준이 있는 목표로 바꾸고, 작업을 수행하는 에이전트에게 줄 프롬프트를 정해진 템플릿에 따라 구성합니다. 템플릿은 목표 다음에, 내용이 있는 섹션을 Policy, Tips, Acceptance criteria 순으로 둡니다. 측정 가능하게 만들 수 없는 기준이 있으면 시작하기 전에 여러분에게 묻습니다. 위 요청의 경우 Claude Code에 제출되는 메시지는 다음과 같은 모습입니다. 이 블록은 축약한 예시입니다. 실제 실행을 캡처한 것도, 상시 정책의 전문도 아니며, `[...]`는 생략한 부분을 나타냅니다.
@@ -111,7 +111,7 @@ claude
 
    그 에이전트가 일하는 모습을 보거나 직접 입력하려면 `tmux attach -t SESSION-NAME`을 실행하되, `SESSION-NAME` 자리에 목록에 나온 이름을 넣으세요. `Ctrl-b d`로 세션에서 다시 빠져나옵니다.
 
-4. 그 에이전트를 살펴볼 때마다 무엇이 달라졌고 그에 대해 무엇을 했는지 한두 줄로 알려 줍니다.
+4. 공유 supervisor가 워커의 이벤트를 처리합니다. 개입 내역과 진행 상황은 작업 보고서에서 확인할 수 있습니다.
 5. 모든 기준을 자신의 명령으로 확인하고 작업을 닫습니다. 보고서는 작업이 만들어질 때부터 있고 작업이 실행되는 동안 최신 상태로 유지되므로 언제든 열어 볼 수 있습니다. 필요할 때 보고서를 생성하는 명령 `autopilot report`는 `report:`로 시작하는 줄에 파일 경로를 출력합니다.
 
 supervisor가 작업을 달성했다고 보고하고, 결과물과 보고서가 제자리에 있으면 성공한 것입니다. Shell, 결과물을 읽고 이 머신의 작업 목록을 봅니다:
@@ -259,7 +259,7 @@ cat ~/autopilot-batch/out/03-speakers.md
 
 ## 작동 방식
 
-autopilot은 두 에이전트로 작업을 실행합니다. 여러분이 대화하고 있는 에이전트가 **바깥쪽 에이전트**, 곧 supervisor이자 멘토가 됩니다. 바깥쪽 에이전트는 별도의 tmux 세션에서 **안쪽 에이전트**를 시작하고, 안쪽 에이전트가 목표에 따라 작업을 수행합니다.
+대화 중인 에이전트가 작업을 준비하고 별도의 tmux 세션에서 **안쪽 에이전트**를 시작합니다. 안쪽 에이전트는 목표에 따라 작업합니다. 디스패치 이후에는 공유 **바깥쪽 supervisor**가 감독과 검증을 맡습니다.
 
 ```mermaid
 flowchart LR
@@ -281,7 +281,7 @@ flowchart LR
 1. **사전 점검.** `autopilot doctor`가 도구, `gh` 로그인, MCP 서버를 확인합니다. `autopilot playbook list`는 supervisor에게 교훈과 해당 CLI의 시작 레시피를 줍니다.
 2. **정의.** `autopilot task new`가 작업을 만듭니다. 저장소를 지정한 작업은 공유 클론에서 자신만의 worktree를 받습니다.
 3. **시작.** `autopilot prompt`가 목표를 구성합니다. 여러분의 목표, 이어서 Policy, Tips, Acceptance criteria 순이며, 해당하는 교훈이 이미 들어 있습니다. `autopilot launch`는 `autopilot resources`로 머신이 포화 상태가 아닌지 확인한 뒤 tmux에서 안쪽 CLI를 시작하고, `autopilot dispatch`가 목표를 넘겨주면서 라운드가 시작됩니다.
-4. **감독.** `autopilot watch`는 안쪽 에이전트에 주의가 필요해질 때까지 대기합니다. 진행을 막는 프롬프트가 뜨거나, 한동안 화면에 새 단어가 나오지 않을 때입니다(타이머나 스피너는 진행으로 치지 않습니다). supervisor는 화면을 읽고 행동합니다. 대화 상자에는 `autopilot choose`, 안내에는 `autopilot send`, 시크릿이 필요할 때는 `autopilot secret`을 씁니다.
+4. **감독.** 첫 작업을 시작하면 공유 supervisor가 실행됩니다. 디스패치 후에는 공유 받은 편지함에서 각 작업의 이벤트를 처리합니다. 호출한 세션에서 직접 감독하려면 시작할 때 `--manual-supervisor`를 지정하고 `autopilot watch`를 사용하세요. 이 명령은 안쪽 에이전트에 주의가 필요해질 때까지 대기합니다. 진행을 막는 프롬프트가 뜨거나, 한동안 화면에 새 단어가 나오지 않을 때입니다(타이머나 스피너는 진행으로 치지 않습니다). supervisor는 화면을 읽고 행동합니다. 대화 상자에는 `autopilot choose`, 안내에는 `autopilot send`, 시크릿이 필요할 때는 `autopilot secret`을 씁니다.
 5. **검증과 보고.** supervisor는 각 기준을 확인하고, `autopilot round`로 결과를 기록하고, `autopilot stop`으로 작업을 닫습니다. 보고서는 작업 생성부터 종료까지, 작업 기록을 바꾸는 명령이 끝날 때마다 다시 생성됩니다. `autopilot report`는 필요할 때 생성합니다. 작업을 닫으면 교차 작업 보고서도 갱신되고, 그 창에서 벗어난 작업의 원본 기록이 보관됩니다.
 6. **복리.** 장애물과 그 해결책은 발생하는 즉시 기록됩니다. 그것들이 이후 어떻게 되는지는 다음 섹션에서 다룹니다.
 
@@ -358,6 +358,8 @@ Devin 레시피는 처음에 CLI의 도움말과 문서에서 도출한 뒤, 실
 저장소를 지정하지 않은 작업은 `~/.local/state/autopilot/tasks/<task-id>/`에서 실행됩니다(모두 기본 경로입니다). 빠른 시작의 요청이 파일을 쓸 폴더를 지정하는 이유가 이것입니다.
 
 **머신 부하.** `autopilot resources`는 부하, 메모리, 디스크, 네트워크를 읽고 `green`, `yellow`, `red` 중 하나의 수준을 보고합니다. `autopilot launch`는 이를 먼저 확인하고, 포화 상태인 머신에서는 안쪽 에이전트를 하나 더 시작하기를 거부합니다(supervisor가 `--force`로 무시할 수 있습니다). 부하가 높으면 멈춤 감지가 더 오래 기다리고, 실행 중인 에이전트는 무거운 작업을 순차적으로 하라는 안내를 받습니다.
+
+**공유 감독.** 동일한 상태 디렉터리에서 시작한 작업은 supervisor 하나를 공유합니다. 첫 시작 시 `--supervisor-agent codex|claude|devin`을 지정할 수 있으며 기본값은 Codex입니다. `autopilot supervisor status`에서 tmux 세션, 스레드 ID, 할당된 작업, watchdog 로그를 확인할 수 있습니다. 시작 대화 상자와 첫 디스패치는 호출한 세션이 처리합니다. 이후 별도 watchdog이 주의가 필요한 프롬프트, 리뷰 체크포인트, 변화가 없는 화면과 워커 종료를 받은 편지함에 기록합니다. supervisor의 페인이 종료되거나 세션이 사라지면 watchdog이 원래 CLI 세션과 저장된 목표를 재개합니다. 작업 기록과 확인 전 이벤트는 재시작 이후에도 유지됩니다. `autopilot supervisor pause`로 워커를 계속 실행한 채 감독을 중지하고, `autopilot supervisor resume`로 재개할 수 있습니다. `--manual-supervisor`를 지정하면 호출한 세션에서 직접 감독하며, 선택한 CLI가 없는 머신에서도 사용할 수 있습니다. `autopilot supervisor track`으로 결과물 PR을 등록하면 워커가 대기할 때도 GitHub를 확인합니다. 달성을 기록하려면 URL을 `--pr`로 전달하거나 미리 등록하세요. GitHub가 합병을 확인해야 합니다.
 
 **보고서 언어.** 항상 영어이며, 로캘의 언어가 추가됩니다. 중국어, 일본어, 한국어 사전이 들어 있고 다른 언어도 추가할 수 있습니다([references/report.md](skills/autopilot/references/report.md)).
 
