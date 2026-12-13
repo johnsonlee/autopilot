@@ -123,14 +123,19 @@ test("four actual meters, pending values, network directions and unavailable sam
     await h.tick();
     assert.equal(ids.cpu.textContent,"48%");
     assert.equal(ids["cpu-meter"]["aria-valuenow"],"47.7");
-    assert.equal(ids["cpu-core-count"].textContent,"2 logical cores");assert.equal(ids.cores.children[0],row);
+    assert.equal(ids["cpu-core-count"].textContent,"2 cores");
+    assert.equal(ids.cores.hidden,true);
+    ids["cpu-core-count"].onclick();
+    assert.equal(ids.cores.hidden,false);
+    await h.tick();
+    assert.equal(ids.cores.hidden,false);assert.equal(ids.cores.children[0],row);
     assert.equal(row.children[2].textContent,"12%");assert.equal(ids.cores.children[1].children[2].textContent,"83%");
     assert.equal(ids.memory.textContent,"25%");assert.equal(ids["memory-detail"].textContent,"1.0 KiB / 4.0 KiB");
     assert.equal(ids.disk.textContent,"50%");assert.equal(ids["disk-detail"].textContent,"512 B free");
     assert.equal(ids["network-rates"].hidden,false);
     assert.equal(ids["network-upload"].textContent,"2.0 KiB/s");
     assert.equal(ids["network-download"].textContent,"350 B/s");
-    assert.equal(meter["aria-valuenow"],"12.3");assert.equal(meter.style["--fill"],"12.3%");
+    assert.equal(meter["aria-valuenow"],"12.3");assert.equal(meter.style["--fill"],"10%");
     assert.equal(ids["memory-meter"].style["--fill"],"25%");assert.equal(ids["disk-meter"].style["--fill"],"50%");
     h.system.cpu.cores=[{id:0,state:"ready",percent:112}];await h.tick();
     assert.equal(ids.cores.children.length,1);assert.equal(meter["aria-valuenow"],"100");assert.equal(meter.dataset.level,"high");
@@ -217,6 +222,27 @@ test("system metrics move between the desktop sidebar and the mobile dialog",asy
     assert.equal(panel.parent,ids["system-sidebar"]);
     assert.equal(panel.role,"tabpanel");
     assert.equal(h.document.activeElement,ids["system-tab"]);
+});
+
+test("both desktop sidebar toggles preserve width and collapse state independently",async () => {
+    const h=harness('{"width":280,"systemWidth":300}'), {ids}=h;
+    await settle();
+    ids.toggle.onclick();
+    assert.equal(h.document.body.style["--sidebar-width"],"52px");
+    assert.equal(ids.toggle["aria-expanded"],"false");
+    assert.equal(h.document.body.style["--system-width"],"300px");
+    ids["system-rail-toggle"].onclick();
+    assert.equal(h.document.body.style["--system-width"],"52px");
+    assert.equal(ids["system-rail-toggle"]["aria-expanded"],"false");
+    assert.equal(ids["system-panel"].hidden,true);
+    assert.equal(ids["system-divider"].hidden,true);
+    ids["system-rail-toggle"].onclick();
+    assert.equal(h.document.body.style["--system-width"],"300px");
+    assert.equal(ids["system-panel"].hidden,false);
+    assert.equal(h.saved.collapsed,true);
+    assert.equal(h.saved.systemCollapsed,false);
+    ids.toggle.onclick();
+    assert.equal(h.document.body.style["--sidebar-width"],"280px");
 });
 
 test("the phone header opens task selection and keeps actions in the options menu",async () => {

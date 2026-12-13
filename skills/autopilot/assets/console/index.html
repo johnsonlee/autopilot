@@ -50,8 +50,8 @@
     <div id="conversation-list">
       <aside id="sidebar" class="sidebar">
         <header class="sidebar-header brand">
-          <span>Conversations</span>
-          <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse sidebar" aria-label="Collapse sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
+          <h2 class="sidebar-title"><svg aria-hidden="true"><use href="#i-chat"/></svg><span>Conversations</span></h2>
+          <button id="toggle" class="icon-button sidebar-toggle" aria-controls="sidebar" aria-expanded="true" title="Collapse conversation sidebar" aria-label="Collapse conversation sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
         </header>
         <h2 class="rail-title" id="active-title" hidden>Active <span id="count">0</span></h2>
         <nav id="sessions" aria-label="Active conversations"></nav>
@@ -62,6 +62,9 @@
     </div>
     <div id="divider" role="separator" aria-label="Conversation sidebar width" aria-controls="sidebar" aria-orientation="vertical" tabindex="0"></div>
     <div class="thread">
+      <header id="thread-heading" class="thread-heading" hidden>
+        <h2><svg aria-hidden="true"><use href="#i-chat"/></svg>Supervisor</h2>
+      </header>
       <section id="viewport" class="surface" aria-label="Conversation with supervisor">
         <button id="older" class="action" hidden>Load older messages</button>
         <div id="messages" role="log" aria-label="Messages"></div>
@@ -96,35 +99,40 @@
 <div id="system-divider" hidden role="separator" aria-label="System sidebar width" aria-controls="system-sidebar" aria-orientation="vertical" tabindex="0"></div>
 <aside id="system-sidebar" class="sidebar" aria-label="System status" hidden>
   <header class="sidebar-header">
-    <div class="workspace-tabs" role="tablist" aria-label="System sidebar">
-      <button id="system-tab" role="tab" aria-selected="true" aria-controls="system-panel" type="button"><svg aria-hidden="true"><use href="#i-system"/></svg>System status</button>
+    <div role="tablist" aria-label="System sidebar">
+      <button id="system-tab" class="sidebar-title" role="tab" aria-selected="true" aria-controls="system-panel" type="button"><svg aria-hidden="true"><use href="#i-system"/></svg><span>System status</span></button>
     </div>
+    <button id="system-rail-toggle" class="icon-button sidebar-toggle" type="button" aria-controls="system-panel" aria-expanded="true" title="Collapse system sidebar" aria-label="Collapse system sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
   </header>
   <section id="system-panel" class="system" role="tabpanel" aria-labelledby="system-tab" tabindex="0">
     <section class="system-section" aria-labelledby="cpu-title">
-      <header class="metric-heading"><h3 id="cpu-title">CPU</h3><span id="cpu">Pending</span></header>
-      <div id="cpu-meter" class="meter" role="progressbar" aria-label="Average CPU utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
-      <details id="cpu-details" hidden>
-        <summary id="cpu-core-count">Logical cores</summary>
-        <div id="cores" role="group" aria-label="Logical core utilization"></div>
-      </details>
+      <header class="metric-heading">
+        <h3 id="cpu-title">CPU</h3>
+        <button id="cpu-core-count" class="metric-context" type="button" aria-controls="cores" aria-expanded="false" hidden></button>
+      </header>
+      <div class="meter-row metric">
+        <div id="cpu-meter" class="meter" role="progressbar" aria-label="Average CPU utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+        <span id="cpu" class="meter-value"></span>
+        <span id="cpu-detail" class="meter-detail">Pending</span>
+      </div>
+      <div id="cores" role="group" aria-label="Logical core utilization" hidden></div>
     </section>
     <section class="system-section" aria-labelledby="memory-title">
-      <header class="metric-heading"><h3 id="memory-title">Memory</h3><span id="memory"></span></header>
-      <div class="metric-body">
+      <header class="metric-heading"><h3 id="memory-title">Memory</h3><span id="memory-detail" class="metric-context">Pending</span></header>
+      <div class="meter-row metric">
         <div id="memory-meter" class="meter" role="progressbar" aria-label="Memory utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
-        <span id="memory-detail" class="meter-detail">Pending</span>
+        <span id="memory" class="meter-value"></span>
       </div>
     </section>
     <section class="system-section" aria-labelledby="disk-title">
-      <header class="metric-heading"><h3 id="disk-title">Disk</h3><span id="disk"></span></header>
-      <div class="metric-body">
+      <header class="metric-heading"><h3 id="disk-title">Disk</h3><span id="disk-detail" class="metric-context">Pending</span></header>
+      <div class="meter-row metric">
         <div id="disk-meter" class="meter" role="progressbar" aria-label="Disk utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
-        <span id="disk-detail" class="meter-detail">Pending</span>
+        <span id="disk" class="meter-value"></span>
       </div>
     </section>
     <section class="system-section" aria-labelledby="network-title">
-      <header class="metric-heading"><h3 id="network-title">Network</h3><span id="network">Pending</span></header>
+      <header class="metric-heading"><h3 id="network-title">Network</h3><span id="network" class="metric-context">Pending</span></header>
       <dl id="network-rates" hidden>
         <div class="meter-row"><dt>Upload</dt><dd id="network-upload"></dd></div>
         <div class="meter-row"><dt>Download</dt><dd id="network-download"></dd></div>

@@ -4,6 +4,14 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- Both desktop sidebars use matching collapse controls and remember their own widths.
+- Conversations scroll independently of the desktop composer. System utilization
+  uses htop-style segmented bars with percentages immediately to their right.
+
 ## [0.17.5] - 2026-12-13
 
 ### Changed
