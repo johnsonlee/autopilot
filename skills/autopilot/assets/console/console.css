@@ -113,10 +113,11 @@ body[data-collapsed=true] #conversation-list #other:not(:empty) {border-top:1px 
 .workspace-tabs button[aria-selected=true] {border-color:var(--accent);color:var(--accent)}
 .workspace-tabs svg,.report-toolbar svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;flex:none}
 .workspace-panel {flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;padding-top:var(--workspace-gap)}
-#conversation-panel {display:grid;grid-template-columns:var(--sidebar-width,248px) var(--left-divider,6px) minmax(0,1fr)}
+#workspace {display:grid;flex:1;min-height:0;min-width:0;grid-template-columns:var(--sidebar-width,248px) var(--left-divider,6px) minmax(0,1fr)}
 .thread {min-width:0;min-height:0;display:flex;flex-direction:column}
-#conversation-panel #divider {margin:0 2px}
-.report-toolbar {flex:none;display:flex;justify-content:flex-end;margin-bottom:6px}
+#workspace #divider {margin:0 2px}
+.report-toolbar .action {flex:none}
+.report-toolbar {flex:none;display:flex;align-items:center;justify-content:flex-end;margin-bottom:6px}
 #report-panel {padding-bottom:10px}
 #report-message:not(:empty) {padding:12px;color:var(--muted)}
 #report-frame {flex:1;min-height:0}
@@ -124,7 +125,7 @@ body[data-collapsed=true] #conversation-list #other:not(:empty) {border-top:1px 
 main {container-type:inline-size;min-width:0;min-height:0;display:flex;flex-direction:column;padding:0 var(--workspace-margin)}
 .toolbar {flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:4px 8px;min-height:var(--toolbar-height);min-width:0;border-bottom:1px solid var(--edge)}
 .toolbar .workspace-tabs {
-    flex:none;gap:2px;padding:2px;background:var(--terminal);border:1px solid var(--edge);border-radius:9px;
+    grid-column:2;justify-self:center;gap:2px;padding:2px;background:var(--terminal);border:1px solid var(--edge);border-radius:9px;
 }
 .toolbar .workspace-tabs button {
     justify-content:center;gap:6px;min-height:30px;padding:3px 8px;border:1px solid transparent;border-radius:6px;
@@ -137,9 +138,7 @@ main {container-type:inline-size;min-width:0;min-height:0;display:flex;flex-dire
     .toolbar .workspace-tabs button[aria-selected=true] {border-color:Highlight;color:Highlight}
 }
 .toolbar svg,.themes svg,footer svg,nav svg,.icon-button svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;flex:none}
-.task-title {min-width:0;display:flex;align-items:center;gap:8px}
 .app-brand svg {width:23px;height:27px;color:var(--accent)}
-h1 {font-size:14px;font-weight:610;letter-spacing:-.018em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .icon-button,.action {display:inline-flex;align-items:center;justify-content:center;color:var(--muted);border-radius:5px}
 .icon-button {width:32px;height:32px;flex:none}
 .action {gap:4px;padding:5px 7px;text-decoration:none;font-size:12px}
@@ -197,15 +196,14 @@ footer svg {width:12px;height:12px}
         background:linear-gradient(var(--edge),var(--edge)) 0 calc(var(--toolbar-height) - 1px) / 100% 1px no-repeat,var(--base);
     }
     main {padding:0}
-    .toolbar {grid-template-columns:calc(var(--sidebar-width,248px) + var(--left-divider,6px)) minmax(0,1fr) auto;gap:0;padding-right:var(--workspace-margin)}
-    .app-brand {display:flex;align-items:center;padding-left:16px}
-    .workspace-heading {display:flex;align-items:center;justify-content:center;gap:var(--space-4);min-width:0;padding-inline:var(--space-2)}
+    .toolbar {grid-template-columns:minmax(max-content,calc(var(--sidebar-width,248px) + var(--left-divider,6px))) minmax(0,1fr) auto;gap:0;padding-right:var(--workspace-margin)}
+    .app-brand {display:flex;align-items:center;gap:var(--space-2);padding-left:16px;font-weight:650}
     .workspace-panel {padding-top:0}
     .sidebar {border:0;border-radius:0;padding-inline:14px}
     .sidebar-header {min-height:51px;border:0}
     #system-sidebar {margin:var(--toolbar-height) 0 0}
     #system-divider {margin-top:var(--toolbar-height)}
-    #conversation-panel #divider {margin:0}
+    #workspace #divider {margin:0}
     .thread {background:var(--terminal)}
     .surface {flex:1 1 0;width:100%;padding:var(--space-4) var(--thread-gutter);border:0;border-radius:0;background:transparent}
     .message {max-width:100%;padding:0;background:none}
@@ -225,16 +223,13 @@ footer svg {width:12px;height:12px}
     .toolbar {grid-template-columns:auto minmax(0,1fr) auto}
 }
 @media(max-width:700px) {
-    .toolbar {grid-template-columns:minmax(0,1fr) auto auto}
-    .workspace-heading {display:contents}
-    #conversation-panel {grid-template-columns:minmax(0,1fr)}
+    .toolbar {grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+    #workspace {grid-template-columns:minmax(0,1fr)}
     #conversation-list,#divider {display:none}
     #task-picker #sidebar {border:0;border-radius:0;padding:6px 8px 12px}
     #task-picker .brand {display:none}
-    .task-title {position:relative;min-height:44px;padding-right:18px}
+    #task-picker-toggle {justify-self:start;width:44px;height:44px}
     .app-brand {display:none}
-    #task-picker-toggle {position:absolute;inset:0;width:100%;height:auto;min-height:0;justify-content:flex-end}
-    #task-picker-toggle svg {width:13px;height:13px}
     #options-popover {
         position:fixed;inset:54px 8px auto auto;margin:0;padding:8px;background:var(--rail);
         border:1px solid var(--edge);border-radius:9px;color:var(--text);box-shadow:0 6px 16px #0003;
@@ -255,7 +250,6 @@ footer svg {width:12px;height:12px}
 @container (max-width:420px) {
     .toolbar {padding:2px 0 4px}
     .toolbar .workspace-tabs button {padding-inline:5px}
-    .task-title {gap:3px}
     .app-brand {display:none}
 }
 @media(pointer:coarse) {

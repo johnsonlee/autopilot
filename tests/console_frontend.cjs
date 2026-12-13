@@ -274,7 +274,7 @@ test("the phone header opens task selection and keeps actions in the options men
     assert.equal(ids["task-picker"].open,true);
     ids.sessions.children[1].onclick();
     assert.equal(ids["task-picker"].open,false);
-    assert.equal(ids.title.textContent,two.title);
+    assert.equal(h.document.title,two.title + " · Autopilot");
     h.window.innerWidth=1200;h.listeners.resize();
     assert.equal(ids.sidebar.parent,ids["conversation-list"]);
     assert.equal(ids["console-actions"].parent,ids["toolbar-controls"]);
@@ -306,7 +306,7 @@ test("conversation sends through the supervisor only and renders live messages a
     ids.sessions.children[1].onclick();
     await settle();
     assert.equal(ids.messages.children.length,0);
-    assert.equal(ids.title.textContent,"Second");
+    assert.equal(h.document.title,"Second · Autopilot");
     ids.draft.value="keep me";
     h.sendFails=true;
     await ids.compose.onsubmit({preventDefault() {}});
@@ -365,5 +365,5 @@ test("conversation preserves theme preferences independently of the open task",a
     assert.equal(h.document.documentElement.dataset.theme,"dark");
     h.media.matches=false;h.media.change();
     assert.equal(h.document.documentElement.dataset.theme,"light");
-    assert.equal(ids.title.textContent,one.title);
+    assert.equal(h.document.title,one.title + " · Autopilot");
 });

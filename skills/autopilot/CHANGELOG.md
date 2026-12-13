@@ -4,6 +4,15 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- The Console shows the Autopilot name beside its logo on desktop and tablet.
+- Switching between Conversation and Report changes only the center content. Both views share the task list
+  and system sidebar. The task list highlights the selection, and the phone
+  toolbar opens it directly.
+
 ## [0.17.7] - 2026-12-13
 
 ### Changed
