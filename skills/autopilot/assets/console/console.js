@@ -47,14 +47,18 @@ function layout() {
     const phone = width <= 700;
     const phoneChanged = phoneLayout !== phone;
     const focusedTheme = themes.contains(document.activeElement) ? document.activeElement : null;
-    // Reserve 400px for the workspace and 6px per visible separator.
-    const leftMax = clamp(width - 406 - (docked ? (systemCollapsed ? 52 : 246) : 0), 180, 460);
-    const left = clamp(preferred("width",248), 180, leftMax);
-    const rightMax = docked ? Math.min(420, width - (collapsed ? 52 : left + 6) - 406) : 248;
-    const right = clamp(preferred("systemWidth",248), 240, rightMax);
+    const railMin = 200, railMax = 420, collapsedWidth = 52, dividerWidth = 6, workspaceMin = 440;
+    const naturalWidth = clamp(Math.round(width * 0.18), 220, 280);
+    const rightReserve = docked ? (systemCollapsed ? collapsedWidth : railMin + dividerWidth) : 0;
+    const leftMax = clamp(width - workspaceMin - dividerWidth - rightReserve, railMin, railMax);
+    const left = clamp(preferred("width",naturalWidth), railMin, leftMax);
+    const leftTrack = collapsed ? collapsedWidth : left;
+    const leftReserve = leftTrack + (collapsed ? 0 : dividerWidth);
+    const rightMax = docked ? clamp(width - workspaceMin - leftReserve - dividerWidth, railMin, railMax) : railMax;
+    const right = clamp(preferred("systemWidth",naturalWidth), railMin, rightMax);
     const body = document.body;
-    body.style.setProperty("--sidebar-width", (collapsed ? 52 : left) + "px");
-    body.style.setProperty("--system-width", (systemCollapsed ? 52 : right) + "px");
+    body.style.setProperty("--sidebar-width", leftTrack + "px");
+    body.style.setProperty("--system-width", (systemCollapsed ? collapsedWidth : right) + "px");
     body.dataset.collapsed = String(collapsed);
     body.dataset.systemCollapsed = String(systemCollapsed);
     body.dataset.docked = String(docked);
@@ -91,8 +95,8 @@ function layout() {
     if (dialogWasOpen) el(systemCollapsed ? "system-rail-toggle" : "system-tab").focus();
     sidebarToggleState("toggle", "conversation", collapsed);
     sidebarToggleState("system-rail-toggle", "system", systemCollapsed);
-    separatorRange("divider",180,leftMax,left);
-    separatorRange("system-divider",240,rightMax,right);
+    separatorRange("divider",railMin,leftMax,left);
+    separatorRange("system-divider",railMin,rightMax,right);
 }
 function sidebarToggleState(id, sidebar, collapsed) {
     const button = el(id);

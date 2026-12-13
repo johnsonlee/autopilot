@@ -8,7 +8,8 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Changed
 
-- Both desktop sidebars use matching collapse controls and remember their own widths.
+- The console gives the conversation the available space at every width. Desktop
+  sidebars have matching collapse controls and preserve manually adjusted widths.
 - The desktop conversation keeps message history separate from the bottom composer
   across the available workspace, with sender and receipt information alongside
   each borderless bubble.

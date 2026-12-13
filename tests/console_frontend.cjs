@@ -245,6 +245,25 @@ test("both desktop sidebar toggles preserve width and collapse state independent
     assert.equal(h.document.body.style["--sidebar-width"],"280px");
 });
 
+test("the default rails respond to width and preserve manual sizing",async () => {
+    const h=harness(), {ids}=h;
+    await settle();
+    const style=h.document.body.style;
+    h.window.innerWidth=1400;h.listeners.resize();
+    assert.equal(style["--sidebar-width"],"252px");
+    assert.equal(style["--system-width"],"252px");
+    h.window.innerWidth=970;h.listeners.resize();
+    assert.equal(style["--sidebar-width"],"220px");
+    assert.equal(style["--system-width"],"220px");
+    ids["system-divider"].onkeydown({key:"End",preventDefault(){}});
+    const chosen=style["--system-width"];
+    h.window.innerWidth=700;h.listeners.resize();
+    assert.equal(ids["system-sidebar"].hidden,true);
+    assert.equal(ids["task-picker-toggle"].hidden,false);
+    h.window.innerWidth=1400;h.listeners.resize();
+    assert.equal(style["--system-width"],chosen);
+});
+
 test("the phone header opens task selection and keeps actions in the options menu",async () => {
     const h=harness(), {ids}=h;
     await settle();h.tasks=[one,two];await h.tick();
