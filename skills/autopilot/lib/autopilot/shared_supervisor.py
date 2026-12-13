@@ -1,29 +1,36 @@
-"""One Codex goal and one external tmux watchdog per Autopilot state root."""
+"""One resumable supervisor and one external tmux watchdog per Autopilot state root."""
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import re
 import shlex
 import subprocess
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, Mapping, TextIO
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from .checkpoint import Checkpoints, ENTERED
 from .home import Home
 from .lock import locked
 from .observe import Observation
-from .runner import Runner
+from .pr import PullRequest
+from .runner import CommandError, Runner
 from .storage import durable_json
 from .task import Task
 from .tmux import ENDED, RUNNING, TmuxSession, census
 
 INTERVAL = 2
+SUPERVISOR_AGENTS = ("codex", "claude", "devin")
 ENVIRONMENT = ("HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
-               "CODEX_HOME", "PATH")
+               "CODEX_HOME", "CLAUDE_CONFIG_DIR", "DEVIN_MODEL", "PATH")
 SESSION_ENVIRONMENT = ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_APP_TOOLS_PIPE_PATH",
-                       "CODEX_TOOL_CALL_ID")
+                       "CODEX_TOOL_CALL_ID", "CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION",
+                       "CLAUDE_CODE_CHILD_NOTES_DIR", "CLAUDE_CODE_SESSION_ID",
+                       "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_MESSAGING_SOCKET",
+                       "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_ENTRYPOINT",
+                       "CLAUDE_CODE_EXECPATH", "CLAUDE_PID", "CLAUDE_EFFORT", "AI_AGENT")
 GOAL = (
     "Supervise the Autopilot tasks assigned to this shared supervisor. For each task, "
     "independently verify its own recorded goal and acceptance criteria, help its worker "
@@ -33,21 +40,24 @@ GOAL = (
 
 
 class Protocol:
-    """The subset of the Codex App Server JSON-RPC stream used by the supervisor."""
+    """The line-delimited RPC stream used by Codex App Server and Devin ACP."""
 
-    def __init__(self, source: TextIO, sink: TextIO, log: Callable[[str], None]):
+    def __init__(self, source: TextIO, sink: TextIO, log: Callable[[str], None],
+                 agent: str = "codex"):
         self.source, self.sink, self.log = source, sink, log
         self.next_id = 0
+        self.agent = agent
 
     def send(self, message: Mapping[str, Any]) -> None:
-        self.sink.write(json.dumps(message) + "\n")
+        frame = {"jsonrpc": "2.0", **message} if self.agent == "devin" else message
+        self.sink.write(json.dumps(frame) + "\n")
         self.sink.flush()
 
     def messages(self) -> Iterator[Dict[str, Any]]:
         for line in self.source:
             message = json.loads(line)
             if "method" in message and "id" in message:
-                self.log("Codex requested interaction: " + message["method"])
+                self.log(f"{self.agent} requested interaction: " + message["method"])
                 self.send({"id": message["id"], "error": {"code": -32601,
                            "message": "The background supervisor cannot grant interactive requests."}})
             else:
@@ -59,9 +69,9 @@ class Protocol:
         for message in self.messages():
             if message.get("id") == self.next_id:
                 if "error" in message:
-                    raise RuntimeError(f"Codex {method}: {message['error']['message']}")
+                    raise RuntimeError(f"{self.agent} {method}: {message['error']['message']}")
                 return message["result"]
-        raise RuntimeError(f"Codex disconnected during {method}")
+        raise RuntimeError(f"{self.agent} disconnected during {method}")
 
 
 class SharedSupervisor:
@@ -74,8 +84,27 @@ class SharedSupervisor:
         digest = hashlib.sha256(os.fsencode(self.root)).hexdigest()[:24]
         self.session = "ap-supervisor-" + digest
         self.state = self.root / "thread.json"
+        self.config = self.root / "config.json"
         self.paused = self.root / "paused"
         self.pending = self.root / "pending"
+        self.tracked = self.root / "tracked-prs"
+
+    @property
+    def agent(self) -> str:
+        return self.read_record(self.config).get("agent", "codex")
+
+    def configure(self, requested: str) -> str:
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with locked(self.root / "config.lock"):
+            configured = self.config.exists() or self.state.exists()
+            agent = requested or self.agent
+            if configured and agent != self.agent:
+                raise ValueError(f"this state root already uses {self.agent} as supervisor")
+            if not self.runner.which(agent):
+                raise ValueError(f"shared supervision requires {agent}; use --manual-supervisor to supervise locally")
+            if not configured:
+                durable_json(self.config, {"agent": agent})
+            return agent
 
     def tasks(self) -> Iterator[Task]:
         for task_id in self.home.task_ids():
@@ -177,7 +206,19 @@ class SharedSupervisor:
             self.paused.touch()
             return
 
-        instruction = (
+        log("Supervising with Codex thread " + thread)
+        self.wait_for_dispatch()
+        rpc.call("turn/start", {**params, "input": [{"type": "text", "text": self.instruction()}]})
+        for message in rpc.messages():
+            if message.get("method") == "turn/completed":
+                status = message["params"]["turn"]["status"]
+                log("Supervisor turn: " + status)
+                if status != "completed":
+                    return
+        raise RuntimeError("Codex app server disconnected")
+
+    def instruction(self) -> str:
+        return (
             f"Continue the saved shared supervision goal. Read {self.launcher.parent.parent / 'SKILL.md'} "
             "for intervention, review, acceptance and reporting. Only work on tasks returned by "
             f"{shlex.quote(str(self.launcher))} --json supervisor inbox. "
@@ -187,23 +228,119 @@ class SharedSupervisor:
             "Recheck live evidence before touching a task and acknowledge each handled inbox event "
             "with supervisor ack TASK TOKEN. Revisit deferred tasks on new evidence. "
             "When there is no event, continue waiting without sending anything to a worker. "
-            "Leave task startup and initial dispatch to the caller."
+            "Leave task startup and initial dispatch to the caller. For a PR deliverable, keep "
+            "watching until GitHub confirms MERGED. Keep it clean and mergeable while open. "
+            "As soon as its URL is known, register it using supervisor track TASK URL so "
+            "inbox continues checking GitHub even when the worker is idle. "
+            "Pass the full PR URL to stop --outcome achieved --pr; a draft, ready PR, or green "
+            "CI never proves delivery. Do not start subagents."
         )
-        log("Supervising with Codex thread " + thread)
+
+    def wait_for_dispatch(self) -> None:
         while not any(task.data.get("shared_dispatched") for task in self.tasks()):
             self.sleep(INTERVAL)
-        rpc.call("turn/start", {**params, "input": [{"type": "text", "text": instruction}]})
-        for message in rpc.messages():
-            if message.get("method") == "turn/completed":
-                status = message["params"]["turn"]["status"]
-                log("Supervisor turn: " + status)
-                if status != "completed":
-                    return
-        raise RuntimeError("Codex app server disconnected")
+
+    def cli_goal(self) -> str:
+        """Persist the native objective verbatim for CLIs whose goal is process-local."""
+        path = self.root / "objective.json"
+        saved = self.read_record(path)
+        if not saved:
+            saved = {"goal": GOAL + " " + self.instruction()}
+            durable_json(path, saved)
+        return "/goal " + saved["goal"]
+
+    def claude_turn(self, env: Mapping[str, str], thread: str, resume: bool,
+                    log: Callable[[str], None]) -> bool:
+        # Claude interprets '/goal resume' as an objective named 'resume'.
+        identity = ["--resume" if resume else "--session-id", thread]
+        allowed = f"Bash({shlex.quote(str(self.launcher))} *)"
+        command = ["claude", "-p", "--output-format", "stream-json", "--verbose",
+                   "--permission-mode", "acceptEdits", "--permission-prompts", "none",
+                   "--allowedTools", allowed, "--disallowedTools", "Agent",
+                   "--add-dir", str(self.home.root), str(self.home.data),
+                   *identity, "--", self.cli_goal()]
+        missing = False
+        with subprocess.Popen(command, cwd=self.root, env=dict(env), stdout=subprocess.PIPE,
+                              text=True) as child:
+            for line in child.stdout:
+                message = json.loads(line)
+                if message.get("type") == "system" and message.get("subtype") == "init":
+                    if message["session_id"] != thread:
+                        child.terminate()
+                        raise RuntimeError("Claude opened a different supervisor session")
+                    durable_json(self.state, {"id": thread, "initialized": True})
+                    log("Supervising with Claude session " + thread)
+                if message.get("type") == "result":
+                    missing = f"No conversation found with session ID: {thread}" in message.get("errors", [])
+                    log("Claude supervisor turn: " + message["subtype"])
+            child.wait()
+        return missing
+
+    def claude(self, env: Mapping[str, str], log: Callable[[str], None]) -> None:
+        record = self.thread()
+        thread = str(UUID(record["id"])) if record else str(uuid4())
+        if not record:
+            durable_json(self.state, {"id": thread, "initialized": False})
+        self.wait_for_dispatch()
+        if self.claude_turn(env, thread, bool(record), log) and not self.thread()["initialized"]:
+            self.claude_turn(env, thread, False, log)
+
+    def devin_session(self, cwd: Path, env: Mapping[str, str], log: Callable[[str], None]) -> str:
+        # Recover a session persisted by ACP immediately before a crash writing thread.json.
+        existing = self.runner.run(["devin", "list", "--process-model", "in-process",
+                                    "--format", "json"], cwd=str(cwd), check=True, timeout=15)
+        matches = [row["id"] for row in json.loads(existing.out)
+                   if Path(row["working_directory"]).resolve() == cwd]
+        if len(matches) > 1:
+            raise RuntimeError("multiple Devin sessions in the supervisor workspace")
+        if matches:
+            return matches[0]
+        with subprocess.Popen(["devin", "acp", "--process-model", "in-process"], cwd=cwd,
+                              env=dict(env), text=True, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE) as server:
+            rpc = Protocol(server.stdout, server.stdin, log, "devin")
+            try:
+                rpc.call("initialize", {"protocolVersion": 1, "clientCapabilities": {},
+                                        "clientInfo": {"name": "autopilot", "version": "1"}})
+                return rpc.call("session/new", {"cwd": str(cwd), "mcpServers": [],
+                                "_meta": {"cognition.ai/persistOnCreate": True}})["sessionId"]
+            finally:
+                server.stdin.close()
+
+    def devin(self, env: Mapping[str, str], log: Callable[[str], None]) -> None:
+        cwd = self.root / "devin"
+        cwd.mkdir(exist_ok=True, mode=0o700)
+        config = cwd / ".devin"
+        config.mkdir(exist_ok=True, mode=0o700)
+        durable_json(config / "config.local.json", {
+            "permissions": {"allow": [f"Exec({self.launcher})"]}, "subagents_enabled": False,
+        })
+        record = self.thread()
+        session = record["id"] if record else self.devin_session(cwd, env, log)
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,127}", session):
+            raise ValueError("invalid Devin supervisor session ID")
+        if not record:
+            durable_json(self.state, {"id": session, "initialized": True})
+        log("Supervising with Devin session " + session)
+        self.wait_for_dispatch()
+        # The print process loses native goal state on exit. Reapply exactly the saved
+        # objective after opening the original conversation, never a new conversation.
+        with subprocess.Popen(["devin", "--process-model", "in-process",
+                               "--permission-mode", "normal", "--respect-workspace-trust", "false",
+                               "--resume", session, "--print", self.cli_goal()], cwd=cwd,
+                              env=dict(env)) as child:
+            child.wait()
 
     def run(self, log: Callable[[str], None]) -> None:
         with locked(self.root / "session.lock", blocking=False):
             env = {name: value for name, value in self.env.items() if name not in SESSION_ENVIRONMENT}
+            agent = self.agent
+            if agent == "claude":
+                self.claude(env, log)
+                return
+            if agent == "devin":
+                self.devin(env, log)
+                return
             with subprocess.Popen(["codex", "app-server", "--enable", "goals", "--disable",
                                    "multi_agent"], cwd=self.root, env=env, text=True,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE) as server:
@@ -240,14 +377,47 @@ class SharedSupervisor:
     def inbox(self, timeout: float) -> Dict[str, Any]:
         """Replay pending events until the supervisor acknowledges handling them."""
         deadline = self.clock() + timeout
+        next_pr_check = self.clock()
         while True:
             tasks = [task.id for task in self.tasks()]
-            events = [self.read_record(self.pending / task_id) for task_id in tasks]
+            if self.clock() >= next_pr_check:
+                for task_id in tasks:
+                    self.observe_pr(task_id)
+                next_pr_check = self.clock() + 15
+            events = [self.read_record(directory / task_id) for task_id in tasks
+                      for directory in (self.root / "pr-events", self.pending)]
             events = [event for event in events if event and
-                      self.read_record(self.root / "ack" / event["task"]).get("token") != event["token"]]
+                      self.read_record(self.ack_path(event)).get("token") != event["token"]]
             if events or not tasks or self.clock() >= deadline:
                 return {"tasks": tasks, "events": sorted(events, key=lambda event: event["event"] == "quiet")}
             self.sleep(min(1, max(0, deadline - self.clock())))
+
+    def track_pr(self, task: Task, pr: str) -> None:
+        repo, number = PullRequest.identity(pr)
+        repos = {item["slug"].lower() for item in task.data["repos"]}
+        if repos and repo.lower() not in repos:
+            raise ValueError("the pull request is outside the task's repositories")
+        self.tracked.mkdir(parents=True, exist_ok=True, mode=0o700)
+        durable_json(self.tracked / task.id, {"url": pr, "repo": repo, "number": number})
+
+    def observe_pr(self, task_id: str) -> None:
+        tracked = self.read_record(self.tracked / task_id)
+        if not tracked:
+            return
+        request = PullRequest(self.runner, tracked["number"], tracked["repo"])
+        try:
+            state = request.status().to_dict()
+        except (CommandError, ValueError, KeyError) as error:
+            state = {"url": tracked["url"], "verdict": "unknown", "error": str(error)}
+        token = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
+        path = self.root / "pr-events" / task_id
+        if self.read_record(path).get("token") != token:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            durable_json(path, {"task": task_id, "event": "pr", "token": token, "pr": state})
+
+    def ack_path(self, event: Dict[str, Any]) -> Path:
+        directory = "pr-ack" if event["event"] == "pr" else "ack"
+        return self.root / directory / event["task"]
 
     def event(self, task: Task, seen: Observation, previous: Dict[str, Any],
               now: float) -> Dict[str, Any]:
@@ -278,8 +448,11 @@ class SharedSupervisor:
 
     def ack(self, task_id: str, token: str) -> None:
         Task.load(self.home, task_id)
-        if self.read_record(self.pending / task_id).get("token") != token or not token:
-            raise ValueError("the supervision event has changed; read the inbox again")
-        directory = self.root / "ack"
-        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        durable_json(directory / task_id, {"token": token})
+        for directory in (self.root / "pr-events", self.pending):
+            event = self.read_record(directory / task_id)
+            if event and event["token"] == token:
+                path = self.ack_path(event)
+                path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                durable_json(path, {"token": token})
+                return
+        raise ValueError("the supervision event has changed; read the inbox again")

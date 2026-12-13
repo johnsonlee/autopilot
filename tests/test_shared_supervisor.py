@@ -250,3 +250,166 @@ class SharedSupervisorTest(Case):
         frames = [json.loads(line) for line in outgoing.getvalue().splitlines()]
         self.assertEqual(frames[1]["id"], "service")
         self.assertEqual(frames[1]["error"]["code"], -32601)
+
+    def test_selects_and_pins_the_supervisor_cli(self):
+        self.assertEqual(self.shared.configure("claude"), "claude")
+        self.assertEqual(self.shared.configure(""), "claude")
+        self.assertEqual(self.cli("status")["agent"], "claude")
+        with self.assertRaisesRegex(ValueError, "already uses claude"):
+            self.shared.configure("devin")
+        with mock.patch.object(self.shared, "claude") as claude:
+            self.shared.run(self.logs.append)
+        claude.assert_called_once()
+        self.shared.config.unlink()
+        durable_json(self.shared.state, {"id": str(uuid4()), "initialized": True})
+        with self.assertRaisesRegex(ValueError, "already uses codex"):
+            self.shared.configure("devin")
+
+    def test_claude_reuses_uuid_and_exact_objective(self):
+        self.task("worker")
+        process = mock.MagicMock()
+        child = process.__enter__.return_value
+        def launch(command, **kwargs):
+            thread = command[command.index("--session-id") + 1] if "--session-id" in command else (
+                command[command.index("--resume") + 1])
+            stdout = [{"type": "system", "subtype": "init", "session_id": thread},
+                      {"type": "result", "subtype": "success"}]
+            child.stdout = [json.dumps(row) for row in stdout]
+            return process
+        with mock.patch("autopilot.shared_supervisor.subprocess.Popen", side_effect=launch) as run:
+            self.shared.claude(self.env, self.logs.append)
+            thread = self.shared.thread()["id"]
+            self.shared.claude(self.env, self.logs.append)
+        before, after = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(before[before.index("--session-id") + 1], thread)
+        self.assertEqual(after[after.index("--resume") + 1], thread)
+        self.assertEqual(before[-1], after[-1])
+        self.assertTrue(before[-1].startswith("/goal " + GOAL))
+
+    def test_claude_bootstrap_retry_keeps_its_reserved_uuid(self):
+        self.task("worker")
+        thread = str(uuid4())
+        for initialized in (False, True):
+            durable_json(self.shared.state, {"id": thread, "initialized": initialized})
+            with mock.patch.object(self.shared, "claude_turn", return_value=True) as turn:
+                self.shared.claude(self.env, self.logs.append)
+            expected = [mock.call(self.env, thread, True, self.logs.append)]
+            if not initialized:
+                expected.append(mock.call(self.env, thread, False, self.logs.append))
+            self.assertEqual(turn.call_args_list, expected)
+        process = mock.MagicMock()
+        child = process.__enter__.return_value
+        child.stdout = [json.dumps({"type": "result", "subtype": "error_during_execution",
+                                    "errors": [f"No conversation found with session ID: {thread}"]})]
+        with mock.patch("autopilot.shared_supervisor.subprocess.Popen", return_value=process):
+            self.assertTrue(self.shared.claude_turn(self.env, thread, True, self.logs.append))
+            child.stdout = [json.dumps({"type": "system", "subtype": "init", "session_id": str(uuid4())})]
+            with self.assertRaisesRegex(RuntimeError, "different supervisor session"):
+                self.shared.claude_turn(self.env, thread, True, self.logs.append)
+        child.terminate.assert_called_once()
+
+    def test_devin_persists_session_before_goal_and_loads_it_by_id(self):
+        self.task("worker")
+        self.shared.configure("devin")
+        self.runner.on(["devin", "list"], Result(0, "[]"))
+        process = mock.MagicMock()
+        child = process.__enter__.return_value
+        child.stdout = [
+            json.dumps({"id": 1, "result": {"protocolVersion": 1}}),
+            json.dumps({"id": 2, "result": {"sessionId": "saved-devin"}}),
+        ]
+        child.stdin = io.StringIO()
+        with mock.patch("autopilot.shared_supervisor.subprocess.Popen", return_value=process) as run:
+            self.shared.run(self.logs.append)
+            self.shared.run(self.logs.append)
+        self.assertEqual(self.shared.thread()["id"], "saved-devin")
+        create, first, second = (call.args[0] for call in run.call_args_list)
+        self.assertEqual(create[:2], ["devin", "acp"])
+        self.assertEqual(first, second)
+        self.assertEqual(first[first.index("--resume") + 1], "saved-devin")
+        self.assertTrue(first[-1].startswith("/goal " + GOAL))
+
+    def test_devin_recovers_only_from_its_own_workspace(self):
+        cwd = self.shared.root / "devin"
+        cwd.mkdir()
+        own = {"id": "saved-devin", "working_directory": str(cwd)}
+        other = {"id": "decoy", "working_directory": str(self.shared.root)}
+        self.runner.on(["devin", "list"], Result(0, json.dumps([own, other])))
+        self.assertEqual(self.shared.devin_session(cwd, self.env, self.logs.append), "saved-devin")
+        self.runner.on(["devin", "list"], Result(0, json.dumps([own, own])))
+        with self.assertRaisesRegex(RuntimeError, "multiple Devin sessions"):
+            self.shared.devin_session(cwd, self.env, self.logs.append)
+        durable_json(self.shared.state, {"id": "--continue", "initialized": True})
+        with self.assertRaisesRegex(ValueError, "invalid Devin"):
+            self.shared.devin(self.env, self.logs.append)
+
+    def pr_view(self, *, state="OPEN", draft=False):
+        url = "https://github.com/acme/demo/pull/7"
+        self.runner.on(["gh", "pr", "view"], Result(0, json.dumps({
+            "url": url, "title": "Result", "state": state, "isDraft": draft,
+            "mergeable": "MERGEABLE", "mergeStateStatus": "DRAFT" if draft else "CLEAN",
+            "statusCheckRollup": [{"conclusion": "SUCCESS"}],
+        })))
+        self.runner.on(["gh", "api", "graphql"], Result(0, json.dumps({
+            "data": {"repository": {"pullRequest": {"reviewThreads": {
+                "nodes": [], "pageInfo": {"hasNextPage": False},
+            }}}},
+        })))
+        return url
+
+    def test_pr_inbox_watches_an_open_clean_pr_after_acknowledgement(self):
+        self.task("worker")
+        url = self.pr_view(draft=True)
+        self.cli("track", "worker", url)
+        draft = self.cli("inbox", "--timeout", "0")["events"][0]
+        self.assertIn("is a draft", draft["pr"]["blockers"])
+        self.cli("ack", "worker", draft["token"])
+        self.pr_view()
+        clean = self.cli("inbox", "--timeout", "0")["events"][0]
+        self.assertEqual(clean["pr"]["verdict"], "clean")
+        self.cli("ack", "worker", clean["token"])
+        self.assertEqual(self.cli("inbox", "--timeout", "0")["events"], [])
+        self.runner.on(["gh", "pr", "view"], Result(1, "", "temporarily unavailable"))
+        unknown = self.cli("inbox", "--timeout", "0")["events"][0]
+        self.assertEqual(unknown["pr"]["verdict"], "unknown")
+        self.cli("ack", "worker", unknown["token"])
+        self.pr_view(state="MERGED")
+        merged = self.cli("inbox", "--timeout", "0")["events"][0]
+        self.assertEqual(merged["pr"]["verdict"], "merged")
+
+    def test_pr_acceptance_requires_a_live_merge_for_round_and_stop(self):
+        task = Task.create(self.home, "review", self.clock(), "review")
+        code, out = self.run_cli("prompt", task.id, "--goal", "deliver", "--accept", "works", "--pr")
+        self.assertEqual(code, 0, out)
+        task = Task.load(self.home, task.id)
+        self.assertTrue(task.data["requires_merge"])
+        task.start_round("review", self.clock())
+        task.save()
+        self.assertIn("requires --pr", self.run_cli("stop", task.id, "--outcome", "achieved")[1])
+        self.assertIn("full GitHub pull request URL",
+                      self.run_cli("stop", task.id, "--outcome", "achieved", "--pr", "7")[1])
+        url = self.pr_view(draft=True)
+        for state, draft in (("OPEN", True), ("OPEN", False), ("CLOSED", False)):
+            self.pr_view(state=state, draft=draft)
+            for command in (["stop", task.id, "--outcome", "achieved"], ["round", task.id, "achieved"]):
+                code, out = self.run_cli(*command, "--pr", url)
+                self.assertEqual(code, 2, out)
+                self.assertIn("until MERGED", out)
+            self.assertEqual(Task.load(self.home, task.id).data["status"], "open")
+        self.pr_view(state="MERGED")
+        code, out = self.run_cli("round", task.id, "achieved")
+        self.assertEqual(code, 0, out)
+        code, out = self.run_cli("stop", task.id, "--outcome", "achieved")
+        self.assertEqual(code, 0, out)
+
+    def test_legacy_pr_brief_is_gated_and_cannot_use_an_unrelated_repo(self):
+        task = self.task("legacy")
+        task.data["repos"] = [{"slug": "other/project"}]
+        task.save()
+        prompt = task.prompt_path(1)
+        prompt.parent.mkdir()
+        prompt.write_text("## Acceptance criteria\n- The pull request is a deliverable: keep watching")
+        self.assertIn("requires --pr", self.run_cli("round", task.id, "achieved")[1])
+        url = self.pr_view(state="MERGED")
+        self.assertIn("outside the task's repositories",
+                      self.run_cli("round", task.id, "achieved", "--pr", url)[1])

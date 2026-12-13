@@ -407,7 +407,7 @@ The outer agent does all of this through the `autopilot` CLI, in six steps:
    Acceptance criteria, with matching lessons already in it. `autopilot launch` starts the
    inner CLI in tmux, after checking with `autopilot resources` that the machine is not
    saturated, and `autopilot dispatch` hands it the goal, which starts a round.
-4. **Supervise.** The first launch starts a shared Codex supervisor. After dispatch, the
+4. **Supervise.** The first launch starts a shared supervisor. After dispatch, the
    supervisor attends to each task through a shared inbox. For foreground supervision,
    launch with `--manual-supervisor` and use `autopilot watch`. It blocks until the inner agent needs attention: a blocking
    prompt, or a screen with no new words for a while (a timer or a spinner does not count as
@@ -544,15 +544,18 @@ level: `green`, `yellow` or `red`. `autopilot launch` checks it first and refuse
 another inner agent on a saturated machine (the supervisor can override with `--force`). Under
 load, stall detection waits longer and the running agent is told to serialize heavy work.
 
-**Shared supervision.** Tasks launched under the same state root use one Codex supervisor.
+**Shared supervision.** Tasks launched under the same state root use one supervisor. The first launch accepts
+`--supervisor-agent codex|claude|devin` and defaults to Codex.
 Use `autopilot supervisor status` for its tmux session, thread ID, assigned tasks and watchdog
 log. The caller handles startup dialogs and the first dispatch. Afterwards, a detached
 watchdog queues attention prompts, review checkpoints, quiet screens and worker exits.
 When the supervisor pane dies or the session disappears, the watchdog reopens the original
-Codex thread and goal. Task records and unacknowledged events survive that restart.
+CLI session and saved goal. Task records and unacknowledged events survive that restart.
 `autopilot supervisor pause` stops supervision while leaving the workers running.
 `autopilot supervisor resume` resumes the service. Launch with `--manual-supervisor`
-to keep control in the calling session, including on machines without Codex CLI.
+to keep control in the calling session, including on machines without the selected CLI. Register a delivery PR with
+`autopilot supervisor track` to keep checking GitHub while its worker is idle. To record a PR
+deliverable as achieved, provide its URL with `--pr` or register it first. GitHub must report merged.
 
 **Report languages.** English always, plus your locale's language; dictionaries for Chinese,
 Japanese and Korean are bundled and others can be added
