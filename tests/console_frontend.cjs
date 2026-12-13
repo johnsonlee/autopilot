@@ -55,6 +55,7 @@ function harness(stored=null,denied=false) {
     systemDialog.close=() => { systemDialog.open=false; ids["system-toggle"].focus(); systemDialog.onclose?.(); };
     ids["options-popover"].hidePopover=()=>{};
     ids["toolbar-controls"].append(ids["console-actions"]);
+    ids["console-actions"].append(ids.themes);
     ids["conversation-list"].append(ids.sidebar);
     ids["task-picker"].showModal=()=>{ ids["task-picker"].open=true; };
     ids["task-picker"].close=()=>{ ids["task-picker"].open=false; };
@@ -99,7 +100,7 @@ function harness(stored=null,denied=false) {
                 h.chat[name].push(message);
                 return {ok:true,json:async()=>message};
             }
-            return {ok:!h.offline,json:async()=>({messages:h.chat[name],cursor:2})};
+            return {ok:!h.offline && !h.chatOffline,json:async()=>({messages:h.chat[name],cursor:2})};
         }
         return {ok:!h.offline,json:async()=>({tasks:h.tasks,system:h.system})};
     };
@@ -265,6 +266,22 @@ test("conversation sends through the supervisor only and renders live messages a
     assert.ok(!html.includes("WebSocket") && !html.includes("vendor/xterm"));
 });
 
+test("closed conversations show connection status with sending controls hidden",async () => {
+    const h=harness(), {ids}=h;
+    await settle();h.tasks=[{...one,status:"closed"}];await h.tick();await settle();
+    assert.equal(ids.compose.hidden,false);
+    assert.equal(ids["compose-draft"].hidden,true);
+    assert.equal(ids.send.hidden,true);
+    assert.equal(ids.status.dataset.state,"attached");
+    h.chatOffline=true;await h.tick();
+    assert.equal(ids.status.dataset.state,"lost");
+    assert.equal(ids.retry.hidden,false);
+    h.chatOffline=false;await h.tick();
+    assert.equal(ids.status.dataset.state,"attached");
+    h.offline=true;await h.tick();
+    assert.equal(ids.status.dataset.state,"lost");
+});
+
 test("reading the report leaves new conversation messages unread until the conversation opens",async () => {
     const h=harness(), {ids}=h;
     await settle();
@@ -284,6 +301,16 @@ test("conversation preserves theme preferences independently of the open task",a
     const h=harness('{"theme":"light"}'), {ids}=h;
     await settle();h.tasks=[one];await h.tick();
     assert.equal(h.document.documentElement.dataset.theme,"light");
+    assert.equal(ids.themes.parent,ids["desktop-theme"]);
+    assert.equal(ids["desktop-theme"].hidden,false);
+    h.window.innerWidth=800;h.listeners.resize();
+    assert.equal(ids.themes.parent,ids["console-actions"]);
+    assert.equal(ids["desktop-theme"].hidden,true);
+    h.window.innerWidth=390;h.listeners.resize();
+    assert.equal(ids["options-popover"].contains(ids.themes),true);
+    assert.equal(ids["theme-light"].checked,true);
+    h.window.innerWidth=1200;h.listeners.resize();
+    assert.equal(ids.themes.parent,ids["desktop-theme"]);
     ids["theme-system"].checked=true; ids["theme-system"].onchange();
     assert.equal(h.document.documentElement.dataset.theme,"dark");
     h.media.matches=false;h.media.change();

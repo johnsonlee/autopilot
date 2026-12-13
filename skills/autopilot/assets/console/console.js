@@ -35,6 +35,8 @@ const systemSidebar = el("system-sidebar");
 const taskPicker = el("task-picker");
 const options = el("options-popover");
 const actions = el("console-actions");
+const themes = el("themes");
+const desktopTheme = el("desktop-theme");
 const taskList = el("sidebar");
 let phoneLayout = false;
 function layout() {
@@ -42,6 +44,8 @@ function layout() {
     const collapsed = prefs.collapsed === true;
     const docked = width > 960;
     const phone = width <= 700;
+    const phoneChanged = phoneLayout !== phone;
+    const focusedTheme = themes.contains(document.activeElement) ? document.activeElement : null;
     // Reserve 400px for the workspace and 6px per visible separator.
     const leftMax = clamp(width - 406 - (docked ? 246 : 0), 180, 460);
     const left = clamp(preferred("width",248), 180, leftMax);
@@ -52,7 +56,7 @@ function layout() {
     body.style.setProperty("--system-width", right + "px");
     body.dataset.collapsed = String(collapsed);
     body.dataset.docked = String(docked);
-    if (phoneLayout !== phone) {
+    if (phoneChanged) {
         phoneLayout = phone;
         if (!phone) {
             if (taskPicker.open) taskPicker.close();
@@ -63,6 +67,13 @@ function layout() {
     }
     el("options-toggle").hidden = !phone;
     el("task-picker-toggle").hidden = !phone;
+    desktopTheme.hidden = !docked;
+    const themeHost = docked ? desktopTheme : actions;
+    const themeMoved = !themeHost.contains(themes);
+    if (themeMoved) themeHost.append(themes);
+    if (focusedTheme && (themeMoved || phoneChanged)) {
+        (phone ? el("options-toggle") : focusedTheme).focus();
+    }
     const dialogWasOpen = docked && systemDialog.open;
     if (dialogWasOpen) systemDialog.close();
     const destination = docked ? systemSidebar : systemDialog;
@@ -284,7 +295,7 @@ async function refreshMessages(older = false) {
         }
         if (older || thread.cursor === null) el("older").hidden = frame.messages.length < 50;
         if (!older) thread.cursor = frame.cursor;
-        status("Connected", "attached", thread.rows.size ? "" : "Start a conversation with your supervisor.");
+        status("Conversation connected", "attached", thread.rows.size ? "" : "Start a conversation with your supervisor.");
         if (activeTab === "conversation") {
             if (older) viewport.scrollTop = oldOffset + viewport.scrollHeight - oldHeight;
             else if (wasNearBottom) viewport.scrollTop = viewport.scrollHeight;
@@ -303,7 +314,7 @@ el("compose").onsubmit = async event => {
     const thread = conversation;
     const draft = el("draft");
     const content = draft.value;
-    if (!thread || thread.sending || !content.trim()) return;
+    if (!thread || el("send").hidden || thread.sending || !content.trim()) return;
     thread.sending = true;
     el("send").disabled = true;
     el("send-error").textContent = "";
@@ -317,7 +328,7 @@ el("compose").onsubmit = async event => {
         if (conversation === thread) {
             if (draft.value === content) draft.value = "";
             renderMessage(message, thread);
-            status("Connected", "attached");
+            status("Conversation connected", "attached");
             if (activeTab === "conversation") viewport.scrollTop = viewport.scrollHeight;
             else thread.followLatest = true;
         }
@@ -356,7 +367,9 @@ function select(id, force = false) {
     for (const [key, button] of rows) button.setAttribute("aria-current", String(key === id));
     el("title").textContent = task?.title || "Conversations";
     syncReport(task);
-    el("compose").hidden = !task || task.status === "closed";
+    el("compose").hidden = !task;
+    const readOnly = task?.status === "closed";
+    for (const id of ["compose-draft", "compose-priority", "send"]) el(id).hidden = readOnly;
     if (changed) {
         conversation?.controller.abort();
         conversation = task ? {id, cursor:null, rows:new Map(), controller:new AbortController(), scrollOffset:0, followLatest:true} : null;
@@ -503,7 +516,10 @@ async function poll() {
         el("warning").textContent = [frame.warning, frame.skipped ? "Some task records are unavailable." : ""].filter(Boolean).join(" ");
     } catch {
         meters();
-        if (!stopped) el("warning").textContent = "Conversation list unavailable. Retrying…";
+        if (!stopped) {
+            el("warning").textContent = "Conversation list unavailable. Retrying…";
+            await refreshMessages();
+        }
     } finally {
         if (!stopped) setTimeout(poll, 1500);
     }

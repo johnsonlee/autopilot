@@ -28,7 +28,6 @@
 <main>
   <header class="toolbar">
     <div class="identity"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M3 23 15 5h7L10 23zM16 23l7-11 6 11z"/></svg><h1 id="title">Conversations</h1>
-      <output id="status" tabindex="0" role="status" aria-live="polite" title="Connecting" data-state="connecting"><span class="sr" id="status-text">Connecting</span></output>
       <button id="task-picker-toggle" class="icon-button" aria-label="Switch conversation" aria-haspopup="dialog" aria-controls="task-picker" hidden><svg aria-hidden="true"><use href="#i-chevron"/></svg></button>
     </div>
     <div class="workspace-tabs" role="tablist" aria-label="Task workspace">
@@ -39,8 +38,7 @@
       <button id="options-toggle" class="icon-button" aria-label="Console options" title="Console options" popovertarget="options-popover" hidden><svg aria-hidden="true"><use href="#i-more"/></svg></button>
       <div id="console-actions" class="actions">
         <button id="system-toggle" class="action" aria-haspopup="dialog" aria-controls="system-dialog" hidden><svg aria-hidden="true"><use href="#i-metrics"/></svg>System status</button>
-        <button id="retry" class="action" hidden><svg aria-hidden="true"><use href="#i-retry"/></svg>Reconnect</button>
-        <div class="themes" role="radiogroup" aria-label="Color theme">
+        <div id="themes" class="themes" role="radiogroup" aria-label="Color theme">
           <label title="System"><input type="radio" name="theme" id="theme-system" value="system" aria-label="System"><span><svg aria-hidden="true"><use href="#i-system"/></svg></span></label>
           <label title="Light"><input type="radio" name="theme" id="theme-light" value="light" aria-label="Light"><span><svg aria-hidden="true"><use href="#i-light"/></svg></span></label>
           <label title="Dark"><input type="radio" name="theme" id="theme-dark" value="dark" aria-label="Dark"><span><svg aria-hidden="true"><use href="#i-dark"/></svg></span></label>
@@ -70,11 +68,17 @@
         <p id="empty" role="status">Loading conversations…</p>
       </section>
       <form id="compose" hidden>
-        <label class="sr" for="draft">Message to supervisor</label>
-        <textarea id="draft" rows="2" maxlength="16000" placeholder="Message your supervisor" required></textarea>
+        <div id="compose-draft">
+          <label class="sr" for="draft">Message to supervisor</label>
+          <textarea id="draft" rows="2" maxlength="16000" placeholder="Message your supervisor" required></textarea>
+        </div>
         <div class="compose-actions">
-          <label>Priority <select id="priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
-          <button id="send" type="submit">Send</button>
+          <label id="compose-priority">Priority <select id="priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
+          <div class="compose-buttons">
+            <output id="status" tabindex="0" role="status" aria-live="polite" title="Connecting to conversation" data-state="connecting"><span class="sr" id="status-text">Connecting to conversation</span></output>
+            <button id="retry" class="action" type="button" hidden><svg aria-hidden="true"><use href="#i-retry"/></svg>Reconnect</button>
+            <button id="send" type="submit">Send</button>
+          </div>
         </div>
         <p id="send-error" role="alert"></p>
       </form>
@@ -87,6 +91,7 @@
     <p id="report-message" role="status"></p><div id="report-frame"></div>
   </section>
 </main>
+<div id="desktop-theme" hidden></div>
 <div id="system-divider" hidden role="separator" aria-label="System sidebar width" aria-controls="system-sidebar" aria-orientation="vertical" tabindex="0"></div>
 <aside id="system-sidebar" class="sidebar" aria-label="System status" hidden>
   <header class="sidebar-header">

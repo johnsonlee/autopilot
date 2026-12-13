@@ -4,6 +4,15 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- The desktop console puts the theme switcher in the upper-right corner above
+  the system sidebar.
+- Conversation bubbles use background color without borders. The connection
+  indicator and reconnect action sit next to the sending controls.
+
 ## [0.17.4] - 2026-12-13
 
 ### Changed
