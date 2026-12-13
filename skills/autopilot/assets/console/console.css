@@ -29,7 +29,7 @@ button {border:0;background:transparent;cursor:pointer}
 .sidebar-header {flex:none;display:flex;align-items:center;gap:8px;min-height:46px;border-bottom:1px solid var(--edge);font-size:13px;font-weight:650}
 .sidebar-title {display:flex;align-items:center;gap:var(--space-2);min-width:0;padding:0;color:var(--text);font:inherit}
 .sidebar-title span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sidebar-title svg,.thread-heading svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;flex:none}
+.sidebar-title svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;flex:none}
 .sidebar-toggle {margin-left:auto}
 h2 {font-size:12px;letter-spacing:.025em;font-weight:600;color:var(--muted)}
 .rail-title {flex:none;display:flex;align-items:center;justify-content:space-between;margin:14px 8px 8px}
@@ -59,7 +59,7 @@ button.metric-context:hover {color:var(--text);text-decoration:underline}
 .meter-row dd {text-align:right}
 .meter-row > span:nth-child(2) {text-align:right;overflow-wrap:anywhere}
 #cores {display:grid;margin-top:4px}
-.meter-row.metric {grid-template-columns:7ch minmax(0,1fr) 7ch;align-items:center;gap:0 6px}
+.meter-row.metric {grid-template-columns:3ch minmax(0,1fr) 5ch;align-items:center;gap:0 4px}
 .metric > .meter {grid-column:2;grid-row:1}
 .metric > .meter-value {grid-column:3;grid-row:1;text-align:right}
 .metric .meter-detail {grid-column:1/-1;grid-row:2;margin-top:var(--space-1);color:var(--muted)}
@@ -203,19 +203,17 @@ footer svg {width:12px;height:12px}
     #system-divider {margin-top:var(--toolbar-height)}
     #conversation-panel #divider {margin:0}
     .thread {background:var(--terminal)}
-    .thread-heading {
-        display:flex;align-items:center;flex:none;min-height:51px;padding:0 var(--space-6);
-        color:var(--text);border-bottom:1px solid var(--edge);
-    }
-    .thread-heading h2 {
-        display:flex;align-items:center;gap:var(--space-2);font-size:13px;font-weight:650;color:inherit;
-    }
-    .surface {
-        flex:1 1 0;width:100%;padding:var(--space-4) var(--space-6);border:0;border-radius:0;background:transparent;
-    }
-    #compose {
-        width:min(calc(100% - 48px),var(--reading-width));align-self:center;padding:var(--space-3) 0 var(--space-6);
-    }
+    .thread-heading {display:flex;align-items:center;min-height:51px;flex:none;padding:0 var(--space-6)}
+    .thread-heading h2 {width:100%;max-width:var(--reading-width);margin-inline:auto;color:var(--text);font-size:14px}
+    .surface {flex:1 1 0;width:100%;padding:0 var(--space-6) var(--space-4);border:0;border-radius:0;background:transparent}
+    #messages {gap:var(--space-4)}
+    .message {padding:0;background:none}
+    .message[data-sender=user] {background:none}
+    .message header {padding-inline:2px}
+    .message[data-sender=user] header {justify-content:flex-end}
+    .message p {padding:10px 14px;background:var(--rail);border-radius:12px 12px 12px 4px}
+    .message[data-sender=user] p {background:var(--selection);border-radius:12px 12px 4px 12px}
+    #compose {width:min(calc(100% - 48px),var(--reading-width));align-self:center;padding:var(--space-3) 0 var(--space-6)}
     #report-panel {padding:12px 16px 16px}
     #report-frame iframe {border:0}
 }

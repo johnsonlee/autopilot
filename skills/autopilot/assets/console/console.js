@@ -516,7 +516,7 @@ function processors(cpu) {
             sampled++;
         }
         utilization(row.children[1], value);
-        row.children[2].textContent = ready ? Math.round(value) + "%" : "Pending";
+        row.children[2].textContent = ready ? Math.round(value) + "%" : "—";
         if (list.children[index] !== row) list.insertBefore(row,list.children[index] || null);
     });
     const average = sampled ? total / sampled : null;

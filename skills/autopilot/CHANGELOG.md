@@ -9,8 +9,10 @@ release workflow turns that section into a version when it is merged, and sets
 ### Changed
 
 - Both desktop sidebars use matching collapse controls and remember their own widths.
-- Conversations scroll independently of the desktop composer. System utilization
-  uses htop-style segmented bars with percentages immediately to their right.
+- The desktop conversation keeps message history separate from the bottom composer
+  and displays sender and receipt information alongside each borderless bubble.
+- System utilization uses htop-style segmented bars with percentages immediately
+  to their right and consistently aligned CPU, memory, and disk headings.
 
 ## [0.17.5] - 2026-12-13
 
