@@ -4,6 +4,14 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- The console centers the Conversation and Report tabs in the task header and
+  shows a status icon on each message. Opening a report leaves new conversation
+  messages unread until the conversation is opened.
+
 ## [0.17.1] - 2026-12-13
 
 ### Changed
