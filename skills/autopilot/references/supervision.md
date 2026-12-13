@@ -96,22 +96,10 @@ Before dispatch, record the minimum in the brief and how an independent observer
 that the delivered result clears it. Revisit it when the user corrects the brief. If the
 result only meets the minimum, continue within scope and repeat the review.
 
-Both `round … achieved` and `stop … --outcome achieved` require `--quality-review FILE`.
-Write this JSON after personally exercising or inspecting the delivered revision:
-
-```json
-{"task":"sample","round":1,"minimum":"A reader can identify the pending decision.",
- "observed":"Using the delivered brief, the reviewer located the decision, owner and deadline in its opening paragraph.",
- "exceeds_because":"The reader can act immediately without looking up who owns the decision or when it is due.",
- "verdict":"exceeds","evidence":"review-notes.txt"}
-```
-
-Use the current task ID and dispatched round. Supply a nonempty UTF-8 evidence file
-relative to the JSON or by absolute path. Include the deliverable revision, actual observation
-and how to reproduce it. For visual or binary evidence, include a durable artifact reference
-in those notes. Review the full deliverable at closure; reuse a round's review only if it
-covers that exact final result. The CLI stores the review and evidence text in the ledger.
-The CLI cross-checks the review against the frozen contract, the current deliverable revision and an independent verifier receipt. See [configuring independent acceptance](acceptance-authority.md). A legacy round with no independent contract needs a fresh dispatch.
+The supervisor prepares and runs the [local replay check](acceptance-authority.md).
+Include `--check` and `--artifact` when preparing the brief. Both achieved commands
+run the check directly against the actual revision. Own routine
+setup and repairs. Bring the user a concrete decision only when their input is essential.
 
 ## Start the live console
 

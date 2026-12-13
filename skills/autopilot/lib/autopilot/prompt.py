@@ -52,7 +52,12 @@ def file_backed_goal(objective: str, sections: Sequence[str], path: str, limit: 
 
 
 NO_SUBAGENTS = "Do not start subagents; do all the work in this session."
+SIMPLIFY = ("Always simplify first. Test the premise against the user's goal. Prune false assumptions, "
+            "irrelevant work and needless dependencies before tackling the remaining core problem.")
 REVIEW_METHODS = (
+    "Solve problems directly. Diagnose and fix in-scope blockers, verify the repair, and escalate only "
+    "the specific decision or permission that requires the user. Never hide an unresolved problem behind "
+    "new infrastructure, paperwork or handoffs. Prefer the simplest fix that passes the real acceptance test. "
     "Benchmark widely adopted comparable deliverables where the bar is unclear; turn observations "
     "into acceptance criteria. Use a task-specific coverage model while framing, executing and "
     "reviewing to identify missing cases. Critically review the integrated result: seek counterexamples "
@@ -62,7 +67,7 @@ REVIEW_METHODS = (
     "results, explain what to keep or change, and name the next check."
 )
 BASE_POLICIES = (
-    REVIEW_METHODS,
+    SIMPLIFY, REVIEW_METHODS,
     "Prefer an MCP tool when one fits; when MCP is unavailable fall back to scripts or "
     "direct API calls.",
     "Install missing tools with Homebrew first; ask before using any other installer.",

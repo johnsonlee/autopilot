@@ -555,9 +555,9 @@ CLI session and saved goal. Task records and unacknowledged events survive that 
 `autopilot supervisor resume` resumes the service. Launch with `--manual-supervisor`
 to keep control in the calling session, including on machines without the selected CLI. Register a delivery PR with
 `autopilot supervisor track` to keep checking GitHub while its worker is idle. To record a PR
-deliverable as achieved, provide its URL with `--pr` or register it first. GitHub must report merged. For any achieved round or task, the supervisor also passes an independent review and supporting evidence with `--quality-review FILE`.
+deliverable as achieved, provide its URL with `--pr` or register it first. GitHub must report merged.
 
-Dispatch requires an independently registered quality bar. When the minimum is unclear, both agents benchmark comparable deliverables. They use a coverage model during framing, execution and review, and test plausible counterexamples before acceptance. Configure the [independent verifier](skills/autopilot/references/acceptance-authority.md) before upgrading an active installation.
+The supervisor prepares a [local replay check](skills/autopilot/references/acceptance-authority.md) before dispatch and runs it against the final delivery. When the minimum is unclear, both agents benchmark comparable deliverables. They use a coverage model during framing, execution and review, and test plausible counterexamples before acceptance.
 
 **Report languages.** English always, plus your locale's language; dictionaries for Chinese,
 Japanese and Korean are bundled and others can be added

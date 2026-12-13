@@ -33,6 +33,7 @@ from .doctor import Check, Doctor
 from .home import Home
 from .ledger import RECOVERY, Ledger, iso
 from .liveness import CLOSED, NOT_LAUNCHED, ORDER, OUTCOME, Standing
+from .local_acceptance import prepare as prepare_check, verify as verify_check
 from .lock import task_lock
 from .maintenance import Maintenance, catalog, register, repository_use
 from .message_mcp import serve_messaging
@@ -741,15 +742,29 @@ class App:
                         if (entry.kind == "policy") == (kind == "policy")]
                  for kind in ("policy", "tip")}
         _shot, capacity = supervisor.capacity()
+        requested = self._items(args.accept, args.accept_file)
         prompt = GoalPrompt.compose(
             goal or "", journal=str(task.journal), scripts=str(task.work_dir / "scripts"),
             autopilot=self.launcher,
             policies=self._items(args.policy, args.policy_file) + lines["policy"],
             tips=self._items(args.tip, args.tip_file) + lines["tip"],
-            acceptance=self._items(args.accept, args.accept_file), pull_request=args.pr,
+            acceptance=requested, pull_request=args.pr,
             allow_subagents=bool(task.data.get("allow_subagents")),
             load_reasons=capacity.reasons, author=task.author,
             checkpoint=shlex.quote(str(task.work_dir)) if args.checkpoint else "")
+        number = str(task.round + 1)
+        floor = {
+            "minimum": "\n".join(requested),
+            "comparison": "Check the delivered result against the dispatched brief",
+            "deliverable": task.data["title"],
+            "sources": [{"kind": "brief", "reference": "Task brief", "observation": goal or ""}]}
+        floor["criteria"] = requested
+        if number in task.data.get("quality_bars", {}):
+            raise Refused("the next round already has a frozen brief; resume dispatch")
+        if args.check or args.artifact:
+            floor["check"] = prepare_check(args.check, args.artifact)
+            floor["deliverable"] = floor["check"]["artifact"]
+        task.data.setdefault("local_quality_plans", {})[number] = floor
         path = task.prompt_path(task.round + 1)
         self._write_record(task, path, prompt.render())
         task.data["goal"] = goal or ""
@@ -840,7 +855,8 @@ class App:
                 raise Refused("quality bar changed after the first dispatch attempt")
             supervisor.task.save()
             body = prompt.read_text(encoding="utf-8")
-            addition = "- Frozen quality bar: " + json.dumps(floor, ensure_ascii=False)
+            summary = {key: value for key, value in floor.items() if key != "check"}
+            addition = "- Frozen quality bar: " + json.dumps(summary, ensure_ascii=False)
             if addition not in body.splitlines():
                 self._write_record(supervisor.task, prompt, body.rstrip() + "\n" + addition + "\n")
         result = supervisor.dispatch(prompt, args.label or "", guard=not args.no_guard)
@@ -1043,6 +1059,18 @@ class App:
         return 0, result
 
     def _quality_review(self, supervisor: Supervisor, filename: str, delivery: Optional[PrStatus]) -> None:
+        task = supervisor.task
+        floor = task.data.get("local_quality_plans", {}).get(str(task.round), {})
+        if "check" in floor:
+            if filename:
+                raise Refused("this round uses its frozen check; omit --quality-review")
+            revision, observation = verify_check(task, floor, delivery)
+            task.data.setdefault("reviewed_revisions", {})[str(task.round)] = revision
+            supervisor.record("quality_review", {"round": task.round, "revision": revision,
+                                                 "check": floor["check"]["argv"]}, evidence=observation)
+            return
+        if floor and not filename:
+            raise Refused("no pre-dispatch check; prepare a follow-up round with --check and --artifact")
         if not filename:
             raise Refused("achieved requires --quality-review FILE; see Independent review in references/supervision.md")
         source = Path(filename)
@@ -1563,6 +1591,8 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--goal-file")
     sub.add_argument("--policy", action="append", default=[])
     sub.add_argument("--tip", action="append", default=[])
+    sub.add_argument("--check", help="ordinary verification command; reads artifact bytes on stdin or at {artifact}")
+    sub.add_argument("--artifact", help="delivered file to verify with --check")
     sub.add_argument("--accept", action="append", default=[], help="a quantifiable criterion")
     for name, what in (("accept", "criteria"), ("policy", "policies"), ("tip", "tips")):
         sub.add_argument("--%s-file" % name, action="append", default=[], metavar="FILE",
@@ -1607,7 +1637,7 @@ def build_parser() -> argparse.ArgumentParser:
                           "otherwise types nothing: only after you looked and it is displayed "
                           "text. A dialog that is up is answered first, with choose or keys")
     sub = add("round", "cmd_round", "record the outcome you verified for the open round")
-    sub.add_argument("--quality-review", metavar="FILE", help="independent review JSON required for achieved")
+    sub.add_argument("--quality-review", metavar="FILE", help="review file for a round dispatched with a legacy verifier")
     sub.add_argument("--pr", metavar="URL", help="verify this PR is merged before recording achieved")
     sub.add_argument("task")
     sub.add_argument("outcome", choices=OUTCOMES)
@@ -1746,7 +1776,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--recover", metavar="REASON",
                      help="continue a ledger that no longer matches its head record, stating why")
     sub = add("stop", "cmd_stop", "end the session and close the task")
-    sub.add_argument("--quality-review", metavar="FILE", help="independent review JSON required for achieved")
+    sub.add_argument("--quality-review", metavar="FILE", help="review file for a round dispatched with a legacy verifier")
     sub.add_argument("--pr", metavar="URL", help="verify this PR is merged before closing as achieved")
     sub.add_argument("task")
     sub.add_argument("--outcome", required=True, choices=OUTCOMES,

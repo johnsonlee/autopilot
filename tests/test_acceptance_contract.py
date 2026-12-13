@@ -28,7 +28,9 @@ class AcceptanceContractTest(Case):
         prompt = GoalPrompt.compose("deliver", journal="journal", scripts="scripts", autopilot="ap",
                                     acceptance=["the user can complete the workflow"]).render()
         for brief in (prompt, GOAL):
-            for method in ("Benchmark", "coverage model", "counterexamples", "SBI", "AAR", "next check"):
+            for method in ("Benchmark", "coverage model", "counterexamples", "SBI", "AAR", "next check",
+                           "Always simplify first", "Prune false assumptions",
+                           "Solve problems directly", "Never hide an unresolved problem"):
                 self.assertIn(method, brief)
 
     def test_floor_distinguishes_user_evidence_from_an_industry_benchmark(self):
@@ -69,6 +71,9 @@ class AcceptanceContractTest(Case):
             with self.assertRaisesRegex(ValueError, "protected"):
                 check_adapter(Path("/untrusted"))
         task = SimpleNamespace(id="t", data={"created": 1}, home=self.home)
+        with self.assertRaisesRegex(ValueError, "no dispatched quality bar"):
+            authority("verify", task, 2)
+        task.data["quality_bars"] = {"2": "legacy fingerprint"}
         request = {"operation": "verify", "task": "t", "created": 1, "round": 2,
                    "workspace": str(self.home.root.resolve())}
         with patch.object(Path, "lstat", return_value=SimpleNamespace(st_uid=0, st_mode=stat.S_IFREG)), \

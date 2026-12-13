@@ -357,9 +357,9 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 **机器负载**。`autopilot resources` 读取负载、内存、磁盘和网络，并报告一个级别：`green`、`yellow` 或 `red`。`autopilot launch` 会先检查它，在已经饱和的机器上拒绝再启动一个内层 agent（supervisor 可以用 `--force` 强制启动）。负载高时，停滞检测会等待更久，并且会让正在运行的 agent 把繁重的工作串行执行。
 
-**共享监督**。同一状态目录下启动的任务共用一个 supervisor。首次启动可用 `--supervisor-agent codex|claude|devin` 选择 CLI，默认是 Codex。用 `autopilot supervisor status` 查看 tmux 会话、线程 ID、分配的任务及 watchdog 日志。发起方处理启动对话框和首次派发。之后，独立 watchdog 将需要关注的提示、评审检查点、静默画面和 worker 退出写入收件箱。supervisor pane 退出或会话消失时，watchdog 会重新打开原来的 CLI 会话和保存的 goal。任务记录和未确认的事件在恢复后仍可读取。用 `autopilot supervisor pause` 暂停监督，worker 可以继续运行。用 `autopilot supervisor resume` 恢复。传入 `--manual-supervisor` 可由当前会话监督，也适用于未安装所选 CLI 的机器。通过 `autopilot supervisor track` 登记交付 PR，即使 worker 空闲也会继续检查 GitHub。记录达成前需用 `--pr` 提供 PR URL，或事先登记。GitHub 必须确认已合并。 任何任务或轮次标记为 achieved 前，监督者都须通过 `--quality-review FILE` 提交独立验收记录和实际证据，说明交付如何超过用户的最低质量要求。
+**共享监督**。同一状态目录下启动的任务共用一个 supervisor。首次启动可用 `--supervisor-agent codex|claude|devin` 选择 CLI，默认是 Codex。用 `autopilot supervisor status` 查看 tmux 会话、线程 ID、分配的任务及 watchdog 日志。发起方处理启动对话框和首次派发。之后，独立 watchdog 将需要关注的提示、评审检查点、静默画面和 worker 退出写入收件箱。supervisor pane 退出或会话消失时，watchdog 会重新打开原来的 CLI 会话和保存的 goal。任务记录和未确认的事件在恢复后仍可读取。用 `autopilot supervisor pause` 暂停监督，worker 可以继续运行。用 `autopilot supervisor resume` 恢复。传入 `--manual-supervisor` 可由当前会话监督，也适用于未安装所选 CLI 的机器。通过 `autopilot supervisor track` 登记交付 PR，即使 worker 空闲也会继续检查 GitHub。记录达成前需用 `--pr` 提供 PR URL，或事先登记。GitHub 必须确认已合并。
 
-派发前须登记质量底线及依据。底线不明确时，两个 agent 对标成熟的同类交付物；在定义问题、执行和评审阶段用覆盖模型查漏补缺，并用反例检验最终结论。升级活动环境前须配置[独立验收方](skills/autopilot/references/acceptance-authority.md)。
+监督者在派发前准备[本地验收检查](skills/autopilot/references/acceptance-authority.md)，并在交付时复验。 底线不明确时，两个 agent 对标成熟的同类交付物；在定义问题、执行和评审阶段用覆盖模型查漏补缺，并用反例检验最终结论。
 
 **报告语言**。总是包含英文，外加你的区域设置所对应的语言；中文、日文和韩文的词典已经内置，其他语言可以自行添加（[references/report.md](skills/autopilot/references/report.md)）。
 
