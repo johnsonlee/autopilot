@@ -91,8 +91,10 @@ body[data-collapsed=true] #other:not(:empty) {border-top:1px solid var(--edge);m
 @media(max-width:960px) {
     #system-drawer {position:fixed;z-index:5;inset:0 0 0 auto;width:min(var(--system-width),calc(100% - 52px));border-left:1px solid var(--edge);box-shadow:-6px 0 24px #0003}
 }
-main {min-width:0;min-height:0;display:flex;flex-direction:column;padding:0 12px}
-.toolbar {flex:none;display:flex;align-items:center;gap:8px;min-height:56px;min-width:0}
+main {container-type:inline-size;min-width:0;min-height:0;display:flex;flex-direction:column;padding:0 12px}
+.toolbar {flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:4px 8px;min-height:56px;min-width:0;border-bottom:1px solid var(--edge)}
+.toolbar .workspace-tabs {grid-column:2;border:0}
+.toolbar .workspace-tabs button {white-space:nowrap}
 .toolbar svg,footer svg,nav svg,.icon-button svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;flex:none}
 .identity {min-width:0;display:flex;align-items:center;gap:8px}
 .identity svg {width:23px;height:27px;color:var(--accent)}
@@ -100,7 +102,7 @@ h1 {font-size:14px;font-weight:610;letter-spacing:-.018em;overflow:hidden;text-o
 .icon-button,.action {display:inline-flex;align-items:center;justify-content:center;color:var(--muted);border-radius:5px}
 .icon-button {width:32px;height:32px;flex:none}
 .action {gap:4px;padding:5px 7px;text-decoration:none;font-size:12px}
-.actions {display:flex;align-items:center;gap:6px;margin-left:auto}
+.actions {grid-column:3;justify-self:end;display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0}
 .themes {display:flex;padding:2px;background:var(--rail);border:1px solid var(--edge);border-radius:7px}
 .themes label {cursor:pointer;position:relative;font-size:12px}
 .themes input {position:absolute;opacity:0;width:1px;height:1px}
@@ -125,6 +127,10 @@ h1 {font-size:14px;font-weight:610;letter-spacing:-.018em;overflow:hidden;text-o
 .message[data-sender=user] {align-self:flex-end;background:var(--selection)}
 .message header {display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-bottom:4px}
 .message header strong {color:var(--text)}
+.receipt {display:inline-flex;align-self:center;color:var(--muted)}
+.receipt[data-state=read] {color:var(--accent)}
+.receipt[data-state=unread] {color:var(--amber)}
+.receipt svg {width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .message p {white-space:pre-wrap;overflow-wrap:anywhere}
 .urgency {color:var(--amber)}
 #compose {flex:none;padding:10px 0;display:grid;gap:6px}
@@ -152,10 +158,19 @@ footer svg {width:12px;height:12px}
     nav button {width:auto;flex:0 0 auto;max-width:min(72vw,300px);padding:5px 10px}
     #warning {grid-column:1/-1}
     main {padding:0 5px}
-    .toolbar {min-height:44px;flex-wrap:wrap;gap:3px;padding:3px 0}
-    .identity {max-width:42vw}
-    .actions {flex-wrap:wrap;justify-content:flex-end}
     .themes span {padding:4px 6px}
+}
+@container (max-width:540px) {
+    .toolbar {column-gap:4px}
+    .toolbar .workspace-tabs svg {display:none}
+    .actions {flex-wrap:wrap;gap:2px}
+}
+@container (max-width:420px) {
+    .toolbar {padding:2px 0 4px}
+    .toolbar .workspace-tabs button {padding-inline:6px}
+    .identity {gap:3px}
+    .identity svg {display:none}
+    .actions {grid-row:2;grid-column:1/-1}
 }
 @media(pointer:coarse) {
     .icon-button,.action,.themes span,.workspace-tabs button {min-height:44px;display:inline-flex;align-items:center;justify-content:center}

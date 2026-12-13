@@ -149,6 +149,7 @@ function activateTab(name) {
     if (name === "report") syncReport(tasks.find(t => t.id === selected));
     else if (conversation) {
         viewport.scrollTop = conversation.followLatest ? viewport.scrollHeight : conversation.scrollOffset;
+        refreshMessages();
     }
 }
 for (const name of workspaceTabs) {
@@ -183,10 +184,22 @@ function endpoint(task) {
     return "/api/messages/" + encodeURIComponent(task);
 }
 
+const svgNamespace = "http://www.w3.org/2000/svg";
+function updateReceipt(receipt, item) {
+    const state = item.status === "read" ? "read" : item.sender === "user" ? "sent" : "unread";
+    if (receipt.dataset.state === state) return;
+    const label = state === "read" ? (item.sender === "user" ? "Read by supervisor" : "Read")
+        : state === "sent" ? "Sent" : "Unread";
+    receipt.dataset.state = state;
+    receipt.title = label;
+    receipt.setAttribute("aria-label", label);
+    receipt.firstElementChild.firstElementChild.setAttribute("href", "#i-" + state);
+}
+
 function renderMessage(item, thread) {
     const existing = thread.rows.get(item.id);
     if (existing) {
-        existing.querySelector(".receipt").textContent = item.sender === "user" && item.status === "read" ? "Read" : "";
+        updateReceipt(existing.querySelector(".receipt"), item);
         return;
     }
     const article = document.createElement("article");
@@ -200,7 +213,12 @@ function renderMessage(item, thread) {
     time.textContent = date.toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"});
     const receipt = document.createElement("span");
     receipt.className = "receipt";
-    receipt.textContent = item.sender === "user" && item.status === "read" ? "Read" : "";
+    receipt.setAttribute("role", "img");
+    const icon = document.createElementNS(svgNamespace, "svg");
+    icon.setAttribute("aria-hidden", "true");
+    icon.append(document.createElementNS(svgNamespace, "use"));
+    receipt.append(icon);
+    updateReceipt(receipt, item);
     if (item.priority >= 2) {
         const urgency = document.createElement("span");
         urgency.className = "urgency";
@@ -223,10 +241,10 @@ function nearBottom() {
 
 async function refreshMessages(older = false) {
     const thread = conversation;
-    if (!thread || thread.pending) return;
+    if (!thread || thread.pending || activeTab !== "conversation") return;
     const first = thread.rows.size ? Math.min(...thread.rows.keys()) : 0;
     const query = older ? "?before=" + first : thread.cursor === null ? "" : "?after=" + thread.cursor;
-    const wasNearBottom = activeTab === "conversation" ? nearBottom() : thread.followLatest;
+    const wasNearBottom = nearBottom();
     const oldHeight = viewport.scrollHeight, oldOffset = viewport.scrollTop;
     thread.pending = true;
     try {
@@ -346,7 +364,7 @@ function reconcile(list) {
         if (!button) {
             button = document.createElement("button");
             button.append(document.createElement("strong"), document.createElement("small"));
-            const icon = document.createElementNS("http://www.w3.org/2000/svg","svg");
+            const icon = document.createElementNS(svgNamespace,"svg");
             const use = document.createElementNS(icon.namespaceURI,"use");
             use.setAttribute("href","#i-terminal");
             icon.setAttribute("aria-hidden","true");

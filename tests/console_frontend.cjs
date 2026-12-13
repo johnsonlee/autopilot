@@ -201,15 +201,21 @@ test("conversation sends through the supervisor only and renders live messages a
     h.chat.one=[{id:1,content:"<b>safe text</b>",sender:"supervisor",status:"read",created_at:3}];
     await h.tick(); await settle();
     assert.equal(ids.messages.children[0].children[1].textContent,"<b>safe text</b>");
+    assert.equal(ids.messages.children[0].querySelector(".receipt")["aria-label"],"Read");
     assert.match(ids.sessions.children[1].text(),/1 unread/);
     ids.draft.value="priority update";
     ids.priority.value="urgent";
     await ids.compose.onsubmit({preventDefault() {}});
     assert.deepEqual(h.sent,[["one",{content:"priority update",priority:"urgent"}]]);
     assert.equal(ids.draft.value,"");
+    const receipt=ids.messages.children.at(-1).querySelector(".receipt");
+    assert.equal(receipt["aria-label"],"Sent");
+    assert.equal(receipt.firstElementChild.firstElementChild.href,"#i-sent");
     h.chat.one.at(-1).status="read";
     await h.tick();
-    assert.match(ids.messages.children.at(-1).text(),/Read/);
+    assert.equal(ids.messages.children.at(-1).querySelector(".receipt"),receipt);
+    assert.equal(receipt["aria-label"],"Read by supervisor");
+    assert.equal(receipt.firstElementChild.firstElementChild.href,"#i-read");
     ids.sessions.children[1].onclick();
     await settle();
     assert.equal(ids.messages.children.length,0);
@@ -220,6 +226,21 @@ test("conversation sends through the supervisor only and renders live messages a
     assert.match(ids["send-error"].textContent,/could not be sent/i);
     assert.equal(ids.draft.value,"keep me");
     assert.ok(!html.includes("WebSocket") && !html.includes("vendor/xterm"));
+});
+
+test("reading the report leaves new conversation messages unread until the conversation opens",async () => {
+    const h=harness(), {ids}=h;
+    await settle();
+    h.tasks=[{...one,report:false}];await h.tick();await settle();
+    ids["report-tab"].onclick();
+    h.chat.one.push({id:3,content:"A new message",sender:"supervisor",status:"unread",created_at:3});
+    await h.tick();
+    assert.equal(ids.messages.children.length,0);
+    ids["conversation-tab"].onclick();
+    await settle();
+    const receipt=ids.messages.children[0].querySelector(".receipt");
+    assert.equal(receipt["aria-label"],"Unread");
+    assert.equal(receipt.firstElementChild.firstElementChild.href,"#i-unread");
 });
 
 test("conversation preserves theme preferences independently of the open task",async () => {

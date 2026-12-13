@@ -17,12 +17,20 @@
   <symbol id="i-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
   <symbol id="i-dark" viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 15a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2zM8 9h8m-8 4h5"/></symbol>
+  <symbol id="i-sent" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-read" viewBox="0 0 24 24"><path d="m2 12 4 4L16 6m-5 10L21 6"/></symbol>
+  <symbol id="i-unread" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
 </svg>
 <main>
   <header class="toolbar">
-    <div class="identity"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M3 23 15 5h7L10 23zM16 23l7-11 6 11z"/></svg><h1 id="title">Conversations</h1></div>
-    <output id="status" tabindex="0" role="status" aria-live="polite" title="Connecting" data-state="connecting"><span class="sr" id="status-text">Connecting</span></output>
+    <div class="identity"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M3 23 15 5h7L10 23zM16 23l7-11 6 11z"/></svg><h1 id="title">Conversations</h1>
+      <output id="status" tabindex="0" role="status" aria-live="polite" title="Connecting" data-state="connecting"><span class="sr" id="status-text">Connecting</span></output>
+    </div>
+    <div class="workspace-tabs" role="tablist" aria-label="Task workspace">
+      <button id="conversation-tab" role="tab" aria-selected="true" aria-controls="conversation-panel" type="button"><svg aria-hidden="true"><use href="#i-chat"/></svg>Conversation</button>
+      <button id="report-tab" role="tab" aria-selected="false" aria-controls="report-panel" tabindex="-1" type="button"><svg aria-hidden="true"><use href="#i-report"/></svg>Report</button>
+    </div>
     <div class="actions">
       <button id="retry" class="action" hidden><svg aria-hidden="true"><use href="#i-retry"/></svg>Reconnect</button>
       <div class="themes" role="radiogroup" aria-label="Color theme">
@@ -32,10 +40,6 @@
       </div>
     </div>
   </header>
-  <div class="workspace-tabs" role="tablist" aria-label="Task workspace">
-    <button id="conversation-tab" role="tab" aria-selected="true" aria-controls="conversation-panel" type="button"><svg aria-hidden="true"><use href="#i-chat"/></svg>Conversation</button>
-    <button id="report-tab" role="tab" aria-selected="false" aria-controls="report-panel" tabindex="-1" type="button"><svg aria-hidden="true"><use href="#i-report"/></svg>Report</button>
-  </div>
   <section id="conversation-panel" class="workspace-panel" role="tabpanel" aria-labelledby="conversation-tab" tabindex="0">
     <aside id="sidebar">
       <header class="brand">
