@@ -148,7 +148,7 @@ h1 {font-size:14px;font-weight:610;letter-spacing:-.018em;overflow:hidden;text-o
 #status:is([data-state=attached],[data-state=lost])::before {background:currentColor}
 #status[data-state=attached]::before {animation:breath 3.6s ease-in-out infinite}
 @keyframes breath {0%,100% {opacity:.6} 50% {opacity:1}}
-#status:is(:hover,:focus-visible)::after {content:attr(title);position:absolute;z-index:3;top:100%;background:var(--rail);color:var(--text);font-size:12px;padding:3px 8px;border:1px solid var(--edge);border-radius:4px}
+#status:is(:hover,:focus-visible)::after {content:attr(title);position:absolute;z-index:3;bottom:100%;right:0;white-space:nowrap;background:var(--rail);color:var(--text);font-size:12px;padding:3px 8px;border:1px solid var(--edge);border-radius:4px}
 .surface {position:relative;flex:1;min-height:0;min-width:0;border:1px solid var(--edge);border-radius:8px;background:var(--terminal);overflow:auto;padding:12px;overscroll-behavior:contain}
 #older {display:block;margin:0 auto 12px}
 #messages {display:flex;flex-direction:column;gap:14px;max-width:860px;margin:auto}
@@ -163,8 +163,10 @@ h1 {font-size:14px;font-weight:610;letter-spacing:-.018em;overflow:hidden;text-o
 .message p {white-space:pre-wrap;overflow-wrap:anywhere}
 .urgency {color:var(--amber)}
 #compose {flex:none;padding:10px 0;display:grid;gap:6px}
-#draft {width:100%;resize:vertical;min-height:52px;max-height:40dvh;background:var(--rail);border:1px solid var(--edge);border-radius:7px;color:var(--text);font:inherit;padding:9px 12px}
+#draft {display:block;width:100%;resize:vertical;min-height:52px;max-height:40dvh;background:var(--rail);border:1px solid var(--edge);border-radius:7px;color:var(--text);font:inherit;padding:9px 12px}
 .compose-actions {display:flex;justify-content:space-between;align-items:center;gap:8px}
+.compose-buttons {display:flex;align-items:center;gap:4px;margin-left:auto}
+.compose-buttons svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 .compose-actions label {font-size:12px;color:var(--muted)}
 .compose-actions select {font:inherit;background:var(--rail);color:var(--text);border:1px solid var(--edge);border-radius:4px}
 #send {background:var(--accent);color:var(--base);border-radius:6px;padding:6px 16px;font-weight:650}
@@ -191,7 +193,6 @@ footer svg {width:12px;height:12px}
     #options-popover .themes {justify-content:center}
     #options-popover svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
     #options-toggle:hover,#options-toggle[aria-expanded=true] {background:var(--selection)}
-    #status:is([data-state=attached],[data-state=idle]) {display:none}
     main {padding:0 5px}
     .themes span {padding:4px 6px}
 }

@@ -295,7 +295,7 @@ async function refreshMessages(older = false) {
         }
         if (older || thread.cursor === null) el("older").hidden = frame.messages.length < 50;
         if (!older) thread.cursor = frame.cursor;
-        status("Connected", "attached", thread.rows.size ? "" : "Start a conversation with your supervisor.");
+        status("Conversation connected", "attached", thread.rows.size ? "" : "Start a conversation with your supervisor.");
         if (activeTab === "conversation") {
             if (older) viewport.scrollTop = oldOffset + viewport.scrollHeight - oldHeight;
             else if (wasNearBottom) viewport.scrollTop = viewport.scrollHeight;
@@ -314,7 +314,7 @@ el("compose").onsubmit = async event => {
     const thread = conversation;
     const draft = el("draft");
     const content = draft.value;
-    if (!thread || thread.sending || !content.trim()) return;
+    if (!thread || el("send").hidden || thread.sending || !content.trim()) return;
     thread.sending = true;
     el("send").disabled = true;
     el("send-error").textContent = "";
@@ -328,7 +328,7 @@ el("compose").onsubmit = async event => {
         if (conversation === thread) {
             if (draft.value === content) draft.value = "";
             renderMessage(message, thread);
-            status("Connected", "attached");
+            status("Conversation connected", "attached");
             if (activeTab === "conversation") viewport.scrollTop = viewport.scrollHeight;
             else thread.followLatest = true;
         }
@@ -367,7 +367,9 @@ function select(id, force = false) {
     for (const [key, button] of rows) button.setAttribute("aria-current", String(key === id));
     el("title").textContent = task?.title || "Conversations";
     syncReport(task);
-    el("compose").hidden = !task || task.status === "closed";
+    el("compose").hidden = !task;
+    const readOnly = task?.status === "closed";
+    for (const id of ["compose-draft", "compose-priority", "send"]) el(id).hidden = readOnly;
     if (changed) {
         conversation?.controller.abort();
         conversation = task ? {id, cursor:null, rows:new Map(), controller:new AbortController(), scrollOffset:0, followLatest:true} : null;

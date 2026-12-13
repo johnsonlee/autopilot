@@ -100,7 +100,7 @@ function harness(stored=null,denied=false) {
                 h.chat[name].push(message);
                 return {ok:true,json:async()=>message};
             }
-            return {ok:!h.offline,json:async()=>({messages:h.chat[name],cursor:2})};
+            return {ok:!h.offline && !h.chatOffline,json:async()=>({messages:h.chat[name],cursor:2})};
         }
         return {ok:!h.offline,json:async()=>({tasks:h.tasks,system:h.system})};
     };
@@ -264,6 +264,18 @@ test("conversation sends through the supervisor only and renders live messages a
     assert.match(ids["send-error"].textContent,/could not be sent/i);
     assert.equal(ids.draft.value,"keep me");
     assert.ok(!html.includes("WebSocket") && !html.includes("vendor/xterm"));
+});
+
+test("closed conversations show connection status with sending controls hidden",async () => {
+    const h=harness(), {ids}=h;
+    await settle();h.tasks=[{...one,status:"closed"}];await h.tick();await settle();
+    assert.equal(ids.compose.hidden,false);
+    assert.equal(ids["compose-draft"].hidden,true);
+    assert.equal(ids.send.hidden,true);
+    assert.equal(ids.status.dataset.state,"attached");
+    h.chatOffline=true;await h.tick();
+    assert.equal(ids.status.dataset.state,"lost");
+    assert.equal(ids.retry.hidden,false);
 });
 
 test("reading the report leaves new conversation messages unread until the conversation opens",async () => {
