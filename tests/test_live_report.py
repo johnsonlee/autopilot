@@ -85,12 +85,12 @@ class EveryStateChangeTest(LiveReportCase):
         self.sim.screens = [BUSY]
         out, html = self.step("send", "t1", "keep", "going", "--now")
         self.assertIn("<td>send</td>", html)
-        out, html = self.step("round", "t1", "achieved", "checked", "it")
+        out, html = self.step("round", "t1", "achieved", "checked", "it", "--quality-review", self.quality_review("t1"))
         self.assertIn("outcome=achieved", html)
         self.assertEqual(out, "round: 1\noutcome: achieved\nobstacles avoided, by the lesson applied:\n")
 
         self.assertIn(RUNNING, html)
-        out, html = self.step("stop", "t1", "--outcome", "achieved")
+        out, html = self.step("stop", "t1", "--outcome", "achieved", "--quality-review", self.quality_review("t1"))
         self.assertIn("<td>stop</td>", html)
         self.assertIn("Ended", html)
         self.assertNotIn(RUNNING, html)

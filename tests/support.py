@@ -1,5 +1,6 @@
 """Shared fakes: a scripted command runner, a tmux simulator and a clock."""
 import io
+import json
 import os
 import sys
 import tempfile
@@ -14,6 +15,7 @@ sys.path.insert(0, str(SKILL / "lib"))
 from autopilot.cli import App, main  # noqa: E402
 from autopilot.home import BASES, Home  # noqa: E402
 from autopilot.runner import CommandError, Result, Runner  # noqa: E402
+from autopilot.task import Task
 from autopilot.skill import Origin, Skill  # noqa: E402
 
 IDLE = "\u276f \n  bypass permissions on (shift+tab to cycle)"
@@ -213,6 +215,15 @@ class Case(unittest.TestCase):
                        out=self.out, stdin=io.StringIO(""), system="Darwin")
         options.update(overrides)
         return App(**options)
+
+    def quality_review(self, task_id):
+        task = Task.load(self.home, task_id)
+        (self.root / "observations.txt").write_text("Reviewed the test fixture and its state transitions.")
+        path = self.root / "review.json"
+        path.write_text(json.dumps(dict(task=task_id, round=task.round, verdict="exceeds",
+                                        minimum="Fixture is usable", observed="Both transitions work",
+                                        exceeds_because="State survives reopening", evidence="observations.txt")))
+        return str(path)
 
     def run_cli(self, *argv, **overrides):
         self.out.seek(0)

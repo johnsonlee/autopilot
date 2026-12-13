@@ -73,7 +73,7 @@ SCRIPT_POLICY = ("Script what you repeat: keep reusable, general scripts in {scr
                  "tools is not executable: run a script through its interpreter "
                  "(`python3 {scripts}/<name>.py`), not as a command by its path.")
 WATCH_CRITERION = ("Keep watching the deliverable until every criterion above holds; "
-                   "prove each one with evidence, not expectation.")
+                   "prove each one with evidence, and demonstrate how the result in actual use exceeds the user's minimum quality bar.")
 PR_CRITERION = ("The pull request is a deliverable: keep watching it until it is merged, and "
                 "until then keep it clean, up to date with its base, free of conflicts and "
                 "unresolved review comments, with every check green, mergeable/deployable. "

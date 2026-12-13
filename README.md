@@ -555,7 +555,7 @@ CLI session and saved goal. Task records and unacknowledged events survive that 
 `autopilot supervisor resume` resumes the service. Launch with `--manual-supervisor`
 to keep control in the calling session, including on machines without the selected CLI. Register a delivery PR with
 `autopilot supervisor track` to keep checking GitHub while its worker is idle. To record a PR
-deliverable as achieved, provide its URL with `--pr` or register it first. GitHub must report merged.
+deliverable as achieved, provide its URL with `--pr` or register it first. GitHub must report merged. For any achieved round or task, the supervisor also passes an independent review and supporting evidence with `--quality-review FILE`.
 
 **Report languages.** English always, plus your locale's language; dictionaries for Chinese,
 Japanese and Korean are bundled and others can be added

@@ -58,6 +58,27 @@ Automated checks support these reviews; they do not replace them. If required ev
 unavailable, state the gap and keep the outcome partial rather than calling it verified or
 quietly lowering the bar. Do not shift routine quality assurance to the user.
 
+Before dispatch, record the minimum in the brief and how an independent observer will tell
+that the delivered result clears it. Revisit it when the user corrects the brief. If the
+result only meets the minimum, continue within scope and repeat the review.
+
+Both `round … achieved` and `stop … --outcome achieved` require `--quality-review FILE`.
+Write this JSON after personally exercising or inspecting the delivered revision:
+
+```json
+{"task":"sample","round":1,"minimum":"A reader can identify the pending decision.",
+ "observed":"Using the delivered brief, the reviewer located the decision, owner and deadline in its opening paragraph.",
+ "exceeds_because":"The reader can act immediately without looking up who owns the decision or when it is due.",
+ "verdict":"exceeds","evidence":"review-notes.txt"}
+```
+
+Use the current task ID and round (0 before dispatch). Supply a nonempty UTF-8 evidence file
+relative to the JSON or by absolute path. Include the deliverable revision, actual observation
+and how to reproduce it. For visual or binary evidence, include a durable artifact reference
+in those notes. Review the full deliverable at closure; reuse a round's review only if it
+covers that exact final result. The CLI stores the review and evidence text in the ledger.
+The supervisor judges the substance; the CLI checks the record and its task and round.
+
 ## Start the live console
 
 After launching the worker, start or reuse the loopback console. If none is running, run

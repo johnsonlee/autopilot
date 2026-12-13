@@ -818,6 +818,7 @@ class App:
         number = supervisor.task.round
         if args.outcome == "achieved" and supervisor.task.round_open:
             self._verify_delivery(supervisor, args.pr or "")
+            self._quality_review(supervisor, args.quality_review)
         avoided = supervisor.finish_round(args.outcome, self._text(args.note, args.note_file, "--note-file"))
         return 0, {"round": number, "outcome": args.outcome, "avoided": avoided}
 
@@ -1017,6 +1018,7 @@ class App:
                 supervisor = self.supervisor(args.task)
                 if args.outcome == "achieved":
                     self._verify_delivery(supervisor, args.pr or "")
+                    self._quality_review(supervisor, args.quality_review)
                 result = supervisor.stop(args.outcome)
         if args.remove_worktrees:
             result["worktrees"] = [self.maintenance.stop_worktree(args.task, repo)
@@ -1026,6 +1028,26 @@ class App:
         # A closure moves the window: refresh the cross-task report, archive what left it.
         result["retro"] = self._retro_trigger("closure", args.task, True)
         return 0, result
+
+    def _quality_review(self, supervisor: Supervisor, filename: str) -> None:
+        if not filename:
+            raise Refused("achieved requires --quality-review FILE; see Independent review in references/supervision.md")
+        source = Path(filename)
+        review = json.loads(source.read_text(encoding="utf-8"))
+        task = supervisor.task
+        if (not isinstance(review, dict) or review.get("task") != task.id
+                or type(review.get("round")) is not int or review["round"] != task.round):
+            raise Refused("quality review must name the current task and round")
+        if review.get("verdict") != "exceeds":
+            raise Refused("the quality review must establish that the result exceeds the user's minimum")
+        for field in ("minimum", "observed", "exceeds_because", "evidence"):
+            if not isinstance(review.get(field), str) or not review[field].strip():
+                raise Refused("quality review requires a nonempty " + field)
+        evidence = (source.parent / review["evidence"]).read_text(encoding="utf-8")
+        if not evidence.strip():
+            raise Refused("quality review evidence file is empty")
+        supervisor.record("quality_review", {"round": task.round}, evidence=json.dumps(
+            {**review, "evidence": evidence}, ensure_ascii=False, indent=2))
 
     def _verify_delivery(self, supervisor: Supervisor, pr: str) -> None:
         task = supervisor.task
@@ -1560,6 +1582,7 @@ def build_parser() -> argparse.ArgumentParser:
                           "otherwise types nothing: only after you looked and it is displayed "
                           "text. A dialog that is up is answered first, with choose or keys")
     sub = add("round", "cmd_round", "record the outcome you verified for the open round")
+    sub.add_argument("--quality-review", metavar="FILE", help="independent review JSON required for achieved")
     sub.add_argument("--pr", metavar="URL", help="verify this PR is merged before recording achieved")
     sub.add_argument("task")
     sub.add_argument("outcome", choices=OUTCOMES)
@@ -1698,6 +1721,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--recover", metavar="REASON",
                      help="continue a ledger that no longer matches its head record, stating why")
     sub = add("stop", "cmd_stop", "end the session and close the task")
+    sub.add_argument("--quality-review", metavar="FILE", help="independent review JSON required for achieved")
     sub.add_argument("--pr", metavar="URL", help="verify this PR is merged before closing as achieved")
     sub.add_argument("task")
     sub.add_argument("--outcome", required=True, choices=OUTCOMES,

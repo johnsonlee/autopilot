@@ -205,7 +205,7 @@ class StatusTest(AbandonedCase):
         self.ok("launch", "t3", "--", "claude")
         self.ok("task", "new", "--title", "Done", "--id", "t4", "--agent", "claude")
         self.ok("launch", "t4", "--", "claude")
-        self.ok("stop", "t4", "--outcome", "achieved")
+        self.ok("stop", "t4", "--outcome", "achieved", "--quality-review", self.quality_review("t4"))
         del self.sim.sessions["autopilot-t3"]
         self.assertEqual(self.ok("status").splitlines(), [
             "tasks:",
@@ -309,7 +309,7 @@ class PreflightTest(AbandonedCase):
                       "`autopilot status` asks again\n", self.doctor())
 
     def test_closed_tasks_are_not_the_preflights_business(self):
-        self.ok("stop", "t1", "--outcome", "achieved")
+        self.ok("stop", "t1", "--outcome", "achieved", "--quality-review", self.quality_review("t1"))
         self.assertNotIn("open tasks", self.doctor())
 
 
