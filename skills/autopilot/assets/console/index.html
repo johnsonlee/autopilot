@@ -53,9 +53,9 @@
           <span>Conversations</span>
           <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse sidebar" aria-label="Collapse sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
         </header>
-        <h2 class="rail-title">Active conversations <span id="count">0</span></h2>
+        <h2 class="rail-title" id="active-title" hidden>Active <span id="count">0</span></h2>
         <nav id="sessions" aria-label="Active conversations"></nav>
-        <h2 class="rail-title" id="other-title" hidden>Other conversations <span id="other-count">0</span></h2>
+        <h2 class="rail-title" id="other-title" hidden>Other <span id="other-count">0</span></h2>
         <nav id="other" aria-label="Other conversations"></nav>
         <p id="warning" role="status"></p>
       </aside>
@@ -72,13 +72,14 @@
           <label class="sr" for="draft">Message to supervisor</label>
           <textarea id="draft" rows="2" maxlength="16000" placeholder="Message your supervisor" required></textarea>
         </div>
-        <div class="compose-actions">
+        <output id="status" class="sr" role="status" aria-live="polite" data-state="connecting">Connecting to conversation</output>
+        <div id="connection-notice" hidden>
+          <span>Conversation disconnected</span>
+          <button id="retry" class="action" type="button">Reconnect</button>
+        </div>
+        <div class="compose-actions" id="send-actions">
           <label id="compose-priority">Priority <select id="priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
-          <div class="compose-buttons">
-            <output id="status" tabindex="0" role="status" aria-live="polite" title="Connecting to conversation" data-state="connecting"><span class="sr" id="status-text">Connecting to conversation</span></output>
-            <button id="retry" class="action" type="button" hidden><svg aria-hidden="true"><use href="#i-retry"/></svg>Reconnect</button>
-            <button id="send" type="submit">Send</button>
-          </div>
+          <button id="send" type="submit">Send</button>
         </div>
         <p id="send-error" role="alert"></p>
       </form>
@@ -100,22 +101,31 @@
     </div>
   </header>
   <section id="system-panel" class="system" role="tabpanel" aria-labelledby="system-tab" tabindex="0">
-    <div class="processors"><div class="meter-row"><span>CPU</span><span id="cpu">Pending</span></div>
+    <section class="system-section" aria-labelledby="cpu-title">
+      <header class="metric-heading"><h3 id="cpu-title">CPU</h3><span id="cpu">Pending</span></header>
       <div id="cores" role="group" aria-label="Logical core utilization"></div>
-    </div>
-    <div class="meter-row metric">
-      <span>Memory</span>
-      <div id="memory-meter" class="meter" role="progressbar" aria-label="Memory utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
-      <span id="memory"></span>
-      <span id="memory-detail" class="meter-detail">Pending</span>
-    </div>
-    <div class="meter-row metric">
-      <span>Disk</span>
-      <div id="disk-meter" class="meter" role="progressbar" aria-label="Disk utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
-      <span id="disk"></span>
-      <span id="disk-detail" class="meter-detail">Pending</span>
-    </div>
-    <div class="meter-row"><span>Network</span><span id="network">Pending</span></div>
+    </section>
+    <section class="system-section" aria-labelledby="memory-title">
+      <header class="metric-heading"><h3 id="memory-title">Memory</h3><span id="memory"></span></header>
+      <div class="meter-row metric">
+        <div id="memory-meter" class="meter" role="progressbar" aria-label="Memory utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+        <span id="memory-detail" class="meter-detail">Pending</span>
+      </div>
+    </section>
+    <section class="system-section" aria-labelledby="disk-title">
+      <header class="metric-heading"><h3 id="disk-title">Disk</h3><span id="disk"></span></header>
+      <div class="meter-row metric">
+        <div id="disk-meter" class="meter" role="progressbar" aria-label="Disk utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+        <span id="disk-detail" class="meter-detail">Pending</span>
+      </div>
+    </section>
+    <section class="system-section" aria-labelledby="network-title">
+      <header class="metric-heading"><h3 id="network-title">Network</h3><span id="network">Pending</span></header>
+      <dl id="network-rates" hidden>
+        <div class="meter-row"><dt>Upload</dt><dd id="network-upload"></dd></div>
+        <div class="meter-row"><dt>Download</dt><dd id="network-download"></dd></div>
+      </dl>
+    </section>
   </section>
 </aside>
 <dialog id="system-dialog" aria-labelledby="system-dialog-title">

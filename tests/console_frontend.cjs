@@ -125,7 +125,9 @@ test("four actual meters, pending values, network directions and unavailable sam
     assert.equal(row.children[2].textContent,"12%");assert.equal(ids.cores.children[1].children[2].textContent,"83%");
     assert.equal(ids.memory.textContent,"25%");assert.equal(ids["memory-detail"].textContent,"1.0 KiB / 4.0 KiB");
     assert.equal(ids.disk.textContent,"50%");assert.equal(ids["disk-detail"].textContent,"512 B free");
-    assert.equal(ids.network.textContent,"↑ 2.0 KiB/s  ↓ 350 B/s");
+    assert.equal(ids["network-rates"].hidden,false);
+    assert.equal(ids["network-upload"].textContent,"2.0 KiB/s");
+    assert.equal(ids["network-download"].textContent,"350 B/s");
     assert.equal(meter["aria-valuenow"],"12.3");assert.equal(meter.style["--fill"],"10%");
     assert.equal(ids["memory-meter"].style["--fill"],"25%");assert.equal(ids["disk-meter"].style["--fill"],"50%");
     h.system.cpu.cores=[{id:0,state:"ready",percent:112}];await h.tick();
@@ -273,11 +275,13 @@ test("closed conversations show connection status with sending controls hidden",
     assert.equal(ids["compose-draft"].hidden,true);
     assert.equal(ids.send.hidden,true);
     assert.equal(ids.status.dataset.state,"attached");
+    assert.equal(ids["connection-notice"].hidden,true);
     h.chatOffline=true;await h.tick();
     assert.equal(ids.status.dataset.state,"lost");
-    assert.equal(ids.retry.hidden,false);
+    assert.equal(ids["connection-notice"].hidden,false);
     h.chatOffline=false;await h.tick();
     assert.equal(ids.status.dataset.state,"attached");
+    assert.equal(ids["connection-notice"].hidden,true);
     h.offline=true;await h.tick();
     assert.equal(ids.status.dataset.state,"lost");
 });
