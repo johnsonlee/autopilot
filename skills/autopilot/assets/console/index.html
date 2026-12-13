@@ -28,14 +28,9 @@
 <main>
   <header class="toolbar">
     <div class="app-brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M3 23 15 5h7L10 23zM16 23l7-11 6 11z"/></svg><span>Autopilot</span></div>
-    <div class="workspace-heading">
-      <div class="task-title"><h1 id="title">Conversations</h1>
-        <button id="task-picker-toggle" class="icon-button" aria-label="Switch conversation" aria-haspopup="dialog" aria-controls="task-picker" hidden><svg aria-hidden="true"><use href="#i-chevron"/></svg></button>
-      </div>
-      <div class="workspace-tabs" role="tablist" aria-label="Task workspace">
-        <button id="conversation-tab" role="tab" aria-selected="true" aria-controls="conversation-panel" type="button"><svg aria-hidden="true"><use href="#i-chat"/></svg>Conversation</button>
-        <button id="report-tab" role="tab" aria-selected="false" aria-controls="report-panel" tabindex="-1" type="button"><svg aria-hidden="true"><use href="#i-report"/></svg>Report</button>
-      </div>
+    <div class="workspace-tabs" role="tablist" aria-label="Task workspace">
+      <button id="conversation-tab" role="tab" aria-selected="true" aria-controls="conversation-panel" type="button"><svg aria-hidden="true"><use href="#i-chat"/></svg>Conversation</button>
+      <button id="report-tab" role="tab" aria-selected="false" aria-controls="report-panel" tabindex="-1" type="button"><svg aria-hidden="true"><use href="#i-report"/></svg>Report</button>
     </div>
     <div id="toolbar-controls">
       <button id="options-toggle" class="icon-button" aria-label="Console options" title="Console options" popovertarget="options-popover" hidden><svg aria-hidden="true"><use href="#i-more"/></svg></button>
@@ -64,7 +59,10 @@
       </aside>
     </div>
     <div id="divider" role="separator" aria-label="Conversation sidebar width" aria-controls="sidebar" aria-orientation="vertical" tabindex="0"></div>
-    <div class="thread">
+    <div class="thread" id="thread">
+      <div id="task-heading" class="task-title"><h1 id="title">Conversations</h1>
+        <button id="task-picker-toggle" class="icon-button" aria-label="Switch conversation" aria-haspopup="dialog" aria-controls="task-picker" hidden><svg aria-hidden="true"><use href="#i-chevron"/></svg></button>
+      </div>
       <section id="viewport" class="surface" aria-label="Conversation with supervisor">
         <button id="older" class="action" hidden>Load older messages</button>
         <div id="messages" role="log" aria-label="Messages"></div>
@@ -89,7 +87,7 @@
     </div>
   </section>
   <section id="report-panel" class="workspace-panel" role="tabpanel" aria-labelledby="report-tab" tabindex="0" hidden>
-    <div class="report-toolbar">
+    <div class="report-toolbar" id="report-toolbar">
       <button id="report-refresh" class="action" title="Refresh report"><svg aria-hidden="true"><use href="#i-retry"/></svg>Refresh report</button>
     </div>
     <p id="report-message" role="status"></p><div id="report-frame"></div>

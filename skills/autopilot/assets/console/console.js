@@ -195,6 +195,7 @@ function activateTab(name) {
         conversation.followLatest = nearBottom();
     }
     activeTab = name;
+    el(name === "report" ? "report-toolbar" : "thread").prepend(el("task-heading"));
     for (const tab of workspaceTabs) {
         const current = tab === name;
         const button = el(tab + "-tab");

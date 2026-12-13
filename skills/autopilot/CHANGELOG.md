@@ -9,8 +9,8 @@ release workflow turns that section into a version when it is merged, and sets
 ### Changed
 
 - The Console shows the Autopilot name beside its logo on desktop and tablet.
-- Desktop task titles align with message history while workspace tabs stay centered
-  as the selected title changes.
+- Task titles appear inside the selected Conversation or Report panel, below the
+  workspace navigation.
 
 ## [0.17.7] - 2026-12-13
 
