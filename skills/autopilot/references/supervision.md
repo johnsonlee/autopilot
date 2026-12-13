@@ -2,6 +2,21 @@
 
 Contents: [Intent and acceptance](#intent-and-acceptance) · [Dispatch and correction](#dispatch-and-correction) · [Independent review](#independent-review) · [Start the live console](#start-the-live-console) · [Responding to a wake-up](#responding-to-a-wake-up) · [Worker availability and handoff](#worker-availability-and-handoff) · [When to intervene](#when-to-intervene) · [Rounds and phases](#rounds-and-phases) · [Where a task stands](#where-a-task-stands) · [Progress and audit](#progress-and-audit)
 
+## Working methods for both agents
+
+| Method | During framing and execution | During review |
+| --- | --- | --- |
+| Benchmarking | Identify the user's job and compare the same activity in widely adopted peer deliverables. Document sources, adoption and observed behavior. Translate the comparison into observable acceptance criteria before dispatch. | Compare the actual delivery with the registered baseline in the same conditions. Explain the difference that matters to the user. |
+| Coverage model | Map the relevant actors, workflows, inputs, environments, state transitions and failure or recovery paths. Choose dimensions appropriate to the task. Revisit the map when scope or evidence changes. | Map each material case to evidence. Investigate uncovered cases, record exclusions with reasons, and narrow claims when a case is unverified. |
+| Critical thinking | State assumptions and consider what observation would contradict the intended approach. Use early probes to test the riskiest assumption. | Try to disprove the success claim. Inspect the integrated deliverable, test plausible counterexamples and competing explanations, then judge what the evidence establishes. |
+
+The inner agent uses these methods to build and self-review. The supervisor independently
+frames the task and tests the final claims. For a recovery claim, for example, cross the
+supported CLIs with failure modes, observe recovery of the original task, and try a process
+that restarts successfully but loses the task. A green process indicator alone cannot
+establish recovery. For a research brief, map claims to sources, audiences and dissenting
+evidence; ask whether a competing explanation also fits the observations.
+
 ## Intent and acceptance
 
 Keep three things distinct:
@@ -20,6 +35,14 @@ scope. Resolve foreseeable friction and downstream effects before the user encou
 Do not equate exceeding expectations with extra features, invented preferences or endless
 polishing: deliver when the outcome and quality bar are evidenced and no known material gap
 remains. Claim an improvement only with evidence of its value to the user.
+
+When the user's minimum is unclear, benchmark widely adopted comparable deliverables
+before dispatch. Compare the same user activity, input and operating conditions. Record
+the reference and version, evidence of adoption, why it is comparable, what you actually
+observed and the concrete minimum that follows. Keep explicit user constraints binding.
+Mark benchmark-derived expectations separately from user testimony. A list of product
+names or a popularity ranking alone does not establish a usable bar. If the comparison
+still leaves a material preference unresolved, identify it and seek targeted clarification.
 
 Before choosing an implementation, write a concise acceptance brief in the goal file: the
 intended outcome and use context, the acceptance tolerance bar and its supporting evidence,
@@ -72,12 +95,12 @@ Write this JSON after personally exercising or inspecting the delivered revision
  "verdict":"exceeds","evidence":"review-notes.txt"}
 ```
 
-Use the current task ID and round (0 before dispatch). Supply a nonempty UTF-8 evidence file
+Use the current task ID and dispatched round. Supply a nonempty UTF-8 evidence file
 relative to the JSON or by absolute path. Include the deliverable revision, actual observation
 and how to reproduce it. For visual or binary evidence, include a durable artifact reference
 in those notes. Review the full deliverable at closure; reuse a round's review only if it
 covers that exact final result. The CLI stores the review and evidence text in the ledger.
-The supervisor judges the substance; the CLI checks the record and its task and round.
+The CLI cross-checks the review against the frozen contract, the current deliverable revision and an independent verifier receipt. See [configuring independent acceptance](acceptance-authority.md). A legacy round with no independent contract needs a fresh dispatch.
 
 ## Start the live console
 

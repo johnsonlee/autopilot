@@ -53,7 +53,7 @@ AP playbook list --audience outer --agent <cli>   # lessons and the launch recip
 
 ### 2. Define the task
 
-Read [Intent and acceptance](references/supervision.md#intent-and-acceptance) before writing the goal, acceptance brief, observable criteria, policies and affected repositories.
+Both agents use [benchmarking, a coverage model and critical review](references/supervision.md#working-methods-for-both-agents) throughout the task. Read [Intent and acceptance](references/supervision.md#intent-and-acceptance) before writing the goal, acceptance brief, observable criteria, policies and affected repositories. When the minimum is unclear, benchmark widely adopted comparable deliverables and record how the comparison establishes the bar.
 
 ```
 AP task new --title "<title>" --agent <cli> [--model <model>] [--effort <level>] \
@@ -155,7 +155,7 @@ decision, counting every live autopilot session.
 
 ### 6. Verify, report, close
 
-For every achieved round and task, pass `--quality-review FILE`. Apply [independent review](references/supervision.md#independent-review) before closing. Use `AP pr status --task <task> <pr>` for a PR.
+Dispatch freezes the independently registered bar and its sources. For every achieved round and task, pass `--quality-review FILE`. Apply [independent review](references/supervision.md#independent-review) before closing. Use `AP pr status --task <task> <pr>` for a PR.
 Keep PRs clean and under supervision until GitHub reports MERGED. Register the URL with
 `AP supervisor track <task> <url>` or pass `--pr <url>` to record verified PR delivery. Use
 `AP round <task> achieved|partial|failed "<what you checked>"`. A round has no outcome until

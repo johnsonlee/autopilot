@@ -92,6 +92,9 @@ jobs:
           "$tools/venv/bin/python" -m coverage --version
       - name: Tests with 100% coverage
         run: make test PYTHON=python
+      - name: Test both acceptance gates across OS identities
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        run: sudo env GITHUB_ACTIONS=true /usr/bin/python3 tests/independent_acceptance_smoke.py
       - name: Skill lint
         run: make lint PYTHON=python
 

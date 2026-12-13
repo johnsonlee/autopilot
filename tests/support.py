@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "autopilot"
 sys.path.insert(0, str(SKILL / "lib"))
 
+from autopilot.acceptance import digest, frozen_bar
 from autopilot.cli import App, main  # noqa: E402
 from autopilot.home import BASES, Home  # noqa: E402
 from autopilot.runner import CommandError, Result, Runner  # noqa: E402
@@ -203,6 +204,15 @@ class Case(unittest.TestCase):
         self.clock = Clock()
         self.runner = FakeRunner()
         self.out = io.StringIO()
+        self.test_floor = {"minimum": "Fixture is usable", "comparison": "Inspect the transitions",
+                           "deliverable": "test fixture", "sources": [{"kind": "user", "reference": "brief",
+                                                                       "observation": "Keep state"}]}
+        self.test_observation = "Reviewed the test fixture and its state transitions."
+        self.test_revision = digest(b"initial fixture")
+        self.verified_revision = self.test_revision
+        provider = mock.patch("autopilot.cli.authority", self.authority_response)
+        provider.start()
+        self.addCleanup(provider.stop)
         self.machine_set = False
 
     def clone_of(self, repository):
@@ -216,9 +226,24 @@ class Case(unittest.TestCase):
         options.update(overrides)
         return App(**options)
 
+    def authority_response(self, operation, task, number):
+        response = {"contract": self.test_floor, "current_revision": self.test_revision}
+        if operation == "verify":
+            response["receipt"] = {"contract_sha256": frozen_bar(response)[1],
+                                   "deliverable_sha256": self.verified_revision,
+                                   "evidence_sha256": digest(self.test_observation.encode()),
+                                   "verdict": "exceeds", "pr": "https://github.com/acme/demo/pull/7",
+                                   "merge_commit": "a" * 40, "observed": "Both transitions work",
+                                   "exceeds_because": "State survives reopening"}
+        return response
+
     def quality_review(self, task_id):
         task = Task.load(self.home, task_id)
-        (self.root / "observations.txt").write_text("Reviewed the test fixture and its state transitions.")
+        # Some lifecycle fixtures create already-dispatched rounds directly.
+        task.data.setdefault("quality_bars", {}).setdefault(str(task.round),
+                                                            frozen_bar({"contract": self.test_floor})[1])
+        task.save()
+        (self.root / "observations.txt").write_text(self.test_observation)
         path = self.root / "review.json"
         path.write_text(json.dumps(dict(task=task_id, round=task.round, verdict="exceeds",
                                         minimum="Fixture is usable", observed="Both transitions work",
