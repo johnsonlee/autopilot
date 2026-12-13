@@ -1,11 +1,4 @@
 import json
-import os
-import struct
-import socket
-import sys
-import shlex
-from contextlib import nullcontext
-import subprocess
 import threading
 import time
 from http.client import HTTPConnection
@@ -28,10 +21,10 @@ class ConsoleTest(Case):
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)
 
-    def request(self, path, code=200, method="GET", headers=None):
+    def request(self, path, code=200, method="GET", headers=None, body=None):
         conn = HTTPConnection("127.0.0.1", self.server.server_port)
         try:
-            conn.request(method, path, headers=headers or {})
+            conn.request(method, path, body=body, headers=headers or {})
             response = conn.getresponse()
             body = response.read()
             self.assertEqual(response.status, code)
@@ -164,7 +157,7 @@ class ConsoleTest(Case):
                      "/api/tasks/missing", "/reports/sample", "/api/tasks/retro", "/task.json"]:
             self.request(path, 404)
         self.request("/", 403, headers={"Host": "elsewhere.invalid"})
-        self.request("/api/tasks", 501, method="POST")
+        self.request("/api/tasks", 403, method="POST")
         for path in ["/", "/console.js", "/console.css"]:
             self.assertTrue(self.request(path)[0])
         report = self.home.report(task.id)
@@ -220,188 +213,44 @@ class ConsoleTest(Case):
         self.assertTrue(self.snapshot()["warning"])
         self.request("/reports/history", 404)
 
-    def upgrade_headers(self):
-        return {"Connection": "keep-alive, Upgrade", "Upgrade": "websocket",
-                "Origin": "http://127.0.0.1:%d" % self.server.server_port,
-                "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="}
-
-    def test_upgrade_errors(self):
-        path = "/terminal/fixture"
-        headers = self.upgrade_headers()
-        self.request(path, 404, headers=headers)
-        for key, value in [("Origin", "null"), ("Sec-WebSocket-Key", "YQ=="),
-                           ("Sec-WebSocket-Key", "!"), ("Sec-WebSocket-Version", "12"),
-                           ("Connection", "close"), ("Upgrade", "")]:
-            self.request(path, 400, headers=dict(headers, **{key: value}))
-        self.request(path, 403, headers=dict(headers, Host="localhost"))
-        self.request(path + "/extra", 404, headers=headers)
-        task = Task.create(self.home, "Pending", 0, "fixture")
-        self.request(path, 404, headers=headers)
-        with mock.patch.object(self.console, "resolve", return_value=("socket", "$0")), \
-                mock.patch("autopilot.terminal.viewer", side_effect=OSError):
-            self.request(path, 503, headers=headers)
-        with mock.patch.object(self.console, "resolve", return_value=("/sock", "$0", 80, 24)), \
-                mock.patch("autopilot.terminal.viewer", return_value=nullcontext((3, None))), \
-                mock.patch("autopilot.terminal.relay", side_effect=BrokenPipeError):
-            self.request(path, 101, headers=headers)
-        conn = HTTPConnection("127.0.0.1", self.server.server_port)
-        conn._http_vsn = 10
-        conn._http_vsn_str = "HTTP/1.0"
-        conn.request("GET", path, headers=dict(headers, Host="127.0.0.1:%d" % self.server.server_port))
-        self.assertEqual(conn.getresponse().status, 400)
-        conn.close()
-        task.close("partial", 10)
+    def test_messaging_is_the_only_browser_interaction(self):
+        from autopilot.messaging import Principal, INNER, SUPERVISOR
+        task = Task.create(self.home, "Chat", 10, "chat")
+        path = "/api/messages/chat"
+        origin = f"http://127.0.0.1:{self.server.server_port}"
+        headers = {"X-Autopilot-Console": "1", "Origin": origin, "Content-Type": "application/json"}
+        self.request(path, 403)
+        self.request(path, 403, method="POST", headers=dict(headers, Origin="http://evil.invalid"))
+        self.request(path, 403, method="POST", headers=dict(headers, Host="elsewhere"))
+        self.request(path, 400, method="POST", headers=headers, body="{}")
+        self.request(path, 400, method="POST", headers=headers, body='{"content":"hello","receiver":"inner"}')
+        self.request(path, 400, method="POST", headers={**headers, "Content-Type": "text/plain"}, body="hello")
+        self.request(path, 400, method="POST", headers=headers, body="")
+        self.request(path + "/stray", 404, method="POST", headers=headers, body='{"content":"hello"}')
+        body, _ = self.request(path, 201, method="POST", headers=headers, body='{"content":"Hello supervisor"}')
+        self.assertEqual(json.loads(body)["receiver"], SUPERVISOR)
+        store = self.console.messages
+        store.send(Principal(INNER, task.id), task.id, SUPERVISOR, "Private worker update")
+        store.send(Principal(SUPERVISOR), task.id, "user", "Visible reply")
+        self.assertEqual(self.snapshot()["tasks"][0]["unread"], 1)
+        content, _ = self.request(path, headers=headers)
+        frame = json.loads(content)
+        self.assertEqual([item["content"] for item in frame["messages"]], ["Hello supervisor", "Visible reply"])
+        self.assertEqual(frame["messages"][-1]["status"], "read")
+        self.assertEqual(self.snapshot()["tasks"][0]["unread"], 0)
+        store.receive(Principal(SUPERVISOR), task=task.id)
+        content, _ = self.request(path + f"?after={frame['cursor']}", headers=headers)
+        self.assertEqual(json.loads(content)["messages"][0]["status"], "read")
+        for suffix in ("?unknown=1", "?before=2&before=3", "?after=invalid"):
+            self.request(path + suffix, 404, headers=headers)
+        for old in ("/terminal/chat", "/api/history/chat", "/vendor/xterm.js"):
+            self.request(old, 404)
+        self.assertIn(b"Message to supervisor", self.request("/")[0])
+        task.close("partial", 20)
         task.save()
-        self.request(path, 404, headers=headers)
-        page, headers = self.request("/")
-        self.assertIn(b"/vendor/xterm.js", page)
-        self.assertIn("ws://127.0.0.1:%d" % self.server.server_port, headers["Content-Security-Policy"])
-        self.assertIn("style-src 'self' 'unsafe-inline'", headers["Content-Security-Policy"])
-        for path in ("/vendor/xterm.js", "/vendor/addon-fit.js", "/vendor/xterm.css"):
-            self.assertGreater(len(self.request(path)[0]), 1000)
-        self.request("/vendor/../console.py", 404)
-
-    def test_pane_capture_bounds_and_navigation_guards(self):
-        console = self.console
-        target = ("/private/fixture", "$3")
-        pane = ("%17", "5000", "100", "40", "1", "0")
-        with mock.patch.object(console, "resolve", return_value=None):
-            self.request("/api/history/fixture", 404)
-            with self.assertRaises(ValueError):
-                console.navigate("fixture", target, "page-up")
-        console.page_deadlines.clear()
-        self.runner.on(["tmux"], Result(1))
-        with self.assertRaises(ValueError):
-            console.active_pane(target)
-        with mock.patch.object(console, "resolve", return_value=target), mock.patch.object(console, "active_pane", return_value=pane) as info:
-            with self.assertRaises(KeyError):
-                console.navigate("fixture", target, "send-keys")
-            with self.assertRaises(ValueError):
-                console.navigate("fixture", target, "page-up")
-            console.page_deadlines.clear()
-            self.runner.on(["tmux"], Result(0, "history"))
-            self.assertEqual(console.navigate("fixture", target, "page-down"), "history")
-            self.assertEqual(console.navigate("fixture", target, "page-down"), "")
-            self.runner.on(["tmux"], Result(0, "A" * 1048577 + "\nTAIL"))
-            capture = console.history("fixture")
-            self.assertEqual((capture["text"], capture["retained"]), ("TAIL", 2000))
-            info.return_value = ("%17", "10", "5000", "40", "0", "0")
-            with self.assertRaises(ValueError):
-                console.history("fixture")
-            info.return_value = pane
-            self.runner.on(["tmux"], Result(1))
-            with self.assertRaises(ValueError):
-                console.history("fixture")
-
-    def test_native_clients(self):
-        # A named socket confines every tmux operation to this temporary server.
-        cmd = ["tmux", "-S", str(self.root / "socket")]
-        def tmux(*args):
-            return subprocess.check_output(cmd + list(args), text=True).strip()
-        task = Task.create(self.home, "Fixture", 0, "fixture")
-        task.data["session"] = "autopilot-fixture"
-        task.save()
-        fixture = self.root / "worker.py"
-        fixture.write_text("import os, signal, sys, tty, select\n"
-                           "for i in range(180): print(f'\\x1b[32mHISTORY-{i}\\x1b[0m')\n"
-                           "tty.setraw(0)\n"
-                           "def draw(*args):\n"
-                           "    cols = os.get_terminal_size(1).columns\n"
-                           "    with open(sys.argv[2], 'w') as f: f.write(str(cols))\n"
-                           "    print(f'\\x1b[2J\\x1b[H\\x1b[31mNATIVE_FIXTURE {cols}\\x1b[0m', end='', flush=True)\n"
-                           "signal.signal(signal.SIGWINCH, draw)\ndraw()\n"
-                           "with open(sys.argv[1], 'wb', buffering=0) as f:\n"
-                           "    alt=False\n"
-                           "    while True:\n"
-                           "        if not alt and os.path.exists(sys.argv[3]):\n"
-                           "            print('\\x1b[?1049h', end='', flush=True); alt=True; draw()\n"
-                           "        if select.select([0],[],[],.02)[0]: f.write(os.read(0, 100))\n")
-        tmux("-f", "/dev/null", "new-session", "-d", "-x", "318", "-y", "60", "-s", task.data["session"],
-             "exec " + shlex.join([sys.executable, str(fixture), str(self.root / "input"), str(self.root / "width"), str(self.root / "alt")]))
-        self.addCleanup(tmux, "kill-server")
-        self.runner.on(["tmux"], lambda argv, _: Result(0, tmux(*argv[1:])))
-        def clients():
-            return tmux("list-clients", "-F", "#{client_flags} #{client_width}x#{client_height}")
-        def size():
-            return tmux("list-panes", "-F", "#{pane_width}x#{pane_height}")
-        def until(check):
-            end = time.monotonic() + 5
-            while not check():
-                self.assertLess(time.monotonic(), end)
-                time.sleep(0.02)
-        def connect(cols=65, rows=19):
-            conn = HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
-            conn.request("GET", "/terminal/fixture?cols=%d&rows=%d" % (cols, rows), headers=self.upgrade_headers())
-            response = conn.getresponse()
-            self.assertEqual(response.status, 101)
-            self.assertEqual(response.getheader("Sec-WebSocket-Accept"), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
-            self.addCleanup(conn.close)
-            self.addCleanup(response.close)
-            return conn.sock, response.fp
-        def packet(fp):
-            code, size = fp.read(2)
-            length = struct.unpack("!H", fp.read(2))[0] if size == 126 else size
-            return code & 15, fp.read(length)
-        def send(sock, opcode, payload):
-            mask = os.urandom(4)
-            sock.sendall(bytes([128 | opcode, 128 | len(payload)]) + mask +
-                         bytes(v ^ mask[i % 4] for i, v in enumerate(payload)))
-        self.assertEqual(size(), "318x60")
-        pane_pid = tmux("list-panes", "-F", "#{pane_pid}")
-        one, fp = connect()
-        screen = b""
-        while b"NATIVE_FIXTURE" not in screen:
-            code, data = packet(fp)
-            self.assertEqual(code, 2)
-            screen += data
-        self.assertIn(b"\x1b[", screen)
-        until(lambda: size() == "65x18" and (self.root / "width").read_text() == "65")
-        send(one, 1, b"resize 102 32")
-        until(lambda: size() == "102x31" and (self.root / "width").read_text() == "102")
-        self.assertNotIn("ignore-size", clients())
-        send(one, 1, b"page-up")
-        while packet(fp) != (1, b"history"):
-            pass
-        capture = json.loads(self.request("/api/history/fixture")[0])
-        self.assertIn("HISTORY-0", capture["text"])
-        self.assertNotIn("HISTORY-0", tmux("capture-pane", "-p", "-t", "autopilot-fixture:"))
-        self.assertIn("\x1b[", capture["text"])
-        self.assertGreater(capture["retained"], 0)
-        self.assertFalse(capture["alternate"])
-        (self.root/"alt").touch()
-        until(lambda: tmux("display-message", "-p", "-t", "autopilot-fixture:", "#{alternate_on}") == "1")
-        time.sleep(.16)
-        send(one, 1, b"page-up")
-        until(lambda: (self.root / "input").read_bytes() == b"\x1b[5~")
-        time.sleep(.16)
-        send(one, 1, b"page-down")
-        expected = b"\x1b[5~\x1b[6~"
-        until(lambda: (self.root / "input").read_bytes() == expected)
-        two, other = connect(95, 24)
-        until(lambda: len(clients().splitlines()) == 2)
-        self.assertEqual(clients().count("read-only"), 2)
-        send(one, 9, b"hello")
-        while packet(fp) != (10, b"hello"):
-            pass
-        send(one, 2, b"input refused\n")
-        while True:
-            code, data = packet(fp)
-            if code == 8:
-                self.assertEqual(data, struct.pack("!H", 1002))
-                break
-        until(lambda: len(clients().splitlines()) == 1)
-        self.assertEqual((self.root / "input").read_bytes(), expected)
-        third, _ = connect()
-        until(lambda: len(clients().splitlines()) == 2)
-        third.shutdown(socket.SHUT_RDWR)
-        until(lambda: len(clients().splitlines()) == 1)
-        task.close("achieved", time.time())
-        task.save()
-        while packet(other)[0] != 8:
-            pass
-        until(lambda: not clients())
-        self.assertEqual(tmux("list-panes", "-F", "#{pane_pid}"), pane_pid)
-        self.assertEqual(self.snapshot()["tasks"], [])
+        self.assertEqual(self.snapshot()["tasks"][0]["status"], "closed")
+        self.assertIn(b"Visible reply", self.request(path, headers=headers)[0])
+        self.request(path, 400, method="POST", headers=headers, body='{"content":"late"}')
 
     def test_serve_lifecycle(self):
         self.assertEqual(self.run_cli("serve", "--port", "-1")[0], 2)

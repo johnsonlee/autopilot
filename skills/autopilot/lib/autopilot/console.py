@@ -1,4 +1,4 @@
-"""A loopback-only, read-only view of supervisor records.
+"""Loopback conversations with the supervisor and read-only task reports.
 
 Whether a task's session is alive is asked of tmux for every frame, and a task
 whose session has ended is listed as that, apart from the ones that run.  The
@@ -19,11 +19,12 @@ import zlib
 import webbrowser
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
-from . import terminal
 from .console_stats import SystemStatus
 from .archive import Archive, LEDGER, REPORT
 from .liveness import ORDER, Standing
+from .messaging import Messaging, Principal, SUPERVISOR, USER
 from .redact import Redactor
 from .report import Report
 from .storage import Preserve, open_directory, read_regular
@@ -34,8 +35,6 @@ INVALID = (OSError, Preserve, ValueError, KeyError, TypeError, AttributeError, R
 LIMIT = 64 * 1024 * 1024
 ASSETS = {"/": ("index.html", "text/html"), "/console.css": ("console.css", "text/css"),
           "/console.js": ("console.js", "text/javascript")}
-for asset in ("xterm.js", "addon-fit.js", "xterm.css"):
-    ASSETS["/vendor/" + asset] = ("vendor/" + asset, "text/css" if asset.endswith(".css") else "text/javascript")
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
           "frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 REPORT_POLICY = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors {origin}"
@@ -69,7 +68,7 @@ class Console:
         self.clean = Redactor().redact
         self.stats = SystemStatus(home.data, runner)
         self.page_lock = threading.Lock()
-        self.page_deadlines = {}
+        self.messages = Messaging(home)
 
     def task(self, name):
         check_task_id(name)
@@ -144,6 +143,7 @@ class Console:
     def overview(self):
         live = census(self.runner)
         archives, warning = self.archives()
+        unread = self.messages.unread(USER)
         rows, skipped = [], 0
         for name in self.home.task_ids():
             try:
@@ -157,10 +157,17 @@ class Console:
                     # A prompt reported while the session ran says nothing once it is gone.
                     rows.append(dict(standing, id=name, title=self.clean(d["title"]), created=timestamp(d["created"]),
                                      session=d["session"] if running and self.target(task, live) else "",
+                                     unread=unread.get(name, (0, 0))[0],
                                      attention=running and bool(d.get("reported")), report=bool(version), report_version=version))
             except INVALID:
                 skipped += 1
         rows.sort(key=lambda r: (not r["attention"], ORDER.index(r["liveness"]), -r["created"], r["id"]))
+        for data in self.messages.closed_conversations():
+            task = Task(self.home, data)
+            version = report_version(self.home.report(task.id)) or archives.get(task.id, {}).get("files", {}).get(REPORT, {}).get("sha256")
+            rows.append(dict(self.standing(task, live), id=task.id, title=self.clean(data["title"]),
+                             created=timestamp(data["created"]), session="", attention=False,
+                             unread=unread.get(task.id, (0, 0))[0], report=bool(version), report_version=version))
         return {"tasks": rows, "skipped": skipped, "warning": warning, "system": self.stats.snapshot()}
 
     def ledger(self, task, archive):
@@ -200,62 +207,19 @@ class Console:
             observed = None  # a closed task shows its outcome and no execution state
         return dict(standing, journal_offset=len(lines) - len(journal) if journal else 0, events=events, observed=observed, journal=journal, warnings=warnings)
 
-    def active_pane(self, target):
-        cmd = ["tmux", "-N", "-S", target[0]]
-        info = self.runner.run(cmd + ["display-message", "-p", "-t", target[1] + ":",
-                                     "#{pane_id} #{history_size} #{pane_width} #{pane_height} #{alternate_on} #{pane_in_mode}"],
-                               timeout=2)
-        match = re.fullmatch(r"(%[0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) ([01]) ([01])", info.out.strip())
-        if not info.ok or not match:
-            raise ValueError("unavailable pane")
-        return match.groups()
+    def conversation(self, task_id, query):
+        self.messages.save_task(self.task(task_id).data, import_only=True)
+        cursor = parse_qs(query, strict_parsing=True)
+        if set(cursor) - {"before", "after"} or any(len(values) != 1 for values in cursor.values()):
+            raise ValueError("invalid conversation query")
+        return self.messages.conversation(Principal(USER), task_id,
+                                          **{name: int(values[0]) for name, values in cursor.items()})
 
-    def navigate(self, name, target, direction):
-        key = {"page-up": "PageUp", "page-down": "PageDown"}[direction]
-        with self.page_lock:
-            now = time.monotonic()
-            self.page_deadlines = {k: v for k, v in self.page_deadlines.items() if v > now}
-            if target in self.page_deadlines:
-                return ""
-            self.page_deadlines[target] = now + 0.15
-        if self.resolve(name) != target:
-            raise ValueError("session changed")
-        pane, _, _, _, alternate, in_mode = self.active_pane(target)
-        if alternate != "1" or in_mode != "0":
-            return "history"
-        # Test again inside tmux at delivery. -F evaluates a tmux format.
-        # The only constructed command contains a validated pane ID and one
-        # of two literal keys. No browser text is evaluated or typed.
-        # An empty client target keeps send-keys independent of any attached
-        # read-only viewer (tmux 3.8 otherwise selects one implicitly).
-        condition = "#{&&:#{==:#{pane_id},%s},#{&&:#{alternate_on},#{==:#{pane_in_mode},0}}}" % pane
-        sent = self.runner.run(["tmux", "-N", "-S", target[0], "if-shell", "-F", "-t", target[1] + ":",
-                                condition, "send-keys -c '' -t %s %s" % (pane, key), "display-message -p history"], timeout=2)
-        if not sent.ok:
-            raise ValueError("navigation unavailable")
-        return "history" if sent.out.strip() else "application"
-
-    def history(self, name):
-        target = self.resolve(name)
-        if not target:
-            raise ValueError("unavailable session")
-        cmd = ["tmux", "-N", "-S", target[0]]
-        pane, retained, width, height, alternate, _ = self.active_pane(target)
-        # Limit both command output geometry and the bytes returned. Capture
-        # attributes only; tmux never receives input or enters copy mode.
-        width, height = int(width), int(height)
-        if not (1 <= width <= 4096 and 1 <= height <= 2048):
-            raise ValueError("unavailable geometry")
-        lines = min(int(retained), 2000, 200000 // width)
-        result = self.runner.run(cmd + ["capture-pane", "-p", "-e", "-t", target[1] + ":", "-S", str(-lines),
-                                       "-E", str(min(height - 1, 200000 // width))], timeout=3)
-        if not result.ok or self.resolve(name) != target or self.active_pane(target)[0] != pane:
-            raise ValueError("unavailable history")
-        # Trim whole older rows, retaining complete UTF-8 and SGR sequences.
-        data = result.out.encode()
-        if len(data) > 2**20:
-            data = data[-2**20:].partition(b"\n")[2]
-        return dict(text=data.decode(), retained=lines, alternate=alternate == "1")
+    def post(self, task_id, body):
+        if not isinstance(body, dict) or set(body) - {"content", "priority"}:
+            raise ValueError("only content and priority can be submitted")
+        self.messages.save_task(self.task(task_id).data, import_only=True)
+        return self.messages.send(Principal(USER), task_id, SUPERVISOR, **body)
 
     def route(self, path):
         if path in ASSETS:
@@ -264,12 +228,9 @@ class Console:
         if path == "/api/tasks":
             value = self.overview()
         else:
-            match = re.fullmatch(r"/(api/tasks|api/history|reports)/([a-z0-9][a-z0-9-]{0,63})", path)
+            match = re.fullmatch(r"/(api/tasks|reports)/([a-z0-9][a-z0-9-]{0,63})", path)
             if not match:
                 raise KeyError(path)
-            if match[1] == "api/history":
-                value = self.history(match[2])
-                return "application/json", json.dumps(value).encode(), POLICY
             task = self.task(match[2])
             archives, _ = self.archives()
             entry = archives.get(task.id, {})
@@ -285,38 +246,41 @@ def handler(console):
         def log_message(self, *args):
             pass  # URLs can contain private text.
 
-        rbufsize = 0  # Keep early WebSocket frames on the socket for select().
+        def local(self):
+            host = "127.0.0.1:%d" % self.server.server_port
+            if self.headers.get_all("Host") == [host]:
+                return "http://" + host
+            self.send_error(403)
+            return ""
 
-        def terminal(self, match, host):
-            try:
-                size = terminal.dimensions(int(match[2] or 80), int(match[3] or 24))
-                key = terminal.accept_key(self.headers, host)
-                if self.request_version != "HTTP/1.1":
-                    raise ValueError("HTTP/1.1 required")
-            except ValueError:
-                self.send_error(400)
+        def conversation_request(self, origin):
+            origins = self.headers.get_all("Origin") or []
+            valid = self.headers.get_all("X-Autopilot-Console") == ["1"]
+            valid = valid and (origins == [origin] if self.command == "POST" else origins in ([], [origin]))
+            if not valid:
+                self.send_error(403)
+            return valid
+
+        def do_POST(self):
+            origin = self.local()
+            if not origin or not self.conversation_request(origin):
                 return
-            try:
-                target = console.resolve(match[1])
-                if not target:
-                    raise ValueError("unavailable")
-            except INVALID:
+            match = re.fullmatch(r"/api/messages/([a-z0-9][a-z0-9-]{0,63})", self.path)
+            if not match:
                 self.send_error(404)
                 return
             try:
-                with terminal.viewer(target, size) as (fd, process):
-                    self.protocol_version = "HTTP/1.1"
-                    self.close_connection = True
-                    self.send_response(101)
-                    self.send_header("Upgrade", "websocket")
-                    self.send_header("Connection", "Upgrade")
-                    self.send_header("Sec-WebSocket-Accept", key)
-                    self.end_headers()
-                    terminal.relay(self.connection, fd, process, lambda: console.resolve(match[1]) == target,
-                                   lambda direction: console.navigate(match[1], target, direction))
+                if self.headers.get_content_type() != "application/json":
+                    raise ValueError("JSON required")
+                sizes = self.headers.get_all("Content-Length") or []
+                if len(sizes) != 1 or self.headers.get("Transfer-Encoding") or not 0 < int(sizes[0]) <= 100000:
+                    raise ValueError("invalid message size")
+                self.connection.settimeout(5)
+                body = console.post(match[1], json.loads(self.rfile.read(int(sizes[0]))))
             except INVALID:
-                if self.protocol_version != "HTTP/1.1":
-                    self.send_error(503)
+                self.send_error(400)
+                return
+            self.respond("application/json", json.dumps(body).encode(), POLICY, origin, 201)
 
         def do_HEAD(self):
             if self.path.startswith("/reports/"):
@@ -325,24 +289,28 @@ def handler(console):
                 self.send_error(405)
 
         def do_GET(self):
-            host = "127.0.0.1:%d" % self.server.server_port
-            if self.headers.get_all("Host") != [host]:
-                self.send_error(403)
-                return
-            match = re.fullmatch(r"/terminal/([a-z0-9][a-z0-9-]{0,63})(?:\?cols=(\d{1,3})&rows=(\d{1,3}))?", self.path)
-            if match:
-                self.terminal(match, host)
+            origin = self.local()
+            if not origin:
                 return
             try:
-                mime, body, policy = console.route(self.path)
+                target = urlsplit(self.path)
+                match = re.fullmatch(r"/api/messages/([a-z0-9][a-z0-9-]{0,63})", target.path)
+                if match:
+                    if not self.conversation_request(origin):
+                        return
+                    value = console.conversation(match[1], target.query)
+                    mime, body, policy = "application/json", json.dumps(value).encode(), POLICY
+                else:
+                    mime, body, policy = console.route(self.path)
             except INVALID:
                 self.send_error(404)
                 return
-            self.send_response(200)
+            self.respond(mime, body, policy, origin)
+
+        def respond(self, mime, body, policy, origin, code=200):
+            self.send_response(code)
             self.send_header("Content-Type", mime + "; charset=utf-8")
-            # Some browsers distinguish ws: from http: when matching CSP self.
-            policy = policy.replace("connect-src 'self'", "connect-src 'self' ws://" + host)
-            self.send_header("Content-Security-Policy", policy.replace("{origin}", "http://" + host))
+            self.send_header("Content-Security-Policy", policy.replace("{origin}", origin))
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")

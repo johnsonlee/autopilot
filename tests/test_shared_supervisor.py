@@ -141,7 +141,8 @@ class SharedSupervisorTest(Case):
         self.cli("inbox", "--timeout", "1")
         self.assertEqual(self.clock.slept[-1], 1)
         with mock.patch("autopilot.shared_supervisor.Task.load", side_effect=KeyError("archived")):
-            self.assertEqual(list(self.shared.tasks()), [])
+            self.shared.import_legacy_tasks()
+            self.assertEqual({task.id for task in self.shared.tasks()}, {"first", "second", "launching"})
 
     def test_approval_requires_a_settled_prompt_and_checkpoint_takes_priority(self):
         task = self.task("first")
@@ -413,3 +414,64 @@ class SharedSupervisorTest(Case):
         url = self.pr_view(state="MERGED")
         self.assertIn("outside the task's repositories",
                       self.run_cli("round", task.id, "achieved", "--pr", url)[1])
+
+    def test_managed_worker_launch_and_dispatch_register_messaging(self):
+        from autopilot.cli import main
+        from autopilot.agent_messaging import WORKER_GUIDANCE
+        task = Task.create(self.home, "Messaging task", self.clock(), "managed")
+        app = self.app()
+        app._worker_enabled = True
+        main(["prompt", task.id, "--goal", "Use the inbox", "--accept", "Receipt"], app)
+        with mock.patch.object(app, "_maintenance_tick"), \
+                mock.patch("autopilot.shared_supervisor.SharedSupervisor.ensure"):
+            self.assertEqual(main(["launch", task.id, "--", "codex"], app), 0)
+        self.assertTrue(Task.load(self.home, task.id).data["messaging"])
+        launch = self.runner.argvs("tmux", "new-session")[-1]
+        self.assertTrue(any("messaging worker managed -- codex" in arg for arg in launch))
+        self.sim.screens = ["idle", "goal pasted", "working"]
+        self.assertEqual(main(["dispatch", task.id], app), 0)
+        note = task.prompt_path(1).read_text()
+        self.assertEqual(note.count(WORKER_GUIDANCE), 1)
+        task.prompt_path(2).write_text(note)
+        self.assertEqual(main(["dispatch", task.id], app), 2)  # an unfinished round stays open
+        self.assertEqual(task.prompt_path(2).read_text(), note)
+        self.assertEqual(main(["messaging", "worker", task.id], app), 2)
+        with mock.patch("autopilot.cli.run_worker") as run:
+            self.assertEqual(main(["messaging", "worker", task.id, "--", "codex"], app), 0)
+        self.assertEqual(run.call_args.args[1], ["codex"])
+
+    def test_legacy_shared_task_is_imported_into_the_schedule(self):
+        from autopilot.agent_messaging import SUPERVISOR_GUIDANCE
+        task = Task.create(self.home, "Legacy", self.clock(), "legacy", persist=False)
+        task.data["shared_supervisor"] = True
+        task.dir.mkdir(parents=True)
+        (task.dir / "task.json").write_text(json.dumps(task.data))
+        self.assertEqual(list(self.shared.tasks()), [])
+        self.shared.import_legacy_tasks()
+        self.assertEqual([task.id for task in self.shared.tasks()], ["legacy"])
+        durable_json(self.shared.root / "objective.json", {"goal": "Saved supervisor objective"})
+        self.assertEqual(self.shared.cli_goal(), "/goal Saved supervisor objective " + SUPERVISOR_GUIDANCE)
+
+    def test_a_message_wakes_an_idle_worker_and_the_supervisor_inbox(self):
+        from autopilot.agent_messaging import WAKE
+        from autopilot.messaging import INNER, SUPERVISOR, USER, Principal
+        task = self.task("worker")
+        task.data["messaging"] = True
+        task.save()
+        store = self.shared.messages
+        store.send(Principal(USER), task.id, SUPERVISOR, "Question", "high")
+        first = self.cli("inbox", "--timeout", "5")["events"][0]
+        self.assertEqual((first["event"], first["task"], first["unread"]), ("messages", task.id, 1))
+        self.sim.sessions[task.data["session"]] = "worker"
+        store.send(Principal(SUPERVISOR), task.id, INNER, "Priority correction")
+        previous = {}
+        self.shared.collect(previous)
+        self.clock.sleep(15)
+        self.shared.collect(previous)
+        self.assertIn(["<paste>", WAKE], self.sim.sent)
+        self.assertIn(["Enter"], self.sim.sent)
+        sent = list(self.sim.sent)
+        self.shared.collect(previous)
+        self.assertEqual(self.sim.sent, sent)
+        kinds = [event["event"] for event in self.cli("inbox", "--timeout", "0")["events"]]
+        self.assertEqual(kinds, ["messages", "quiet"])

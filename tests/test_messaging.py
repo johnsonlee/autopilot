@@ -1,0 +1,238 @@
+import io
+import json
+from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest import mock
+
+from .support import Case, SKILL
+from autopilot.agent_messaging import configure, run_worker, TOKEN
+from autopilot.message_mcp import serve_messaging
+from autopilot.messaging import INNER, USER, SUPERVISOR, Messaging, Principal
+from autopilot.runner import Runner
+from autopilot.task import Task
+
+
+class MessagingTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.first = Task.create(self.home, "First", self.clock(), "first")
+        self.second = Task.create(self.home, "Second", self.clock(), "second")
+        self.store = Messaging(self.home, self.clock, self.clock.sleep)
+        self.user = Principal(USER)
+        self.supervisor = Principal(SUPERVISOR)
+        self.inner = Principal(INNER, "first")
+
+    def test_role_matrix_and_receipts(self):
+        allowed = {(USER, SUPERVISOR), (INNER, SUPERVISOR), (SUPERVISOR, INNER), (SUPERVISOR, USER)}
+        for sender in (self.user, self.supervisor, self.inner):
+            for receiver in (USER, SUPERVISOR, INNER):
+                if (sender.role, receiver) in allowed:
+                    self.store.send(sender, "first", receiver, sender.role + " says hello")
+                else:
+                    with self.assertRaises(PermissionError):
+                        self.store.send(sender, "first", receiver, "forbidden")
+        with self.assertRaises(PermissionError):
+            self.store.send(self.inner, "second", SUPERVISOR, "wrong task")
+        with self.assertRaises(PermissionError):
+            self.store.receive(self.inner, task="second")
+        with self.assertRaises(PermissionError):
+            self.store.conversation(self.inner, "first")
+        direct = self.store.send(self.supervisor, "first", INNER, "urgent task correction", "urgent")
+        inbox = self.store.receive(self.inner)
+        self.assertEqual(inbox[0]["id"], direct["id"])
+        self.assertEqual(inbox[0]["status"], "read")
+        self.assertEqual(self.store.receive(self.inner, wait=1), [])
+        self.assertEqual(self.clock.slept[-2:], [0.5, 0.5])
+        visible = self.store.conversation(self.user, "first")
+        self.assertEqual([row["channel"] for row in visible["messages"]], [USER, USER])
+        self.assertEqual(visible["messages"][-1]["status"], "read")
+        self.store.receive(self.supervisor)
+        delta = self.store.conversation(self.user, "first", after=visible["cursor"])
+        self.assertEqual(delta["messages"][0]["status"], "read")
+
+    def test_backend_tokens_rotate_and_bind_tasks(self):
+        token = self.store.issue(INNER, "first")
+        self.assertEqual(self.store.principal(token), self.inner)
+        other = self.store.issue(SUPERVISOR)
+        self.assertEqual(self.store.principal(other), self.supervisor)
+        self.store.issue(INNER, "first")
+        for bad in (token, "", "unknown"):
+            with self.assertRaises(PermissionError):
+                self.store.principal(bad)
+        with self.assertRaises(PermissionError):
+            self.store.issue(USER)
+        with self.assertRaises(ValueError):
+            self.store.issue(INNER, "missing")
+
+    def test_concurrent_receivers_do_not_double_deliver(self):
+        for number in range(30):
+            self.store.send(self.supervisor, "first", INNER, str(number))
+        with ThreadPoolExecutor(max_workers=6) as clients:
+            batches = list(clients.map(lambda _: self.store.receive(self.inner, limit=5), range(6)))
+        self.assertEqual(len({message["id"] for batch in batches for message in batch}), 30)
+        self.assertEqual(self.store.receive(self.inner), [])
+
+    def test_a_competing_read_between_lookup_and_write_does_not_replay(self):
+        self.store.send(self.supervisor, "first", INNER, "once")
+        original = self.store.connect
+        other = Messaging(self.home, self.clock, self.clock.sleep)
+
+        @contextmanager
+        def interleave(write=False):
+            if write:
+                self.assertEqual(len(other.receive(self.inner)), 1)
+            with original(write) as db:
+                yield db
+
+        with mock.patch.object(self.store, "connect", interleave):
+            self.assertEqual(self.store.receive(self.inner), [])
+
+    def test_scheduling_fields_and_todo_status(self):
+        self.first.data.update(goal="Deliver", cwd="/work", repos=[{"path": "/work"}])
+        self.first.save()
+        check = self.store.todo(self.inner, "first", "Verify evidence", "high")
+        with self.assertRaises(ValueError):
+            self.store.todo(self.supervisor, "second", item=check["id"], status="done")
+        self.clock.sleep(3)
+        self.store.todo(self.supervisor, "first", item=check["id"], status="done")
+        schedule = self.store.schedule(self.supervisor, "first")
+        self.assertEqual((schedule["goal"], schedule["cwd"], schedule["worktrees"]),
+                         ("Deliver", "/work", [{"path": "/work"}]))
+        self.assertEqual((schedule["todos"][0]["status"], schedule["updated_at"]), ("done", self.clock()))
+        for owner, status in ((self.user, "done"), (self.inner, "weird")):
+            with self.assertRaises(ValueError):
+                self.store.todo(owner, "first", "check", status=status)
+        self.first.close("achieved", self.clock())
+        self.first.save()
+        with self.assertRaisesRegex(ValueError, "closed"):
+            self.store.todo(self.inner, "first", "one more")
+        with self.assertRaisesRegex(ValueError, "closed"):
+            self.store.send(self.user, "first", SUPERVISOR, "hello")
+        self.assertEqual(self.store.schedule(self.inner, "first")["outcomes"]["task"], "achieved")
+
+    def test_pagination_includes_entire_receipt_batch_and_validates_inputs(self):
+        for n in range(6):
+            self.store.send(self.user, "first", SUPERVISOR, str(n))
+        latest = self.store.conversation(self.user, "first", limit=2)
+        self.assertEqual([row["content"] for row in latest["messages"]], ["4", "5"])
+        older = self.store.conversation(self.user, "first", before=latest["messages"][0]["id"], limit=2)
+        self.assertEqual([row["content"] for row in older["messages"]], ["2", "3"])
+        self.store.receive(self.supervisor)
+        delta = self.store.conversation(self.user, "first", after=latest["cursor"], limit=1)
+        self.assertEqual(len(delta["messages"]), 6)
+        for content, priority in (("", "normal"), ("Hello", "unknown"), (3, "normal")):
+            with self.assertRaises(ValueError):
+                self.store.send(self.user, "first", SUPERVISOR, content, priority)
+        for options in ({"limit": 101}, {"wait": 46}):
+            with self.assertRaises(ValueError):
+                self.store.receive(self.supervisor, **options)
+        with self.assertRaises(ValueError):
+            self.store.conversation(self.user, "first", after=-3)
+        with self.assertRaises(ValueError):
+            self.store.conversation(self.user, "first", before=2, after=3)
+        self.assertEqual(self.store.conversation(self.user, "first", after=delta["cursor"])["messages"], [])
+        self.store.send(self.supervisor, "first", USER, "new")
+        receipt = self.store.conversation(self.user, "first", after=delta["cursor"])["messages"][0]
+        self.assertEqual((receipt["status"], receipt["read_at"]), ("read", self.clock()))
+
+    def test_stdio_protocol_scopes_calls_and_reports_invalid_requests(self):
+        inner = self.store.issue(INNER, "first")
+        def invoke(method, params=None, ident=1):
+            return json.dumps({"jsonrpc":"2.0", "method":method, "params":params or {}, "id":ident})
+        frames = [
+            "{", "[]", '{"jsonrpc":"2.0","id":0}', '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+            invoke("initialize", {"protocolVersion": "2024-11-05"}),
+            invoke("initialize", {"protocolVersion": "future"}),
+            invoke("tools/list"), invoke("ping"), invoke("resources/list"),
+            invoke("tools/call", {"name":"send", "arguments":{"task":"first","receiver":"user","content":"no"}}),
+            invoke("tools/call", {"name":"send", "arguments":{"task":"first","receiver":"supervisor","content":"yes"}}),
+            invoke("tools/call", {"name":"task", "arguments":{"task":"first"}}),
+            invoke("tools/call", {"name":"history", "arguments":{"task":"first"}}),
+        ]
+        out = io.StringIO()
+        serve_messaging(self.store, inner, io.StringIO("\n".join(frames)), out)
+        replies = [json.loads(line) for line in out.getvalue().splitlines()]
+        malformed = replies.pop(2)
+        self.assertEqual(malformed["error"]["code"], -32600)
+        self.assertEqual([row["error"]["code"] for row in replies[:2]], [-32700, -32600])
+        self.assertEqual(replies[2]["result"]["protocolVersion"], "2024-11-05")
+        self.assertEqual(replies[3]["result"]["protocolVersion"], "2025-11-25")
+        self.assertEqual(replies[4]["result"]["tools"][0]["inputSchema"]["properties"]["receiver"]["enum"], [SUPERVISOR])
+        self.assertEqual(replies[5]["result"], {})
+        self.assertEqual(replies[6]["error"]["code"], -32601)
+        self.assertTrue(replies[7]["result"]["isError"])
+        self.assertEqual(json.loads(replies[8]["result"]["content"][0]["text"])["content"], "yes")
+        self.assertEqual(json.loads(replies[9]["result"]["content"][0]["text"])["id"], "first")
+        self.assertEqual(json.loads(replies[10]["result"]["content"][0]["text"])[0]["content"], "yes")
+        supervisor_out = io.StringIO()
+        serve_messaging(self.store, self.store.issue(SUPERVISOR),
+                        io.StringIO(invoke("tools/list")), supervisor_out)
+        self.assertEqual(len(json.loads(supervisor_out.getvalue())["result"]["tools"]), 5)
+        self.out.seek(0)
+        from autopilot.cli import main
+        app = self.app(stdin=io.StringIO(invoke("initialize")))
+        self.assertEqual(main(["messaging", "mcp"], app), 0)
+        self.assertIn("capability is required", self.out.getvalue())
+
+    def test_agent_configuration_keeps_capability_out_of_arguments(self):
+        launcher = SKILL / "bin/autopilot"
+        for agent, flag in (("codex", "-c"), ("claude", "--mcp-config")):
+            argv = configure([agent, "resume"], self.first.work_dir, launcher, self.home)
+            self.assertEqual(argv[:2], [agent, flag])
+            self.assertIn(TOKEN, " ".join(argv))
+        workspace = self.first.work_dir
+        self.assertEqual(configure(["devin"], workspace, launcher, self.home), ["devin"])
+        config = workspace / ".devin/mcp_config.local.json"
+        first = config.read_text()
+        configure(["devin"], workspace, launcher, self.home)
+        self.assertEqual(config.read_text(), first)
+        with self.assertRaisesRegex(ValueError, "already defines"):
+            configure(["devin"], workspace, Path("/other"), self.home)
+        with mock.patch("autopilot.agent_messaging.os.execvpe") as execvpe:
+            run_worker(self.first, ["claude"], launcher, self.env)
+        command, args, env = execvpe.call_args.args
+        self.assertEqual(command, "claude")
+        self.assertNotIn(env[TOKEN], " ".join(args))
+        self.assertEqual(self.store.principal(env[TOKEN]), self.inner)
+        self.assertEqual(configure(["other"], workspace, launcher, self.home), ["other"])
+
+    def test_devin_local_files_stay_out_of_git(self):
+        workspace = self.first.work_dir
+        git = Runner()
+        git.run(["git", "init", "-q"], cwd=str(workspace), check=True)
+        exclude = workspace / ".git/info/exclude"
+        original = exclude.read_text() if exclude.exists() else ""
+        launcher = SKILL / "bin/autopilot"
+        configure(["devin"], workspace, launcher, self.home, git)
+        self.assertIn(original.rstrip(), exclude.read_text())
+        self.assertEqual(git.run(["git", "status", "--porcelain"], cwd=str(workspace)).out, "")
+        stable = exclude.read_text()
+        configure(["devin"], workspace, launcher, self.home, git)
+        self.assertEqual(exclude.read_text(), stable)
+        exclude.unlink()
+        configure(["devin"], workspace, launcher, self.home, git)
+        self.assertIn("/.devin/config.local.json", exclude.read_text())
+        git.run(["git", "add", "-f", ".devin/mcp_config.local.json"], cwd=str(workspace), check=True)
+        with self.assertRaisesRegex(ValueError, "tracked Devin"):
+            configure(["devin"], workspace, launcher, self.home, git)
+
+    def test_imported_legacy_record_and_read_only_history(self):
+        task = Task.create(self.home, "Old", self.clock(), "old", persist=False)
+        self.store.save_task(task.data, import_only=True)
+        self.store.save_task(task.data)
+        tell = self.store.send(self.user, "first", SUPERVISOR, "user only")
+        self.store.send(self.inner, "first", SUPERVISOR, "worker only")
+        self.assertEqual(len(self.store.history(self.supervisor, "first")), 2)
+        self.assertEqual(self.store.history(self.user, "first", before=tell["id"]), [])
+        with self.assertRaises(ValueError):
+            self.store.history(self.inner, "first", before=-1)
+        with self.assertRaises(PermissionError):
+            self.store.history(self.inner, "second")
+
+    def test_unread_filtered_queries_have_indexes(self):
+        with self.store.connect() as db:
+            for receiver in (INNER, SUPERVISOR):
+                spec, values = self.store.inbox_filter(Principal(receiver), None)
+                query = f"EXPLAIN QUERY PLAN SELECT id FROM messages WHERE {spec} ORDER BY priority DESC,id LIMIT 20"
+                self.assertIn("messages_inbox", db.execute(query, values).fetchone()[3])

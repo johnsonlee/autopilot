@@ -53,14 +53,9 @@ the image has none) is installed once per runner image and kept in the Actions c
 it. A change to that workflow file, or a new runner image, installs afresh.
 A pull request reads the caches of `main`, which a daily run of CI on `main` fills; after a change
 to the workflow file, `gh workflow run ci.yml --ref main` fills them at once.
-The console frontend has a separate CI job using Node.js 22. Run its terminal, theme, sidebar and navigation
-checks locally with `node --test tests/console_frontend.cjs`; no npm dependencies are needed.
-The production server uses Python and tmux. The browser uses the pinned xterm and fit assets in
-`skills/autopilot/assets/console/vendor`, which includes upstream licenses and archive integrity hashes.
-Python integration tests start an isolated tmux socket and a real loopback WebSocket viewer.
-`make check` runs on one interpreter: where the oldest supported one is installed (on macOS the
-system `/usr/bin/python3`, 3.9), run the unit tests under it too before you push, with
-`/usr/bin/python3 -m unittest discover -s tests -t .`
+The console frontend has a separate CI job using Node.js 22. Run its conversation, theme
+and sidebar checks locally with `node --test tests/console_frontend.cjs`. Use a real browser
+for an end-to-end check of composing, receiving and acknowledging messages.
 
 ## Pull requests
 
