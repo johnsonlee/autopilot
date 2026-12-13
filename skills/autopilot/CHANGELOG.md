@@ -4,6 +4,14 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Tasks in the same state root share a Codex supervisor that starts with the first
+  launch. A detached watchdog queues worker events and restores the saved supervisor
+  thread and goal after its tmux session ends.
+
 ## [0.15.5] - 2026-12-09
 
 ### Changed

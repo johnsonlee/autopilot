@@ -100,6 +100,8 @@ CLI's first screen. Answer its start-up dialogs with `AP choose` (`dispatch` typ
 
 ### 4. Supervise
 
+After dispatch, check the shared supervisor with `AP supervisor status`.
+With `--manual-supervisor` at launch, use the loop below.
 Loop until the intended outcome, quality bar and acceptance criteria are supported by evidence:
 
 ```

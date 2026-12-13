@@ -45,6 +45,7 @@ from .repo import SharedRepository
 from .resources import Capacity, ResourceProbe
 from .retro import DEFAULT_SCOPE, ORIGINS, Retro
 from .runner import CommandError, Runner
+from .shared_supervisor import SharedSupervisor
 from .skill import LOCAL, PUSHED, SETTLED, Contribution, Contributions, Origin, Skill
 from .supervisor import SEND_WAIT, Refused, Supervisor
 from .storage import Policy, Preserve, durable_json, lease, read_regular, storage_state
@@ -118,6 +119,49 @@ class App:
                                 self.clock, self.sleep, lessons)
         supervisor.heartbeat = self._maintenance_tick
         return supervisor
+
+    @property
+    def shared_supervisor(self) -> SharedSupervisor:
+        return SharedSupervisor(self.home, self.runner, self.installed.root / "bin" / "autopilot",
+                                self.env, self.clock, self.sleep)
+
+    def cmd_shared_watchdog(self, args: argparse.Namespace) -> Outcome:
+        try:
+            self.shared_supervisor.watchdog(lambda message: print(message, flush=True))
+        except BlockingIOError:
+            return 0, {}
+        return 0, {}
+
+    def cmd_shared_run(self, args: argparse.Namespace) -> Outcome:
+        self.shared_supervisor.run(lambda message: print(message, flush=True))
+        return 0, {}
+
+    def cmd_shared_status(self, args: argparse.Namespace) -> Outcome:
+        shared = self.shared_supervisor
+        status, reason = census(self.runner).state(shared.session)
+        return 0, {"session": shared.session, "state": status, "detail": reason,
+                   "thread": shared.thread().get("id", ""), "paused": shared.paused.exists(),
+                   "tasks": [task.id for task in shared.tasks()],
+                   "watchdog_log": str(shared.root / "watchdog.log")}
+
+    def cmd_shared_inbox(self, args: argparse.Namespace) -> Outcome:
+        return 0, self.shared_supervisor.inbox(args.timeout)
+
+    def cmd_shared_ack(self, args: argparse.Namespace) -> Outcome:
+        self.shared_supervisor.ack(args.task, args.token)
+        return 0, {"task": args.task, "acknowledged": args.token}
+
+    def cmd_shared_pause(self, args: argparse.Namespace) -> Outcome:
+        shared = self.shared_supervisor
+        shared.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        shared.paused.touch()
+        return 0, {"paused": True, "session": shared.session}
+
+    def cmd_shared_resume(self, args: argparse.Namespace) -> Outcome:
+        shared = self.shared_supervisor
+        shared.paused.unlink(missing_ok=True)
+        shared.ensure()
+        return 0, {"paused": False, "session": shared.session}
 
     @property
     def maintenance(self) -> Maintenance:
@@ -703,6 +747,9 @@ class App:
                    "playbook": sources, "machine": capacity.level}
 
     def cmd_launch(self, args: argparse.Namespace) -> Outcome:
+        shared = not args.manual_supervisor
+        if shared and self._worker_enabled and not self.runner.which("codex"):
+            raise Refused("shared supervision requires Codex CLI; use --manual-supervisor to supervise locally")
         launch_tasks = {args.task}
         additional_repo = ""
         if args.cwd:
@@ -732,6 +779,11 @@ class App:
                 goal_limit=args.goal_limit, attention=args.attention or "",
                 identity=args.prompt_identity or "", working=args.working or "",
                 force=args.force, cwd=args.cwd or "", ready_timeout=args.ready_timeout)
+            supervisor.task.data["shared_supervisor"] = shared
+            supervisor.task.save()
+        if shared and self._worker_enabled:
+            self.shared_supervisor.ensure()
+            result["supervisor"] = self.shared_supervisor.session
         return 0, result
 
     def cmd_round(self, args: argparse.Namespace) -> Outcome:
@@ -745,6 +797,9 @@ class App:
         supervisor = self.supervisor(args.task)
         prompt = supervisor.task.prompt_path(supervisor.task.round + 1)
         result = supervisor.dispatch(prompt, args.label or "", guard=not args.no_guard)
+        if result["submitted"] and supervisor.task.data.get("shared_supervisor"):
+            supervisor.task.data["shared_dispatched"] = True
+            supervisor.task.save()
         return (0 if result["submitted"] else 5), result
 
     # -- intervening ------------------------------------------------------
@@ -1328,6 +1383,17 @@ def build_parser() -> argparse.ArgumentParser:
     sub = add("serve", "cmd_serve", "open a local task terminal with scroll navigation")
     sub.add_argument("--port", type=int, default=8765, help="loopback port (0 picks a free port)")
     sub.add_argument("--open", action="store_true", help="open the URL in your browser")
+    shared = group("supervisor", "inspect and control the shared supervisor")
+    add("status", "cmd_shared_status", "show the shared supervisor and assigned tasks", shared)
+    add("pause", "cmd_shared_pause", "pause shared supervision without closing tasks", shared)
+    add("resume", "cmd_shared_resume", "enable the watchdog and resume shared supervision", shared)
+    add("watchdog", "cmd_shared_watchdog", "monitor and restore the supervisor tmux session", shared)
+    add("run", "cmd_shared_run", "run the shared Codex goal in the supervisor session", shared)
+    sub = add("inbox", "cmd_shared_inbox", "wait for changes across assigned tasks", shared)
+    sub.add_argument("--timeout", type=float, default=45)
+    sub = add("ack", "cmd_shared_ack", "acknowledge a handled supervision event", shared)
+    sub.add_argument("task")
+    sub.add_argument("token")
     sub = add("maintenance", "cmd_maintenance", "reclaim eligible managed storage")
     sub.add_argument("--dry-run", action="store_true", help="show eligible storage without removing it")
     sub.add_argument("--automatic", action="store_true", help=argparse.SUPPRESS)
@@ -1417,6 +1483,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="the text that tells one such prompt from another, when comparing the "
                           "whole screen misjudges this CLI")
     sub.add_argument("--force", action="store_true", help="start even when the machine is saturated")
+    sub.add_argument("--manual-supervisor", action="store_true",
+                     help="keep this task with the calling supervisor")
     sub.add_argument("--cwd")
     sub.add_argument("--ready-timeout", type=float, default=30.0)
     sub = add("dispatch", "cmd_dispatch", "hand the goal prompt to the inner agent (starts a round)")
