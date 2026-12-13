@@ -4,6 +4,13 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- The desktop Conversation tab opens directly onto message history. The selected
+  task title shares the workspace header with its Conversation and Report tabs.
+
 ## [0.17.6] - 2026-12-13
 
 ### Changed
