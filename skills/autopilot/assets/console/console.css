@@ -60,11 +60,13 @@ button.metric-context:hover {color:var(--text);text-decoration:underline}
 .meter-row dd {text-align:right}
 .meter-row > span:nth-child(2) {text-align:right;overflow-wrap:anywhere}
 #cores {display:grid;margin-top:4px}
-.meter-row.metric {grid-template-columns:3ch minmax(0,1fr) 5ch;align-items:center;gap:0 4px}
-.metric > .meter {grid-column:2;grid-row:1}
-.metric > .meter-value {grid-column:3;grid-row:1;text-align:right}
+.meter-row.metric {grid-template-columns:minmax(0,1fr) 5ch;align-items:center;gap:0 4px}
+.metric > .meter {grid-column:1;grid-row:1}
+.metric > .meter-value {grid-column:2;grid-row:1;text-align:right}
 .metric .meter-detail {grid-column:1/-1;grid-row:2;margin-top:var(--space-1);color:var(--muted)}
-#cores .metric {margin-top:var(--space-1)}
+#cores .metric {grid-template-columns:3ch minmax(0,1fr) 5ch;margin-top:var(--space-1)}
+#cores .meter {grid-column:2}
+#cores .meter-value {grid-column:3}
 .meter {display:flex;align-items:center;gap:2px;color:var(--off);font:10px/1 var(--mono)}
 .meter::before {content:"["}.meter::after {content:"]"}
 .meter i {display:block;position:relative;flex:1;height:5px;color:var(--off)}
