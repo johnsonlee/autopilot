@@ -130,14 +130,16 @@ test("report iframe retains scroll across polls and reopening, handles changes, 
     await settle();
     assert.equal(ids["report-message"].textContent,"No active task.");
     h.tasks=[one,two];await h.tick();
+    assert.equal(requests.length,0);
+    ids["report-tab"].onclick();
     assert.equal(requests[0].options.method,"HEAD");
     assert.equal(ids["report-message"].textContent,"Loading report…");
     requests[0].finish();await settle();
     const host=ids["report-frame"], frame=host.children[0];
     assert.equal(frame.src,"/reports/one");assert.equal(frame.getAttribute("sandbox"),"");assert.equal(frame.srcdoc,undefined);
     frame.onload();assert.equal(ids["report-message"].textContent,"");
-    ids["report-close"].onclick();assert.ok(ids["report-panel"].hidden);assert.equal(h.saved.reportOpen,false);
-    ids.report.onclick();await h.tick();assert.equal(host.children[0],frame);assert.equal(requests.length,1);
+    ids["conversation-tab"].onclick();assert.ok(ids["report-panel"].hidden);
+    ids["report-tab"].onclick();await h.tick();assert.equal(host.children[0],frame);assert.equal(requests.length,1);
     h.tasks=[{...one,report_version:"two"},two];await h.tick();assert.equal(host.children.length,0);
     ids.sessions.children[1].onclick();assert.equal(requests[1].options.signal.aborted,true);
     requests[1].finish();requests[2].finish(false);await settle();
@@ -147,6 +149,48 @@ test("report iframe retains scroll across polls and reopening, handles changes, 
     ids["report-refresh"].onclick();requests[4].finish();await settle();assert.equal(host.children[0].src,"/reports/two");
     h.tasks=[{...two,report:false}];await h.tick();assert.equal(host.children.length,0);assert.match(ids["report-message"].textContent,/No report/);
     h.tasks=[];await h.tick();assert.match(ids["report-message"].textContent,/No active/);
+});
+
+test("workspace tabs keep the task, draft and reading position with keyboard navigation",async () => {
+    const h=harness(), {ids}=h;
+    await settle();h.tasks=[{...one,report:false},two];await h.tick();
+    const viewport=ids.viewport;
+    Object.assign(viewport,{scrollTop:200,scrollHeight:1000,clientHeight:300});
+    ids.draft.value="draft for this task";
+    ids.draft.oninput();
+    ids["conversation-tab"].onkeydown({key:"ArrowRight",preventDefault(){}});
+    assert.equal(ids["conversation-panel"].hidden,true);
+    assert.equal(ids["report-panel"].hidden,false);
+    assert.equal(ids["conversation-tab"].tabIndex,-1);
+    assert.equal(ids["report-tab"]["aria-selected"],"true");
+    assert.equal(h.document.activeElement,ids["report-tab"]);
+    await h.tick();
+    viewport.scrollTop=0;
+    ids["report-tab"].onkeydown({key:"Home",preventDefault(){}});
+    assert.equal(ids["conversation-panel"].hidden,false);
+    assert.equal(ids["report-panel"].hidden,true);
+    assert.equal(ids["report-tab"]["aria-selected"],"false");
+    assert.equal(h.document.activeElement,ids["conversation-tab"]);
+    assert.equal(ids.draft.value,"draft for this task");
+    assert.equal(viewport.scrollTop,200);
+});
+
+test("system status is docked by default and opens independently on narrow screens",async () => {
+    const h=harness(), {ids}=h;
+    await settle();
+    assert.equal(ids["system-drawer"].hidden,false);
+    assert.equal(ids["system-divider"].hidden,false);
+    assert.equal(ids["system-toggle"].hidden,true);
+    h.window.innerWidth=390;h.listeners.resize();
+    assert.equal(ids["system-drawer"].hidden,true);
+    assert.equal(ids["system-divider"].hidden,true);
+    assert.equal(ids["system-toggle"].hidden,false);
+    ids["system-toggle"].onclick();
+    assert.equal(ids["system-drawer"].hidden,false);
+    assert.equal(h.document.activeElement,ids["system-close"]);
+    ids["system-drawer"].onkeydown({key:"Escape"});
+    assert.equal(ids["system-drawer"].hidden,true);
+    assert.equal(h.document.activeElement,ids["system-toggle"]);
 });
 
 test("conversation sends through the supervisor only and renders live messages as text",async () => {

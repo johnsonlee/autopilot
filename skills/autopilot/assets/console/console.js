@@ -29,35 +29,45 @@ function separatorRange(id, min, max, now) {
     for (const [key, value] of Object.entries({min,max,now}))
         el(id).setAttribute("aria-value" + key, String(value));
 }
+let systemOpen = false;
 function layout() {
     const width = window.innerWidth;
-    const collapsed = prefs.collapsed === true, open = prefs.reportOpen === true;
-    const docked = open && width > 960;
+    const collapsed = prefs.collapsed === true;
+    const docked = width > 960;
     // Reserve 400px for the workspace and 6px per visible separator.
-    const leftMax = clamp(width - 406 - (docked ? 266 : 48), 180, 460);
+    const leftMax = clamp(width - 406 - (docked ? 246 : 48), 180, 460);
     const left = clamp(preferred("width",248), 180, leftMax);
-    const rightMax = docked ? Math.min(720, width - (collapsed ? 52 : left + 6) - 406)
-        : clamp(width - 72, 260, 720);
-    const right = clamp(preferred("reportWidth",360), 260, rightMax);
+    const rightMax = docked ? Math.min(420, width - (collapsed ? 52 : left + 6) - 406) : 300;
+    const right = clamp(preferred("systemWidth",280), 240, rightMax);
     const body = document.body;
     body.style.setProperty("--sidebar-width", (collapsed ? 52 : left) + "px");
-    body.style.setProperty("--report-width", right + "px");
+    body.style.setProperty("--system-width", right + "px");
     body.dataset.collapsed = String(collapsed);
     body.dataset.docked = String(docked);
-    el("report-panel").hidden = !open;
-    el("report").hidden = open;
-    el("report-divider").hidden = !docked;
-    el("report").setAttribute("aria-expanded", String(open));
+    el("system-drawer").hidden = !docked && !systemOpen;
+    el("system-toggle").hidden = docked || systemOpen;
+    el("system-toggle").setAttribute("aria-expanded", String(!docked && systemOpen));
+    el("system-close").hidden = docked;
+    el("system-divider").hidden = !docked;
     el("toggle").setAttribute("aria-expanded", String(!collapsed));
     el("toggle").title = collapsed ? "Expand sidebar" : "Collapse sidebar";
     el("toggle").setAttribute("aria-label", el("toggle").title);
     separatorRange("divider",180,leftMax,left);
-    separatorRange("report-divider",260,rightMax,right);
+    separatorRange("system-divider",240,rightMax,right);
 }
 layout();
 window.addEventListener("resize", layout);
 el("toggle").onclick = () => { prefs.collapsed = prefs.collapsed !== true; layout(); save(); };
-el("system-expand").onclick = () => { el("toggle").onclick(); el("toggle").focus(); };
+function toggleSystem(open) {
+    systemOpen = open;
+    layout();
+    el(open ? "system-close" : "system-toggle").focus();
+}
+el("system-toggle").onclick = () => toggleSystem(true);
+el("system-close").onclick = () => toggleSystem(false);
+el("system-drawer").onkeydown = event => {
+    if (event.key === "Escape" && systemOpen && !el("system-close").hidden) toggleSystem(false);
+};
 function resizePanel(id, pref, direction) {
     const bar = el(id);
     function set(value) {
@@ -78,9 +88,9 @@ function resizePanel(id, pref, direction) {
     };
 }
 resizePanel("divider","width",1);
-resizePanel("report-divider","reportWidth",-1);
+resizePanel("system-divider","systemWidth",-1);
 
-let reportKey = "", reportRequest = null;
+let activeTab = "conversation", reportKey = "", reportRequest = null;
 function clearReport() {
     reportRequest?.abort();
     reportRequest = null;
@@ -119,17 +129,41 @@ function syncReport(task, refresh = false) {
     if (refresh || key !== reportKey) { clearReport(); reportKey = key; }
     el("report-refresh").disabled = !key;
     if (!key) el("report-message").textContent = task ? "No report for this task." : "No active task.";
-    else if (prefs.reportOpen === true && !reportRequest) loadReport(task);
+    else if (activeTab === "report" && !reportRequest) loadReport(task);
 }
-function toggleReport(open) {
-    prefs.reportOpen = open;
-    layout();
-    syncReport(tasks.find(t => t.id === selected));
-    save();
-    el(open ? "report-close" : "report").focus();
+const workspaceTabs = ["conversation", "report"];
+function activateTab(name) {
+    if (activeTab === name) return;
+    if (conversation && activeTab === "conversation") {
+        conversation.scrollOffset = viewport.scrollTop;
+        conversation.followLatest = nearBottom();
+    }
+    activeTab = name;
+    for (const tab of workspaceTabs) {
+        const current = tab === name;
+        const button = el(tab + "-tab");
+        button.setAttribute("aria-selected", String(current));
+        button.tabIndex = current ? 0 : -1;
+        el(tab + "-panel").hidden = !current;
+    }
+    if (name === "report") syncReport(tasks.find(t => t.id === selected));
+    else if (conversation) {
+        viewport.scrollTop = conversation.followLatest ? viewport.scrollHeight : conversation.scrollOffset;
+    }
 }
-el("report").onclick = () => toggleReport(prefs.reportOpen !== true);
-el("report-close").onclick = () => toggleReport(false);
+for (const name of workspaceTabs) {
+    const button = el(name + "-tab");
+    button.onclick = () => activateTab(name);
+    button.onkeydown = event => {
+        const other = name === "conversation" ? "report" : "conversation";
+        const next = {ArrowLeft:other,ArrowRight:other,
+                      Home:"conversation",End:"report"}[event.key];
+        if (!next) return;
+        event.preventDefault();
+        activateTab(next);
+        el(next + "-tab").focus();
+    };
+}
 el("report-refresh").onclick = () => syncReport(tasks.find(t => t.id === selected),true);
 
 function status(text, state, message = "") {
@@ -183,12 +217,16 @@ function renderMessage(item, thread) {
     thread.rows.set(item.id, article);
 }
 
+function nearBottom() {
+    return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 70;
+}
+
 async function refreshMessages(older = false) {
     const thread = conversation;
     if (!thread || thread.pending) return;
     const first = thread.rows.size ? Math.min(...thread.rows.keys()) : 0;
     const query = older ? "?before=" + first : thread.cursor === null ? "" : "?after=" + thread.cursor;
-    const wasNearBottom = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 70;
+    const wasNearBottom = activeTab === "conversation" ? nearBottom() : thread.followLatest;
     const oldHeight = viewport.scrollHeight, oldOffset = viewport.scrollTop;
     thread.pending = true;
     try {
@@ -203,8 +241,10 @@ async function refreshMessages(older = false) {
         if (older || thread.cursor === null) el("older").hidden = frame.messages.length < 50;
         if (!older) thread.cursor = frame.cursor;
         status("Connected", "attached", thread.rows.size ? "" : "Start a conversation with your supervisor.");
-        if (older) viewport.scrollTop = oldOffset + viewport.scrollHeight - oldHeight;
-        else if (wasNearBottom) viewport.scrollTop = viewport.scrollHeight;
+        if (activeTab === "conversation") {
+            if (older) viewport.scrollTop = oldOffset + viewport.scrollHeight - oldHeight;
+            else if (wasNearBottom) viewport.scrollTop = viewport.scrollHeight;
+        }
     } catch {
         if (conversation === thread) status("Conversation unavailable", "lost",
             thread.rows.size ? "" : "Could not load messages. Retrying…");
@@ -234,7 +274,8 @@ el("compose").onsubmit = async event => {
             if (draft.value === content) draft.value = "";
             renderMessage(message, thread);
             status("Connected", "attached");
-            viewport.scrollTop = viewport.scrollHeight;
+            if (activeTab === "conversation") viewport.scrollTop = viewport.scrollHeight;
+            else thread.followLatest = true;
         }
     } catch {
         if (conversation === thread) el("send-error").textContent = "Message could not be sent. Try again.";
@@ -274,7 +315,7 @@ function select(id, force = false) {
     el("compose").hidden = !task || task.status === "closed";
     if (changed) {
         conversation?.controller.abort();
-        conversation = task ? {id, cursor:null, rows:new Map(), controller:new AbortController()} : null;
+        conversation = task ? {id, cursor:null, rows:new Map(), controller:new AbortController(), scrollOffset:0, followLatest:true} : null;
         messages.replaceChildren();
         el("older").hidden = true;
         el("draft").value = drafts.get(id) || "";
