@@ -138,7 +138,7 @@ main {container-type:inline-size;min-width:0;min-height:0;display:flex;flex-dire
 }
 .toolbar svg,.themes svg,footer svg,nav svg,.icon-button svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;flex:none}
 .task-title {min-width:0;display:flex;align-items:center;gap:8px}
-.app-brand svg {width:18px;height:18px;color:var(--text)}
+.app-brand svg {width:23px;height:27px;color:var(--accent)}
 h1 {font-size:14px;font-weight:610;letter-spacing:-.018em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .icon-button,.action {display:inline-flex;align-items:center;justify-content:center;color:var(--muted);border-radius:5px}
 .icon-button {width:32px;height:32px;flex:none}
