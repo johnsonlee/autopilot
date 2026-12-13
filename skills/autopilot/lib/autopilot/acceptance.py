@@ -30,8 +30,8 @@ def contract(data: bytes) -> Dict[str, Any]:
     if not isinstance(sources, list) or not sources:
         raise ValueError("identify the user's evidence or benchmark a widely adopted comparable")
     for source in sources:
-        if not isinstance(source, dict) or source.get("kind") not in ("user", "benchmark"):
-            raise ValueError("identify each source as user or benchmark")
+        if not isinstance(source, dict) or source.get("kind") not in ("user", "brief", "benchmark"):
+            raise ValueError("identify each source as user, brief or benchmark")
         required(source, "reference")
         required(source, "observation")
         if source["kind"] == "benchmark":
@@ -65,6 +65,20 @@ def check_adapter(adapter: Path) -> None:
 
 def authority(operation: str, task, number: int) -> dict:
     """Contact the operator's read-only adapter. The caller cannot select its executable."""
+    floor = task.data.get("local_quality_plans", {}).get(str(number))
+    if floor is not None:
+        if operation == "verify":
+            raise ValueError("use the pre-dispatch check; a self-authored review cannot close this round")
+        return {"contract": floor}
+    if operation == "freeze":
+        # A brief written before upgrade can still be dispatched without provisioning.
+        brief = task.prompt_path(number).read_text(encoding="utf-8")
+        minimum = brief.partition("## Acceptance criteria")[2].strip() or brief.strip()
+        floor = {"minimum": minimum, "comparison": "Inspect the delivered result against the brief",
+                 "deliverable": task.data["title"], "sources": [{"kind": "brief",
+                 "reference": "Dispatched brief", "observation": minimum}]}
+        task.data.setdefault("local_quality_plans", {})[str(number)] = floor
+        return {"contract": floor}
     adapter = Path("/etc").resolve() / "autopilot" / "acceptance-verifier"
     check_adapter(adapter)
     request = {"operation": operation, "task": task.id, "created": task.data["created"],

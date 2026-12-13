@@ -28,7 +28,8 @@ class AcceptanceContractTest(Case):
         prompt = GoalPrompt.compose("deliver", journal="journal", scripts="scripts", autopilot="ap",
                                     acceptance=["the user can complete the workflow"]).render()
         for brief in (prompt, GOAL):
-            for method in ("Benchmark", "coverage model", "counterexamples", "SBI", "AAR", "next check"):
+            for method in ("Benchmark", "coverage model", "counterexamples", "SBI", "AAR", "next check",
+                           "Solve problems directly", "Never hide an unresolved problem"):
                 self.assertIn(method, brief)
 
     def test_floor_distinguishes_user_evidence_from_an_industry_benchmark(self):

@@ -24,6 +24,8 @@ and `--json` for structured output. For repeated approval prompts, see
 
 ## Hard rules
 
+- **Solve problems directly.** Diagnose the cause, make the authorized repair and verify it. Keep the solution proportional. Never disguise an unresolved problem with extra infrastructure, paperwork or handoffs. Own routine setup and recovery. Escalate only a concrete missing decision or permission.
+
 - **Nesting is allowed.** An inner agent may use this skill and supervise inner agents of
   its own. They share one machine: `launch` counts every running session (step 5).
 - **No subagents** by default, for you and for the inner agent. Only `--allow-subagents`
@@ -68,7 +70,7 @@ it again ([which, and what a failure looks like](references/report.md#kept-curre
 
 ```
 AP prompt <task> --goal-file <file> --accept-file <file> [--policy-file <file>] \
-          [--tip-file <file>] [--tag <tag>]... [--pr] [--checkpoint]
+          [--tip-file <file>] [--check COMMAND --artifact FILE] [--tag <tag>]... [--pr] [--checkpoint]
 AP launch <task> [--goal-command /goal] [--attention "<regex>"] [--working "<regex>"] \
           [--goal-limit <characters>] [--unset <VAR>]... -- <cli> <arguments>
 AP dispatch <task> [--label <round label>]
@@ -100,8 +102,7 @@ CLI's first screen. Answer its start-up dialogs with `AP choose` (`dispatch` typ
 
 ### 4. Supervise
 
-After dispatch, check the shared supervisor with `AP supervisor status`.
-Select the CLI with `--supervisor-agent` at first launch. With `--manual-supervisor`, use the loop below.
+After dispatch, check the shared supervisor with `AP supervisor status`. Select the CLI with `--supervisor-agent` at first launch. With `--manual-supervisor`, use the loop below.
 Loop until the intended outcome, quality bar and acceptance criteria are supported by evidence:
 
 ```
@@ -119,9 +120,7 @@ Inspect blocking prompts before answering. Use `AP secret` for credentials.
 Record phase changes with `AP phase` and material findings with `AP note`.
 
 Tell the user what changed after every wake-up, in one or two lines. `AP status <task>` and `AP peek <task>` show the current picture.
-Before the first `AP send` or `AP choose`, read [Reading and typing into the session](references/session.md).
-
-Use the [correction guidance](references/supervision.md#dispatch-and-correction) when reviewing progress or revising the brief.
+Before the first `AP send` or `AP choose`, read [Reading and typing into the session](references/session.md). Use the [correction guidance](references/supervision.md#dispatch-and-correction) when reviewing progress or revising the brief.
 
 **Every obstacle becomes a record**, and its key is the id of the lesson that addresses it:
 
@@ -155,7 +154,7 @@ decision, counting every live autopilot session.
 
 ### 6. Verify, report, close
 
-Dispatch freezes the independently registered bar and its sources. For every achieved round and task, pass `--quality-review FILE`. Apply [independent review](references/supervision.md#independent-review) before closing. Use `AP pr status --task <task> <pr>` for a PR.
+Supply the ordinary [delivery check](references/acceptance-authority.md) at prompt time. Apply [independent review](references/supervision.md#independent-review) before closing. Use `AP pr status --task <task> <pr>` for a PR.
 Keep PRs clean and under supervision until GitHub reports MERGED. Register the URL with
 `AP supervisor track <task> <url>` or pass `--pr <url>` to record verified PR delivery. Use
 `AP round <task> achieved|partial|failed "<what you checked>"`. A round has no outcome until

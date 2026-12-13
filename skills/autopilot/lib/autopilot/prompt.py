@@ -53,6 +53,9 @@ def file_backed_goal(objective: str, sections: Sequence[str], path: str, limit: 
 
 NO_SUBAGENTS = "Do not start subagents; do all the work in this session."
 REVIEW_METHODS = (
+    "Solve problems directly. Diagnose and fix in-scope blockers, verify the repair, and escalate only "
+    "the specific decision or permission that requires the user. Never hide an unresolved problem behind "
+    "new infrastructure, paperwork or handoffs. Prefer the simplest fix that passes the real acceptance test. "
     "Benchmark widely adopted comparable deliverables where the bar is unclear; turn observations "
     "into acceptance criteria. Use a task-specific coverage model while framing, executing and "
     "reviewing to identify missing cases. Critically review the integrated result: seek counterexamples "

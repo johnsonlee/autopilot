@@ -38,7 +38,7 @@ GOAL = (
     "Supervise the Autopilot tasks assigned to this shared supervisor. For each task, "
     "independently verify its own recorded goal and acceptance criteria, help its worker "
     "through blockers within its policy, and record and close it only on verified evidence. "
-    "For achieved outcomes supply --quality-review with your independent observations showing how "
+    "Supply --check and --artifact at prompt time. Verify how "
     "the delivered result exceeds the user's minimum; see Independent review in references/supervision.md. "
     "Continue supervising newly assigned tasks in this workspace while the service runs. " + REVIEW_METHODS
 )
