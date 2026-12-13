@@ -79,6 +79,8 @@ def authority(operation: str, task, number: int) -> dict:
                  "reference": "Dispatched brief", "observation": minimum}]}
         task.data.setdefault("local_quality_plans", {})[str(number)] = floor
         return {"contract": floor}
+    if str(number) not in task.data.get("quality_bars", {}):
+        raise ValueError("no dispatched quality bar for this round")
     adapter = Path("/etc").resolve() / "autopilot" / "acceptance-verifier"
     check_adapter(adapter)
     request = {"operation": operation, "task": task.id, "created": task.data["created"],
