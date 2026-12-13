@@ -138,10 +138,7 @@ main {container-type:inline-size;min-width:0;min-height:0;display:flex;flex-dire
     .toolbar .workspace-tabs button[aria-selected=true] {border-color:Highlight;color:Highlight}
 }
 .toolbar svg,.themes svg,footer svg,nav svg,.icon-button svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;flex:none}
-.thread > .task-title {margin-inline:var(--thread-gutter)}
-.task-title {min-height:44px;min-width:0;display:flex;align-items:center;gap:8px}
 .app-brand svg {width:23px;height:27px;color:var(--accent)}
-h1 {font-size:14px;font-weight:610;letter-spacing:-.018em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .icon-button,.action {display:inline-flex;align-items:center;justify-content:center;color:var(--muted);border-radius:5px}
 .icon-button {width:32px;height:32px;flex:none}
 .action {gap:4px;padding:5px 7px;text-decoration:none;font-size:12px}
@@ -227,15 +224,12 @@ footer svg {width:12px;height:12px}
 }
 @media(max-width:700px) {
     .toolbar {grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
-    .thread > .task-title {margin-inline:6px;max-width:calc(100% - 12px)}
     #workspace {grid-template-columns:minmax(0,1fr)}
     #conversation-list,#divider {display:none}
     #task-picker #sidebar {border:0;border-radius:0;padding:6px 8px 12px}
     #task-picker .brand {display:none}
-    .task-title {justify-self:start;align-self:flex-start;max-width:100%;position:relative;min-height:44px;padding-right:18px}
+    #task-picker-toggle {justify-self:start;width:44px;height:44px}
     .app-brand {display:none}
-    #task-picker-toggle {position:absolute;inset:0;width:100%;height:auto;min-height:0;justify-content:flex-end}
-    #task-picker-toggle svg {width:13px;height:13px}
     #options-popover {
         position:fixed;inset:54px 8px auto auto;margin:0;padding:8px;background:var(--rail);
         border:1px solid var(--edge);border-radius:9px;color:var(--text);box-shadow:0 6px 16px #0003;
@@ -256,7 +250,6 @@ footer svg {width:12px;height:12px}
 @container (max-width:420px) {
     .toolbar {padding:2px 0 4px}
     .toolbar .workspace-tabs button {padding-inline:5px}
-    .task-title {gap:3px}
     .app-brand {display:none}
 }
 @media(pointer:coarse) {

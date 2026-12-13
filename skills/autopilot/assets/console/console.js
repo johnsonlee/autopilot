@@ -384,8 +384,7 @@ function select(id, force = false) {
     const changed = selected !== id;
     selected = id;
     for (const [key, button] of rows) button.setAttribute("aria-current", String(key === id));
-    el("title").textContent = task?.title || "Conversations";
-    el("title").title = el("title").textContent;
+    document.title = (task?.title || "Conversations") + " · Autopilot";
     syncReport(task);
     const canSend = Boolean(task && task.status !== "closed");
     el("compose").hidden = !task;
