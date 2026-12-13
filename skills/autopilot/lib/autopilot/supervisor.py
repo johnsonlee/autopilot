@@ -13,8 +13,9 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from .checkpoint import ACKNOWLEDGED, DELIVERED, ENTERED, Checkpoints
-from .ledger import Ledger
-from .observe import ACTIVE, ATTENTION, EXITED, QUIET, MenuDriver, Observation, Observer, Watcher
+from .ledger import Ledger, iso
+from .observe import (ACTIVE, ATTENTION, EXITED, QUIET, UNKNOWN, MenuDriver, Observation, Observer,
+                      Watcher)
 from .playbook import Entry
 from .prompt import file_backed_goal, validate_goal_brief
 from .redact import Redactor
@@ -96,6 +97,10 @@ class Supervisor:
         data = self.task.data
         if not command:
             raise Refused("no command to launch: pass the inner CLI and its arguments after `--`")
+        if data["status"] == "closed":
+            raise Refused("task %s is closed (%s): nothing was launched. A closed task is not "
+                          "watched, scheduled or reported as running; continue the work in a new "
+                          "task (`task new`)" % (self.task.id, data["outcome"] or "no outcome"))
         if data["session"] and TmuxSession(self.runner, data["session"]).exists():
             raise Refused("session %s is already running" % data["session"])
         shot, capacity = self.capacity(sample=0.5)
@@ -122,12 +127,23 @@ class Supervisor:
         self.ledger.append("launch", {"session": session.name, "cwd": cwd,
                                       "command": shlex.join(argv), "goal_command": goal_command})
         seen = self._settle(ready_timeout)
-        self.task.observe(QUIET if seen.alive else EXITED, self.clock())
-        self.task.save()
+        if not seen.unknown:
+            self.task.observe(QUIET if seen.alive else EXITED, self.clock())
+            self.task.save()
         return {"session": session.name, "cwd": cwd,
-                "state": "ready" if seen.alive else "exited (%s)" % seen.detail,
+                "state": "ready" if seen.alive else self._ended(seen),
                 "attach": "tmux attach -t %s" % session.name,
                 "screen": self.redactor.redact(seen.tail(15))}
+
+    @staticmethod
+    def _ended(seen: Observation) -> str:
+        """A look that found no live session, in words: an exit only when tmux said so."""
+        return seen.detail if seen.unknown else "exited (%s)" % seen.detail
+
+    @staticmethod
+    def _gone(seen: Observation) -> str:
+        """Why nothing can be given to the session: it has exited, or tmux did not say."""
+        return "could not be read (%s)" % seen.detail if seen.unknown else "has exited (%s)" % seen.detail
 
     def _settle(self, timeout: float) -> Observation:
         """Wait until the CLI has drawn its first screen and stopped repainting."""
@@ -137,7 +153,7 @@ class Supervisor:
         while True:
             seen = observer.look()
             settled = bool(seen.screen.strip()) and seen.digest == previous
-            if settled or not seen.alive or self.clock() >= deadline:
+            if settled or not (seen.alive or seen.unknown) or self.clock() >= deadline:
                 return seen
             previous = seen.digest
             self.sleep(1.5)
@@ -307,6 +323,9 @@ class Supervisor:
         observer = self._observer()
         started = self.clock()
         seen = observer.look()
+        if seen.unknown:
+            raise Refused("the inner session could not be read (%s): nothing was typed and no "
+                          "round was started. Try again" % seen.detail)
         if not seen.alive:
             raise Refused("the inner session is not running: `launch` it again")
         if guard:
@@ -393,7 +412,7 @@ class Supervisor:
             if now and not answer:
                 seen = self._observer().look()
                 if not seen.alive:
-                    raise Refused("the inner session has exited (%s): nothing was sent" % seen.detail)
+                    raise Refused("the inner session %s: nothing was sent" % self._gone(seen))
                 self._keep_out(seen, working, "text", "nothing was sent", SEND_ANSWER)
             elif not answer:
                 waited = self._await_turn(timeout, working)
@@ -442,7 +461,7 @@ class Supervisor:
             now = self.clock()
             elapsed = now - start
             if not seen.alive:
-                raise Refused("the inner session has exited (%s): nothing was sent" % seen.detail)
+                raise Refused("the inner session %s: nothing was sent" % self._gone(seen))
             if seen.digest != digest:
                 digest, still_since = seen.digest, now
             ready = not seen.working(working) and now - still_since >= SAMPLE_EVERY
@@ -510,7 +529,8 @@ class Supervisor:
         first = observer.look()
         self.sleep(LOOK_AGAIN)
         second = observer.look()
-        state = EXITED if not second.alive else (QUIET if second.digest == first.digest else ACTIVE)
+        state = UNKNOWN if second.unknown else EXITED if not second.alive else (
+            QUIET if second.digest == first.digest else ACTIVE)
         working = self.task.data.get("working", "")
         standing, told = self._standing(second, working)
         if (standing, told) != self._standing(first, working):
@@ -526,8 +546,9 @@ class Supervisor:
                       "task was launched without --attention, so no other prompt is looked for)")
         seen = observer.look(history) if history else second
         observed_at = self.clock()
-        self.task.data["last_observation"] = {"at": observed_at, "event": "peek"}
-        self.task.observe(state, observed_at)
+        if state != UNKNOWN:  # a look tmux did not answer is no observation of the session
+            self.task.data["last_observation"] = {"at": observed_at, "event": "peek"}
+            self.task.observe(state, observed_at)
         self._scan(seen)
         detected = self._record_hits(seen, waiting=state == QUIET)
         self.task.save()
@@ -565,10 +586,11 @@ class Supervisor:
             working=self.task.data.get("working", ""), on_sample=self._watch_sample, until=until)
         seen = result.observation
         state = {ATTENTION: QUIET, QUIET: QUIET, EXITED: EXITED}.get(result.event, ACTIVE)
-        if attention is None:
-            self.task.data["reported"] = result.prompt
-        self.task.data["last_observation"] = {"at": self.clock(), "event": result.event}
-        self.task.observe(state, result.still_since, seen=self.clock())
+        if result.event != UNKNOWN:  # tmux did not answer: nothing was seen of the session
+            if attention is None:
+                self.task.data["reported"] = result.prompt
+            self.task.data["last_observation"] = {"at": self.clock(), "event": result.event}
+            self.task.observe(state, result.still_since, seen=self.clock())
         detected = self._record_hits(seen, waiting=state == QUIET)
         self.task.save()
         screen = self.redactor.redact(seen.tail(25))
@@ -661,10 +683,10 @@ class Supervisor:
         """
         seen = self._observer().look()
         if not seen.alive:
-            raise Refused("the inner session has exited (%s): nothing was delivered. The "
+            raise Refused("the inner session %s: nothing was delivered. The "
                           "checkpoint and the task's state are still on disk (`checkpoint "
                           "status`); launch the session again, let it wait at the checkpoint, "
-                          "then deliver" % seen.detail)
+                          "then deliver" % self._gone(seen))
         delivered = self.checkpoints.deliver(decision, text)
         self.ledger.append("checkpoint", {"event": DELIVERED, "number": delivered.number,
                                           "decision": decision, "review": delivered.token},
@@ -680,11 +702,39 @@ class Supervisor:
 
     def stop(self, outcome: str) -> Dict[str, Any]:
         """End the task.  A round still open is closed with the task's outcome,
-        while the session can still be read."""
-        name = self.task.data["session"]
+        while the session can still be read.
+
+        The task is closed only when its session is known to be gone: tmux is
+        asked after the kill, and a session that still runs, or a server that
+        does not answer, leaves the task open with the refusal on record, so
+        `stop` can be run again.  A session that was gone already is no failure.
+
+        A task that is closed already keeps its outcome and its closure time:
+        the same outcome again changes nothing and says so, another one is
+        refused.  Correcting a recorded outcome is not what a retry does.
+        """
+        data = self.task.data
+        name = data["session"]
+        if data["status"] == "closed":
+            if data["outcome"] != outcome:
+                raise Refused("task %s is already closed as %s (%s): its outcome was not changed "
+                              "to %s. A repeated `stop` never rewrites a closure"
+                              % (self.task.id, data["outcome"] or "no outcome",
+                                 iso(data["closed"]), outcome))
+            return {"stopped": name or "(no session)", "outcome": outcome, "avoided": [],
+                    "already_closed": iso(data["closed"])}
         avoided = self.finish_round(outcome) if self.task.round_open else []
         if name:
-            TmuxSession(self.runner, name).kill()
+            session = TmuxSession(self.runner, name)
+            session.kill()
+            # the session, not only its pane (one kept after its command exited is no
+            # absence), and in tmux's own words: a probe that failed says nothing
+            why = session.lingering()
+            if why:
+                refusal = Refused("session %s could not be stopped (%s): the task stays open and "
+                                  "is still watched. Run `stop` again" % (name, why))
+                self._refused("stop", self.clock(), refusal, session=name, outcome=outcome)
+                raise refusal
         self.task.close(outcome, self.clock())
         self.task.save()
         self.ledger.append("stop", {"session": name, "outcome": outcome})

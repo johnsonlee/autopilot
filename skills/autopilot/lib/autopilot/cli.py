@@ -46,7 +46,7 @@ from .prompt import GoalPrompt, PR_CRITERION
 from .redact import PngImage, Redactor
 from .release import Releaser
 from .report import Analysis, Locales, Report, Words, local_language
-from .repo import SharedRepository
+from .repo import SharedRepository, split_branch
 from .resources import Capacity, ResourceProbe
 from .retro import DEFAULT_SCOPE, ORIGINS, Retro
 from .runner import CommandError, Runner
@@ -631,7 +631,7 @@ class App:
                              allow_subagents=args.allow_subagents)
             try:
                 for source in args.repo:
-                    spec, _, branch = source.partition("@")
+                    spec, branch = split_branch(source)
                     repository = SharedRepository(self.home, self.runner, spec)
                     with repository_use(self.home, repository.slug, self.clock):
                         repository.sync()
@@ -639,7 +639,7 @@ class App:
                         path = repository.worktree(task.id, branch, args.base or "")
                         task.data["repos"].append({"slug": repository.slug, "path": str(path), "branch": branch})
                         with catalog(self.home) as db, db:
-                            register(db, "worktree", task.id + "/" + repository.name, path, self.clock(), touch=True)
+                            register(db, "worktree", task.id + "/" + path.name, path, self.clock(), touch=True)
                 Ledger(task.dir, self.clock).append("task", {
                     "title": args.title, "agent": agent, "model": args.model or "(cli default)",
                     "effort": args.effort, "repos": [repo["slug"] for repo in task.data["repos"]]})
@@ -797,8 +797,11 @@ class App:
                 if len(parts) >= 2:
                     additional_repo = "/".join(parts[:2])
         with contextlib.ExitStack() as locks:
+            # The task's own lease is exclusive until its session is on record: a second
+            # launch of the same task waits, then finds that session and is refused.
             for task_id in sorted(launch_tasks):
-                locks.enter_context(lease(self.home, "launch:" + task_id))
+                locks.enter_context(lease(self.home, "launch:" + task_id,
+                                          exclusive=task_id == args.task))
             supervisor = self.supervisor(args.task)
             repos = supervisor.task.data["repos"]
             slugs = {repo["slug"] for repo in repos}
@@ -1045,7 +1048,8 @@ class App:
         with lease(self.home, "launch:" + args.task, exclusive=True):
             with lease(self.home, "retro-membership", exclusive=True):
                 supervisor = self.supervisor(args.task)
-                if args.outcome == "achieved":
+                # a task that is closed already was verified when it was closed
+                if args.outcome == "achieved" and supervisor.task.data["status"] != "closed":
                     delivery = self._verify_delivery(supervisor, args.pr or "")
                     self._quality_review(supervisor, args.quality_review, delivery)
                 result = supervisor.stop(args.outcome)
@@ -1591,7 +1595,8 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--goal-file")
     sub.add_argument("--policy", action="append", default=[])
     sub.add_argument("--tip", action="append", default=[])
-    sub.add_argument("--check", help="ordinary verification command; reads artifact bytes on stdin or at {artifact}")
+    sub.add_argument("--check", help="ordinary verification command; reads artifact bytes on stdin or at {artifact}. "
+                                     "Arguments are passed as written; {file:PATH} resolves and hashes a file")
     sub.add_argument("--artifact", help="delivered file to verify with --check")
     sub.add_argument("--accept", action="append", default=[], help="a quantifiable criterion")
     for name, what in (("accept", "criteria"), ("policy", "policies"), ("tip", "tips")):

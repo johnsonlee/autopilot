@@ -13,15 +13,20 @@ import shlex
 from dataclasses import dataclass
 from typing import FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
-from .runner import CommandError, Runner
+from .runner import CommandError, Result, Runner
 
 PREFIX = "autopilot-"
 
 
 @dataclass(frozen=True)
 class PaneStatus:
+    """``alive``: the pane's command runs.  Not alive and ``known``: the session is gone,
+    or its command exited (``exit_code``).  Not ``known``: tmux could not be asked or
+    answered with an error (``reason``), so nothing is said about the session."""
     alive: bool
     exit_code: Optional[int] = None
+    known: bool = True
+    reason: str = ""
 
 
 class TmuxSession:
@@ -68,10 +73,20 @@ class TmuxSession:
     def exists(self) -> bool:
         return self.runner.run(["tmux", "has-session", "-t", self._session]).ok
 
+    def lingering(self) -> str:
+        """Why the session cannot be taken as gone; empty only when tmux says there is none.
+        A probe that fails otherwise (a server that cannot be reached) is no such word."""
+        result = self.runner.run(["tmux", "has-session", "-t", self._session])
+        if result.ok:
+            return "it is still there"
+        return "" if _ABSENT.search(result.err) else failure(result)
+
     def status(self) -> PaneStatus:
         result = self.runner.run(["tmux", "display-message", "-p", "-t", self._pane,
                                   "#{pane_dead} #{pane_dead_status}"])
         fields = result.out.split()
+        if not result.ok and not _ABSENT.search(result.err):
+            return PaneStatus(False, known=False, reason=failure(result))
         if not result.ok or not fields:
             # tmux 3.4 answers for a session that is gone with exit status 0 and empty
             # fields; a pane that exists always says 0 or 1
@@ -119,6 +134,13 @@ _PANE = re.compile(r"^([01]) ((?:autopilot|ap-supervisor)-[a-z0-9-]+) (\$[0-9]+)
 # What tmux 3.4 says, with exit status 1, when no server runs: before the first session
 # (no socket yet) and after the last one ended.  Then no session exists, and that is known.
 _NO_SERVER = re.compile(r"no server running|error connecting to .*\(No such file or directory\)")
+# What tmux says, with exit status 1, about a session, window or pane that does not exist.
+_ABSENT = re.compile(_NO_SERVER.pattern + r"|can't find (?:session|window|pane)")
+
+
+def failure(result: Result) -> str:
+    """Why tmux did not answer, in one line."""
+    return (result.err.strip().splitlines() or ["tmux exited %d" % result.code])[0][:200]
 
 
 @dataclass(frozen=True)
@@ -151,8 +173,7 @@ def census(runner: Runner, timeout: float = 2.0) -> Census:
     if not result.ok:
         if _NO_SERVER.search(result.err):
             return Census(True, {})
-        reason = (result.err.strip().splitlines() or ["tmux exited %d" % result.code])[0]
-        return Census(False, {}, reason=reason[:200])
+        return Census(False, {}, reason=failure(result))
     found = _PANE.findall(result.out)
     panes = {name: (socket, session) for dead, name, session, socket in found if dead == "0"}
     return Census(True, panes, frozenset(name for dead, name, _, _ in found if dead == "1") - set(panes))
