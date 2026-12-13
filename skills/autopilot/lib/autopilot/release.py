@@ -29,7 +29,7 @@ import json
 from typing import Any, Callable, Dict, List, Set
 
 from .runner import Result, Runner
-from .skill import INITIAL, UNRELEASED, Skill
+from .skill import INITIAL, UNRELEASED, Skill, _declared_version
 
 BRANCH_PREFIX = "release/v"
 BOT_NAME = "github-actions[bot]"
@@ -77,28 +77,78 @@ class Releaser:
                 return False
             self.sleep(interval)
 
-    def tag(self, commit: str = "HEAD") -> str:
+    def released(self) -> str:
+        """The commit that released the declared version: the one that set it.
+
+        A release that merged while nobody was waiting is tagged by a later
+        run, and by then the base may hold commits that are not part of it:
+        ``HEAD`` still declares the version and is not the release.  So the
+        base's own history of the manifest is walked back, first parents only,
+        while each commit declares this version: the oldest of them is the
+        release.  First parents, because the release may have come in by a
+        merge commit, and then that merge is what the base holds, not the tip
+        of the branch it brought.  Every commit's manifest is read; one that
+        cannot be read is an error, never taken for the end of the walk.  A
+        checkout without that history (the workflow's is shallow) is completed
+        first, and one that stays incomplete is an error too.
+        """
+        manifest = self.skill.manifest.relative_to(self.skill.repo_root).as_posix()
+        if self._shallow():
+            self._git("fetch", "--unshallow", "origin", self.base)
+            if self._shallow():
+                raise RuntimeError("the history of %s is incomplete here, so the commit that "
+                                   "released v%s cannot be told: nothing was tagged"
+                                   % (self.base, self.skill.version))
+        found = ""
+        for commit in self._git("rev-list", "--first-parent", "HEAD", "--", manifest).out.split():
+            if _declared_version(self._git("show", "%s:%s" % (commit, manifest)).out) != self.skill.version:
+                break
+            found = commit
+        if not found:
+            raise RuntimeError("no commit of %s sets version %s: nothing was tagged"
+                               % (manifest, self.skill.version))
+        return found
+
+    def _shallow(self) -> bool:
+        return self._git("rev-parse", "--is-shallow-repository").out.strip() == "true"
+
+    def tag(self, commit: str = "") -> str:
         """Make sure the declared version is published: its tag on the remote
         (created on ``commit`` if missing) and its GitHub release.
 
+        ``commit`` is the merge of the release pull request when this run
+        waited for it; without one it is the commit that set the version
+        (``released``), never whatever the base branch holds now.
+
         The two are reconciled separately, so a run that pushed the tag and
         then failed to create the release is completed by the next one
-        without touching the tag.  Returns the tag when anything was
-        published, empty when both were already there.
+        without touching the tag.  The release is only created once the tag on
+        the remote is seen to point at that commit.  Returns the tag when
+        anything was published, empty when both were already there.
         """
         version = self.skill.version
         tag = "v" + version
         if version == INITIAL:
             return ""
-        published = False
-        if not self._git("ls-remote", "--exit-code", "--tags", "origin", "refs/tags/" + tag, check=False).ok:
+        ref = "refs/tags/" + tag
+        tagged = self._git("ls-remote", "--exit-code", "--tags", "origin", ref, check=False).ok
+        announced = self._gh("release", "view", tag, check=False).ok
+        if tagged and announced:
+            return ""
+        commit = commit or self.released()
+        if not tagged:
             self._git("tag", tag, commit)
             self._git("push", "origin", tag)
-            published = True
-        if not self._gh("release", "view", tag, check=False).ok:
+        # an annotated tag lists its commit on a second line, peeled: the last one counts
+        listed = self._git("ls-remote", "--tags", "origin", ref, ref + "^{}", check=False).out.split()[::2]
+        wanted = self._git("rev-parse", commit + "^{commit}").out.strip()
+        if listed[-1:] != [wanted]:
+            raise RuntimeError("%s on the remote points at %s, not at %s, the commit that released "
+                               "it: no release was published. Move the tag by hand, then run again"
+                               % (tag, (listed or ["nothing"])[-1], wanted))
+        if not announced:
             self._gh("release", "create", tag, "--title", tag, "--notes", self.skill.notes(version))
-            published = True
-        return tag if published else ""
+        return tag
 
     def _open_releases(self) -> List[Dict[str, Any]]:
         listing = json.loads(self._gh("pr", "list", "--state", "open", "--json",
