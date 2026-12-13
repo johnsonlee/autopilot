@@ -3,7 +3,7 @@ import io
 import json
 import re
 
-from tests.support import ROOT, Case
+from tests.support import ROOT, Case, remote_tags
 from tests.test_compounding import make_skill
 
 from autopilot.release import BRANCH_PREFIX, Outdated, Releaser
@@ -20,8 +20,7 @@ class ReleaserTest(Case):
             self.skill.record(unreleased[0], [unreleased[1]])
         self.git = ["git", "-C", str(self.root)]
         # the version the skill starts from is tagged; the one being released is not
-        self.runner.on(self.git + ["ls-remote"],
-                       lambda argv, _: Result(0, "abc\t" + argv[-1]) if argv[-1].endswith("/v" + version) else Result(2))
+        self.tags = remote_tags(self.runner, self.git, {"v" + version: "released"})
         self.runner.on(["gh", "release", "view"],
                        lambda argv, _: Result(0) if argv[-1] == "v" + version else Result(1, "", "release not found"))
         self.runner.on(["gh", "pr", "list"], Result(0, "[]"))
@@ -42,7 +41,7 @@ class ReleaserTest(Case):
         self.assertNotIn(["push", "origin", "main"], git)
         commit = next(argv for argv in git if "commit" in argv)
         self.assertEqual((commit[0], commit[-1]), ("-c", "chore(release): v0.4.0"))
-        self.assertEqual(git[-2:], [["tag", "v0.4.0", "abc123"], ["push", "origin", "v0.4.0"]])
+        self.assertEqual(git[-4:-2], [["tag", "v0.4.0", "abc123"], ["push", "origin", "v0.4.0"]])
         created = self.runner.argvs("gh", "pr", "create")[0]
         self.assertEqual(created[3:9], ["--head", "release/v0.4.0", "--base", "main", "--title",
                                         "chore(release): v0.4.0"])
@@ -63,28 +62,26 @@ class ReleaserTest(Case):
     def test_a_tag_whose_release_failed_is_completed_without_recreating_the_tag(self):
         """The tag was pushed, then creating the GitHub release failed once."""
         releaser = self.releaser(unreleased=None)
-        remote_tags = set()
-        self.runner.on(self.git + ["ls-remote"], lambda argv, _: Result(0 if argv[-1] in remote_tags else 2))
-        self.runner.on(self.git + ["push"], lambda argv, _: remote_tags.add("refs/tags/" + argv[-1]) or Result(0))
+        self.tags.clear()
         self.runner.on(["gh", "release", "view"], Result(1, "", "release not found"))
         self.runner.on(["gh", "release", "create"], Result(1, "", "HTTP 502"))
         with self.assertRaisesRegex(CommandError, "HTTP 502"):
             releaser.run("2026-06-06", settle=0, wait=600)
-        self.assertEqual(remote_tags, {"refs/tags/v0.3.1"})
+        self.assertEqual(self.tags, {"refs/tags/v0.3.1": "released"})
         self.runner.calls.clear()
         self.runner.on(["gh", "release", "create"], Result(0))
         self.assertEqual(releaser.run("2026-06-07", settle=0, wait=600)["tag"], "v0.3.1")
         git = [argv[3:] for argv in self.runner.argvs(*self.git)]
-        self.assertNotIn(["tag", "v0.3.1", "HEAD"], git)
+        self.assertEqual([argv for argv in git if argv[0] == "tag"], [])
         self.assertNotIn(["push", "origin", "v0.3.1"], git)
         self.assertEqual(len(self.runner.argvs("gh", "release", "create")), 1)
 
     def test_a_release_merged_while_nobody_waited_is_tagged_on_the_next_run(self):
         releaser = self.releaser(unreleased=None)
-        self.runner.on(self.git + ["ls-remote"], Result(2))
+        self.tags.clear()
         self.runner.on(["gh", "release", "view"], Result(1, "", "release not found"))
         self.assertEqual(releaser.run("2026-06-06", settle=0, wait=600)["tag"], "v0.3.1")
-        self.assertIn(["tag", "v0.3.1", "HEAD"], [argv[3:] for argv in self.runner.argvs(*self.git)])
+        self.assertIn(["tag", "v0.3.1", "released"], [argv[3:] for argv in self.runner.argvs(*self.git)])
         self.assertEqual(self.runner.argvs("gh", "release", "create")[0][-1], "### Added\n\n- First.")
 
     def test_a_skill_that_was_never_released_has_nothing_to_tag(self):
@@ -111,7 +108,8 @@ class ReleaserTest(Case):
         self.runner.on(["gh", "pr", "list"], Result(0, json.dumps([
             {"number": 9, "headRefName": branch, "url": PR}, {"number": 8, "headRefName": "feat/x", "url": "u"}])))
         self.runner.on(self.git + ["rev-parse"],
-                       lambda argv, _: Result(0, (parent if argv[-1] == "FETCH_HEAD~1" else head) + "\n"))
+                       lambda argv, _: Result(0, (parent if argv[-1] == "FETCH_HEAD~1" else argv[-1][:-len("^{commit}")]
+                                                  if argv[-1].endswith("^{commit}") else head) + "\n"))
 
     def test_a_release_pull_request_that_is_still_current_is_reused_not_reopened(self):
         """The earlier run timed out waiting for it; this run must not close it and open another."""
@@ -133,7 +131,7 @@ class ReleaserTest(Case):
         git = [argv[3:] for argv in self.runner.argvs(*self.git)]
         self.assertIn(["fetch", "origin", "release/v0.4.0"], git)
         self.assertNotIn(["switch", "-c", "release/v0.4.0"], git)
-        self.assertEqual(git[-2:], [["tag", "v0.4.0", "abc123"], ["push", "origin", "v0.4.0"]])
+        self.assertEqual(git[-4:-2], [["tag", "v0.4.0", "abc123"], ["push", "origin", "v0.4.0"]])
 
     def test_a_release_pull_request_behind_the_base_is_replaced(self):
         releaser = self.releaser()

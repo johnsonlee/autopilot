@@ -357,7 +357,7 @@ class RoundTest(SupervisorCase):
         supervisor = self.running([DONE])
         self.assertEqual(supervisor.stop("achieved"), {"stopped": "autopilot-t1", "outcome": "achieved", "avoided": []})
         self.assertEqual((self.sim.sessions, Task.load(self.home, "t1").data["status"]), ({}, "closed"))
-        self.assertEqual(self.supervisor(session="").stop("failed")["stopped"], "(no session)")
+        self.assertEqual(self.supervisor(session="", status="open").stop("failed")["stopped"], "(no session)")
         self.sim.sessions["autopilot-t1"] = []
         open_round = self.supervisor(session="autopilot-t1", status="open")
         open_round.task.start_round("R1", self.clock())

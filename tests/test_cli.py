@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.support import (ASK, BUSY, DEVIN_ASK, DEVIN_BUSY, DEVIN_DONE, DEVIN_IDLE, DEVIN_TOOLS, DEVIN_TRUST,
-                           DONE, IDLE, ROOT, SKILL, Case, TmuxSim)
+                           DONE, IDLE, ROOT, SKILL, Case, TmuxSim, remote_tags)
 from tests.test_compounding import make_skill
 from tests.test_foundations import png
 
@@ -196,7 +196,7 @@ class BasicsTest(CliCase):
         self.assertEqual(self.run_cli("release", "--propose", skill_root=skill.root)[0], 2, "not a checkout")
         self.assertEqual(self.runner.argvs("gh"), [])
         (skill.repo_root / ".git").mkdir()
-        self.runner.on(["git", "-C", str(skill.repo_root), "ls-remote"], Result(2))
+        remote_tags(self.runner, ["git", "-C", str(skill.repo_root)])
         self.runner.on(["gh", "pr", "list"], Result(0, "[]"))
         self.runner.on(["gh", "pr", "create"], Result(0, "https://github.com/o/autopilot/pull/12\n"))
         self.runner.on(["gh", "pr", "view"], Result(0, '{"state": "MERGED", "mergeCommit": {"oid": "abc"}}'))

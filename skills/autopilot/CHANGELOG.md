@@ -4,6 +4,47 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Fixed
+
+- A shared clone is only reused for the source it was made from: another local directory
+  of the same name, or the same `owner/name` on another host, is refused before any fetch
+  or worktree. `task new --repo` keeps the user and host of an SSH remote and takes the
+  branch after it (`git@host:owner/repo.git@branch`). Two repositories of one name in a
+  task get worktrees and catalog entries of their own (`<owner>--<name>` for the second),
+  and a worktree is reused only when it belongs to that clone and is on that branch.
+- Saving a task keeps what another command saved meanwhile: a late `watch` no longer
+  reopens a task that `stop` closed, what two commands add is all kept, and changes that
+  cannot both be kept are refused for a retry. A `task.json` that is not a readable record
+  of the task is never written over.
+- `stop` closes the task only when tmux confirms that the session is gone; a failed kill or
+  an unreachable server leaves it open and retryable. Stopping a closed task again with
+  the same outcome changes nothing, and with another outcome is refused. `launch` refuses a
+  closed task, and concurrent launches of one task start a single worker.
+- A tmux query that fails is reported as `unknown` by `peek` and `watch`, not as an exit,
+  and leaves the last observation as it was.
+- Starting a round keeps the time the previous one ended. The obstacle chart keeps every
+  resolution of an obstacle that recurs. The ledger reads records that hold U+2028, U+2029
+  or U+0085. Cross-task lesson statistics keep the revision each round carried.
+- The shared inbox reports an attention prompt again when it returns after work, even
+  when its earlier occurrence was acknowledged.
+- `--check` arguments are passed as written: only the executable, an interpreter's script
+  and files declared as `{file:PATH}` are resolved and hashed, so a literal that names an
+  existing file stays a literal.
+- `pr body` reads headings as Markdown does: not inside fenced code or HTML comments.
+  `pr watch` never sleeps past its timeout. `doctor` fails a tool whose version command
+  fails, and bounds that probe.
+- Release recovery tags the commit that released the version (the merge on the base
+  branch, found on its first-parent history) instead of `HEAD`, and publishes the release
+  only once the remote tag points at it.
+- The console lists every closed conversation with an unread reply and offers older
+  conversations a page at a time.
+- Devin messaging keeps its lock in Autopilot's own state, so a clone it was configured
+  in can still be retired; the empty lock file earlier versions left is recognised.
+- The acceptance smoke test uses a tmux server of its own and ends only that one, also
+  when it is started from inside tmux.
+
 ## [0.17.10] - 2026-12-13
 
 ### Changed
