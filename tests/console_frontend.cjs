@@ -55,6 +55,7 @@ function harness(stored=null,denied=false) {
     systemDialog.close=() => { systemDialog.open=false; ids["system-toggle"].focus(); systemDialog.onclose?.(); };
     ids["options-popover"].hidePopover=()=>{};
     ids["toolbar-controls"].append(ids["console-actions"]);
+    ids["console-actions"].append(ids.themes);
     ids["conversation-list"].append(ids.sidebar);
     ids["task-picker"].showModal=()=>{ ids["task-picker"].open=true; };
     ids["task-picker"].close=()=>{ ids["task-picker"].open=false; };
@@ -284,6 +285,16 @@ test("conversation preserves theme preferences independently of the open task",a
     const h=harness('{"theme":"light"}'), {ids}=h;
     await settle();h.tasks=[one];await h.tick();
     assert.equal(h.document.documentElement.dataset.theme,"light");
+    assert.equal(ids.themes.parent,ids["desktop-theme"]);
+    assert.equal(ids["desktop-theme"].hidden,false);
+    h.window.innerWidth=800;h.listeners.resize();
+    assert.equal(ids.themes.parent,ids["console-actions"]);
+    assert.equal(ids["desktop-theme"].hidden,true);
+    h.window.innerWidth=390;h.listeners.resize();
+    assert.equal(ids["options-popover"].contains(ids.themes),true);
+    assert.equal(ids["theme-light"].checked,true);
+    h.window.innerWidth=1200;h.listeners.resize();
+    assert.equal(ids.themes.parent,ids["desktop-theme"]);
     ids["theme-system"].checked=true; ids["theme-system"].onchange();
     assert.equal(h.document.documentElement.dataset.theme,"dark");
     h.media.matches=false;h.media.change();

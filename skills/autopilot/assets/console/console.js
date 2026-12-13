@@ -35,6 +35,8 @@ const systemSidebar = el("system-sidebar");
 const taskPicker = el("task-picker");
 const options = el("options-popover");
 const actions = el("console-actions");
+const themes = el("themes");
+const desktopTheme = el("desktop-theme");
 const taskList = el("sidebar");
 let phoneLayout = false;
 function layout() {
@@ -42,6 +44,8 @@ function layout() {
     const collapsed = prefs.collapsed === true;
     const docked = width > 960;
     const phone = width <= 700;
+    const phoneChanged = phoneLayout !== phone;
+    const focusedTheme = themes.contains(document.activeElement) ? document.activeElement : null;
     // Reserve 400px for the workspace and 6px per visible separator.
     const leftMax = clamp(width - 406 - (docked ? 246 : 0), 180, 460);
     const left = clamp(preferred("width",248), 180, leftMax);
@@ -52,7 +56,7 @@ function layout() {
     body.style.setProperty("--system-width", right + "px");
     body.dataset.collapsed = String(collapsed);
     body.dataset.docked = String(docked);
-    if (phoneLayout !== phone) {
+    if (phoneChanged) {
         phoneLayout = phone;
         if (!phone) {
             if (taskPicker.open) taskPicker.close();
@@ -63,6 +67,13 @@ function layout() {
     }
     el("options-toggle").hidden = !phone;
     el("task-picker-toggle").hidden = !phone;
+    desktopTheme.hidden = !docked;
+    const themeHost = docked ? desktopTheme : actions;
+    const themeMoved = !themeHost.contains(themes);
+    if (themeMoved) themeHost.append(themes);
+    if (focusedTheme && (themeMoved || phoneChanged)) {
+        (phone ? el("options-toggle") : focusedTheme).focus();
+    }
     const dialogWasOpen = docked && systemDialog.open;
     if (dialogWasOpen) systemDialog.close();
     const destination = docked ? systemSidebar : systemDialog;
