@@ -214,6 +214,41 @@ class ConsoleTest(Case):
         self.assertTrue(self.snapshot()["warning"])
         self.request("/reports/history", 404)
 
+    def test_localhost_console_and_conversation(self):
+        Task.create(self.home, "Chat", 10, "chat")
+        port = self.server.server_port
+        host = f"localhost:{port}"
+        ip = f"127.0.0.1:{port}"
+        self.assertIn(b"Message to supervisor", self.request("/", headers={"Host": host})[0])
+        path = "/api/messages/chat"
+        headers = {"Host": host, "X-Autopilot-Console": "1", "Content-Type": "application/json"}
+        self.request(path, headers=headers)
+        self.request(path, 403, "POST", headers)
+        self.request(path, 403, headers={"Host": host})
+        for method in ("GET", "POST"):
+            self.request(path, 403, method, dict(headers, Origin="http://" + ip))
+            self.request(path, 403, method, dict(headers, Host=ip, Origin="http://" + host))
+        headers["Origin"] = "http://" + host
+        self.request(path, 201, "POST", headers, '{"content":"from localhost"}')
+        frame = json.loads(self.request(path, headers=headers)[0])
+        self.assertEqual(frame["messages"][0]["content"], "from localhost")
+
+    def test_requires_one_exact_loopback_host(self):
+        port = self.server.server_port
+        for host in ("localhost", f"localhost:{port - 1}", f"localhost.example:{port}",
+                     f"[::1]:{port}", f"localhost:{port}, 127.0.0.1:{port}"):
+            self.request("/", 403, headers={"Host": host})
+        for hosts in ([], ["localhost", "localhost"], ["localhost", "127.0.0.1"]):
+            conn = HTTPConnection("127.0.0.1", port)
+            try:
+                conn.putrequest("GET", "/", skip_host=True)
+                for host in hosts:
+                    conn.putheader("Host", f"{host}:{port}")
+                conn.endheaders()
+                self.assertEqual(conn.getresponse().status, 403)
+            finally:
+                conn.close()
+
     def test_messaging_is_the_only_browser_interaction(self):
         from autopilot.messaging import Principal, INNER, SUPERVISOR
         task = Task.create(self.home, "Chat", 10, "chat")
