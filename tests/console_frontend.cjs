@@ -780,3 +780,11 @@ test("ordinary blocks are distinct from explicitly outstanding user decisions",a
     await h.tick();await settle();
     assert.equal(ids.decisions.children.length,0);
 });
+
+test("both native selects reserve a non-interactive trailing chevron",()=>{
+    assert.equal(html.match(/<select /g).length,2);
+    for(const id of ["priority","topic"]) assert.match(html,new RegExp('class="[^"]*select-control">[^<]*<select id="'+id+'"[^]*?</select>\\s*<svg aria-hidden="true"'));
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    assert.match(css,/\.select-control > svg \{[^}]*right:12px[^}]*pointer-events:none/);
+    assert.match(css,/\.topic-select > svg \{right:13px/);
+});
