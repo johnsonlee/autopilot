@@ -22,7 +22,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from .console_context import summary, topics
+from .console_context import dispatch, summary, topics
 from .shared_supervisor import session_name
 from .console_stats import SystemStatus
 from .archive import Archive, LEDGER, REPORT
@@ -226,6 +226,32 @@ class Console:
         with self.messages.connect() as db:
             return summary(task, db, time.time())
 
+    def dispatch(self, task_id, query):
+        if query:
+            raise ValueError("unexpected dispatch query")
+        task = self.task(task_id)
+        with self.messages.connect() as db:
+            return dispatch(task, db, self.home.root / "shared-supervisor", self.activity_text)
+
+    def preview(self, task_id, query):
+        """Rebuild a transcript behind restored details without sending receipts."""
+        task = self.task(task_id)
+        params = parse_qs(query, strict_parsing=True) if query else {}
+        if set(params) - {"before"} or len(params.get("before", [])) > 1:
+            raise ValueError("invalid preview cursor")
+        before = int(params["before"][0]) if params else 2**63 - 1
+        with self.messages.connect() as db:
+            rows = list(db.execute("""SELECT id, sender, content, priority, status, created_at
+                                      FROM messages WHERE task_id=? AND channel='user' AND id < ?
+                                      ORDER BY id DESC LIMIT 50""", (task.id, before)))
+        messages = []
+        for row in reversed(rows):
+            item = dict(row)
+            item["content"] = self.clean(item["content"])
+            item["topics"] = topics(task, item["content"])
+            messages.append(item)
+        return dict(messages=messages)
+
     def conversation(self, task_id, query):
         task = self.task(task_id)
         self.messages.save_task(task.data, import_only=True)
@@ -273,7 +299,8 @@ class Console:
                                       WHERE task_id=? {channel} AND {order} LIMIT 31""",
                                    (task_id, cursor)))
             todos = list(db.execute("""SELECT id, status, updated_at, content FROM todos
-                                       WHERE task_id=? ORDER BY updated_at DESC, id DESC LIMIT 20""", (task_id,)))
+                                       WHERE task_id=? ORDER BY updated_at DESC, id DESC LIMIT ?""",
+                                    (task_id, -1 if combined else 20)))
         obstacles = []
         for item in task.data.get("obstacles", []):
             title = self.activity_text(item["title"])
@@ -381,12 +408,13 @@ def handler(console):
                 return
             try:
                 target = urlsplit(self.path)
-                match = re.fullmatch(r"/api/(messages|activity|summary|topics)/([a-z0-9][a-z0-9-]{0,63})", target.path)
+                match = re.fullmatch(r"/api/(messages|activity|summary|topics|dispatch|preview)/([a-z0-9][a-z0-9-]{0,63})", target.path)
                 if match:
                     if not self.conversation_request(origin):
                         return
                     read = {"messages": console.conversation, "activity": console.activity,
-                            "summary": console.summary, "topics": console.topic_history}[match[1]]
+                            "summary": console.summary, "topics": console.topic_history,
+                            "dispatch": console.dispatch, "preview": console.preview}[match[1]]
                     value = read(match[2], target.query)
                     mime, body, policy = "application/json", json.dumps(value).encode(), POLICY
                 else:

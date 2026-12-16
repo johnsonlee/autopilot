@@ -14,6 +14,14 @@
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
   <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 10a7 7 0 1 0-1 7m2-13v6h-6"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><path d="M10 2h4l.6 2.5 2 .9 2.3-1.2 2.7 3.7-1.8 1.9.2 2.3 2 1.6-1.5 4.2-2.7-.3-1.7 1.5-.2 2.5H8.1l-.2-2.5-1.7-1.5-2.7.3L2 13.7l2-1.6.2-2.3-1.8-1.9 2.7-3.7 2.3 1.2 2-.9Z"/><circle cx="12" cy="12" r="3.5"/></symbol>
+  <symbol id="i-owl" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="16" fill="#E0F1EA"/>
+  <path fill="#245E52" d="M10 12Q20 13 25 17Q32 15 39 17Q44 13 54 12L51 24C59 41 47 52 32 55C17 52 5 41 13 24Z"/>
+  <path fill="#F5FCF8" d="M15 24C23 24 28 27 32 32C36 27 41 24 49 24C54 37 44 44 35 41L32 45L29 41C20 44 10 37 15 24Z"/>
+  <g fill="#233331"><circle cx="23" cy="33" r="4"/><circle cx="41" cy="33" r="4"/></g>
+  <path fill="#245E52" d="M28 38L32 35L36 38L32 43Z"/>
+  <path fill="none" stroke="#9BCEBC" stroke-width="2.4" stroke-linecap="round" d="M16 19Q26 20 32 26Q38 20 48 19"/>
+  </symbol>
   <symbol id="i-agents" viewBox="0 0 24 24"><circle cx="8.5" cy="8" r="3.3"/><path d="M2 20v-1a6.5 5 0 0 1 13 0v1M15 5a3.3 3.3 0 0 1 0 6m2 3q5 .5 5 6"/></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 8v5m0 3v.2M12 3 2 20h20Z"/></symbol>
@@ -152,7 +160,24 @@
     <button id="show-activity" aria-pressed="false" aria-controls="activity topic-view" aria-label="Agent Activity">Activity</button>
   </div>
   <section id="overview" aria-label="Task overview" tabindex="0">
+    <h3 id="scope-title"></h3>
+    <div id="task-scope"></div>
     <h3 id="detail-name"></h3>
+    <div id="dispatch" hidden>
+      <div id="dispatch-roles"></div>
+      <div id="open-blocks"></div>
+      <div id="scopes" role="group" aria-label="Work list">
+        <button id="plan" aria-pressed="true">Todos</button>
+        <button id="issues" aria-pressed="false">Issues</button>
+        <button id="subjects" aria-pressed="false">Topics</button>
+      </div>
+      <p id="coverage"></p>
+      <p id="schedule"></p>
+      <p id="pr-status"></p>
+      <div id="work-list"></div>
+      <button id="more-notes" class="action" hidden>Index older messages</button>
+    </div>
+    <p id="dispatch-error" role="status"></p>
     <p class="task-reference" id="task-reference"></p>
     <p id="summary-error" role="status"></p>
     <div id="summary-data" hidden>
@@ -169,6 +194,7 @@
         <p>Counts show running sessions. Last sent refers to this task.</p>
       </section>
       <section class="detail-section">
+        <p id="phase"></p>
         <h3>Time breakdown <span id="elapsed"></span></h3>
         <dl id="phase-time"></dl>
         <p>Only intervals between recorded phases in the same round are measured. Quiet periods and gaps remain unknown.</p>

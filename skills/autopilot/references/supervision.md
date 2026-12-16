@@ -124,6 +124,11 @@ visible tag. **Show all** restores all activity. Close details to resume the con
 Load older messages for more history.
 
 The overview counts local todos including cancellations, independent of any external backlog.
+For an explicit schedule, use `[owner:worker]` or `[owner:supervisor]` in the todo.
+Mark a blocked user decision `[needs-user]`, a CI wait `[wait-ci]`, a queued next item
+`[next]` and a dependency `[depends:todo-12]` only when known. Mark message evidence
+`[decision]` or `[verification]`. A single-repository task may export its open issue
+snapshot to `open.tsv` in its supervision directory (number, tab, title per line).
 Use `AP phase <task> wait-ci`, `blocked` or `idle` only for an actual task-wide transition,
 then mark the next phase. The console counts bounded phases in the same round. Quiet
 observations alone cannot distinguish waiting, inactivity and other causes.

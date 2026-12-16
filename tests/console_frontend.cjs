@@ -8,7 +8,7 @@ const assets = path.join(__dirname, "../skills/autopilot/assets/console");
 const source = fs.readFileSync(path.join(assets, "console.js"), "utf8");
 const html = fs.readFileSync(path.join(assets, "index.html"), "utf8");
 
-function harness(stored=null,denied=false) {
+function harness(stored=null,denied=false,tab=null) {
     const document = {};
     class Element {
         constructor(tagName) {
@@ -30,6 +30,9 @@ function harness(stored=null,denied=false) {
             this.parent = null;
         }
         addEventListener(name, fn) { this["on"+name]=fn; }
+        querySelectorAll(tag) {
+            return this.children.flatMap(n => [...(n.tagName===tag.toUpperCase()?[n]:[]),...n.querySelectorAll(tag)]);
+        }
         querySelector(selector) {
             return this.children.find(node => "." + node.className === selector || node.querySelector(selector))
                 ?.find(selector) || null;
@@ -84,7 +87,12 @@ function harness(stored=null,denied=false) {
     h.chat = {one:[],two:[]};
     h.lists = [];
     h.sent = [];
+    h.endpoints=[];
+    const sessionStorage={getItem:key=>tab?.get(key),setItem:(key,value)=>tab?.set(key,value)};
     const fetch = async (url,options) => {
+        if (url.startsWith("/api/messages/") || url.startsWith("/api/preview/")) h.endpoints.push(url);
+        if (url.startsWith("/api/preview/")) return {ok:true,json:async()=>({messages:[]})};
+        if (url.startsWith("/api/dispatch/")) return h.dispatch ? h.dispatch(url,options) : {ok:false};
         if (url.startsWith("/api/summary/")) return h.summary ? h.summary(url,options) : {ok:false};
         if (url.startsWith("/api/topics/")) return h.topics(url,options);
         if (url.startsWith("/api/activity/")) return h.activity(url, options);
@@ -106,7 +114,7 @@ function harness(stored=null,denied=false) {
         const page = typeof h.tasks === "function" ? h.tasks(url) : {tasks:h.tasks};
         return {ok:!h.offline,json:async()=>({...page,system:h.system})};
     };
-    vm.runInNewContext(source,{document,window,AbortController,location:{},localStorage,
+    vm.runInNewContext(source,{document,window,AbortController,location:{},localStorage,sessionStorage,
         matchMedia:()=>media,fetch,setTimeout(fn) { h.tick=fn; }});
     return h;
 }
@@ -250,7 +258,7 @@ test("independent keyboard resizing, responsive details, focus and draft recover
     h.window.innerWidth=1440;h.listeners.resize();
     assert.equal(ids.sidebar.parent,ids["conversation-list"]);
     ids.details.onclick();
-    assert.equal(style["--details-width"],"362px");
+    assert.equal(style["--details-width"],"346px","the second task keeps its own width");
     h.listeners.keydown({key:"Escape"});
     assert.equal(ids.inspector.open,false);
     assert.equal(style["--sidebar-width"],"400px");
@@ -554,7 +562,7 @@ test("only default details width is capped, manual sizing reserves a readable th
     bar.hasPointerCapture=()=>true;
     bar.onpointermove({pointerId:1,clientX:1360});
     bar.onlostpointercapture();
-    assert.equal(h.saved.detailsWidth,1200);
+    assert.equal(h.saved["detailsWidth.one"],1200);
     assert.equal(style["--details-width"],"1200px");
     resize(1100);
     assert.equal(style["--details-width"],"378px");
@@ -575,4 +583,56 @@ test("the details toggle follows both workspace tabs in keyboard order",()=>{
     const toolbar=html.slice(html.indexOf('<header class="toolbar">'),html.indexOf('</header>'));
     assert.deepEqual([...toolbar.matchAll(/<button id="([^"]+)"/g)].map(match=>match[1]),
         ["task-picker-toggle","conversation-tab","report-tab","details"]);
+});
+
+test("dispatch separates all open tasks, the full plan, issue snapshot and multi-topic evidence",async()=>{
+    const h=harness(),{ids}=h;await settle();
+    h.tasks=[{...one,status:"open"},{...two,status:"open"}];
+    const plan={task:"one",todos:[
+        {id:1,status:"blocked",text:"[needs-user] [owner:worker] #42 change",topics:["#42"],at:10},
+        {id:2,status:"in_progress",text:"Monitor #99 CI",topics:["#99"],at:20},
+        {id:3,status:"pending",text:"[next] [depends:todo-1] Publish",topics:[],at:30}],
+        queue:{repo:"org/name",issues:{"42":"API","67":"Release"},at:4},blocks:[],phase:null,pr:null};
+    h.dispatch=async(url,options)=>{
+        assert.equal(url,"/api/dispatch/one");
+        assert.equal(options.headers["X-Autopilot-Console"],"1");
+        return {ok:true,json:async()=>plan};
+    };
+    h.topics=async url=>({ok:true,json:async()=>({task:"one",more:!url.includes("?"),messages:url.includes("before")?
+        [{id:1,at:4,sender:"supervisor",receiver:"user",topics:["#42"],text:"Approve?"}]:
+        [{id:3,at:8,sender:"inner",receiver:"supervisor",topics:["#42","#99"],text:"[verification] <img>"},
+         {id:2,at:7,sender:"inner",receiver:"supervisor",topics:[],text:"Other work"}]})});
+    await h.tick();await ids.details.onclick();
+    assert.equal(ids["scope-title"].textContent,"2 open Autopilot tasks");
+    assert.equal(ids.plan.textContent,"Todos 3");
+    assert.equal(ids.issues.textContent,"Issues 2");
+    assert.match(ids.schedule.text(),/Next · Publish.*#3 needs #1/);
+    const work=ids["work-list"];
+    assert.match(work.text(),/Needs you.*Owner · worker.*Approve.*Verification.*<img>.*Monitoring.*Queued/s);
+    assert.doesNotMatch(work.children[0].children[1].children[0].text(),/<img>/);
+    assert.doesNotMatch(work.text(),/Waiting for CI/);
+    work.children[0].open=false;
+    ids.issues.onclick();assert.match(work.text(),/Unknown.*Release/);
+    ids.subjects.onclick();assert.match(work.text(),/Unassigned.*Other work/s);
+    ids.plan.onclick();assert.equal(work.children[0].open,false);
+    ids.sessions.children[1].onclick();await settle();
+    assert.equal(ids.dispatch.hidden,true);assert.equal(work.children.length,0);
+});
+
+test("restoring an open panel uses preview and preserves drafts without reading the conversation",async()=>{
+    const tab=new Map([["autopilot.selection",JSON.stringify({id:"two",other:true})],
+        ["autopilot.desk.two",JSON.stringify({section:"overview",scope:"issues"})],
+        ["autopilot.reading.two",JSON.stringify({draft:"keep me",priority:"high"})]]);
+    const h=harness(null,false,tab),{ids}=h;await settle();
+    h.tasks=[one,two];await h.tick();await settle();
+    assert.equal(ids.inspector.open,true);
+    assert.equal(ids["other-group"].open,true);
+    assert.equal(ids.draft.value,"keep me");
+    assert.equal(ids.priority.value,"high");
+    assert.deepEqual(h.endpoints,["/api/preview/two"]);
+    ids["close-details"].onclick();await h.tick();
+    assert.equal(h.endpoints.at(-1),"/api/messages/two");
+    h.listeners.pagehide();
+    assert.equal(JSON.parse(tab.get("autopilot.desk.two")).section,"");
+    assert.equal(JSON.parse(tab.get("autopilot.reading.two")).draft,"keep me");
 });

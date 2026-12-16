@@ -214,6 +214,88 @@ class ConsoleTest(Case):
         self.assertTrue(self.snapshot()["warning"])
         self.request("/reports/history", 404)
 
+    def test_dispatch_is_scoped_read_only_and_uses_only_valid_snapshots(self):
+        from autopilot.messaging import Principal, INNER, SUPERVISOR, USER
+        task = Task.create(self.home, "Queue", 10, "work")
+        Task.create(self.home, "Other", 10, "other")
+        path = "/api/dispatch/work"
+        headers = {"X-Autopilot-Console": "1"}
+        self.request(path, 403)
+        self.request(path, 403, headers=dict(headers, Origin="https://elsewhere.invalid"))
+        self.request(path + "?task=other", 404, headers=headers)
+        self.request("/api/dispatch/missing", 404, headers=headers)
+
+        def read():
+            return json.loads(self.request(path, headers=headers)[0])
+        self.assertIsNone(read()["phase"])
+        task.data["repos"] = [{"slug": "owner/project"}]
+        task.timeline.mark("wait-ci", 11, 1)
+        task.data["obstacles"] = [
+            dict(title="Blocked #55", cause="Waiting for review", resolved_at=None, sightings=[dict(status="blocked")]),
+            dict(title="Old", cause="Done", resolved_at=3, sightings=[dict(status="blocked")])]
+        task.save()
+        self.assertIsNone(read()["queue"])
+        store = self.console.messages
+        boss, worker = Principal(SUPERVISOR), Principal(INNER, "work")
+        store.todo(boss, "other", "unrelated #55")
+        for i in range(24):
+            store.todo(worker, "work", "Check #55")
+        store.todo(worker, "work", "secret=bad")
+        extra = store.todo(worker, "work", "Future")
+        with store.connect(write=True) as db:
+            db.execute("UPDATE todos SET status='future' WHERE id=?", (extra["id"],))
+        store.send(boss, "work", USER, "Unread")
+        store.send(boss, "work", INNER, "Assignment")
+        before = store.history(boss, "work")
+        self.request("/api/preview/work", 403)
+        self.request("/api/preview/work?after=1", 404, headers=headers)
+        self.assertEqual(json.loads(self.request("/api/preview/work?before=1", headers=headers)[0])["messages"], [])
+        preview = json.loads(self.request("/api/preview/work", headers=headers)[0])
+        self.assertEqual([m["content"] for m in preview["messages"]], ["Unread"])
+        export = task.dir / "open.tsv"
+        export.write_text("55\tReview\n56\tsecret=bad\n")
+        root = self.home.root / "shared-supervisor"
+        tracked, event = root / "tracked-prs/work", root / "pr-events/work"
+        for file in (tracked, event):
+            file.parent.mkdir(parents=True, exist_ok=True)
+        url = "https://github.com/owner/project/pull/57"
+        tracked.write_text(json.dumps({"url": url}))
+        pr = dict(url=url, state="OPEN", merge_state="DRAFT", unresolved=1,
+                  checks=dict(passing=2, pending=1, failing=0), error="secret=bad")
+
+        def observe(name):
+            event.write_text(json.dumps(dict(task=name, event="pr", pr=pr)))
+            return read()["pr"]
+        self.assertIsNone(observe("other"))
+        self.assertEqual(observe("work")["topic"], "#57")
+        facts = read()
+        self.assertEqual(facts["phase"]["name"], "wait-ci")
+        self.assertEqual(len(facts["todos"]), 25)
+        self.assertEqual(facts["todos"][-1]["topics"], ["#55"])
+        self.assertEqual(len(facts["blocks"]), 1)
+        self.assertEqual(facts["blocks"][0]["reason"], "Waiting for review")
+        self.assertEqual(facts["queue"]["issues"], {"55": "Review", "56": "Content withheld"})
+        self.assertEqual(facts["pr"]["checks"]["pending"], 1)
+        self.assertNotIn("unrelated", str(facts))
+        self.assertNotIn("secret=bad", str(facts))
+        self.assertNotIn("Future", str(facts))
+        pr["state"] = "BAD"
+        self.assertIsNone(observe("work"))
+        export.write_text("1\tone\n1\ttwo")
+        self.assertIsNone(read()["queue"])
+        export.unlink()
+        export.symlink_to(tracked)
+        self.assertIsNone(read()["queue"])
+        self.assertEqual(before, store.history(boss, "work"))
+        def replace(file, limit):
+            file.unlink()
+            file.write_text("changed size")
+            return b"payload"
+        with mock.patch("autopilot.console_context.read_regular", side_effect=replace):
+            from autopilot.console_context import snapshot
+            with self.assertRaises(ValueError):
+                snapshot(event)
+
     def test_summary_and_topic_history_do_not_acknowledge_either_channel(self):
         from autopilot.messaging import Principal, INNER, SUPERVISOR, USER
         from autopilot.shared_supervisor import session_name

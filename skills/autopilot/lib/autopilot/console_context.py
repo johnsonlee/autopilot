@@ -1,8 +1,11 @@
 """Task-local references and measured console facts. No inbox reads or guesses from silence."""
+import json
 import math
 import re
 
 from .messaging import TODO_STATES
+from .pr import PullRequest
+from .storage import Preserve, read_regular
 
 _REPO = r"[a-z0-9_.-]{1,100}/[a-z0-9_.-]{1,100}"
 _NUMBER = r"[1-9][0-9]{0,14}"
@@ -69,3 +72,72 @@ def summary(task, db, now):
     last = dict(db.execute("""SELECT sender, max(created_at) FROM messages
                               WHERE task_id=? AND sender IN ('inner','supervisor') GROUP BY sender""", (task.id,)))
     return dict(task=task.id, counts=counts, last=last, time=timing(task, now))
+
+
+def snapshot(path):
+    """Never pair the contents of one poll with the timestamp of its replacement."""
+    before = path.lstat()
+    data = read_regular(path, 2 * 1024 * 1024).decode()
+    after = path.lstat()
+    if (before.st_ino, before.st_mtime_ns) != (after.st_ino, after.st_mtime_ns):
+        raise ValueError("snapshot changed")
+    return data, after.st_mtime
+
+
+def issue_snapshot(task, clean):
+    """An optional local poll export, never a claim of live GitHub completeness."""
+    try:
+        repo, = task.data["repos"]
+        data, at = snapshot(task.dir / "open.tsv")
+        issues = {}
+        for line in data.splitlines():
+            number, title = line.split("\t", 1)
+            if not re.fullmatch(_NUMBER, number) or number in issues or not title.strip():
+                return None
+            issues[number] = clean(title)
+        return dict(at=at, repo=clean(repo["slug"]), issues=issues)
+    except (OSError, Preserve, ValueError, KeyError, TypeError):
+        return None
+
+
+def pr_snapshot(task, root):
+    """Expose only the last observation matching the currently tracked PR."""
+    try:
+        tracked = json.loads(read_regular(root / "tracked-prs" / task.id, 8192))
+        data, at = snapshot(root / "pr-events" / task.id)
+        event = json.loads(data)
+        pr = event["pr"]
+        repo, number = PullRequest.identity(tracked["url"])
+        if (event["task"] != task.id or event["event"] != "pr" or tracked["url"] != pr["url"]
+                or repo.lower() not in {r["slug"].lower() for r in task.data["repos"]}):
+            return None
+        checks = {name: int(pr["checks"][name]) for name in ("passing", "failing", "pending")}
+        state = pr["state"]
+        if state not in ("OPEN", "CLOSED", "MERGED") or min(checks.values()) < 0:
+            return None
+        return dict(at=at, topic=topics(task, repo + "#" + number)[0], state=state, checks=checks,
+                    draft=pr["merge_state"] == "DRAFT", unresolved=int(pr["unresolved"]))
+    except (OSError, Preserve, ValueError, KeyError, TypeError, IndexError, OverflowError):
+        return None
+
+
+def dispatch(task, db, root, clean):
+    """All local plan records for this task. Messages use the paged, read-only topic feed."""
+    plan = []
+    for row in db.execute("""SELECT id, status, updated_at, content FROM todos
+                             WHERE task_id=? ORDER BY priority DESC, updated_at DESC, id""", (task.id,)):
+        if row["status"] in TODO_STATES:
+            text = clean(row["content"])
+            plan.append(dict(id=row["id"], at=row["updated_at"], status=row["status"],
+                             text=text, topics=topics(task, text)))
+    blocks = []
+    for item in task.data["obstacles"]:
+        if item["resolved_at"] is None and any(s["status"] == "blocked" for s in item["sightings"]):
+            title = clean(item["title"])
+            blocks.append(dict(title=title, reason=clean(item["cause"]), topics=topics(task, title)))
+    phase = None
+    if task.data["marks"]:
+        mark = task.data["marks"][-1]
+        phase = dict(at=mark["at"], name=clean(mark["phase"]), overlay=mark["overlay"])
+    return dict(task=task.id, todos=plan, blocks=blocks, phase=phase,
+                queue=issue_snapshot(task, clean), pr=pr_snapshot(task, root))

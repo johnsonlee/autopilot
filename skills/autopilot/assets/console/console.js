@@ -55,6 +55,7 @@ function layout() {
     const phone = width <= 700;
     const wide = width >= 1100;
     const side = wide && Boolean(section);
+    if (conversation && docked !== wide) remember();
     const anchor = readingAnchor();
     const leftMax = clamp(width - (side ? 880 : 480), 210, 400);
     const left = clamp(preferred("width", Math.min(304,Math.round(width * .18))), 210, leftMax);
@@ -64,7 +65,8 @@ function layout() {
     const dividerWidth = 6, conversationMin = 500;
     const rightMax = width - leftTrack - (collapsed ? 1 : 2) * dividerWidth - conversationMin;
     const defaultRight = Math.min(620, Math.round(width * .24));
-    const right = clamp(preferred("detailsWidth", defaultRight), 328, rightMax);
+    const manual = preferred("detailsWidth." + selected, preferred("detailsWidth", defaultRight));
+    const right = clamp(manual, 328, rightMax);
     const body = document.body;
     body.style.setProperty("--sidebar-width", leftTrack + "px");
     body.style.setProperty("--details-width", side ? right + "px" : "0px");
@@ -117,7 +119,7 @@ function showPanel(next, source = details) {
         row.dataset.related = String(tracing && row.tags.includes(conversation.filter));
     if (tracing) el("topic").focus();
     else el("show-overview").focus();
-    return refreshActivity();
+    return tracing ? refreshActivity() : refreshDispatch();
 }
 function closePanel() {
     if (!section) return;
@@ -159,7 +161,8 @@ el("search").oninput = filterList;
 function resizePanel(id, pref, direction) {
     const bar = el(id);
     function set(value) {
-        prefs[pref] = clamp(Math.round(value), Number(bar.getAttribute("aria-valuemin")), Number(bar.getAttribute("aria-valuemax")));
+        const key = direction === -1 ? pref + "." + selected : pref;
+        prefs[key] = clamp(Math.round(value), Number(bar.getAttribute("aria-valuemin")), Number(bar.getAttribute("aria-valuemax")));
         layout();
     }
     bar.onpointerdown = e => {
@@ -289,7 +292,8 @@ function roleIcon(role) {
     const icon = document.createElementNS(svgNamespace, "svg");
     icon.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(svgNamespace, "use");
-    const names = {inner:"code", user:"user", supervisor:"agents", Todo:"report", Obstacle:"alert"};
+    if (role === "supervisor") icon.setAttribute("class", "owl");
+    const names = {inner:"code", user:"user", supervisor:"owl", Todo:"report", Obstacle:"alert"};
     use.setAttribute("href", "#i-" + names[role]);
     icon.append(use);
     return icon;
@@ -361,6 +365,13 @@ function topicButtons(container, item, thread) {
     }
 }
 
+function indexNotes(feed, frame) {
+    for (const note of frame.messages) {
+        feed.notes.set(note.id, note);
+        feed.first = Math.min(feed.first, note.id);
+        feed.last = Math.max(feed.last, note.id);
+    }
+}
 function newFeed() {
     return {notes:new Map(), first:Infinity, last:0};
 }
@@ -368,6 +379,12 @@ function newFeed() {
 function chooseTopic(topic, source) {
     const thread = conversation;
     thread.filter = topic;
+    if (topic && !thread.known.has(topic)) {
+        const option = document.createElement("option");
+        option.value = option.textContent = topic;
+        el("topic").append(option);
+        thread.known.add(topic);
+    }
     el("topic").value = topic;
     el("topic-view").hidden = el("all-topics").hidden = !topic;
     el("tag-draft").hidden = !topic || topic === unassigned || el("compose-fields").hidden;
@@ -396,6 +413,244 @@ el("tag-draft").onclick = () => {
     if (!docked) closePanel();
     draft.focus();
 };
+
+// Keep indexed history separate from the inbox cursor. A mention is evidence
+// to inspect, never an assignment, a dependency or the status of a whole issue.
+let skipped = 0;
+const roles = {inner:"Worker", supervisor:"Supervisor", user:"You"};
+const groups = ["Needs you", "Blocked", "Waiting for CI", "In progress", "Monitoring",
+    "Queued", "Completed", "Cancelled", "Unknown"];
+const stamp = at => new Date(at * 1000).toLocaleString();
+function node(tag, text, className) {
+    const item = document.createElement(tag);
+    if (text) item.textContent = text;
+    if (className) item.className = className;
+    return item;
+}
+function drawTasks(thread) {
+    const open = tasks.filter(t => t.status === "open");
+    const key = JSON.stringify(open.map(t => [t.id,t.title,t.supervisor,t.liveness,t.last_seen?.state,t.attention]));
+    el("scope-title").textContent = open.length + " open Autopilot task" + (open.length === 1 ? "" : "s")
+        + (skipped ? " visible · " + skipped + " records unavailable" : "");
+    if (key === thread.taskKey) return;
+    thread.taskKey = key;
+    el("task-scope").replaceChildren(...open.map(t => {
+        const current = t.id === selected;
+        const row = node(current ? "div" : "button", "", "scope-row");
+        row.append(node("strong", t.title), node("span", "Supervisor " + (t.supervisor || "unknown")
+            + " · Worker " + t.liveness), node("span", [t.attention ? "Attention requested" : "",
+            t.last_seen ? "Last observed " + t.last_seen.state : "No execution state recorded"].filter(Boolean).join(" · ")));
+        if (!current) row.onclick = () => select(t.id, false, true);
+        return row;
+    }));
+    el("detail-name").hidden = open.some(t => t.id === thread.id);
+}
+
+function workState(todo) {
+    if (todo.status === "blocked" && /\[needs-user\]/i.test(todo.text)) return "Needs you";
+    if (["blocked","in_progress"].includes(todo.status) && /\[wait-ci\]/i.test(todo.text)) return "Waiting for CI";
+    if (todo.status === "in_progress" && /^Monitor\s/i.test(todo.text)) return "Monitoring";
+    return {blocked:"Blocked",in_progress:"In progress",pending:"Queued",done:"Completed",
+            cancelled:"Cancelled"}[todo.status] || "Unknown";
+}
+function rememberToggle(element, keys, key, defaultOpen = false) {
+    element.open = defaultOpen !== keys.has(key);
+    element.capture = () => {
+        if (element.open !== defaultOpen) keys.add(key);
+        else keys.delete(key);
+    };
+    element.ontoggle = () => { if (element.isConnected) element.capture(); };
+}
+function captureGroups() {
+    for (const item of el("work-list").querySelectorAll("details")) item.capture();
+}
+function evidence(note, thread, key) {
+    const detail = node("details", "", "evidence");
+    const kind = /\[decision\]/i.test(note.text) ? "Decision" : /\[verification\]/i.test(note.text) ? "Verification"
+        : note.receiver === "user" && /[?？]/.test(note.text) ? "Question" : roles[note.sender] + " → " + roles[note.receiver];
+    detail.append(node("summary", kind + " · " + stamp(note.at)), node("p",
+        roles[note.sender] + " → " + roles[note.receiver] + "\n" + note.text));
+    rememberToggle(detail, thread.expanded, key + "." + note.id);
+    return detail;
+}
+
+function brief(text) {
+    return text.replace(/\[(?:owner:(?:worker|supervisor)|needs-user|wait-ci|next|depends:todo-\d+|decision|verification)\]\s*/gi, "").trim() || text;
+}
+function workRow(item, thread) {
+    const row = node("details", "", "work-row");
+    const title = node("summary");
+    const notes = item.notes;
+    // Multi-topic notes remain traceable, but do not summarize one topic with another's update.
+    const single = notes.filter(n => topicNames(n).length === 1 && topicNames(n)[0] !== unassigned);
+    const last = single[0];
+    const question = single.find(n => n.receiver === "user" && /[?？]/.test(n.text));
+    const owner = item.todo?.text.match(/\[owner:(worker|supervisor)\]/i)?.[1];
+    const ownerLabel = owner ? "Owner · " + owner : "Owner unknown";
+    title.append(node("strong", brief(item.title)), node("span", ownerLabel + " · " + item.state
+        + (item.todo ? " · #" + item.todo.id : ""), "work-meta"));
+    if (item.todo && item.title !== item.todo.text) title.append(node("span", brief(item.todo.text), "excerpt"));
+    if (item.state === "Blocked" || item.state === "Needs you") {
+        const reason = thread.plan.blocks.find(b => b.topics.length === 1 && item.links.includes(b.topics[0]));
+        const prompt = question?.text.match(/[^。！？.!?\n]*[？?]/)?.[0];
+        const hint = prompt ? "Recorded question · " + prompt : reason?.reason || "No separate cause recorded";
+        title.append(node("span", hint, "decision"));
+    }
+    if (last && last !== question) title.append(node("span", roles[last.sender] + " · " + brief(last.text), "excerpt"));
+    else if (!item.todo) title.append(node("span", notes.length ? "See shared references below" : "No linked update indexed", "work-meta"));
+    row.append(title);
+    if (item.todo) row.append(node("p", stamp(item.todo.at) + " · " + item.todo.text, "work-meta"));
+    for (const name of item.links) {
+        const chip = node("button", "Trace " + name, "topic-tag");
+        chip.onclick = () => chooseTopic(name, chip);
+        row.append(chip);
+    }
+    row.append(node("p", notes.length + " linked messages · both channels", "work-meta"));
+    if (notes.length) {
+        const milestones = notes.filter(n => /\[(decision|verification)\]/i.test(n.text) || n === question);
+        const rest = notes.filter(n => !milestones.includes(n));
+        for (const note of milestones.concat(rest)) row.append(evidence(note, thread, item.key));
+    }
+    rememberToggle(row, thread.expanded, item.key);
+    return row;
+}
+
+function drawWork(thread) {
+    captureGroups();
+    const {todos, queue, blocks, phase, pr} = thread.plan;
+    const notes = [...thread.index.notes.values()].sort((a,b) => b.id - a.id);
+    const byTopic = new Map();
+    for (const note of notes) for (const topic of topicNames(note)) {
+        if (!byTopic.has(topic)) byTopic.set(topic, []);
+        byTopic.get(topic).push(note);
+    }
+    const task = tasks.find(t => t.id === thread.id);
+    el("dispatch-roles").replaceChildren(...["supervisor","inner"].map(sender => {
+        const note = notes.find(n => n.sender === sender);
+        const line = node("div", "", "dispatch-role");
+        const state = sender === "inner" ? task.liveness : task.supervisor || "unknown";
+        line.append(roleIcon(sender),node("strong", roles[sender] + " · " + state),
+            node("span", note ? "Last sent " + stamp(note.at) : "No indexed update", "work-meta"));
+        if (note) line.append(node("p", brief(note.text), "excerpt"));
+        return line;
+    }));
+    el("phase").textContent = phase ? "Last " + (phase.overlay ? "observation" : "phase") + " · "
+        + phase.name + " · " + stamp(phase.at) : "Last phase unknown";
+    el("pr-status").textContent = pr ? "Tracked PR " + pr.topic + " · " + pr.state + (pr.draft ? " · Draft" : "")
+        + " · " + pr.checks.passing + " passing · " + pr.checks.pending + " pending · " + pr.checks.failing
+        + " failing · " + pr.unresolved + " unresolved reviews · " + stamp(pr.at) : "No matching PR snapshot";
+    el("open-blocks").replaceChildren(...blocks.map(b => node("p", b.title + " · " + (b.reason || "Reason unknown"), "decision")));
+    const scopes = {plan:"Todos " + todos.length,issues:"Issues " + (queue ? Object.keys(queue.issues).length : "—"),
+        subjects:"Topics " + byTopic.size};
+    for (const [key, label] of Object.entries(scopes)) {
+        el(key).textContent = label;
+        el(key).setAttribute("aria-pressed", String(thread.scope === key));
+    }
+    const tally = groups.map(state => [state, todos.filter(t => workState(t) === state).length]);
+    const counts = tally.filter(([,n]) => n).map(([label,n]) => n + " " + label.toLowerCase()).join(" · ");
+    const upcoming = todos.filter(t => t.status === "pending" && /\[next\]/i.test(t.text));
+    const dependencies = todos.filter(t => !["done","cancelled"].includes(t.status) && /\[depends:todo-\d+\]/i.test(t.text));
+    el("schedule").textContent = [upcoming.length ? "Next · " + upcoming.map(t => brief(t.text)).join(" · ") : "Next unknown",
+        dependencies.length ? "Dependencies · " + dependencies.map(t => "#" + t.id + " needs " +
+            [...t.text.matchAll(/\[depends:todo-(\d+)\]/gi)].map(m => "#" + m[1]).join(", ")).join(" · ")
+            : "Dependencies unknown"].join(" · ");
+    const list = [];
+    if (thread.scope === "plan") {
+        el("coverage").textContent = "Local plan · " + (counts || "No todos recorded");
+        for (const todo of todos) {
+            const links = ["todo-" + todo.id, ...todo.topics];
+            list.push({key:"t"+todo.id, title:todo.text, todo, links, state:workState(todo),
+                notes:notes.filter(n => topicNames(n).some(name => links.includes(name)))});
+        }
+    } else {
+        const issues = thread.scope === "issues";
+        el("coverage").textContent = issues ? queue ? queue.repo + " · open.tsv · " + stamp(queue.at)
+            + " · Snapshot only. Groups reflect local todos, not issue closure." : "No issue snapshot for this task."
+            : "Both channels · " + notes.length + " indexed messages. Groups reflect linked local todos.";
+        const names = issues ? Object.keys(queue?.issues || {}).map(n => "#" + n) : [...byTopic.keys()];
+        for (const name of names) {
+            const linked = todos.filter(t => t.topics.length === 1 && t.topics[0] === name || name === "todo-" + t.id);
+            const states = new Set(linked.map(workState));
+            list.push({key:thread.scope+name, title:issues ? name + " · " + queue.issues[name.slice(1)] : name,
+                todo:linked.length === 1 ? linked[0] : null, links:[name], state:states.size === 1 ? [...states][0] : "Unknown",
+                notes:byTopic.get(name) || []});
+        }
+    }
+    el("more-notes").hidden = !thread.index.more;
+    if (thread.index.more) el("coverage").textContent += " Older messages not indexed.";
+    const sections = [];
+    for (const state of groups) {
+        const items = list.filter(item => item.state === state);
+        if (!items.length) continue;
+        const group = node("details", "", "work-group");
+        group.dataset.state = state;
+        const key = thread.scope + state;
+        rememberToggle(group, thread.folded, key, true);
+        group.append(node("summary", state + " · " + items.length), ...items.map(item => workRow(item, thread)));
+        sections.push(group);
+    }
+    const overview = el("overview");
+    const offset = overview.scrollTop;
+    el("work-list").replaceChildren(...sections);
+    overview.scrollTop = offset;
+    el("dispatch").hidden = false;
+}
+for (const key of ["plan","issues","subjects"]) el(key).onclick = () => {
+    conversation.scope = key;
+    drawWork(conversation);
+};
+el("more-notes").onclick = () => refreshDispatch(true);
+
+async function refreshDispatch(older = false) {
+    const thread = conversation;
+    if (!thread || section !== "overview" || thread.index.pending) return;
+    drawTasks(thread);
+    const feed = thread.index;
+    feed.pending = true;
+    const read = async path => {
+        const response = await fetch("/api/" + path, {headers, cache:"no-store", signal:thread.controller.signal});
+        if (!response.ok) throw Error();
+        const result = await response.json();
+        if (result.task !== thread.id) throw Error();
+        return result;
+    };
+    try {
+        const id = encodeURIComponent(thread.id);
+        const query = older ? "?before=" + feed.first : feed.last ? "?after=" + feed.last : "";
+        const [plan, frame] = await Promise.all([read("dispatch/"+id), read("topics/"+id+query)]);
+        if (conversation !== thread || section !== "overview") return;
+        const initial = !feed.last;
+        if (older || initial) feed.more = frame.more;
+        indexNotes(feed, frame);
+        // Bound automatic backfill. Older evidence remains reachable on demand.
+        const batch = Math.max(6, Math.ceil((thread.restore?.indexed || 0) / 30));
+        for (let pages = 1; (initial || older) && feed.more && pages < batch; pages++) {
+            const before = feed.first;
+            const page = await read("topics/" + id + "?before=" + before);
+            if (conversation !== thread || section !== "overview") return;
+            indexNotes(feed, page);
+            feed.more = page.more;
+            if (feed.first >= before) break;
+        }
+        const task = tasks.find(t => t.id === thread.id);
+        const key = JSON.stringify([plan,feed.notes.size,feed.more,task.liveness,task.supervisor]);
+        el("dispatch-error").textContent = "";
+        if (key !== feed.key) {
+            thread.plan = plan;
+            if (thread.scope === "issues" && !plan.queue) thread.scope = "plan";
+            drawWork(thread);
+            if (thread.restore && Number.isFinite(thread.restore.top)) {
+                el("overview").scrollTop = thread.restore.top;
+                thread.restore = null;
+            }
+            feed.key = key;
+        }
+    } catch {
+        if (thread === conversation) el("dispatch-error").textContent = "Schedule unavailable. Last data may be stale. Retrying…";
+    } finally {
+        feed.pending = false;
+    }
+}
 
 function drawSummary(task, facts) {
     const {counts, time, last} = facts;
@@ -507,7 +762,6 @@ function renderActivity(feed, frame, older) {
             label.textContent = (event.kind === "Todo" ? "Todo #" + event.id + " · current" : "Obstacle")
                 + " · " + event.status.replaceAll("_", " ");
         } else {
-            const roles = {inner:"Worker", supervisor:"Supervisor", user:"You"};
             label.textContent = roles[event.sender] + " → " + roles[event.receiver];
         }
         const date = new Date(event.at * 1000);
@@ -537,11 +791,7 @@ async function refreshActivity(older = false) {
         if (thread !== conversation || combined !== Boolean(thread.filter) || frame.task !== thread.id
             || section !== "activity") return;
         if (older || !feed.last) feed.more = frame.more;
-        for (const note of frame.messages) {
-            feed.notes.set(note.id, note);
-            feed.first = Math.min(feed.first, note.id);
-            feed.last = Math.max(feed.last, note.id);
-        }
+        indexNotes(feed, frame);
         feed.frame = frame;
         renderActivity(feed, frame, older);
     } catch {
@@ -550,8 +800,14 @@ async function refreshActivity(older = false) {
     } finally {
         feed.pending = false;
     }
-    if (combined && feed.noMatches && feed.more && thread === conversation && thread.filter) {
-        return refreshActivity(true);
+    if (thread !== conversation || section !== "activity") return;
+    const saved = thread.restore;
+    const target = combined ? saved?.combined : saved?.history;
+    if (feed.more && ((combined && feed.noMatches) || feed.notes.size < target)) return refreshActivity(true);
+    if (saved) {
+        thread.restore = null;
+        if (combined && feed.noMatches) return chooseTopic("");
+        el(combined ? "topic-view" : "activity").scrollTop = (combined ? saved.topic : saved.activity) || 0;
     }
 }
 el("topic-older").onclick = () => refreshActivity(true);
@@ -566,14 +822,16 @@ async function refreshMessages(older = false) {
     // Reading the conversation endpoint acknowledges replies. Keep automatic
     // receipts paused while inspecting a topic or working in another surface.
     if (!thread || thread.pending || activeTab !== "conversation" || settings.open || taskPicker.open) return;
-    if (section && (!docked || !older)) return;
+    const preview = Boolean(section);
+    if (preview && !older && (thread.previewed || thread.cursor !== null)) return;
     const first = thread.rows.size ? Math.min(...thread.rows.keys()) : 0;
     const query = older ? "?before=" + first : thread.cursor === null ? "" : "?after=" + thread.cursor;
     const wasNearBottom = nearBottom();
     const oldHeight = viewport.scrollHeight, oldOffset = viewport.scrollTop;
     thread.pending = true;
     try {
-        const response = await fetch(endpoint(thread.id) + query, {headers, cache:"no-store",
+        const path = preview ? "/api/preview/" + encodeURIComponent(thread.id) : endpoint(thread.id);
+        const response = await fetch(path + query, {headers, cache:"no-store",
                                                                  signal:thread.controller.signal});
         if (!response.ok) throw Error();
         const frame = await response.json();
@@ -582,11 +840,21 @@ async function refreshMessages(older = false) {
             if (older || item.id >= first || thread.rows.has(item.id)) renderMessage(item, thread);
         }
         if (older || thread.cursor === null) el("older").hidden = frame.messages.length < 50;
-        if (!older) thread.cursor = frame.cursor;
+        if (preview) thread.previewed = true;
+        else if (!older) thread.cursor = frame.cursor;
         status("Conversation connected", "attached", thread.rows.size ? "" : "Start a conversation with your supervisor.");
         if (activeTab === "conversation") {
             if (older) viewport.scrollTop = oldOffset + viewport.scrollHeight - oldHeight;
             else if (wasNearBottom) viewport.scrollTop = viewport.scrollHeight;
+            if (thread.reading) {
+                const saved = thread.reading;
+                if (thread.rows.size < saved.messages && frame.messages.length === 50) {
+                    thread.pending = false;
+                    return await refreshMessages(true);
+                }
+                if (!saved.bottom && Number.isFinite(saved.offset)) viewport.scrollTop = saved.offset;
+                thread.reading = null;
+            }
         }
     } catch {
         if (conversation === thread) status("Conversation unavailable", "lost",
@@ -612,7 +880,11 @@ el("compose").onsubmit = async event => {
             body:JSON.stringify({content, priority:el("priority").value})});
         if (!response.ok) throw Error();
         const message = await response.json();
-        if (drafts.get(thread.id) === content) drafts.delete(thread.id);
+        if (drafts.get(thread.id) === content) {
+            drafts.delete(thread.id);
+            const reading = readTab("reading."+thread.id);
+            if (reading.draft === content) writeTab("reading."+thread.id, {...reading,draft:""});
+        }
         if (conversation === thread) {
             if (draft.value === content) draft.value = "";
             renderMessage(message, thread);
@@ -648,9 +920,53 @@ function lastSeen(task) {
     if (!seen) return "";
     return "Last seen " + seen.state + (Number.isFinite(seen.at) ? ", " + age(Date.now() / 1000 - seen.at) + " ago" : "");
 }
-function select(id, force = false) {
+// Reading state and unsent text belong to this tab. Never copy the transcript
+// into storage. Keep the drawer independent of the desktop inspector.
+function readTab(key) {
+    try { return JSON.parse(sessionStorage.getItem("autopilot." + key)) || {}; }
+    catch { return {}; }
+}
+function writeTab(key, value) {
+    try { sessionStorage.setItem("autopilot." + key, JSON.stringify(value)); } catch {}
+}
+const initial = readTab("selection");
+const paneKey = (id, wide) => (wide ? "desk." : "drawer.") + id;
+function remember(thread = conversation) {
+    if (!thread) return;
+    captureGroups();
+    const state = {
+        section, scope:thread.scope, filter:thread.filter, expanded:[...thread.expanded], folded:[...thread.folded],
+        top:el("overview").scrollTop, activity:activity.scrollTop, topic:el("topic-view").scrollTop,
+        indexed:thread.index.notes.size, history:thread.activity.notes.size, combined:thread.combined.notes.size
+    };
+    writeTab(paneKey(thread.id, docked), state);
+    writeTab("selection", {id:thread.id, active:el("active-group").open, other:el("other-group").open});
+    writeTab("reading."+thread.id, {draft:el("draft").value, priority:el("priority").value,
+        offset:viewport.scrollTop, bottom:nearBottom(), messages:thread.rows.size});
+}
+function recover(thread) {
+    const state = readTab(paneKey(thread.id, window.innerWidth >= 1100));
+    const reading = readTab("reading."+thread.id);
+    if (typeof reading.draft === "string" && !drafts.has(thread.id)) drafts.set(thread.id, reading.draft);
+    el("draft").value = drafts.get(thread.id) || "";
+    el("priority").value = ["low","normal","high","urgent"].includes(reading.priority) ? reading.priority : "normal";
+    thread.reading = reading;
+    if (!["overview","activity"].includes(state.section)) return;
+    thread.scope = ["issues","subjects"].includes(state.scope) ? state.scope : "plan";
+    thread.expanded = new Set(Array.isArray(state.expanded) ? state.expanded : []);
+    thread.folded = new Set(Array.isArray(state.folded) ? state.folded : []);
+    thread.restore = state;
+    if (typeof state.filter === "string" && state.filter && state.filter.length < 230 && state.section === "activity") {
+        chooseTopic(state.filter);
+        return;
+    }
+    showPanel(state.section);
+}
+
+function select(id, force = false, inspect = false) {
     const task = tasks.find(t => t.id === id);
     const changed = selected !== id;
+    if (changed) remember();
     selected = id;
     for (const [key, button] of rows) button.setAttribute("aria-current", String(key === id));
     document.title = (task?.title || "Conversations") + " · Autopilot";
@@ -670,6 +986,10 @@ function select(id, force = false) {
     el("task-name").title = task ? task.title + " · " + task.id : "";
     el("tag-draft").hidden = !canSend || changed || !conversation?.filter || conversation.filter === unassigned;
     if (changed) {
+        el("dispatch").hidden = true;
+        el("detail-name").hidden = false;
+        el("dispatch-error").textContent = "";
+        for (const key of ["task-scope","work-list","dispatch-roles","open-blocks"]) el(key).replaceChildren();
         el("progress").hidden = el("summary-data").hidden = true;
         el("summary-error").hidden = false;
         el("summary-error").textContent = "Loading overview…";
@@ -690,14 +1010,16 @@ function select(id, force = false) {
         el("activity-status").textContent = "Loading activity…";
         el("activity-older").hidden = true;
         conversation?.controller.abort();
-        conversation = task ? {id, activity:newFeed(), combined:newFeed(), known:new Set(), filter:"", cursor:null,
+        conversation = task ? {id, scope:"plan", index:newFeed(), expanded:new Set(), folded:new Set(), activity:newFeed(), combined:newFeed(), known:new Set(), filter:"", cursor:null,
             rows:new Map(), controller:new AbortController(), scrollOffset:0, followLatest:true} : null;
         messages.replaceChildren();
         el("older").hidden = true;
-        el("draft").value = drafts.get(id) || "";
+        if (conversation) recover(conversation);
+        else el("draft").value = "";
         el("send-error").textContent = "";
         el("send").disabled = false;
     }
+    if (inspect && task) showPanel("overview");
     refreshSummary();
     if (!task) status("Idle", "idle", "No open conversations");
     else if (changed || force) refreshMessages();
@@ -754,7 +1076,12 @@ function reconcile(list) {
         if (nav.children[index] !== button) nav.insertBefore(button, nav.children[index] || null);
     }));
     filterList();
-    select(tasks.some(t => t.id === selected) ? selected : tasks[0]?.id || "");
+    const preferredId = selected || initial.id;
+    if (!selected && initial.id) {
+        if (typeof initial.active === "boolean") el("active-group").open = initial.active;
+        if (typeof initial.other === "boolean") el("other-group").open = initial.other;
+    }
+    select(tasks.some(t => t.id === preferredId) ? preferredId : tasks[0]?.id || "");
     if (hadNavFocus) {
         const target = navs.some(nav => nav.contains(focused)) ? focused : rows.get(selected) || el("toggle");
         if (target !== document.activeElement) target.focus({preventScroll:true});
@@ -869,6 +1196,7 @@ async function refreshTasks() {
     if (!response.ok) throw Error();
     const frame = await response.json();
     if (stopped) return null;
+    skipped = frame.skipped || 0;
     reconcile(frame.tasks);
     el("older-conversations").hidden = !frame.older;
     return frame;
@@ -879,7 +1207,8 @@ async function poll() {
         const frame = await refreshTasks();
         if (!frame) return;
         meters(frame.system);
-        refreshActivity();
+        if (section === "overview") refreshDispatch();
+        else refreshActivity();
         await refreshMessages();
         el("warning").textContent = [frame.warning, frame.skipped ? "Some task records are unavailable." : ""].filter(Boolean).join(" ");
     } catch {
@@ -893,7 +1222,7 @@ async function poll() {
     }
 }
 el("retry").onclick = () => select(selected, true);
-window.addEventListener("pagehide", () => { stopped = true; conversation?.controller.abort(); });
+window.addEventListener("pagehide", () => { remember(); stopped = true; conversation?.controller.abort(); });
 layout();
 window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 poll();
