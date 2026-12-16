@@ -8,10 +8,11 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Added
 
-- Details opens a task-by-task overview with local work grouped by status, optional
+- Details opens an overview of the selected conversation with local work grouped by status, optional
   issue and PR snapshots, and read-only evidence from both channels. The supervisor
   has an owl avatar. Reloading restores the inspector and draft in the same tab.
   Sidebar rules meet at the rail edge and dark settings have a stronger backdrop.
+  The dark palette uses near-black surfaces with pine accents.
 
 - Conversations keeps the transcript and composer in place while you inspect a task
   or trace a topic beside it. Search loaded conversations and expand system metrics

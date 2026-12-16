@@ -585,7 +585,7 @@ test("the details toggle follows both workspace tabs in keyboard order",()=>{
         ["task-picker-toggle","conversation-tab","report-tab","details"]);
 });
 
-test("dispatch separates all open tasks, the full plan, issue snapshot and multi-topic evidence",async()=>{
+test("dispatch separates the selected plan, issue snapshot and multi-topic evidence",async()=>{
     const h=harness(),{ids}=h;await settle();
     h.tasks=[{...one,status:"open"},{...two,status:"open"}];
     const plan={task:"one",todos:[
@@ -603,13 +603,18 @@ test("dispatch separates all open tasks, the full plan, issue snapshot and multi
         [{id:3,at:8,sender:"inner",receiver:"supervisor",topics:["#42","#99"],text:"[verification] <img>"},
          {id:2,at:7,sender:"inner",receiver:"supervisor",topics:[],text:"Other work"}]})});
     await h.tick();await ids.details.onclick();
-    assert.equal(ids["scope-title"].textContent,"2 open Autopilot tasks");
-    assert.equal(ids.plan.textContent,"Todos 3");
+    assert.equal(ids["task-scope"],undefined);
+    assert.equal(ids["detail-name"].textContent,one.title);
+    assert.equal(ids["fallback-plan"].hidden,true);
+    assert.equal(ids["fallback-agents"].hidden,true);
+    assert.match(ids["dispatch-roles"].text(),/Supervisor.*Last report.*Approve.*Worker.*Last report.*<img>/s);
+    assert.doesNotMatch(ids.coverage.text(),/monitoring|queued/i);
+    assert.equal(ids.plan.textContent,"Local todos");
     assert.equal(ids.issues.textContent,"Issues 2");
     assert.match(ids.schedule.text(),/Next · Publish.*#3 needs #1/);
     const work=ids["work-list"];
-    assert.match(work.text(),/Needs you.*Owner · worker.*Approve.*Verification.*<img>.*Monitoring.*Queued/s);
-    assert.doesNotMatch(work.children[0].children[1].children[0].text(),/<img>/);
+    assert.match(work.text(),/Needs you.*Owner · worker.*Verification.*<img>.*Approve.*Monitoring.*Queued/s);
+    assert.doesNotMatch(work.children[0].children[1].children[0].text(),/<img>|Approve/);
     assert.doesNotMatch(work.text(),/Waiting for CI/);
     work.children[0].open=false;
     ids.issues.onclick();assert.match(work.text(),/Unknown.*Release/);
@@ -635,4 +640,77 @@ test("restoring an open panel uses preview and preserves drafts without reading 
     h.listeners.pagehide();
     assert.equal(JSON.parse(tab.get("autopilot.desk.two")).section,"");
     assert.equal(JSON.parse(tab.get("autopilot.reading.two")).draft,"keep me");
+});
+
+test("late dispatch, mismatched response and empty restored plan stay within the selected task",async()=>{
+    const tab=new Map(), h=harness(null,false,tab), {ids}=h;
+    await settle();
+    h.tasks=[one,two];
+    const plan=task=>({task,todos:[],blocks:[],queue:null,phase:null,pr:null});
+    let release;
+    h.dispatch=url=>url.endsWith("one")?new Promise(resolve=>release=resolve):
+        {ok:true,json:async()=>plan("two")};
+    h.topics=async url=>({ok:true,json:async()=>({task:url.split("/").pop(),more:false,messages:[]})});
+    await h.tick();
+    const delayed=ids.details.onclick();
+    ids.sessions.children[1].onclick();
+    await ids.details.onclick();
+    release({ok:true,json:async()=>({...plan("one"),phase:{name:"foreign phase",at:12}})});
+    await delayed;
+    assert.equal(ids["detail-name"].textContent,two.title);
+    assert.match(ids.coverage.text(),/No local todos/);
+    assert.doesNotMatch(ids.phase.text(),/foreign/);
+    assert.match(ids["dispatch-roles"].text(),/current action unknown/);
+    h.listeners.pagehide();
+    const restored=harness(null,false,tab);
+    await settle();
+    restored.tasks=h.tasks;
+    restored.topics=h.topics;
+    restored.dispatch=async()=>({ok:true,json:async()=>plan("one")});
+    await restored.tick();await settle();
+    assert.equal(restored.ids["detail-name"].textContent,two.title);
+    assert.equal(restored.ids.dispatch.hidden,true);
+    assert.match(restored.ids["dispatch-error"].text(),/unavailable/);
+    assert.equal(restored.ids["work-list"].children.length,0);
+});
+
+test("Activity groups only adjacent matching single-topic reports and keeps each failure",async()=>{
+    const h=harness(),{ids}=h; await settle();
+    h.tasks=[one];
+    const note=(id,text,topics=["#44"])=>({id,text,topics,at:id,sender:"inner",receiver:"supervisor"});
+    const messages=[note(9,"12:10 KST refresh · pending"),note(8,"12:09 KST refresh · pending"),
+        note(7,"refresh · pending",["#45"]),note(6,"refresh · pending"),note(5,"CI failed"),note(4,"CI failed"),
+        note(3,"[decision] retry"),note(2,"pending",[]),note(1,"pending",[])];
+    h.activity=async()=>({ok:true,json:async()=>({task:"one",messages,todos:[],obstacles:[],more:false})});
+    await h.tick();await ids["show-activity"].onclick();
+    const rows=ids["activity-list"].children;
+    assert.equal(rows.length,8);
+    assert.match(rows[0].text(),/2 matching updates.*12:10 KST.*12:09 KST/s);
+    assert.equal(rows[3].dataset.tone,"alert");
+    assert.equal(rows[4].dataset.tone,"alert");
+    assert.match(rows[5].text(),/Decision/);
+    assert.equal(ids.messages.children.length,0);
+});
+
+test("the single inspector header keeps its name, view order and keyboard navigation",async()=>{
+    const head=html.match(/<header class="inspector-head">([\s\S]*?)<\/header>/)[1];
+    assert.match(head,/class="sr" id="inspector-title"[\s\S]*show-overview[\s\S]*show-activity[\s\S]*close-details/);
+    const h=harness(),{ids}=h;await settle();
+    h.tasks=[one];await h.tick();await ids.details.onclick();
+    ids["show-overview"].onkeydown({key:"ArrowRight",preventDefault(){}});
+    assert.equal(h.document.activeElement,ids["show-activity"]);
+    assert.equal(ids["show-activity"]["aria-pressed"],"true");
+    ids["show-activity"].onkeydown({key:"Home",preventDefault(){}});
+    assert.equal(h.document.activeElement,ids["show-overview"]);
+    assert.equal(ids["show-overview"]["aria-pressed"],"true");
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    assert.doesNotMatch(css,/var\(--lane\)/);
+});
+
+test("local progress shares the conversation toolbar with a single bottom rule",()=>{
+    const toolbar=html.slice(html.indexOf('<header class="toolbar">'),html.indexOf('</header>'));
+    assert.match(toolbar,/id="task-name"[\s\S]*id="task-meter"[\s\S]*id="details"/);
+    assert.equal(html.match(/id="progress"/g).length,1);
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    assert.doesNotMatch(css,/#progress\s*\{[^}]*border-bottom/);
 });

@@ -46,6 +46,10 @@
     <div class="task-heading">
       <strong id="task-name">Conversations</strong><span id="state-dot"></span>
       <span id="quick-status"></span>
+      <div id="progress" title="Local tasks completed, including cancelled tasks in the total" hidden>
+        <strong>Local tasks</strong><span id="blocked-count"></span>
+        <div id="task-meter" class="meter" role="progressbar" aria-label="Local tasks completed"><i></i><span id="done-count" class="meter-value"></span></div>
+      </div>
     </div>
     <div class="workspace-tabs" role="tablist" aria-label="Task workspace">
       <button id="conversation-tab" aria-label="Conversation" title="Conversation" role="tab" aria-selected="true" aria-controls="conversation-panel" type="button"><svg aria-hidden="true"><use href="#i-chat"/></svg><span>Conversation</span></button>
@@ -114,10 +118,6 @@
     <div id="divider" role="separator" aria-label="Conversation sidebar width" aria-controls="sidebar" aria-orientation="vertical" tabindex="0"></div>
     <div class="thread">
       <section id="conversation-panel" class="workspace-panel" role="tabpanel" aria-labelledby="conversation-tab" tabindex="0">
-        <div id="progress" hidden>
-          <strong>Local tasks</strong><span id="blocked-count"></span>
-          <div id="task-meter" class="meter" role="progressbar" aria-label="Local tasks completed"><i></i><span id="done-count" class="meter-value"></span></div>
-        </div>
         <section id="viewport" class="surface" tabindex="0" aria-label="Conversation with supervisor">
           <button id="older" class="action" hidden>Load older messages</button>
           <div id="messages" role="log" aria-label="Messages"></div>
@@ -152,16 +152,14 @@
 <div id="inspector-divider" role="separator" aria-label="Details width" aria-controls="inspector" aria-orientation="vertical" tabindex="0" hidden></div>
 <dialog id="inspector" aria-labelledby="inspector-title">
   <header class="inspector-head">
-    <h2 id="inspector-title">Task details</h2>
-    <button id="close-details" class="icon-button" aria-label="Close details" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    <h2 class="sr" id="inspector-title">Task details</h2>
+    <div class="sections" role="group" aria-label="Details view">
+      <button id="show-overview" aria-pressed="true" aria-controls="overview">Overview</button>
+      <button id="show-activity" aria-pressed="false" aria-controls="activity topic-view" aria-label="Agent Activity">Activity</button>
+    </div>
+    <button id="close-details" class="icon-button" aria-label="Close details"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
   </header>
-  <div class="sections" role="group" aria-label="Details view">
-    <button id="show-overview" aria-pressed="true" aria-controls="overview">Overview</button>
-    <button id="show-activity" aria-pressed="false" aria-controls="activity topic-view" aria-label="Agent Activity">Activity</button>
-  </div>
   <section id="overview" aria-label="Task overview" tabindex="0">
-    <h3 id="scope-title"></h3>
-    <div id="task-scope"></div>
     <h3 id="detail-name"></h3>
     <div id="dispatch" hidden>
       <div id="dispatch-roles"></div>
@@ -172,22 +170,22 @@
         <button id="subjects" aria-pressed="false">Topics</button>
       </div>
       <p id="coverage"></p>
+      <div id="work-list"></div>
       <p id="schedule"></p>
       <p id="pr-status"></p>
-      <div id="work-list"></div>
       <button id="more-notes" class="action" hidden>Index older messages</button>
     </div>
     <p id="dispatch-error" role="status"></p>
     <p class="task-reference" id="task-reference"></p>
     <p id="summary-error" role="status"></p>
     <div id="summary-data" hidden>
-      <section class="detail-section">
+      <section id="fallback-plan" class="detail-section">
         <h3>Local todos <span id="todo-total"></span></h3>
         <div id="todo-progress" role="progressbar" class="meter" aria-label="Local todos completed"><i></i><span id="todo-ratio" class="meter-value"></span></div>
         <dl id="todo-counts"></dl>
         <p>Includes cancelled todos. This task’s plan may cover only part of the issue queue.</p>
       </section>
-      <section class="detail-section">
+      <section id="fallback-agents" class="detail-section">
         <h3>Agent sessions</h3>
         <div id="Supervisor" class="role-line"></div>
         <div id="Worker" class="role-line"></div>
@@ -199,7 +197,6 @@
         <dl id="phase-time"></dl>
         <p>Only intervals between recorded phases in the same round are measured. Quiet periods and gaps remain unknown.</p>
       </section>
-      <button id="trace" class="action">View agent activity <span aria-hidden="true">→</span></button>
     </div>
   </section>
   <div id="topic-bar" hidden>
@@ -209,7 +206,7 @@
     <button id="tag-draft" class="action" hidden>Tag draft</button>
   </div>
   <section id="activity" tabindex="0" aria-label="Read-only agent activity" hidden>
-    <h3>Agent activity</h3>
+    <h3>Recent changes</h3>
     <div id="activity-task"></div>
     <div id="activity-time"></div>
     <p id="activity-status" role="status"></p>
