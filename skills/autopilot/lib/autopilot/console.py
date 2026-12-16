@@ -239,7 +239,7 @@ class Console:
 
     def activity(self, task_id, query):
         task = self.task(task_id)
-        params = parse_qs(query, strict_parsing=True)
+        params = parse_qs(query, strict_parsing=True) if query else {}
         if set(params) - {"before", "after"} or sum(map(len, params.values())) > 1:
             raise ValueError("invalid activity query")
         newer = "after" in params
