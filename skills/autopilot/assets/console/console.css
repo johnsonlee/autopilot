@@ -25,7 +25,7 @@ button {border:0;background:transparent;cursor:pointer}
 .icons {position:absolute;width:0;height:0;overflow:hidden}
 .sr {position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #conversation-list {display:flex;min-height:0;min-width:0}
-#sidebar {flex:1;display:flex;flex-direction:column;min-height:0;min-width:0;padding:0 12px;background:var(--rail);overflow:hidden}
+#sidebar {flex:1;display:flex;flex-direction:column;min-height:0;min-width:0;--inset:12px;padding:0 var(--inset);background:var(--rail);overflow:hidden}
 .sidebar-header {flex:none;display:flex;align-items:center;gap:8px;min-height:60px;padding:0 6px;font-size:15px;font-weight:650}
 .sidebar-title {display:flex;align-items:center;gap:var(--space-2);min-width:0;padding:0;color:var(--text);font:inherit}
 .sidebar-title span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -104,7 +104,7 @@ body[data-docked=true] {--right-divider:6px}
 body[data-collapsed=true] {--left-divider:0px}
 body[data-collapsed=true] #divider {visibility:hidden}
 nav button svg {display:none}
-body[data-collapsed=true] #conversation-list #sidebar {padding:0 4px}
+body[data-collapsed=true] #conversation-list #sidebar {--inset:4px}
 body[data-collapsed=true] #conversation-list :is(.sidebar-title,nav strong,nav small,#warning,#older-conversations,.app-brand span) {display:none}
 body[data-collapsed=true] #conversation-list .sidebar-header {justify-content:center}
 body[data-collapsed=true] #conversation-list .sidebar-toggle {margin:0}
@@ -120,6 +120,7 @@ main {container-type:inline-size;min-width:0;min-height:0;display:flex;flex-dire
     border-bottom:1px solid var(--edge)}
 .app-brand {height:100%;display:flex;align-items:center;gap:var(--space-2);padding-left:16px;font-weight:650;background:var(--rail)}
 svg:not(.icons) {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}
+body[data-collapsed=false] .app-brand {margin-right:6px;border-right:1px solid var(--edge)}
 .app-brand svg {width:23px;height:27px;color:#2c6c5e;stroke:none}
 .task-heading,.workspace-tabs,#details,.inspector-head,.sections,.actions,.icon-button,.action,.compose-actions {display:flex;align-items:center}
 .task-heading {min-width:0;gap:12px;padding-left:14px}
@@ -142,15 +143,23 @@ svg:not(.icons) {width:18px;height:18px;fill:none;stroke:currentColor;stroke-wid
 .search {border:1px solid var(--edge);border-radius:9px;margin:10px 4px 4px;padding:8px 10px;color:var(--muted);background:var(--terminal)}
 .search input {min-width:0;width:100%;font:14px var(--sans);color:var(--text);border:none;background:transparent}
 .search:focus-within {border-color:var(--accent)}
-#system-toggle,#settings-toggle {min-height:54px;border-top:1px solid var(--edge);padding:0 8px}
+/* Extend both the hit target and its focus ring, keeping the rule inset. */
+#system-toggle,#settings-toggle {
+    min-height:54px;position:relative;margin-inline:calc(-1 * var(--inset));
+    padding:0 calc(var(--inset) + 8px);
+}
+#system-toggle::before,#settings-toggle::before {
+    content:"";position:absolute;inset:0 var(--inset) auto;height:1px;background:var(--edge);
+}
 #system-toggle svg:first-child,#settings-toggle svg {color:var(--accent)}
 #system-toggle svg:last-child {margin-left:auto}
 #system-toggle[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
-#system-toggle:hover,#settings-toggle:hover {background:var(--selection);color:var(--accent)}
+:is(#system-toggle,#settings-toggle):is(:hover,:focus-visible) {background:var(--selection);color:var(--accent)}
 body[data-collapsed=true] #conversation-list :is(.search,#system-toggle,#system-panel,#settings-toggle span) {display:none}
 body[data-collapsed=true] #conversation-list #settings-toggle {justify-content:center}
 .metric .metric-context {grid-column:1/-1;margin-top:6px}
-#divider,#inspector-divider {background:linear-gradient(to right,var(--rail) 4px,var(--edge) 4px 5px,transparent 5px)}
+#divider {background:linear-gradient(to right,var(--edge) 1px,transparent 1px)}
+#inspector-divider {background:linear-gradient(to right,var(--rail) 4px,var(--edge) 4px 5px,transparent 5px)}
 #inspector-divider {transform:scaleX(-1)}
 [role=separator]:is(:hover,:focus-visible) {background:var(--accent)!important}
 .sidebar-title {font-size:15px;letter-spacing:-.15px}
