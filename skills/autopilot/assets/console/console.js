@@ -449,21 +449,11 @@ function rememberToggle(element, keys, key, defaultOpen = false) {
 function captureGroups() {
     el("duration").capture?.();
     el("pr-status").capture?.();
-    for (const id of ["criteria","decisions","work-list","dispatch-roles","activity-list","topic-list"])
+    for (const id of ["criteria","decisions","work-list","activity-list","topic-list"])
         for (const item of el(id).querySelectorAll("details")) item.capture();
 }
-function evidence(note, thread, key) {
-    const detail = node("details", "", "evidence");
-    const kind = /\[decision\]/i.test(note.text) ? "Decision" : /\[verification\]/i.test(note.text) ? "Verification"
-        : note.receiver === "user" && /[?？]/.test(note.text) ? "Question" : roles[note.sender] + " → " + roles[note.receiver];
-    detail.append(node("summary", kind + " · " + stamp(note.at)), node("p",
-        roles[note.sender] + " → " + roles[note.receiver] + "\n" + note.text));
-    rememberToggle(detail, thread.expanded, key + "." + note.id);
-    return detail;
-}
-
 function brief(text) {
-    return text.replace(/\[(?:owner:(?:worker|supervisor)|needs-user|wait-ci|next|depends:todo-\d+|decision|verification)\]\s*/gi, "").trim() || text;
+    return text.replace(/\[(?:owner:(?:worker|supervisor)|progress:\d+\/\d+|needs-user|wait-ci|next|depends:todo-\d+|decision|verification)\]\s*/gi, "").trim() || text;
 }
 // A block alone says nothing about who can unblock it. For older untagged
 // records require an unanswered approval request AND a later, still-pending
@@ -487,32 +477,47 @@ function pendingDecision(todo, notes) {
     }
 }
 
+function fraction(text) {
+    const match = /^(0|[1-9]\d{0,5})\/([1-9]\d{0,5})$/.exec(text);
+    return match && +match[1] < +match[2] ? {value:text, some:+match[1] > 0} : null;
+}
+
+function progressMark(todo) {
+    const ratio = fraction(todo?.text.match(/\[progress:([^\]]+)\]/i)?.[1]);
+    if (todo?.status === "done") return ["complete","Done"];
+    if (ratio) return [ratio.some ? "partial" : "empty", (ratio.some ? "Partial " : "Not done ") + ratio.value];
+    if (todo?.status === "pending") return ["empty","Pending"];
+    return ["unknown","Progress unknown"];
+}
+
+function mark(title, state) {
+    const box = node("i", state === "complete" ? "✓" : state === "unknown" ? "?" : "", "check-mark");
+    box.dataset.fill = state;
+    box.setAttribute("aria-hidden","true");
+    title.append(box);
+}
+
 function workRow(item, thread, shown) {
     const row = node("details", "", "work-row");
     const title = node("summary");
     const notes = item.notes;
     // Multi-topic notes remain traceable, but do not summarize one topic with another's update.
     const single = notes.filter(n => topicNames(n).length === 1 && topicNames(n)[0] !== unassigned);
-    const last = single[0];
     const question = item.request?.note || single.find(n => n.receiver === "user" && /[?？]/.test(n.text));
     const owner = item.todo?.text.match(/\[owner:(worker|supervisor)\]/i)?.[1];
-    const ownerLabel = owner ? "Owner · " + owner : "Owner unknown";
-    title.append(node("strong", brief(item.title)), node("span", ownerLabel
+    const ownerLabel = owner ? " · Owner · " + owner : "";
+    const [fill, progress] = progressMark(item.todo);
+    mark(title, fill);
+    title.append(node("strong", brief(item.title)), node("span", progress + ownerLabel
         + (item.todo ? " · #" + item.todo.id : ""), "work-meta"));
     if (item.todo && item.title !== item.todo.text) title.append(node("span", brief(item.todo.text), "excerpt"));
-    if (item.state === "Blocked" || item.state === "Needs you") {
-        const reason = thread.plan.blocks.find(b => b.topics.length === 1 && item.links.includes(b.topics[0]));
+    if (item.state === "Needs you") {
         const prompt = item.request?.question || question?.text.match(/[^。！？.!?\n]*[？?]/)?.[0];
         if (prompt && !shown.has(question.id)) {
-            title.append(node("span", "Recorded question · " + prompt, "decision"));
+            title.append(node("span", prompt, "decision"));
             shown.add(question.id);
-        } else if (!reason && !prompt) title.append(node("span", "No separate cause recorded", "decision"));
+        }
     }
-    if (last && last !== question && !shown.has(last.id)) {
-        shown.add(last.id);
-        title.append(node("span", roles[last.sender] + " · " + brief(last.text), "excerpt"));
-    }
-    else if (!item.todo && !last) title.append(node("span", notes.length ? "See shared references below" : "No linked update indexed", "work-meta"));
     row.append(title);
     if (item.todo) row.append(node("p", "Updated " + stamp(item.todo.at) + (brief(item.todo.text) === item.todo.text ? "" : " · " + item.todo.text), "work-meta"));
     for (const name of item.links) {
@@ -521,11 +526,6 @@ function workRow(item, thread, shown) {
         row.append(chip);
     }
     row.append(node("p", notes.length + " linked messages · both channels", "work-meta"));
-    if (notes.length) {
-        const milestones = notes.filter(n => /\[(decision|verification)\]/i.test(n.text) || n === question);
-        const rest = notes.filter(n => !milestones.includes(n));
-        for (const note of milestones.concat(rest)) row.append(evidence(note, thread, item.key));
-    }
     rememberToggle(row, thread.expanded, item.key);
     return row;
 }
@@ -536,9 +536,12 @@ function assessment(item, index) {
     const field = key => typeof report?.[key] === "string" ? report[key].trim() : "";
     // Never promote a PR result, a missing check or an agent's status into a round verdict.
     const scoped = field("scope") === "round" && item.criterion !== "Content withheld";
-    const status = scoped && field("status") === "unmet" && field("gap") ? "Unmet"
-        : scoped && field("status") === "met" && field("evidence") ? "Met" : "Unverified";
-    return {index, item, field, status, scoped};
+    const ratio = fraction(field("progress"));
+    const partial = ratio?.some && field("evidence");
+    const status = scoped && field("gap") && (field("status") === "unmet" || field("status") === "partial" && partial)
+        ? partial ? "Partial" : "Unmet"
+        : scoped && field("status") === "met" && !field("progress") && field("evidence") ? "Met" : "Unverified";
+    return {index, item, field, status, scoped, ratio};
 }
 
 function drawAcceptance(thread) {
@@ -550,25 +553,27 @@ function drawAcceptance(thread) {
     el("accept-source").textContent = acceptance ? "Round " + acceptance.round + " · frozen criteria"
         : "No verified list of criteria for this round.";
     const checks = (acceptance?.items || []).map(assessment);
-    const order = ["Unmet","Unverified","Met"];
-    for (const {index,item,field,status,scoped} of checks.sort((a,b) => order.indexOf(a.status) - order.indexOf(b.status))) {
-        const row = node("article", "", "criterion");
+    const order = ["Unmet","Partial","Unverified","Met"];
+    for (const {index,item,field,status,scoped,ratio} of checks.sort((a,b) => order.indexOf(a.status) - order.indexOf(b.status))) {
+        const row = node("details", "", "criterion");
         row.dataset.result = status;
-        row.append(node("strong", status + " · " + (index+1)), node("p", item.criterion));
-        if (status === "Unmet") {
-            row.append(node("p", "Gap · " + field("gap"), "gap"),
-                node("p", "Remedy · " + (field("fix") || "Plan needed")),
-                node("p", "Recheck · " + (field("retest") || "Plan needed")));
+        const title = node("summary");
+        mark(title, {Met:"complete",Partial:"partial",Unmet:"empty",Unverified:"unknown"}[status]);
+        const amount = status === "Partial" || status === "Unmet" && ratio && !ratio.some ? " " + ratio.value : "";
+        title.append(node("strong", status + amount + " · " + (index+1)), node("span", item.criterion, "criterion-name"));
+        if (status === "Unmet" || status === "Partial") {
+            title.append(node("span", "Gap · " + field("gap"), "gap"),
+                node("span", "Remedy · " + (field("fix") || "Plan needed")),
+                node("span", "Recheck · " + (field("retest") || "Plan needed")));
         }
-        if (status === "Unverified") row.append(node("p", "To verify · " +
-            (scoped && field("pending") || "Evidence covering this criterion for the round is missing."), "work-meta"));
-        if (scoped && (field("evidence") || status === "Unmet")) {
-            const source = node("details", "", "evidence");
-            source.append(node("summary", "Supervisor assessment · " + stamp(item.at)),
+        if (status === "Unverified" && scoped && field("pending"))
+            title.append(node("span", "To verify · " + field("pending"), "work-meta"));
+        row.append(title);
+        if (scoped && (field("evidence") || status !== "Unverified")) {
+            row.append(node("p", "Supervisor assessment · " + stamp(item.at), "work-meta"),
                 node("p", field("evidence") || "No additional evidence recorded."));
-            rememberToggle(source, thread.expanded, "criterion." + acceptance.round + "." + index);
-            row.append(source);
-        }
+        } else row.append(node("p","No matching round evidence. Verify this criterion against the delivered work.","work-meta"));
+        rememberToggle(row, thread.expanded, "criterion." + acceptance.round + "." + index);
         list.append(row);
     }
     const snapshot = el("pr-status");
@@ -601,34 +606,9 @@ function drawWork(thread) {
         if (!byTopic.has(topic)) byTopic.set(topic, []);
         byTopic.get(topic).push(note);
     }
-    const task = tasks.find(t => t.id === thread.id);
     const shown = new Set();
     const requests = new Map(todos.map(todo => [todo, pendingDecision(todo, notes)]));
     const stateOf = todo => requests.get(todo) ? "Needs you" : workState(todo);
-    const reports = ["supervisor","inner"].map(sender => {
-        const note = notes.find(n => n.sender === sender && !n.text.startsWith("[acceptance:"));
-        const line = node("div", "", "dispatch-role");
-        const state = task.status === "closed" ? "closed" : sender === "inner" ? task.liveness : task.supervisor || "unknown";
-        line.append(roleIcon(sender),node("strong", roles[sender] + " · " + state),
-            node("span", note ? "Last report · " + stamp(note.at) : "No indexed report · current action unknown", "work-meta"));
-        if (note) {
-            if (note.receiver !== "user" || !/[?？]/.test(note.text)) shown.add(note.id);
-            const text = brief(note.text).replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g, "$1");
-            // Keep the reported action and its object, with a disclosure for longer source messages.
-            const first = text.match(/^.{35,150}?[。！？]|^.{35,150}?[.!?](?=\s)/u)?.[0];
-            const preview = thread.rows.has(note.id) && first ? first : text;
-            const report = node("p", preview.length > 280 ? preview.slice(0, 275) + "…" : preview);
-            report.className = "report-text";
-            line.append(report);
-            if (report.textContent !== note.text) {
-                const original = node("details", "", "evidence");
-                original.append(node("summary", "Original message"), node("p", note.text));
-                rememberToggle(original, thread.expanded, "agent." + note.id);
-                line.append(original);
-            }
-        }
-        return {line,note};
-    });
     el("phase").textContent = phase ? "Last " + (phase.overlay ? "observation" : "phase") + " · "
         + phase.name + " · " + stamp(phase.at) : "Last phase unknown";
     drawAcceptance(thread);
@@ -676,25 +656,16 @@ function drawWork(thread) {
         const group = node("details", "", "work-group");
         group.dataset.state = state;
         const key = thread.scope + state;
-        rememberToggle(group, thread.folded, key, !["Completed","Monitoring","Cancelled"].includes(state));
+        rememberToggle(group, thread.folded, key, !["Completed","Monitoring","Cancelled"].includes(state) || items.length <= 3);
         group.append(node("summary", state + " · " + items.length), ...items.map(item => workRow(item, thread, shown)));
         (state === "Needs you" ? decisions : sections).push(group);
     }
     const overview = el("overview");
     const offset = overview.scrollTop;
     el("decisions").replaceChildren(...decisions);
-    el("dispatch-roles").replaceChildren(...reports.map(({line,note}) => {
-        if (note?.receiver === "user" && shown.has(note.id) && /[?？]/.test(note.text)) {
-            const report = line.querySelector(".report-text");
-            const remaining = report.textContent.replace(/[^。！？.!?\n]*[？?]/, "").trim();
-            report.textContent = remaining || "Asked for a decision";
-            if (!line.querySelector(".evidence")) line.append(evidence(note, thread, "report"));
-        }
-        return line;
-    }));
     el("work-list").replaceChildren(...sections);
     overview.scrollTop = offset;
-    el("fallback-plan").hidden = el("fallback-agents").hidden = true;
+    el("fallback-plan").hidden = true;
     el("dispatch").hidden = false;
 }
 for (const key of ["plan","issues"]) el(key).onclick = () => {
@@ -754,7 +725,7 @@ async function refreshDispatch(older = false) {
 }
 
 function drawSummary(task, facts) {
-    const {counts, time, last} = facts;
+    const {counts, time} = facts;
     const total = Object.values(counts).reduce((a,b) => a+b, 0);
     const stats = (id, values) => {
         el(id).replaceChildren(...Object.entries(values).map(([label, value]) => {
@@ -784,20 +755,6 @@ function drawSummary(task, facts) {
     }
     stats("todo-counts", {"Done":counts.done, "In progress":counts.in_progress, "Blocked":counts.blocked,
         "Pending":counts.pending, "Cancelled":counts.cancelled});
-    const role = (name, state, sent) => {
-        const count = state === "running" ? "1" : state === "unknown" ? "?" : "0";
-        const when = Number.isFinite(sent) ? age(Date.now()/1000 - sent) + " ago" : "unknown";
-        const node = el(name);
-        node.dataset.state = state;
-        const title = document.createElement("strong");
-        const latest = document.createElement("span");
-        title.textContent = name + " " + count + " · " + state;
-        latest.textContent = "Last sent " + when;
-        node.replaceChildren(title, latest);
-        node.title = Number.isFinite(sent) ? new Date(sent * 1000).toLocaleString() : "No recorded message";
-    };
-    role("Supervisor", task.status === "closed" ? "closed" : task.supervisor || "unknown", last.supervisor);
-    role("Worker", task.liveness, last.inner);
     const duration = value => Number.isFinite(value) ? age(value) : "Unknown";
     stats("phase-time", {"Execution":duration(time.execution), "CI wait":duration(time.ci),
         "Blocked":duration(time.blocked), "Idle":duration(time.idle), "Unattributed":duration(time.unknown)});
@@ -1126,9 +1083,9 @@ function select(id, force = false) {
     if (changed) {
         el("accept-panel").hidden = el("dispatch").hidden = true;
         el("duration").open = el("pr-status").open = false;
-        el("fallback-plan").hidden = el("fallback-agents").hidden = false;
+        el("fallback-plan").hidden = false;
         el("dispatch-error").textContent = "";
-        for (const key of ["criteria","decisions","work-list","dispatch-roles","open-blocks","phase","pr-status","coverage","schedule","phase-time","Supervisor","Worker","todo-counts"]) el(key).replaceChildren();
+        for (const key of ["criteria","decisions","work-list","open-blocks","phase","pr-status","coverage","schedule","phase-time","todo-counts"]) el(key).replaceChildren();
         el("progress").hidden = el("summary-data").hidden = true;
         el("summary-error").hidden = false;
         el("summary-error").textContent = "Loading overview…";

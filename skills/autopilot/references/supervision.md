@@ -127,9 +127,9 @@ The overview counts local todos including cancellations, independent of any exte
 For an explicit schedule, use `[owner:worker]` or `[owner:supervisor]` in the todo.
 Mark a blocked user decision `[needs-user]`, a CI wait `[wait-ci]`, a queued next item
 `[next]` and a dependency `[depends:todo-12]` only when known. Mark message evidence
-`[decision]` or `[verification]`. A single-repository task may export its open issue
+`[decision]` or `[verification]`. One repo can export its issue
 snapshot to `open.tsv` in its supervision directory (number, tab, title per line).
-For a round-wide assessment the supervisor can send `[acceptance:1:2] {"scope":"round","status":"unmet","gap":"…","fix":"…","retest":"…"}` (round, criterion from 1). Use `met` with `evidence` or `unverified` with `pending`. This never closes a round.
+Supervisor assessment `[acceptance:1:2] {"scope":"round","status":"unmet","gap":"…","fix":"…","retest":"…"}` (round, criterion from 1). Use `met` with `evidence` or `unverified` with `pending`. For partial work add `"progress":"2/3"` and evidence. Use `[progress:2/3]` in todos.
 Use `AP phase <task> wait-ci`, `blocked` or `idle` only for an actual task-wide transition,
 then mark the next phase. The console counts bounded phases in the same round. Quiet
 observations alone cannot distinguish waiting, inactivity and other causes.

@@ -481,8 +481,6 @@ test("the overview and shared topic follow the selected task without reading hid
     assert.equal(ids["task-meter"]["aria-valuetext"],"2 of 5 done");
     assert.equal(ids["task-meter"]["aria-valuenow"],"40");
     assert.equal(ids["todo-progress"]["aria-valuenow"],"40");
-    assert.match(ids.Supervisor.text(),/Supervisor 1 · running/);
-    assert.match(ids.Worker.text(),/Last sent unknown/);
     assert.match(ids["phase-time"].text(),/CI wait Unknown.*Unattributed 3m/);
     ids.draft.value="follow up";
     ids.messages.children[0].querySelector(".topic-tag").onclick();await settle();
@@ -610,14 +608,12 @@ test("dispatch separates the selected plan, issue snapshot and multi-topic evide
     assert.equal(ids["task-scope"],undefined);
     assert.equal(ids["detail-name"].textContent,one.title);
     assert.equal(ids["fallback-plan"].hidden,true);
-    assert.equal(ids["fallback-agents"].hidden,true);
-    assert.match(ids["dispatch-roles"].text(),/Supervisor.*Last report.*Approve.*Worker.*Last report.*<img>/s);
     assert.doesNotMatch(ids.coverage.text(),/monitoring|queued/i);
     assert.equal(ids.plan.textContent,"Local todos");
     assert.equal(ids.issues.textContent,"Issues 2");
     assert.match(ids.schedule.text(),/Next · Publish.*#3 needs #1/);
     const work=ids.decisions;
-    assert.match(work.text(),/Needs you.*Owner · worker.*Approve.*Verification.*<img>/s);
+    assert.match(work.text(),/Needs you.*Owner · worker.*Approve.*Trace #42/s);
     assert.match(ids["work-list"].text(),/Monitoring.*Queued/s);
     assert.doesNotMatch(ids["work-list"].text(),/Needs you/);
     assert.doesNotMatch(work.children[0].children[1].children[0].text(),/<img>/);
@@ -626,7 +622,7 @@ test("dispatch separates the selected plan, issue snapshot and multi-topic evide
     ids.issues.onclick();assert.match(ids["work-list"].text(),/Unknown.*Release/);
     assert.equal(ids.subjects,undefined);
     assert.match(ids.topic.text(),/Filter by topic.*#42.*#99.*Unassigned/);
-    assert.doesNotMatch(work.text(),/Other work/);
+    assert.doesNotMatch(work.text(),/Other work|<img>|Last report/);
     ids.plan.onclick();assert.equal(work.children[0].open,false);
     ids.sessions.children[1].onclick();await settle();
     assert.equal(ids.dispatch.hidden,true);assert.equal(work.children.length,0);
@@ -668,7 +664,7 @@ test("late dispatch, mismatched response and empty restored plan stay within the
     assert.equal(ids["detail-name"].textContent,two.title);
     assert.match(ids.coverage.text(),/No local todos/);
     assert.doesNotMatch(ids.phase.text(),/foreign/);
-    assert.match(ids["dispatch-roles"].text(),/current action unknown/);
+    assert.equal(ids["dispatch-roles"],undefined);
     h.listeners.pagehide();
     const restored=harness(null,false,tab);
     await settle();
@@ -787,4 +783,23 @@ test("both native selects reserve a non-interactive trailing chevron",()=>{
     const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
     assert.match(css,/\.select-control > svg \{[^}]*right:12px[^}]*pointer-events:none/);
     assert.match(css,/\.topic-select > svg \{right:13px/);
+});
+
+test("read-only checklist marks require counts for partial work and scoped acceptance evidence",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const todos=["done","pending","in_progress","in_progress","blocked"].map((status,id)=>({
+        status,id,at:4,text:["Complete","Queue","[progress:2/3] Restore","Monitor #4","[progress:0/3] Wait"][id],topics:[]}));
+    const report={scope:"round",status:"partial",progress:"1/3",gap:"Two readers",fix:"Add both",retest:"Replay",evidence:"One passed"};
+    const items=[report,{...report,evidence:""},{...report,progress:"3/3"},{...report,status:"unmet",progress:"0/3"},
+        {...report,status:"met",progress:""}].map((r,i)=>({criterion:"Check "+i,report:JSON.stringify(r),at:2}));
+    h.dispatch=async()=>({ok:true,json:async()=>({task:"one",todos,blocks:[],acceptance:{round:1,items}})});
+    h.topics=async()=>({ok:true,json:async()=>({task:"one",messages:[],more:false})});
+    await h.tick();await ids.details.onclick();
+    const marks=root=>root.querySelectorAll("i").map(mark=>mark.dataset.fill);
+    assert.deepEqual(marks(ids.criteria),["empty","partial","unknown","unknown","complete"]);
+    assert.deepEqual(marks(ids["work-list"]).sort(),["complete","empty","empty","partial","unknown"]);
+    assert.match(ids.criteria.text(),/Partial 1\/3.*Two readers.*Add both.*Replay/s);
+    assert.match(ids["work-list"].text(),/Partial 2\/3/);
+    assert.equal(ids["dispatch-roles"],undefined);
+    assert.equal(ids["fallback-agents"],undefined);
 });
