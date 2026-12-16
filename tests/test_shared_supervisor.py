@@ -159,6 +159,34 @@ class SharedSupervisorTest(Case):
         book.deliver("revise", "needs changes")
         self.assertEqual(self.shared.event(task, seen, previous, self.clock())["event"], "attention")
 
+    def assert_user_updates(self, prompt):
+        from autopilot.agent_messaging import SUPERVISOR_GUIDANCE
+        self.assertEqual(prompt.count(SUPERVISOR_GUIDANCE), 1)
+        self.assertEqual(prompt.count("Check autopilot_messaging inbox"), 1)
+        self.assertEqual(prompt.count("Reply to user messages in their task conversation"), 1)
+        for phrase in ("Read urgent messages first",
+                       "autopilot_messaging send with task", "receiver=user",
+                       "without being asked", "progress", "milestones", "blockers",
+                       "plan changes", "verification results", "final result before closing",
+                       "every five minutes", "even without a new event",
+                       "duplicate updates", "while idle"):
+            self.assertIn(phrase, SUPERVISOR_GUIDANCE)
+
+    def test_upgrades_saved_messaging_guidance_once(self):
+        old = (
+            "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
+            "Read urgent messages first and change task plans when warranted. Use autopilot_messaging send "
+            "to communicate with the user or inner agent, the task tool for context, and todo for planning. "
+            "Reply to user messages in their task conversation. While idle keep monitoring supervisor inbox."
+        )
+        path = self.shared.root / "objective.json"
+        durable_json(path, {"goal": "Keep this objective. " + old})
+        upgraded = self.shared.cli_goal()
+        self.assertTrue(upgraded.startswith("/goal Keep this objective. "))
+        self.assert_user_updates(upgraded)
+        self.assertEqual("/goal " + json.loads(path.read_text())["goal"], upgraded)
+        self.assertEqual(self.shared.cli_goal(), upgraded)
+
     def test_reports_startup_and_recovers_original_thread_without_setting_new_goal(self):
         task = self.task("first", dispatched=False)
         def dispatch(_seconds):
@@ -177,6 +205,9 @@ class SharedSupervisorTest(Case):
         self.assertIn("Supervisor turn: interrupted", self.logs)
         resumed = FakeProtocol(str(uuid4()), rpc.goal, [interrupted])
         self.shared.conversation(resumed, self.logs.append)
+        for session in (rpc, resumed):
+            turn, = [params for method, params in session.calls if method == "turn/start"]
+            self.assert_user_updates(turn["input"][0]["text"])
         self.assertIn(("thread/resume", {"threadId": thread, "excludeTurns": True,
                                         "runtimeWorkspaceRoots": [str(self.home.root), str(self.home.data)]}),
                       resumed.calls)
@@ -286,6 +317,7 @@ class SharedSupervisorTest(Case):
         self.assertEqual(after[after.index("--resume") + 1], thread)
         self.assertEqual(before[-1], after[-1])
         self.assertTrue(before[-1].startswith("/goal " + GOAL))
+        self.assert_user_updates(before[-1])
 
     def test_claude_bootstrap_retry_keeps_its_reserved_uuid(self):
         self.task("worker")
@@ -329,6 +361,7 @@ class SharedSupervisorTest(Case):
         self.assertEqual(first, second)
         self.assertEqual(first[first.index("--resume") + 1], "saved-devin")
         self.assertTrue(first[-1].startswith("/goal " + GOAL))
+        self.assert_user_updates(first[-1])
 
     def test_devin_recovers_only_from_its_own_workspace(self):
         cwd = self.shared.root / "devin"
