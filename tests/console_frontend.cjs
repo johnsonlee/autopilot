@@ -616,12 +616,17 @@ test("dispatch separates the selected plan, issue snapshot and multi-topic evide
     assert.equal(ids["detail-name"].textContent,one.title);
     assert.equal(ids["fallback-plan"].hidden,true);
     assert.doesNotMatch(ids.coverage.text(),/monitoring|queued/i);
-    assert.equal(ids.plan.textContent,"Local todos");
+    assert.equal(ids.plan.textContent,"Tasks");
     assert.equal(ids.issues.textContent,"Issues 2");
     assert.match(ids.schedule.text(),/Next · Publish.*#3 needs #1/);
     const work=ids["work-list"];
     assert.match(work.text(),/Needs you.*Owner · worker.*Approve.*Trace #42/s);
-    assert.match(ids["work-list"].text(),/Monitoring.*Publish/s);
+    assert.match(work.text(),/Monitor #99 CI.*Publish/s);
+    assert.doesNotMatch(work.text(),/Monitoring|In progress|Todo #|todo-2/i);
+    const monitor=work.children[1];
+    assert.equal(monitor.dataset.state,"In progress");
+    assert.equal(monitor.children[0].querySelector(".work-meta"),null);
+    assert.equal(monitor.querySelector(".topic-tag").textContent,"Trace Task #2");
     assert.equal(work.children.length,3);
     assert.equal(work.querySelector(".work-group"),null);
     assert.doesNotMatch(work.children[0].children[0].text(),/<img>/);
@@ -670,7 +675,7 @@ test("late dispatch, mismatched response and empty restored plan stay within the
     release({ok:true,json:async()=>({...plan("one"),phase:{name:"foreign phase",at:12}})});
     await delayed;
     assert.equal(ids["detail-name"].textContent,two.title);
-    assert.match(ids.coverage.text(),/No local todos/);
+    assert.match(ids.coverage.text(),/No local tasks/);
     assert.doesNotMatch(ids.phase.text(),/foreign/);
     assert.equal(ids["dispatch-roles"],undefined);
     h.listeners.pagehide();

@@ -170,8 +170,8 @@
       <div id="open-blocks"></div>
       <p id="schedule"></p>
       <div id="scopes" role="group" aria-label="Work list">
-        <button id="plan" aria-pressed="true">Todos</button>
-        <button id="issues" aria-pressed="false">Issues</button>
+        <button id="plan" aria-pressed="true" title="Local tasks in this conversation">Tasks</button>
+        <button id="issues" title="External issue snapshot" aria-pressed="false">Issues</button>
       </div>
       <p id="coverage"></p>
       <div id="work-list"></div>
@@ -181,8 +181,8 @@
     <p id="summary-error" role="status"></p>
     <div id="summary-data" hidden>
       <section id="fallback-plan" class="detail-section">
-        <h3>Local todos <span id="todo-total"></span></h3>
-        <div id="todo-progress" role="progressbar" class="meter" aria-label="Local todos completed"><i></i><span id="todo-ratio" class="meter-value"></span></div>
+        <h3>Local tasks <span id="todo-total"></span></h3>
+        <div id="todo-progress" role="progressbar" class="meter" aria-label="Local tasks completed"><i></i><span id="todo-ratio" class="meter-value"></span></div>
         <dl id="todo-counts"></dl>
         <p>Includes cancelled todos. This task’s plan may cover only part of the issue queue.</p>
       </section>

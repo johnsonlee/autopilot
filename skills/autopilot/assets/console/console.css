@@ -398,7 +398,7 @@ body[data-docked=true] #inspector {position:static;width:100%;height:100%}
 body[data-docked=true] .drawer-count,
 body[data-docked=true] #detail-name,
 body[data-docked=true] #elapsed,
-body[data-docked=true]:has(#overview:not([hidden]) #dispatch:not([hidden])) #blocked-count {display:none}
+body[data-docked=true]:has(#overview:not([hidden]) #dispatch:not([hidden])) :is(#blocked-count,#progress strong) {display:none}
 #phase,#pr-status,#coverage,#schedule,#dispatch-error,.work-meta {font-size:13px;color:var(--muted);line-height:1.5}
 #detail-name {margin-top:14px}
 .message > svg.owl,.timeline li > svg.owl {padding:0;background:transparent;stroke:none}

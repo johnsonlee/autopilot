@@ -498,11 +498,15 @@ const unassigned = "Unassigned";
 function topicNames(item) {
     return item.topics?.length ? item.topics : [unassigned];
 }
+function topicLabel(topic) {
+    return topic.replace(/^todo-(\d+)$/, "Task #$1");
+}
 function registerTopic(thread, topic) {
     if (thread.known.has(topic)) return;
     thread.known.add(topic);
     const option = document.createElement("option");
-    option.value = option.textContent = topic;
+    option.value = topic;
+    option.textContent = topicLabel(topic);
     el("topic").append(option);
 }
 function topicButtons(container, item, thread) {
@@ -511,8 +515,8 @@ function topicButtons(container, item, thread) {
         const button = document.createElement("button");
         button.className = "topic-tag";
         button.type = "button";
-        button.textContent = topic;
-        button.setAttribute("aria-label", "Filter by topic " + topic);
+        button.textContent = topicLabel(topic);
+        button.setAttribute("aria-label", "Filter by topic " + topicLabel(topic));
         button.onclick = () => chooseTopic(topic, button);
         container.append(button);
     }
@@ -566,7 +570,7 @@ el("tag-draft").onclick = () => {
 // Keep indexed history separate from the inbox cursor. A mention is evidence
 // to inspect, never an assignment, a dependency or the status of a whole issue.
 const roles = {inner:"Worker", supervisor:"Supervisor", user:"You"};
-const workOrder = ["Needs you", "Blocked", "Waiting for CI", "In progress", "Monitoring",
+const workOrder = ["Needs you", "Blocked", "Waiting for CI", "In progress",
     "Queued", "Completed", "Cancelled", "Unknown"];
 const stamp = at => new Date(at * 1000).toLocaleString();
 function node(tag, text, className) {
@@ -578,7 +582,6 @@ function node(tag, text, className) {
 function workState(todo) {
     if (todo.status === "blocked" && /\[needs-user\]/i.test(todo.text)) return "Needs you";
     if (["blocked","in_progress"].includes(todo.status) && /\[wait-ci\]/i.test(todo.text)) return "Waiting for CI";
-    if (todo.status === "in_progress" && /^Monitor\s/i.test(todo.text)) return "Monitoring";
     return {blocked:"Blocked",in_progress:"In progress",pending:"Queued",done:"Completed",
             cancelled:"Cancelled"}[todo.status] || "Unknown";
 }
@@ -652,15 +655,15 @@ function workRow(item, thread, shown) {
     const owner = item.todo?.text.match(/\[owner:(worker|supervisor)\]/i)?.[1];
     row.dataset.state = item.state;
     const [fill, progress] = progressMark(item.todo);
-    const activePartial = fill === "partial" && item.state === "In progress";
-    mark(title, fill, activePartial ? item.state + " · " + progress : progress);
+    mark(title, fill, item.state === "In progress" ? item.state + " · " + progress : progress);
     const context = [
-        !activePartial && !["Completed","Unknown","Queued"].includes(item.state) && item.state,
+        ["Needs you","Blocked","Waiting for CI","Cancelled"].includes(item.state) && item.state,
         progress.match(/\d+\/\d+$/)?.[0], owner && "Owner · " + owner
     ].filter(Boolean);
     title.append(node("strong", brief(item.title)));
     if (context.length) title.append(node("span", context.join(" · "), "work-meta"));
-    if (item.todo && item.title !== item.todo.text) title.append(node("span", brief(item.todo.text), "excerpt"));
+    if (item.todo && brief(item.title) !== brief(item.todo.text))
+        title.append(node("span", brief(item.todo.text), "excerpt"));
     if (item.state === "Needs you") {
         const prompt = item.request?.question || question?.text.match(/[^。！？.!?\n]*[？?]/)?.[0];
         if (prompt && !shown.has(question.id)) {
@@ -669,9 +672,9 @@ function workRow(item, thread, shown) {
         }
     }
     row.append(title);
-    if (item.todo) row.append(node("p", "Todo #" + item.todo.id + " · Updated " + stamp(item.todo.at) + (brief(item.todo.text) === item.todo.text ? "" : " · " + item.todo.text), "work-meta"));
+    if (item.todo) row.append(node("p", "Updated " + stamp(item.todo.at), "work-meta"));
     for (const name of item.links) {
-        const chip = node("button", "Trace " + name, "topic-tag");
+        const chip = node("button", "Trace " + topicLabel(name), "topic-tag");
         chip.onclick = () => chooseTopic(name, chip);
         row.append(chip);
     }
@@ -765,7 +768,7 @@ function drawWork(thread) {
     drawAcceptance(thread);
     el("open-blocks").replaceChildren(...blocks.map(b => node("p", b.title + " · " + (b.reason || "Reason unknown"), "decision")));
 
-    const scopes = {plan:"Local todos",issues:"Issues " + (queue ? Object.keys(queue.issues).length : "—")};
+    const scopes = {plan:"Tasks",issues:"Issues " + (queue ? Object.keys(queue.issues).length : "—")};
     for (const [key, label] of Object.entries(scopes)) {
         el(key).textContent = label;
         if (key === "plan" && todos.length) el(key).append(node("span", " " + todos.length, "drawer-count"));
@@ -779,7 +782,7 @@ function drawWork(thread) {
             : "Dependencies unknown"].join(" · ");
     const list = [];
     if (thread.scope === "plan") {
-        el("coverage").textContent = todos.length ? "" : "No local todos recorded";
+        el("coverage").textContent = todos.length ? "" : "No local tasks recorded";
         for (const todo of todos) {
             const links = ["todo-" + todo.id, ...todo.topics];
             list.push({key:"t"+todo.id, title:todo.text, todo, links, state:stateOf(todo), request:requests.get(todo),
@@ -787,7 +790,7 @@ function drawWork(thread) {
         }
     } else {
         el("coverage").textContent = queue ? queue.repo + " · open.tsv · " + stamp(queue.at)
-            + " · Snapshot only. Groups reflect local todos, not issue closure." : "No issue snapshot for this task.";
+            + " · Snapshot only. Marks show linked local work." : "No issue snapshot for this task.";
         const names = Object.keys(queue?.issues || {}).map(n => "#" + n);
         for (const name of names) {
             const linked = todos.filter(t => t.topics.length === 1 && t.topics[0] === name || name === "todo-" + t.id);
@@ -980,7 +983,7 @@ function renderActivity(feed, frame, older) {
         const body = document.createElement("p");
         row.dataset.kind = event.kind || event.sender;
         if (event.kind) {
-            label.textContent = (event.kind === "Todo" ? "Todo #" + event.id + " · current" : "Obstacle")
+            label.textContent = (event.kind === "Todo" ? "Task #" + event.id + " · current" : "Obstacle")
                 + " · " + event.status.replaceAll("_", " ");
         } else {
             label.textContent = (group.kind ? group.kind + " · " : "") + roles[event.sender] + " → " + roles[event.receiver];
