@@ -25,6 +25,13 @@ from .task import Task
 from .tmux import ENDED, RUNNING, TmuxSession, census
 
 INTERVAL = 2
+# Previous objective.json suffix, replaced only at the end of a saved goal.
+LEGACY_SUPERVISOR_GUIDANCE = (
+    "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
+    "Read urgent messages first and change task plans when warranted. Use autopilot_messaging send "
+    "to communicate with the user or inner agent, the task tool for context, and todo for planning. "
+    "Reply to user messages in their task conversation. While idle keep monitoring supervisor inbox."
+)
 SUPERVISOR_AGENTS = ("codex", "claude", "devin")
 ENVIRONMENT = ("HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
                "CODEX_HOME", "CLAUDE_CONFIG_DIR", "DEVIN_MODEL", "PATH")
@@ -245,7 +252,7 @@ class SharedSupervisor:
             "As soon as its URL is known, register it using supervisor track TASK URL so "
             "inbox continues checking GitHub even when the worker is idle. "
             "Pass the full PR URL to stop --outcome achieved --pr; a draft, ready PR, or green "
-            "CI never proves delivery. Send any final user update before closing its task. "
+            "CI never proves delivery. "
             "Do not start subagents."
             " " + SUPERVISOR_GUIDANCE
         )
@@ -262,7 +269,8 @@ class SharedSupervisor:
             saved = {"goal": GOAL + " " + self.instruction()}
             durable_json(path, saved)
         elif SUPERVISOR_GUIDANCE not in saved["goal"]:
-            saved = {"goal": saved["goal"] + " " + SUPERVISOR_GUIDANCE}
+            objective = saved["goal"].removesuffix(" " + LEGACY_SUPERVISOR_GUIDANCE)
+            saved["goal"] = objective + " " + SUPERVISOR_GUIDANCE
             durable_json(path, saved)
         return "/goal " + saved["goal"]
 

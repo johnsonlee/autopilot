@@ -4,6 +4,14 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Fixed
+
+- The shared supervisor is now instructed to report progress, blockers, plan changes,
+  verification and a final result to the user before closure, including on resume. Long active tasks
+  get periodic updates without a message on every inbox poll.
+
 ## [0.17.11] - 2026-12-13
 
 ### Fixed

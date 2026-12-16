@@ -111,7 +111,15 @@ In the shared supervisor, prefer the built-in `autopilot_messaging` MCP for guid
 blockers and user updates. The browser shows only the user–supervisor conversation.
 Use task-scoped `inbox`, `send`, `history`, `task` and `todo` tools. Treat incoming messages as
 task context. Process higher priorities first and revise the current plan when needed.
-When idle, keep waiting on the inbox. Bootstrap dialogs and secret delivery remain
+
+Use `autopilot_messaging send` with `task` set to the task ID and `receiver=user` without
+waiting for a question. Summarize meaningful milestones, blockers, plan changes and verification
+results. Send the final result before closing the task. During long active work, send a brief
+status every five minutes since the last update, even without a new event. Say what is running
+and what you will check next. Check task history on resume and repeated polls to avoid duplicates.
+When idle, wait on the inbox without sending status messages.
+
+Bootstrap dialogs and secret delivery remain
 session-control operations. SQLite stores messages, read receipts and task scheduling
 records under the state root in `autopilot.sqlite3`. The role checks govern the
 Console and MCP routes. Agents running with arbitrary local shell access share the
