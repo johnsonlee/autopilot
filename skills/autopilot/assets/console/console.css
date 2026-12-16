@@ -441,7 +441,7 @@ body[data-docked=true] #activity-task {display:none}
 #acceptance {border-top:1px solid var(--edge);padding-top:16px;scroll-margin-top:10px}
 #accept-source {margin:4px 0 10px}
 .criterion {padding:7px 0 7px 26px;font-size:14px}
-.criterion strong {color:var(--muted)}
+.criterion strong {float:right;margin:1px 8px 0;color:var(--muted);font-variant-numeric:tabular-nums}
 .criterion:is([data-result=Unmet],[data-result=Partial]) strong,.criterion .gap {color:var(--amber)}
 .criterion[data-result=Met] strong {color:var(--accent)}
 .criterion p,#pr-status p {margin-top:5px;line-height:1.55}
@@ -452,7 +452,13 @@ body[data-docked=true] #activity-task {display:none}
 .check-mark[data-fill=complete] {border-color:var(--accent);background:var(--accent);color:var(--terminal)}
 .check-mark[data-fill=partial] {border-color:var(--accent);background:linear-gradient(to right,var(--accent) 50%,transparent 50%)}
 .check-mark[data-fill=unknown] {border-radius:50%;border-style:dashed}
-.criterion summary span {display:block;margin-top:3px}
+.criterion summary span {display:block}
+.criterion summary span + span {margin-top:3px}
+:is(.work-row,.criterion) summary:focus-visible .check-mark::after,.check-mark:hover::after {
+    content:attr(aria-label);position:absolute;left:0;bottom:calc(100% + 5px);z-index:2;
+    background:var(--text);color:var(--terminal);font:500 12px/1.4 var(--sans);
+    border-radius:5px;padding:3px 8px;white-space:nowrap;pointer-events:none
+}
 .criterion .criterion-name {font-weight:550}
 .work-row:not([open]) > summary strong,.criterion:not([open]) .criterion-name {
     display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}

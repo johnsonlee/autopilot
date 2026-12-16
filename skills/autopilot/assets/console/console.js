@@ -634,10 +634,11 @@ function progressMark(todo) {
     return ["unknown","Progress unknown"];
 }
 
-function mark(title, state) {
+function mark(title, state, label) {
     const box = node("i", state === "complete" ? "✓" : state === "unknown" ? "?" : "", "check-mark");
     box.dataset.fill = state;
-    box.setAttribute("aria-hidden","true");
+    box.setAttribute("role","img");
+    box.setAttribute("aria-label",label);
     title.append(box);
 }
 
@@ -649,13 +650,16 @@ function workRow(item, thread, shown) {
     const single = notes.filter(n => topicNames(n).length === 1 && topicNames(n)[0] !== unassigned);
     const question = item.request?.note || single.find(n => n.receiver === "user" && /[?？]/.test(n.text));
     const owner = item.todo?.text.match(/\[owner:(worker|supervisor)\]/i)?.[1];
-    const ownerLabel = owner ? " · Owner · " + owner : "";
     row.dataset.state = item.state;
     const [fill, progress] = progressMark(item.todo);
-    mark(title, fill);
-    const label = item.state === "Unknown" ? progress : item.state
-        + (["complete","empty"].includes(fill) && !progress.includes("/") ? "" : " · " + progress);
-    title.append(node("strong", brief(item.title)), node("span", label + ownerLabel, "work-meta"));
+    const activePartial = fill === "partial" && item.state === "In progress";
+    mark(title, fill, activePartial ? item.state + " · " + progress : progress);
+    const context = [
+        !activePartial && !["Completed","Unknown","Queued"].includes(item.state) && item.state,
+        progress.match(/\d+\/\d+$/)?.[0], owner && "Owner · " + owner
+    ].filter(Boolean);
+    title.append(node("strong", brief(item.title)));
+    if (context.length) title.append(node("span", context.join(" · "), "work-meta"));
     if (item.todo && item.title !== item.todo.text) title.append(node("span", brief(item.todo.text), "excerpt"));
     if (item.state === "Needs you") {
         const prompt = item.request?.question || question?.text.match(/[^。！？.!?\n]*[？?]/)?.[0];
@@ -704,9 +708,10 @@ function drawAcceptance(thread) {
         const row = node("details", "", "criterion");
         row.dataset.result = status;
         const title = node("summary");
-        mark(title, {Met:"complete",Partial:"partial",Unmet:"empty",Unverified:"unknown"}[status]);
+        mark(title, {Met:"complete",Partial:"partial",Unmet:"empty",Unverified:"unknown"}[status], status);
         const amount = status === "Partial" || status === "Unmet" && ratio && !ratio.some ? " " + ratio.value : "";
-        title.append(node("strong", status + amount + " · " + (index+1)), node("span", item.criterion, "criterion-name"));
+        if (amount) title.append(node("strong", amount.trim()));
+        title.append(node("span", item.criterion, "criterion-name"));
         if (status === "Unmet" || status === "Partial") {
             title.append(node("span", "Gap · " + field("gap"), "gap"),
                 node("span", "Remedy · " + (field("fix") || "Plan needed")),
@@ -716,7 +721,7 @@ function drawAcceptance(thread) {
             title.append(node("span", "To verify · " + field("pending"), "work-meta"));
         row.append(title);
         if (scoped && (field("evidence") || status !== "Unverified")) {
-            row.append(node("p", "Supervisor assessment · " + stamp(item.at), "work-meta"),
+            row.append(node("p", "Criterion " + (index+1) + " · Supervisor assessment · " + stamp(item.at), "work-meta"),
                 node("p", field("evidence") || "No additional evidence recorded."));
         } else row.append(node("p","No matching round evidence. Verify this criterion against the delivered work.","work-meta"));
         rememberToggle(row, thread.expanded, "criterion." + acceptance.round + "." + index);

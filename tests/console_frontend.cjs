@@ -621,13 +621,13 @@ test("dispatch separates the selected plan, issue snapshot and multi-topic evide
     assert.match(ids.schedule.text(),/Next · Publish.*#3 needs #1/);
     const work=ids["work-list"];
     assert.match(work.text(),/Needs you.*Owner · worker.*Approve.*Trace #42/s);
-    assert.match(ids["work-list"].text(),/Monitoring.*Queued/s);
+    assert.match(ids["work-list"].text(),/Monitoring.*Publish/s);
     assert.equal(work.children.length,3);
     assert.equal(work.querySelector(".work-group"),null);
     assert.doesNotMatch(work.children[0].children[0].text(),/<img>/);
     assert.doesNotMatch(work.text(),/Waiting for CI/);
     work.children[0].open=true;
-    ids.issues.onclick();assert.match(ids["work-list"].text(),/Release.*unknown/i);
+    ids.issues.onclick();assert.match(ids["work-list"].text(),/Release/i);
     assert.equal(ids.subjects,undefined);
     assert.match(ids.topic.text(),/Filter by topic.*#42.*#99.*Unassigned/);
     assert.doesNotMatch(work.text(),/Other work|<img>|Last report/);
@@ -806,10 +806,19 @@ test("read-only checklist marks require counts for partial work and scoped accep
     const marks=root=>root.querySelectorAll("i").map(mark=>mark.dataset.fill);
     assert.deepEqual(marks(ids.criteria),["empty","partial","unknown","unknown","complete"]);
     assert.deepEqual(marks(ids["work-list"]).sort(),["complete","empty","empty","partial","unknown"]);
-    assert.match(ids.criteria.text(),/Partial 1\/3.*Two readers.*Add both.*Replay/s);
-    assert.match(ids["work-list"].text(),/Partial 2\/3/);
+    assert.match(ids.criteria.text(),/1\/3.*Two readers.*Add both.*Replay/s);
+    assert.match(ids["work-list"].text(),/2\/3/);
     assert.equal(ids["dispatch-roles"],undefined);
     assert.equal(ids["fallback-agents"],undefined);
+    for (const root of [ids.criteria,ids["work-list"]]) {
+        for (const mark of root.querySelectorAll("i")) {
+            assert.equal(mark.role,"img");
+            assert.ok(mark["aria-label"]);
+        }
+        assert.doesNotMatch(root.text(),/Completed|Progress unknown|Partial|Unverified|Unmet|\bMet\b/);
+    }
+    const completed=ids["work-list"].children.find(row=>row.dataset.state==="Completed");
+    assert.equal(completed.children[0].querySelector(".work-meta"),null);
 });
 
 test("Conversation renders a safe Markdown subset from text nodes and keeps code literal",async()=>{
