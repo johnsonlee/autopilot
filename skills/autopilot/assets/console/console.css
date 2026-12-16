@@ -409,10 +409,9 @@ body[data-docked=true]:has(#overview:not([hidden]) #dispatch:not([hidden])) #blo
 #schedule {margin-top:5px}
 #pr-status {margin-bottom:12px}
 #dispatch summary {cursor:pointer}
-.work-group {border-top:1px solid var(--edge)}
-.work-group > summary {padding:10px 0;color:var(--accent);font-size:15px;font-weight:620}
-.work-group[data-state="Needs you"] > summary,.work-group[data-state=Blocked] > summary {color:var(--amber)}
-.work-row {padding:4px 0 9px 26px}
+.work-row {padding:7px 0 7px 26px}
+.work-row:is([data-state="Needs you"],[data-state=Blocked]) summary .work-meta {color:var(--amber)}
+.work-row[data-state=Completed] summary .work-meta {color:var(--accent)}
 .work-row > summary,.criterion > summary {position:relative;list-style:none;cursor:pointer}
 .work-row > summary::-webkit-details-marker,.criterion > summary::-webkit-details-marker {display:none}
 .work-row > summary::before,.criterion > summary::before {content:"›";float:right;color:var(--accent);font-size:19px;line-height:1;padding:1px 4px}
@@ -436,13 +435,12 @@ body[data-docked=true] #activity-task {display:none}
 .timeline details p {margin:6px 0 12px}
 .timeline time {font-variant-numeric:tabular-nums}
 
-#decisions .work-group {border-top:0;border-bottom:1px solid var(--edge)}
 
 .overview-section {display:flex;align-items:center;justify-content:space-between;font-size:18px;margin-top:12px}
 #jump-checks {font-size:13px;color:var(--accent)}
 #acceptance {border-top:1px solid var(--edge);padding-top:16px;scroll-margin-top:10px}
 #accept-source {margin:4px 0 10px}
-.criterion {padding:10px 0 10px 26px;border-bottom:1px solid var(--edge);font-size:14px}
+.criterion {padding:7px 0 7px 26px;font-size:14px}
 .criterion strong {color:var(--muted)}
 .criterion:is([data-result=Unmet],[data-result=Partial]) strong,.criterion .gap {color:var(--amber)}
 .criterion[data-result=Met] strong {color:var(--accent)}
@@ -460,3 +458,36 @@ body[data-docked=true] #activity-task {display:none}
     display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .criterion:not([open]) .criterion-name {-webkit-line-clamp:3}
 .work-row .work-meta,.criterion strong {font-size:13px}
+
+/* Message content is constrained by the pane. Only wide code and tables scroll. */
+.message header {padding-right:42px;min-height:32px}
+.copy-source {position:absolute;top:0;right:0;width:34px;height:32px;display:grid;place-items:center;
+    color:var(--muted);border-radius:7px;opacity:0}
+.message:hover .copy-source,.message:focus-within .copy-source,.copy-source:has(span:not(:empty)) {opacity:1}
+.copy-source:is(:hover,:focus-visible) {color:var(--accent);background:var(--hover)}
+.copy-source[title="Copied"] {color:var(--accent);background:var(--selection)}
+.copy-source[title="Copy failed"] {color:var(--red);background:var(--hover)}
+@media (hover:none),(pointer:coarse) {
+    .copy-source {opacity:1;width:40px;height:40px;top:-4px}
+}
+.markdown {overflow-wrap:anywhere;min-width:0}
+.markdown > * {margin:0}
+.markdown > * + * {margin-top:.72em}
+.markdown :is(h1,h2,h3,h4,h5,h6) {line-height:1.38;font-weight:650;font-size:1.06em}
+.markdown h1 {font-size:1.35em}
+.markdown h2 {font-size:1.2em}
+.markdown strong {font-size:inherit;font-weight:650}
+.markdown a {color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.markdown :is(ul,ol) {padding-left:1.45em}
+.markdown li + li {margin-top:.16em}
+.markdown .task-line {list-style:none;position:relative}
+.markdown input {position:absolute;left:-1.65em;top:.48em;margin:0;accent-color:var(--green)}
+.markdown blockquote {border-left:3px solid var(--green);padding-left:14px;color:var(--muted);white-space:pre-wrap}
+.markdown code {font: .88em/1.6 var(--mono);padding:2px 5px;border-radius:5px;background:var(--hover);white-space:pre-wrap}
+.markdown pre,.table-scroll {max-width:100%;overflow-x:auto;border-radius:8px;border:1px solid var(--edge)}
+.markdown pre {background:var(--rail);padding:12px 15px;tab-size:4}
+.markdown pre code {background:none;padding:0;white-space:pre;overflow-wrap:normal}
+.markdown table {border-collapse:collapse;width:100%;font-size:.92em;text-align:left}
+.markdown :is(th,td) {padding:7px 12px;min-width:7em;vertical-align:top}
+.markdown tr + tr {border-top:1px solid var(--edge)}
+.markdown th {background:var(--rail)}

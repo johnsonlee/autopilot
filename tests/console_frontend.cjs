@@ -50,6 +50,7 @@ function harness(stored=null,denied=false,tab=null) {
         text() { return [this.textContent, ...this.children.map(child => child.text())].join(" "); }
         set innerHTML(value) { throw Error("Task data must use text nodes"); }
     }
+    document.createTextNode=text=>Object.assign(new Element("#text"),{textContent:text});
     const ids = Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(m => [m[1], new Element("div")]));
     for (const dialog of [ids.inspector,ids.settings,ids["task-picker"]]) {
         dialog.open=false;
@@ -114,7 +115,13 @@ function harness(stored=null,denied=false,tab=null) {
         const page = typeof h.tasks === "function" ? h.tasks(url) : {tasks:h.tasks};
         return {ok:!h.offline,json:async()=>({...page,system:h.system})};
     };
-    vm.runInNewContext(source,{document,window,AbortController,location:{},localStorage,sessionStorage,
+    window.clearTimeout=()=>{};
+    window.setTimeout=fn=>{ h.resetCopy=fn; };
+    const navigator={clipboard:{writeText:async text=>{
+        if (h.deniedCopy) throw Error();
+        h.copied=text;
+    }}};
+    vm.runInNewContext(source,{document,window,URL,navigator,AbortController,location:{},localStorage,sessionStorage,
         matchMedia:()=>media,fetch,setTimeout(fn) { h.tick=fn; }});
     return h;
 }
@@ -271,7 +278,7 @@ test("conversation sends through the supervisor only and renders live messages a
     h.tasks=[one,{...two, unread:1}];
     h.chat.one=[{id:1,content:"<b>safe text</b>",sender:"supervisor",status:"read",created_at:3}];
     await h.tick(); await settle();
-    assert.equal(ids.messages.children[0].children[2].textContent,"<b>safe text</b>");
+    assert.equal(ids.messages.children[0].children[2].text().trim(),"<b>safe text</b>");
     assert.equal(ids.messages.children[0].querySelector(".receipt")["aria-label"],"Read");
     assert.match(ids.sessions.children[1].text(),/1 unread/);
     ids.draft.value="priority update";
@@ -335,7 +342,7 @@ test("older closed conversations are asked for a page at a time and can be selec
     assert.equal(ids["compose-fields"].hidden,true);
     ids.other.children[0].onclick();await settle();
     assert.equal(h.document.title,"Old reply · Autopilot");
-    assert.equal(ids.messages.children[0].children[2].textContent,"the reply");
+    assert.equal(ids.messages.children[0].children[2].text().trim(),"the reply");
     h.offline=true;
     await more.onclick();
     assert.equal(ids.other.children.length,46,"a failed request leaves the list as it was");
@@ -612,18 +619,19 @@ test("dispatch separates the selected plan, issue snapshot and multi-topic evide
     assert.equal(ids.plan.textContent,"Local todos");
     assert.equal(ids.issues.textContent,"Issues 2");
     assert.match(ids.schedule.text(),/Next · Publish.*#3 needs #1/);
-    const work=ids.decisions;
+    const work=ids["work-list"];
     assert.match(work.text(),/Needs you.*Owner · worker.*Approve.*Trace #42/s);
     assert.match(ids["work-list"].text(),/Monitoring.*Queued/s);
-    assert.doesNotMatch(ids["work-list"].text(),/Needs you/);
-    assert.doesNotMatch(work.children[0].children[1].children[0].text(),/<img>/);
+    assert.equal(work.children.length,3);
+    assert.equal(work.querySelector(".work-group"),null);
+    assert.doesNotMatch(work.children[0].children[0].text(),/<img>/);
     assert.doesNotMatch(work.text(),/Waiting for CI/);
-    work.children[0].open=false;
-    ids.issues.onclick();assert.match(ids["work-list"].text(),/Unknown.*Release/);
+    work.children[0].open=true;
+    ids.issues.onclick();assert.match(ids["work-list"].text(),/Release.*unknown/i);
     assert.equal(ids.subjects,undefined);
     assert.match(ids.topic.text(),/Filter by topic.*#42.*#99.*Unassigned/);
     assert.doesNotMatch(work.text(),/Other work|<img>|Last report/);
-    ids.plan.onclick();assert.equal(work.children[0].open,false);
+    ids.plan.onclick();assert.equal(work.children[0].open,true);
     ids.sessions.children[1].onclick();await settle();
     assert.equal(ids.dispatch.hidden,true);assert.equal(work.children.length,0);
 });
@@ -751,7 +759,7 @@ test("acceptance orders gaps first and never promotes PR checks to round accepta
         ["Unmet","Unmet","Unverified","Unverified","Unverified","Unverified","Met"]);
     assert.match(ids.criteria.text(),/220 ms.*Cache.*Run again.*No reader.*Plan needed.*Test ARM.*Replayed/s);
     assert.match(ids["pr-status"].text(),/#22 only.*Review decision unknown.*0 unresolved/);
-    assert.equal(ids.decisions.children.length,0);
+    assert.doesNotMatch(ids["work-list"].text(),/Needs you/);
     plan.acceptance=null;plan.pr=null;await h.tick();await settle();
     assert.equal(ids.criteria.children.length,0);
     assert.match(ids["accept-source"].text(),/No verified list/);
@@ -766,15 +774,15 @@ test("ordinary blocks are distinct from explicitly outstanding user decisions",a
     h.dispatch=async()=>({ok:true,json:async()=>plan});
     h.topics=async()=>({ok:true,json:async()=>({task:"one",more:false,messages})});
     await h.tick();await ids.details.onclick();
-    assert.equal(ids.decisions.children.length,0);
+    assert.doesNotMatch(ids["work-list"].text(),/Needs you/);
     assert.match(ids["work-list"].text(),/Blocked/);
     messages.push(note(2,"#42 still awaiting your decision. #43 is ready."));
     await h.tick();await settle();
-    assert.match(ids.decisions.text(),/Needs you.*Do you approve the format for #42/s);
-    assert.doesNotMatch(ids["work-list"].text(),/Format/);
+    assert.match(ids["work-list"].text(),/Needs you.*Do you approve the format for #42/s);
+    assert.equal(ids["work-list"].children.length,1);
     messages.push({...note(3,"Confirmed"),sender:"user",receiver:"supervisor"});
     await h.tick();await settle();
-    assert.equal(ids.decisions.children.length,0);
+    assert.doesNotMatch(ids["work-list"].text(),/Needs you/);
 });
 
 test("both native selects reserve a non-interactive trailing chevron",()=>{
@@ -802,4 +810,32 @@ test("read-only checklist marks require counts for partial work and scoped accep
     assert.match(ids["work-list"].text(),/Partial 2\/3/);
     assert.equal(ids["dispatch-roles"],undefined);
     assert.equal(ids["fallback-agents"],undefined);
+});
+
+test("Conversation renders a safe Markdown subset from text nodes and keeps code literal",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const content=["## Results","","**Passed** and `**literal**`","","- [x] Done","- [ ] Pending","> Context",
+        "1. First","2. Second","| Check | Status |","| --- | --- |","| A | Good |",
+        "```html","<img> **literal** [unsafe](javascript:alert)","```",
+        "[OK](https://example.com/result) [bad](JaVaScRiPt:alert) [data](data:text/html,bad)",
+        "![pixel](https://example.com/blob) <script>bad</script> <img onerror=bad>"].join("\n");
+    h.chat.one=[{id:1,sender:"supervisor",created_at:1,content}];await h.tick();await settle();
+    const message=ids.messages.children[0], body=message.querySelector(".markdown");
+    for(const tag of ["h2","strong","ol","ul","blockquote","pre","table"])assert.equal(body.querySelectorAll(tag).length,1,tag);
+    assert.deepEqual(body.querySelectorAll("input").map(x=>[x.checked,x.disabled]),[[true,true],[false,true]]);
+    assert.deepEqual(body.querySelectorAll("code").map(x=>x.textContent),["**literal**","<img> **literal** [unsafe](javascript:alert)"]);
+    assert.equal(body.querySelectorAll("td").length,2);
+    assert.equal(body.querySelectorAll("img").length+body.querySelectorAll("script").length,0);
+    assert.deepEqual(body.querySelectorAll("a").map(a=>a.href),["https://example.com/result"]);
+    const copy=message.querySelector(".copy-source");
+    assert.equal(copy["aria-label"],"Copy original Markdown");
+    await copy.onclick();
+    assert.equal(h.copied,content);
+    assert.equal(copy.title,"Copied");
+    h.resetCopy();
+    assert.equal(copy.title,"Copy original Markdown");
+    h.deniedCopy=true;
+    await copy.onclick();
+    assert.equal(copy.title,"Copy failed");
+    assert.doesNotMatch(copy.text(),/Copied/);
 });

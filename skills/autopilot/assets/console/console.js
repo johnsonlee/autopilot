@@ -305,6 +305,151 @@ function roleIcon(role) {
     icon.append(use);
     return icon;
 }
+// A deliberately small, DOM-only Markdown dialect. No HTML parser, embedded
+// resources, dynamic element names from messages, or remote dependencies.
+function inline(parent, text, nested = false) {
+    const tokens = /(`{1,4})([^`\n]+)\1|(!?)\[([^\]\n]{1,512})\]\(([^\s()]+)\)|(\*\*|__)([^\n]+?)\6/g;
+    let cursor = 0;
+    const plain = value => { if (value) parent.append(document.createTextNode(value)); };
+    for (const match of text.matchAll(tokens)) {
+        plain(text.slice(cursor,match.index));
+        const [raw, tick, code, image, caption, target, bold, value] = match;
+        if (tick) parent.append(node("code",code));
+        else if (bold && !nested) {
+            const strong = node("strong");
+            inline(strong,value,true);
+            parent.append(strong);
+        } else if (target && !image && /^https?:\/\/[^\/]/i.test(target) && !/[\\\u0000-\u001f\u007f]/.test(target)) {
+            try {
+                const url = new URL(target);
+                if (url.username || url.password) throw Error();
+                const link = node("a",caption || url.hostname);
+                link.href = url.href;
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+                link.title = url.href;
+                parent.append(link);
+            } catch { plain(raw); }
+        } else plain(raw);
+        cursor = match.index + raw.length;
+    }
+    plain(text.slice(cursor));
+    return parent;
+}
+
+function markdown(source) {
+    const content = node("div","","markdown");
+    const lines = source.replace(/\r\n?/g,"\n").split("\n");
+    const fence = /^ {0,3}(`{3,}|~{3,})/;
+    const heading = /^ {0,3}(#{1,6})\s+(.+)$/;
+    const bullet = /^\s*([-+*]|\d+[.)])\s+(.+)$/;
+    const quote = /^ {0,3}> ?/;
+    const cells = line => line.trim().replace(/^\||\|$/g,"").split(/(?<!\\)\|/).map(s=>s.trim().replace(/\\\|/g,"|"));
+    function tableAt(i) {
+        if (!lines[i].includes("|") || !lines[i+1]?.includes("|")) return false;
+        const rule = cells(lines[i+1]);
+        return rule.length === cells(lines[i]).length && rule.every(c=>/^:?-{3,}:?$/.test(c));
+    }
+    for (let i=0; i<lines.length;) {
+        const line = lines[i];
+        if (!line.trim()) { i++; continue; }
+        const start = line.match(fence);
+        const title = line.match(heading);
+        const first = line.match(bullet);
+        if (start) {
+            const close = new RegExp("^ {0,3}"+start[1][0]+"{"+start[1].length+",}\\s*$");
+            const from = ++i;
+            while (i<lines.length && !close.test(lines[i])) i++;
+            const block = node("pre");
+            block.tabIndex = 0;
+            block.append(node("code",lines.slice(from,i).join("\n")));
+            content.append(block);
+            i++;
+        } else if (title) {
+            content.append(inline(node("h"+title[1].length),title[2]));
+            i++;
+        } else if (quote.test(line)) {
+            const parts = [];
+            while (i<lines.length && quote.test(lines[i])) parts.push(lines[i++].replace(quote,""));
+            content.append(inline(node("blockquote"),parts.join("\n")));
+        } else if (first) {
+            const ordered = /^\d/.test(first[1]);
+            const list = node(ordered ? "ol" : "ul");
+            if (ordered) list.start = parseInt(first[1],10);
+            while (i<lines.length) {
+                const part = lines[i].match(bullet);
+                if (!part || /^\d/.test(part[1]) !== ordered) break;
+                const item = node("li");
+                const task = part[2].match(/^\[([ xX])\]\s+(.*)$/);
+                if (task) {
+                    item.className = "task-line";
+                    const check = node("input");
+                    check.type = "checkbox";
+                    check.checked = task[1] !== " ";
+                    check.disabled = true;
+                    check.setAttribute("aria-label",task[2]);
+                    item.append(check);
+                }
+                list.append(inline(item,task ? task[2] : part[2]));
+                i++;
+            }
+            content.append(list);
+        } else if (tableAt(i)) {
+            const scroll = node("div","","table-scroll");
+            scroll.tabIndex = 0;
+            const table = node("table");
+            const addRow = (values,tag) => {
+                const tr = node("tr");
+                for (const value of values) tr.append(inline(node(tag),value));
+                table.append(tr);
+            };
+            addRow(cells(line),"th");
+            i+=2;
+            while (i<lines.length && lines[i].includes("|") && !fence.test(lines[i])) addRow(cells(lines[i++]),"td");
+            scroll.append(table);
+            content.append(scroll);
+        } else {
+            const from = i++;
+            while (i<lines.length && lines[i].trim() && ![fence,heading,quote,bullet].some(re=>re.test(lines[i])) && !tableAt(i)) i++;
+            content.append(inline(node("p"),lines.slice(from,i).join("\n")));
+        }
+    }
+    return content;
+}
+
+function copyAction(source) {
+    const action = node("button","","copy-source");
+    action.type = "button";
+    action.title = "Copy original Markdown";
+    action.setAttribute("aria-label", action.title);
+    const icon = document.createElementNS(svgNamespace,"svg");
+    icon.setAttribute("aria-hidden","true");
+    const use = document.createElementNS(svgNamespace,"use");
+    use.setAttribute("href","#i-copy");
+    icon.append(use);
+    const feedback = node("span", "", "sr");
+    feedback.setAttribute("role","status");
+    action.append(icon,feedback);
+    let clear;
+    action.onclick = async () => {
+        window.clearTimeout(clear);
+        try {
+            await navigator.clipboard.writeText(source);
+            feedback.textContent = "Copied";
+        } catch {
+            feedback.textContent = "Copy failed";
+        }
+        use.setAttribute("href", feedback.textContent === "Copied" ? "#i-check" : "#i-alert");
+        action.title = feedback.textContent;
+        clear = window.setTimeout(()=>{
+            feedback.textContent = "";
+            use.setAttribute("href","#i-copy");
+            action.title = "Copy original Markdown";
+        },1800);
+    };
+    return action;
+}
+
 function renderMessage(item, thread) {
     const existing = thread.rows.get(item.id);
     if (existing) {
@@ -336,12 +481,11 @@ function renderMessage(item, thread) {
     }
     meta.prepend(author, time);
     meta.append(receipt);
-    const content = document.createElement("p");
-    content.textContent = item.content;
+    const content = markdown(item.content);
     article.tags = topicNames(item);
     article.dataset.related = String(section === "activity" && article.tags.includes(thread.filter));
     const avatar = roleIcon(item.sender);
-    article.append(avatar, meta, content);
+    article.append(avatar, meta, content, copyAction(item.content));
     topicButtons(article, item, thread);
     const index = [...thread.rows.keys()].filter(id => id > item.id).sort((a,b) => a-b)[0];
     messages.insertBefore(article, thread.rows.get(index) || null);
@@ -422,7 +566,7 @@ el("tag-draft").onclick = () => {
 // Keep indexed history separate from the inbox cursor. A mention is evidence
 // to inspect, never an assignment, a dependency or the status of a whole issue.
 const roles = {inner:"Worker", supervisor:"Supervisor", user:"You"};
-const groups = ["Needs you", "Blocked", "Waiting for CI", "In progress", "Monitoring",
+const workOrder = ["Needs you", "Blocked", "Waiting for CI", "In progress", "Monitoring",
     "Queued", "Completed", "Cancelled", "Unknown"];
 const stamp = at => new Date(at * 1000).toLocaleString();
 function node(tag, text, className) {
@@ -449,7 +593,7 @@ function rememberToggle(element, keys, key, defaultOpen = false) {
 function captureGroups() {
     el("duration").capture?.();
     el("pr-status").capture?.();
-    for (const id of ["criteria","decisions","work-list","activity-list","topic-list"])
+    for (const id of ["criteria","work-list","activity-list","topic-list"])
         for (const item of el(id).querySelectorAll("details")) item.capture();
 }
 function brief(text) {
@@ -506,10 +650,12 @@ function workRow(item, thread, shown) {
     const question = item.request?.note || single.find(n => n.receiver === "user" && /[?？]/.test(n.text));
     const owner = item.todo?.text.match(/\[owner:(worker|supervisor)\]/i)?.[1];
     const ownerLabel = owner ? " · Owner · " + owner : "";
+    row.dataset.state = item.state;
     const [fill, progress] = progressMark(item.todo);
     mark(title, fill);
-    title.append(node("strong", brief(item.title)), node("span", progress + ownerLabel
-        + (item.todo ? " · #" + item.todo.id : ""), "work-meta"));
+    const label = item.state === "Unknown" ? progress : item.state
+        + (["complete","empty"].includes(fill) && !progress.includes("/") ? "" : " · " + progress);
+    title.append(node("strong", brief(item.title)), node("span", label + ownerLabel, "work-meta"));
     if (item.todo && item.title !== item.todo.text) title.append(node("span", brief(item.todo.text), "excerpt"));
     if (item.state === "Needs you") {
         const prompt = item.request?.question || question?.text.match(/[^。！？.!?\n]*[？?]/)?.[0];
@@ -519,7 +665,7 @@ function workRow(item, thread, shown) {
         }
     }
     row.append(title);
-    if (item.todo) row.append(node("p", "Updated " + stamp(item.todo.at) + (brief(item.todo.text) === item.todo.text ? "" : " · " + item.todo.text), "work-meta"));
+    if (item.todo) row.append(node("p", "Todo #" + item.todo.id + " · Updated " + stamp(item.todo.at) + (brief(item.todo.text) === item.todo.text ? "" : " · " + item.todo.text), "work-meta"));
     for (const name of item.links) {
         const chip = node("button", "Trace " + name, "topic-tag");
         chip.onclick = () => chooseTopic(name, chip);
@@ -649,21 +795,10 @@ function drawWork(thread) {
     el("more-notes").hidden = !thread.index.more;
     if (thread.index.more) el("coverage").textContent += " Older messages not indexed.";
     el("coverage").hidden = !el("coverage").textContent;
-    const sections = [], decisions = [];
-    for (const state of groups) {
-        const items = list.filter(item => item.state === state);
-        if (!items.length) continue;
-        const group = node("details", "", "work-group");
-        group.dataset.state = state;
-        const key = thread.scope + state;
-        rememberToggle(group, thread.folded, key, !["Completed","Monitoring","Cancelled"].includes(state) || items.length <= 3);
-        group.append(node("summary", state + " · " + items.length), ...items.map(item => workRow(item, thread, shown)));
-        (state === "Needs you" ? decisions : sections).push(group);
-    }
     const overview = el("overview");
     const offset = overview.scrollTop;
-    el("decisions").replaceChildren(...decisions);
-    el("work-list").replaceChildren(...sections);
+    list.sort((a,b) => workOrder.indexOf(a.state) - workOrder.indexOf(b.state));
+    el("work-list").replaceChildren(...list.map(item => workRow(item, thread, shown)));
     overview.scrollTop = offset;
     el("fallback-plan").hidden = true;
     el("dispatch").hidden = false;
@@ -1030,7 +1165,7 @@ function remember(thread = conversation) {
     if (!thread) return;
     captureGroups();
     const state = {
-        section, scope:thread.scope, filter:thread.filter, expanded:[...thread.expanded], folded:[...thread.folded],
+        section, scope:thread.scope, filter:thread.filter, expanded:[...thread.expanded],
         top:el("overview").scrollTop, activity:activity.scrollTop, topic:el("topic-view").scrollTop,
         indexed:thread.index.notes.size, history:thread.activity.notes.size, combined:thread.combined.notes.size
     };
@@ -1049,7 +1184,6 @@ function recover(thread) {
     if (!["overview","activity"].includes(state.section)) return;
     thread.scope = state.scope === "issues" ? state.scope : "plan";
     thread.expanded = new Set(Array.isArray(state.expanded) ? state.expanded : []);
-    thread.folded = new Set(Array.isArray(state.folded) ? state.folded : []);
     thread.restore = state;
     if (typeof state.filter === "string" && state.filter && state.filter.length < 230 && state.section === "activity") {
         chooseTopic(state.filter);
@@ -1085,7 +1219,7 @@ function select(id, force = false) {
         el("duration").open = el("pr-status").open = false;
         el("fallback-plan").hidden = false;
         el("dispatch-error").textContent = "";
-        for (const key of ["criteria","decisions","work-list","open-blocks","phase","pr-status","coverage","schedule","phase-time","todo-counts"]) el(key).replaceChildren();
+        for (const key of ["criteria","work-list","open-blocks","phase","pr-status","coverage","schedule","phase-time","todo-counts"]) el(key).replaceChildren();
         el("progress").hidden = el("summary-data").hidden = true;
         el("summary-error").hidden = false;
         el("summary-error").textContent = "Loading overview…";
@@ -1107,7 +1241,7 @@ function select(id, force = false) {
         el("activity-status").textContent = "Loading activity…";
         el("activity-older").hidden = true;
         conversation?.controller.abort();
-        conversation = task ? {id, scope:"plan", index:newFeed(), expanded:new Set(), folded:new Set(), activity:newFeed(), combined:newFeed(), known:new Set(), filter:"", cursor:null,
+        conversation = task ? {id, scope:"plan", index:newFeed(), expanded:new Set(), activity:newFeed(), combined:newFeed(), known:new Set(), filter:"", cursor:null,
             rows:new Map(), controller:new AbortController(), scrollOffset:0, followLatest:true} : null;
         messages.replaceChildren();
         el("older").hidden = true;
