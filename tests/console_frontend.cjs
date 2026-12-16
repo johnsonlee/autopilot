@@ -541,3 +541,32 @@ test("dialogs leave incoming replies pending until the user returns",async()=>{
     ids["close-details"].onclick();await h.tick();
     assert.equal(ids.messages.children.length,1);
 });
+
+test("only default details width is capped, manual sizing reserves a readable thread",async()=>{
+    const h=harness(),{ids}=h,style=h.document.body.style,bar=ids["inspector-divider"];
+    await settle();h.tasks=[one];await h.tick();
+    const resize=width=>{h.window.innerWidth=width;h.listeners.resize();};
+    resize(3840);ids.details.onclick();
+    assert.equal(style["--details-width"],"620px");
+    resize(2560);
+    assert.equal(style["--details-width"],"614px");
+    assert.equal(bar["aria-valuemax"],"1744");
+    bar.hasPointerCapture=()=>true;
+    bar.onpointermove({pointerId:1,clientX:1360});
+    bar.onlostpointercapture();
+    assert.equal(h.saved.detailsWidth,1200);
+    assert.equal(style["--details-width"],"1200px");
+    resize(1100);
+    assert.equal(style["--details-width"],"378px");
+    resize(800);
+    assert.equal(ids.inspector.modal,true);
+    assert.equal(style["--details-width"],"0px");
+    resize(2560);
+    assert.equal(style["--details-width"],"1200px");
+    bar.onkeydown({key:"End",preventDefault(){}});
+    assert.equal(style["--details-width"],"1744px");
+    ids.toggle.onclick();
+    assert.equal(bar["aria-valuemax"],"2002");
+    bar.onkeydown({key:"Home",preventDefault(){}});
+    assert.equal(style["--details-width"],"328px");
+});

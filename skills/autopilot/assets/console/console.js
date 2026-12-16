@@ -59,8 +59,12 @@ function layout() {
     const leftMax = clamp(width - (side ? 880 : 480), 210, 400);
     const left = clamp(preferred("width", Math.min(304,Math.round(width * .18))), 210, leftMax);
     const leftTrack = collapsed ? 52 : left;
-    const rightMax = Math.min(620, width - leftTrack - 512);
-    const right = clamp(preferred("detailsWidth",Math.round(width * .24)), 328, rightMax);
+    // Only the initial size has a cap. Reserve the visible separators and a
+    // readable conversation when clamping a saved choice on smaller displays.
+    const dividerWidth = 6, conversationMin = 500;
+    const rightMax = width - leftTrack - (collapsed ? 1 : 2) * dividerWidth - conversationMin;
+    const defaultRight = Math.min(620, Math.round(width * .24));
+    const right = clamp(preferred("detailsWidth", defaultRight), 328, rightMax);
     const body = document.body;
     body.style.setProperty("--sidebar-width", leftTrack + "px");
     body.style.setProperty("--details-width", side ? right + "px" : "0px");
