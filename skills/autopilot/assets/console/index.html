@@ -162,21 +162,20 @@
   <section id="overview" aria-label="Task overview" tabindex="0">
     <h3 id="detail-name"></h3>
     <div id="dispatch" hidden>
+      <h3 class="overview-section">Progress <button id="jump-checks" class="action">Acceptance ↓</button></h3>
+      <div id="decisions"></div>
       <div id="dispatch-roles"></div>
       <div id="open-blocks"></div>
+      <p id="schedule"></p>
       <div id="scopes" role="group" aria-label="Work list">
         <button id="plan" aria-pressed="true">Todos</button>
         <button id="issues" aria-pressed="false">Issues</button>
-        <button id="subjects" aria-pressed="false">Topics</button>
       </div>
       <p id="coverage"></p>
       <div id="work-list"></div>
-      <p id="schedule"></p>
-      <p id="pr-status"></p>
       <button id="more-notes" class="action" hidden>Index older messages</button>
     </div>
     <p id="dispatch-error" role="status"></p>
-    <p class="task-reference" id="task-reference"></p>
     <p id="summary-error" role="status"></p>
     <div id="summary-data" hidden>
       <section id="fallback-plan" class="detail-section">
@@ -191,22 +190,32 @@
         <div id="Worker" class="role-line"></div>
         <p>Counts show running sessions. Last sent refers to this task.</p>
       </section>
-      <section class="detail-section">
+      <details class="detail-section" id="duration">
+        <summary>Time breakdown <span id="elapsed"></span></summary>
         <p id="phase"></p>
-        <h3>Time breakdown <span id="elapsed"></span></h3>
         <dl id="phase-time"></dl>
         <p>Only intervals between recorded phases in the same round are measured. Quiet periods and gaps remain unknown.</p>
-      </section>
+      </details>
     </div>
+    <section id="accept-panel" hidden>
+      <h3 id="acceptance" class="overview-section" tabindex="-1">Acceptance</h3>
+      <p id="accept-source" class="work-meta"></p>
+      <div id="criteria"></div>
+      <details id="pr-status" class="evidence" hidden></details>
+    </section>
+    <p class="task-reference" id="task-reference"></p>
   </section>
   <div id="topic-bar" hidden>
-    <label for="topic">Topic</label>
-    <select id="topic"></select>
-    <button id="all-topics" class="action" hidden>Show all</button>
+    <h3 id="changes-heading">Recent changes</h3>
+    <label class="sr" for="topic">Filter by topic across conversation and agent activity</label>
+    <div class="topic-select">
+      <select id="topic"></select>
+      <svg aria-hidden="true" viewBox="0 0 12 8"><path d="m1 1.5 5 5 5-5"/></svg>
+    </div>
+    <button id="all-topics" class="action" hidden>Clear filter</button>
     <button id="tag-draft" class="action" hidden>Tag draft</button>
   </div>
   <section id="activity" tabindex="0" aria-label="Read-only agent activity" hidden>
-    <h3>Recent changes</h3>
     <div id="activity-task"></div>
     <div id="activity-time"></div>
     <p id="activity-status" role="status"></p>

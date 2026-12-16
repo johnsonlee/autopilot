@@ -292,13 +292,17 @@ body[data-docked=true] #inspector {position:static;width:100%;height:100%}
 .role-line strong::before {margin-right:9px}
 .detail-section p {margin-top:10px}
 
-#trace,#topic-bar button {color:var(--accent)}
-#trace {width:100%;background:var(--selection)}
-#topic-bar {display:flex;align-items:center;gap:6px;padding:0 18px 16px;flex-wrap:wrap}
+#topic-bar button {color:var(--accent)}
+#topic-bar {display:flex;align-items:center;gap:6px;padding:12px 18px 6px;flex-wrap:wrap}
 #topic-bar label {font-weight:550}
-#topic {flex:1;min-width:130px;min-height:36px}
+.topic-select {position:relative;flex:1;min-width:130px;max-width:100%}
+#topic {width:100%;min-height:36px;padding:6px 34px 6px 10px;appearance:none;text-overflow:ellipsis;cursor:pointer}
+.topic-select > svg {position:absolute;right:12px;top:50%;transform:translateY(-50%);width:12px;height:8px;pointer-events:none;color:var(--muted)}
+#duration summary {cursor:pointer;font-weight:550}
+#changes-heading {font-size:15px;margin-right:auto}
+#changes-heading:not([hidden]) ~ .topic-select {flex:0 1 142px}
+#changes-heading:not([hidden]) ~ .topic-select select {font-size:13px}
 #topic-bar button {padding-inline:6px;font-size:13px}
-#activity h3 {font-size:16px;margin-bottom:8px}
 .timeline {list-style:none;padding:0;margin:20px 0 0 18px}
 .timeline li {position:relative;padding:0 0 24px 30px;border-left:1px solid var(--edge)}
 .timeline li:last-child {border-color:transparent}
@@ -447,3 +451,16 @@ body[data-docked=true] #activity-task {display:none}
 .timeline details > summary {cursor:pointer;padding:4px 0}
 .timeline details p {margin:6px 0 12px}
 .timeline time {font-variant-numeric:tabular-nums}
+
+#decisions .work-group {border-top:0;border-bottom:1px solid var(--edge)}
+
+.overview-section {display:flex;align-items:center;justify-content:space-between;font-size:18px;margin-top:12px}
+#jump-checks {font-size:13px;color:var(--accent)}
+#acceptance {border-top:1px solid var(--edge);padding-top:16px;scroll-margin-top:10px}
+#accept-source {margin:4px 0 10px}
+.criterion {padding:12px 0;border-bottom:1px solid var(--edge);font-size:14px}
+.criterion strong {color:var(--muted)}
+.criterion[data-result=Unmet] strong,.criterion .gap {color:var(--amber)}
+.criterion[data-result=Met] strong {color:var(--accent)}
+.criterion p,#pr-status p {margin-top:5px;line-height:1.55}
+#pr-status summary {padding-block:6px;cursor:pointer}

@@ -3,6 +3,7 @@ import json
 import math
 import re
 
+from .acceptance import frozen_bar
 from .messaging import TODO_STATES
 from .pr import PullRequest
 from .storage import Preserve, read_regular
@@ -116,9 +117,35 @@ def pr_snapshot(task, root):
         if state not in ("OPEN", "CLOSED", "MERGED") or min(checks.values()) < 0:
             return None
         return dict(at=at, topic=topics(task, repo + "#" + number)[0], state=state, checks=checks,
-                    draft=pr["merge_state"] == "DRAFT", unresolved=int(pr["unresolved"]))
+                    draft=pr["merge_state"] == "DRAFT" or "is a draft" in pr.get("blockers", []),
+                    changes="changes requested by a reviewer" in pr.get("blockers", []),
+                    unresolved=int(pr["unresolved"]))
     except (OSError, Preserve, ValueError, KeyError, TypeError, IndexError, OverflowError):
         return None
+
+
+def acceptance(task, db, clean):
+    """Only the current dispatched contract. Never surface a prompt, command or draft plan."""
+    number = str(task.round)
+    try:
+        plan = task.data["local_quality_plans"][number]
+        floor, fingerprint = frozen_bar({"contract": plan})
+        criteria = floor.get("criteria")
+        if (task.data["quality_bars"][number] != fingerprint or not isinstance(criteria, list)
+                or not criteria or not all(isinstance(c, str) and c.strip() for c in criteria)):
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    items = [{"criterion": clean(text)} for text in criteria]
+    # A dated supervisor assessment is not an independent acceptance receipt.
+    rows = db.execute("""SELECT created_at, content FROM messages
+                         WHERE task_id=? AND sender='supervisor' AND content LIKE ?
+                         ORDER BY id""", (task.id, "[acceptance:" + number + ":%"))
+    for row in rows:
+        match = re.fullmatch(r"\[acceptance:\d+:([1-9]\d{0,5})\] (.+)", row["content"])
+        if match and int(match[1]) <= len(items):
+            items[int(match[1])-1].update(report=clean(match[2]), at=row["created_at"])
+    return dict(round=task.round, items=items)
 
 
 def dispatch(task, db, root, clean):
@@ -140,4 +167,4 @@ def dispatch(task, db, root, clean):
         mark = task.data["marks"][-1]
         phase = dict(at=mark["at"], name=clean(mark["phase"]), overlay=mark["overlay"])
     return dict(task=task.id, todos=plan, blocks=blocks, phase=phase,
-                queue=issue_snapshot(task, clean), pr=pr_snapshot(task, root))
+                queue=issue_snapshot(task, clean), pr=pr_snapshot(task, root), acceptance=acceptance(task, db, clean))

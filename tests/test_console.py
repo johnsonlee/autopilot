@@ -214,6 +214,37 @@ class ConsoleTest(Case):
         self.assertTrue(self.snapshot()["warning"])
         self.request("/reports/history", 404)
 
+    def test_only_frozen_criteria_and_task_round_supervisor_reports_are_displayable(self):
+        from autopilot.acceptance import frozen_bar
+        from autopilot.console_context import acceptance
+        from autopilot.messaging import Principal, INNER, SUPERVISOR
+        task = Task.create(self.home, "Work", 10, "work")
+        Task.create(self.home, "Other", 10, "other")
+        task.data["rounds"] = [{"n": 1}]
+        plan = dict(minimum="Check", comparison="Verify", deliverable="Output",
+                    sources=[dict(kind="brief", reference="Brief", observation="secret=bad")],
+                    criteria=["First", "Second", "secret=bad"])
+        task.data["local_quality_plans"] = {"1": plan}
+        task.data["quality_bars"] = {"1": frozen_bar({"contract": plan})[1]}
+        store = self.console.messages
+        boss = Principal(SUPERVISOR)
+        for text in ("[acceptance:1:1] old", "[acceptance:1:1] latest", "[acceptance:1:2] secret=bad",
+                     "[acceptance:2:1] future", "[acceptance:1:99] foreign", "[acceptance:1:x] malformed"):
+            store.send(boss, "work", INNER, text)
+        store.send(boss, "other", INNER, "[acceptance:1:1] unrelated")
+        store.send(Principal(INNER, "work"), "work", SUPERVISOR, "[acceptance:1:1] untrusted")
+        with store.connect() as db:
+            items = acceptance(task, db, self.console.activity_text)["items"]
+            self.assertEqual(items[0]["report"], "latest")
+            self.assertEqual(items[1]["report"], "Content withheld")
+            self.assertEqual(items[2], {"criterion": "Content withheld"})
+            plan["criteria"] = ["new"]
+            self.assertIsNone(acceptance(task, db, self.console.activity_text))
+            for criteria in (None, [], [None]):
+                plan["criteria"] = criteria
+                task.data["quality_bars"]["1"] = frozen_bar({"contract": plan})[1]
+                self.assertIsNone(acceptance(task, db, self.console.activity_text))
+
     def test_dispatch_is_scoped_read_only_and_uses_only_valid_snapshots(self):
         from autopilot.messaging import Principal, INNER, SUPERVISOR, USER
         task = Task.create(self.home, "Queue", 10, "work")
@@ -279,6 +310,10 @@ class ConsoleTest(Case):
         self.assertNotIn("unrelated", str(facts))
         self.assertNotIn("secret=bad", str(facts))
         self.assertNotIn("Future", str(facts))
+        pr["blockers"] = ["changes requested by a reviewer", "is a draft"]
+        pr["merge_state"] = "BLOCKED"
+        self.assertTrue(observe("work")["changes"])
+        self.assertTrue(observe("work")["draft"])
         pr["state"] = "BAD"
         self.assertIsNone(observe("work"))
         export.write_text("1\tone\n1\ttwo")

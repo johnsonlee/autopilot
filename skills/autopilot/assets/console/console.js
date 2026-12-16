@@ -117,7 +117,7 @@ function showPanel(next, source = details) {
     layout();
     for (const row of conversation.rows.values())
         row.dataset.related = String(tracing && row.tags.includes(conversation.filter));
-    if (tracing) el("topic").focus();
+    if (tracing) el(conversation.filter ? "topic" : "show-activity").focus();
     else el("show-overview").focus();
     return tracing ? refreshActivity() : refreshDispatch();
 }
@@ -354,14 +354,16 @@ const unassigned = "Unassigned";
 function topicNames(item) {
     return item.topics?.length ? item.topics : [unassigned];
 }
+function registerTopic(thread, topic) {
+    if (thread.known.has(topic)) return;
+    thread.known.add(topic);
+    const option = document.createElement("option");
+    option.value = option.textContent = topic;
+    el("topic").append(option);
+}
 function topicButtons(container, item, thread) {
     for (const topic of topicNames(item)) {
-        if (!thread.known.has(topic)) {
-            thread.known.add(topic);
-            const option = document.createElement("option");
-            option.value = option.textContent = topic;
-            el("topic").append(option);
-        }
+        registerTopic(thread, topic);
         const button = document.createElement("button");
         button.className = "topic-tag";
         button.type = "button";
@@ -386,12 +388,8 @@ function newFeed() {
 function chooseTopic(topic, source) {
     const thread = conversation;
     thread.filter = topic;
-    if (topic && !thread.known.has(topic)) {
-        const option = document.createElement("option");
-        option.value = option.textContent = topic;
-        el("topic").append(option);
-        thread.known.add(topic);
-    }
+    if (topic) registerTopic(thread, topic);
+    el("changes-heading").hidden = Boolean(topic);
     el("topic").value = topic;
     el("topic-view").hidden = el("all-topics").hidden = !topic;
     el("tag-draft").hidden = !topic || topic === unassigned || el("compose-fields").hidden;
@@ -449,7 +447,9 @@ function rememberToggle(element, keys, key, defaultOpen = false) {
     element.ontoggle = () => { if (element.isConnected) element.capture(); };
 }
 function captureGroups() {
-    for (const id of ["work-list","dispatch-roles","activity-list","topic-list"])
+    el("duration").capture?.();
+    el("pr-status").capture?.();
+    for (const id of ["criteria","decisions","work-list","dispatch-roles","activity-list","topic-list"])
         for (const item of el(id).querySelectorAll("details")) item.capture();
 }
 function evidence(note, thread, key) {
@@ -465,6 +465,28 @@ function evidence(note, thread, key) {
 function brief(text) {
     return text.replace(/\[(?:owner:(?:worker|supervisor)|needs-user|wait-ci|next|depends:todo-\d+|decision|verification)\]\s*/gi, "").trim() || text;
 }
+// A block alone says nothing about who can unblock it. For older untagged
+// records require an unanswered approval request AND a later, still-pending
+// confirmation from the supervisor, both naming the same single issue.
+function pendingDecision(todo, notes) {
+    if (todo.status !== "blocked" || todo.topics.length !== 1 || !/^#\d+$/.test(todo.topics[0])) return;
+    const topic = todo.topics[0];
+    let pending = false;
+    for (const note of notes) {
+        if (note.sender === "user") return;
+        if (note.sender !== "supervisor" || note.receiver !== "user" || !topicNames(note).includes(topic)) continue;
+        const parts = note.text.split(/(?<=[。！？!?])|\n|\.\s/).map(text => text.replace(/\*\*/g,"").trim())
+            .filter(text => (text.match(/#\d+/g) || []).join() === topic);
+        if (!pending) {
+            if (!parts.some(text => /^(?:#\d+\s*仍待[^。？]{0,64}(?:决定|确认)|#\d+\s+still awaiting your (?:approval|decision))/i.test(text))) return;
+            pending = true;
+            continue;
+        }
+        const question = parts.find(text => /^(?:是否同意|是否允许|do you approve|may I\b)/i.test(text) && /[？?]$/.test(text));
+        if (question) return {note, question};
+    }
+}
+
 function workRow(item, thread, shown) {
     const row = node("details", "", "work-row");
     const title = node("summary");
@@ -472,7 +494,7 @@ function workRow(item, thread, shown) {
     // Multi-topic notes remain traceable, but do not summarize one topic with another's update.
     const single = notes.filter(n => topicNames(n).length === 1 && topicNames(n)[0] !== unassigned);
     const last = single[0];
-    const question = single.find(n => n.receiver === "user" && /[?？]/.test(n.text));
+    const question = item.request?.note || single.find(n => n.receiver === "user" && /[?？]/.test(n.text));
     const owner = item.todo?.text.match(/\[owner:(worker|supervisor)\]/i)?.[1];
     const ownerLabel = owner ? "Owner · " + owner : "Owner unknown";
     title.append(node("strong", brief(item.title)), node("span", ownerLabel
@@ -480,7 +502,7 @@ function workRow(item, thread, shown) {
     if (item.todo && item.title !== item.todo.text) title.append(node("span", brief(item.todo.text), "excerpt"));
     if (item.state === "Blocked" || item.state === "Needs you") {
         const reason = thread.plan.blocks.find(b => b.topics.length === 1 && item.links.includes(b.topics[0]));
-        const prompt = question?.text.match(/[^。！？.!?\n]*[？?]/)?.[0];
+        const prompt = item.request?.question || question?.text.match(/[^。！？.!?\n]*[？?]/)?.[0];
         if (prompt && !shown.has(question.id)) {
             title.append(node("span", "Recorded question · " + prompt, "decision"));
             shown.add(question.id);
@@ -508,30 +530,95 @@ function workRow(item, thread, shown) {
     return row;
 }
 
+function assessment(item, index) {
+    let report;
+    try { report = JSON.parse(item.report); } catch {}
+    const field = key => typeof report?.[key] === "string" ? report[key].trim() : "";
+    // Never promote a PR result, a missing check or an agent's status into a round verdict.
+    const scoped = field("scope") === "round" && item.criterion !== "Content withheld";
+    const status = scoped && field("status") === "unmet" && field("gap") ? "Unmet"
+        : scoped && field("status") === "met" && field("evidence") ? "Met" : "Unverified";
+    return {index, item, field, status, scoped};
+}
+
+function drawAcceptance(thread) {
+    const {acceptance, pr} = thread.plan;
+    el("accept-panel").hidden = false;
+    rememberToggle(el("duration"), thread.expanded, "duration");
+    const list = el("criteria");
+    list.replaceChildren();
+    el("accept-source").textContent = acceptance ? "Round " + acceptance.round + " · frozen criteria"
+        : "No verified list of criteria for this round.";
+    const checks = (acceptance?.items || []).map(assessment);
+    const order = ["Unmet","Unverified","Met"];
+    for (const {index,item,field,status,scoped} of checks.sort((a,b) => order.indexOf(a.status) - order.indexOf(b.status))) {
+        const row = node("article", "", "criterion");
+        row.dataset.result = status;
+        row.append(node("strong", status + " · " + (index+1)), node("p", item.criterion));
+        if (status === "Unmet") {
+            row.append(node("p", "Gap · " + field("gap"), "gap"),
+                node("p", "Remedy · " + (field("fix") || "Plan needed")),
+                node("p", "Recheck · " + (field("retest") || "Plan needed")));
+        }
+        if (status === "Unverified") row.append(node("p", "To verify · " +
+            (scoped && field("pending") || "Evidence covering this criterion for the round is missing."), "work-meta"));
+        if (scoped && (field("evidence") || status === "Unmet")) {
+            const source = node("details", "", "evidence");
+            source.append(node("summary", "Supervisor assessment · " + stamp(item.at)),
+                node("p", field("evidence") || "No additional evidence recorded."));
+            rememberToggle(source, thread.expanded, "criterion." + acceptance.round + "." + index);
+            row.append(source);
+        }
+        list.append(row);
+    }
+    const snapshot = el("pr-status");
+    snapshot.replaceChildren();
+    snapshot.hidden = !pr;
+    if (pr) {
+        const {passing, pending, failing} = pr.checks;
+        const review = pr.changes ? "Changes requested" : "Review decision unknown";
+        const ci = passing || pending || failing ? passing + " non-failing · " + pending + " pending · " + failing + " failing" : "No CI results";
+        snapshot.append(node("summary", "PR " + pr.topic + " only · " + (pr.draft ? "Draft" : pr.state)
+            + " · " + (failing ? failing + " failing checks · " : "") + review + " · " + pr.unresolved + " unresolved threads"),
+            node("p", "CI · " + ci + ". Non-failing includes skipped and neutral checks."),
+            node("p", "Snapshot · " + stamp(pr.at) + ". No round verdict or recheck inferred."));
+        rememberToggle(snapshot, thread.expanded, "pr." + pr.topic);
+    }
+}
+
+el("jump-checks").onclick = () => {
+    el("acceptance").focus();
+    el("acceptance").scrollIntoView({block:"start"});
+};
+
 function drawWork(thread) {
     captureGroups();
-    const {todos, queue, blocks, phase, pr} = thread.plan;
+    const {todos, queue, blocks, phase} = thread.plan;
     const notes = [...thread.index.notes.values()].sort((a,b) => b.id - a.id);
     const byTopic = new Map();
     for (const note of notes) for (const topic of topicNames(note)) {
+        registerTopic(thread, topic);
         if (!byTopic.has(topic)) byTopic.set(topic, []);
         byTopic.get(topic).push(note);
     }
     const task = tasks.find(t => t.id === thread.id);
     const shown = new Set();
-    el("dispatch-roles").replaceChildren(...["supervisor","inner"].map(sender => {
-        const note = notes.find(n => n.sender === sender);
+    const requests = new Map(todos.map(todo => [todo, pendingDecision(todo, notes)]));
+    const stateOf = todo => requests.get(todo) ? "Needs you" : workState(todo);
+    const reports = ["supervisor","inner"].map(sender => {
+        const note = notes.find(n => n.sender === sender && !n.text.startsWith("[acceptance:"));
         const line = node("div", "", "dispatch-role");
         const state = task.status === "closed" ? "closed" : sender === "inner" ? task.liveness : task.supervisor || "unknown";
         line.append(roleIcon(sender),node("strong", roles[sender] + " · " + state),
             node("span", note ? "Last report · " + stamp(note.at) : "No indexed report · current action unknown", "work-meta"));
         if (note) {
-            shown.add(note.id);
+            if (note.receiver !== "user" || !/[?？]/.test(note.text)) shown.add(note.id);
             const text = brief(note.text).replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g, "$1");
             // Keep the reported action and its object, with a disclosure for longer source messages.
             const first = text.match(/^.{35,150}?[。！？]|^.{35,150}?[.!?](?=\s)/u)?.[0];
             const preview = thread.rows.has(note.id) && first ? first : text;
             const report = node("p", preview.length > 280 ? preview.slice(0, 275) + "…" : preview);
+            report.className = "report-text";
             line.append(report);
             if (report.textContent !== note.text) {
                 const original = node("details", "", "evidence");
@@ -540,17 +627,14 @@ function drawWork(thread) {
                 line.append(original);
             }
         }
-        return line;
-    }));
+        return {line,note};
+    });
     el("phase").textContent = phase ? "Last " + (phase.overlay ? "observation" : "phase") + " · "
         + phase.name + " · " + stamp(phase.at) : "Last phase unknown";
-    el("pr-status").textContent = pr ? "Tracked PR " + pr.topic + " · " + pr.state + (pr.draft ? " · Draft" : "")
-        + " · " + pr.checks.passing + " passing · " + pr.checks.pending + " pending · " + pr.checks.failing
-        + " failing · " + pr.unresolved + " unresolved reviews · " + stamp(pr.at) : "No matching PR snapshot";
+    drawAcceptance(thread);
     el("open-blocks").replaceChildren(...blocks.map(b => node("p", b.title + " · " + (b.reason || "Reason unknown"), "decision")));
 
-    const scopes = {plan:"Local todos",issues:"Issues " + (queue ? Object.keys(queue.issues).length : "—"),
-        subjects:"Topics " + byTopic.size};
+    const scopes = {plan:"Local todos",issues:"Issues " + (queue ? Object.keys(queue.issues).length : "—")};
     for (const [key, label] of Object.entries(scopes)) {
         el(key).textContent = label;
         if (key === "plan" && todos.length) el(key).append(node("span", " " + todos.length, "drawer-count"));
@@ -567,45 +651,53 @@ function drawWork(thread) {
         el("coverage").textContent = todos.length ? "" : "No local todos recorded";
         for (const todo of todos) {
             const links = ["todo-" + todo.id, ...todo.topics];
-            list.push({key:"t"+todo.id, title:todo.text, todo, links, state:workState(todo),
+            list.push({key:"t"+todo.id, title:todo.text, todo, links, state:stateOf(todo), request:requests.get(todo),
                 notes:notes.filter(n => topicNames(n).some(name => links.includes(name)))});
         }
     } else {
-        const issues = thread.scope === "issues";
-        el("coverage").textContent = issues ? queue ? queue.repo + " · open.tsv · " + stamp(queue.at)
-            + " · Snapshot only. Groups reflect local todos, not issue closure." : "No issue snapshot for this task."
-            : "Both channels · " + notes.length + " indexed messages. Groups reflect linked local todos.";
-        const names = issues ? Object.keys(queue?.issues || {}).map(n => "#" + n) : [...byTopic.keys()];
+        el("coverage").textContent = queue ? queue.repo + " · open.tsv · " + stamp(queue.at)
+            + " · Snapshot only. Groups reflect local todos, not issue closure." : "No issue snapshot for this task.";
+        const names = Object.keys(queue?.issues || {}).map(n => "#" + n);
         for (const name of names) {
             const linked = todos.filter(t => t.topics.length === 1 && t.topics[0] === name || name === "todo-" + t.id);
-            const states = new Set(linked.map(workState));
-            list.push({key:thread.scope+name, title:issues ? name + " · " + queue.issues[name.slice(1)] : name,
-                todo:linked.length === 1 ? linked[0] : null, links:[name], state:states.size === 1 ? [...states][0] : "Unknown",
+            const states = new Set(linked.map(stateOf));
+            list.push({key:thread.scope+name, title:name + " · " + queue.issues[name.slice(1)],
+                todo:linked.length === 1 ? linked[0] : null, request:linked.length === 1 && requests.get(linked[0]), links:[name], state:states.size === 1 ? [...states][0] : "Unknown",
                 notes:byTopic.get(name) || []});
         }
     }
     el("more-notes").hidden = !thread.index.more;
     if (thread.index.more) el("coverage").textContent += " Older messages not indexed.";
     el("coverage").hidden = !el("coverage").textContent;
-    const sections = [];
+    const sections = [], decisions = [];
     for (const state of groups) {
         const items = list.filter(item => item.state === state);
         if (!items.length) continue;
         const group = node("details", "", "work-group");
         group.dataset.state = state;
         const key = thread.scope + state;
-        rememberToggle(group, thread.folded, key, true);
+        rememberToggle(group, thread.folded, key, !["Completed","Monitoring","Cancelled"].includes(state));
         group.append(node("summary", state + " · " + items.length), ...items.map(item => workRow(item, thread, shown)));
-        sections.push(group);
+        (state === "Needs you" ? decisions : sections).push(group);
     }
     const overview = el("overview");
     const offset = overview.scrollTop;
+    el("decisions").replaceChildren(...decisions);
+    el("dispatch-roles").replaceChildren(...reports.map(({line,note}) => {
+        if (note?.receiver === "user" && shown.has(note.id) && /[?？]/.test(note.text)) {
+            const report = line.querySelector(".report-text");
+            const remaining = report.textContent.replace(/[^。！？.!?\n]*[？?]/, "").trim();
+            report.textContent = remaining || "Asked for a decision";
+            if (!line.querySelector(".evidence")) line.append(evidence(note, thread, "report"));
+        }
+        return line;
+    }));
     el("work-list").replaceChildren(...sections);
     overview.scrollTop = offset;
     el("fallback-plan").hidden = el("fallback-agents").hidden = true;
     el("dispatch").hidden = false;
 }
-for (const key of ["plan","issues","subjects"]) el(key).onclick = () => {
+for (const key of ["plan","issues"]) el(key).onclick = () => {
     conversation.scope = key;
     drawWork(conversation);
 };
@@ -998,7 +1090,7 @@ function recover(thread) {
     el("priority").value = ["low","normal","high","urgent"].includes(reading.priority) ? reading.priority : "normal";
     thread.reading = reading;
     if (!["overview","activity"].includes(state.section)) return;
-    thread.scope = ["issues","subjects"].includes(state.scope) ? state.scope : "plan";
+    thread.scope = state.scope === "issues" ? state.scope : "plan";
     thread.expanded = new Set(Array.isArray(state.expanded) ? state.expanded : []);
     thread.folded = new Set(Array.isArray(state.folded) ? state.folded : []);
     thread.restore = state;
@@ -1032,10 +1124,11 @@ function select(id, force = false) {
     el("task-name").title = task ? task.title + " · " + task.id : "";
     el("tag-draft").hidden = !canSend || changed || !conversation?.filter || conversation.filter === unassigned;
     if (changed) {
-        el("dispatch").hidden = true;
+        el("accept-panel").hidden = el("dispatch").hidden = true;
+        el("duration").open = el("pr-status").open = false;
         el("fallback-plan").hidden = el("fallback-agents").hidden = false;
         el("dispatch-error").textContent = "";
-        for (const key of ["work-list","dispatch-roles","open-blocks","phase","pr-status","coverage","schedule","phase-time","Supervisor","Worker","todo-counts"]) el(key).replaceChildren();
+        for (const key of ["criteria","decisions","work-list","dispatch-roles","open-blocks","phase","pr-status","coverage","schedule","phase-time","Supervisor","Worker","todo-counts"]) el(key).replaceChildren();
         el("progress").hidden = el("summary-data").hidden = true;
         el("summary-error").hidden = false;
         el("summary-error").textContent = "Loading overview…";
@@ -1043,7 +1136,8 @@ function select(id, force = false) {
         el("quick-status").textContent = "";
         const option = document.createElement("option");
         option.value = "";
-        option.textContent = "All topics";
+        option.textContent = "Filter by topic";
+        el("changes-heading").hidden = false;
         el("topic").replaceChildren(option);
         el("topic").value = "";
         el("all-topics").hidden = el("topic-view").hidden = el("topic-older").hidden = true;

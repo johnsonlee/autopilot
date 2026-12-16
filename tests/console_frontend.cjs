@@ -487,6 +487,8 @@ test("the overview and shared topic follow the selected task without reading hid
     ids.draft.value="follow up";
     ids.messages.children[0].querySelector(".topic-tag").onclick();await settle();
     assert.equal(ids.topic.value,"#44");
+    assert.equal(ids["changes-heading"].hidden,true);
+    assert.equal(ids["all-topics"].hidden,false);
     assert.deepEqual(requests,["/api/topics/one","/api/topics/one?before=4"]);
     assert.equal(ids.viewport.hidden,false);
     assert.equal(ids.inspector.open,true);
@@ -500,6 +502,8 @@ test("the overview and shared topic follow the selected task without reading hid
     ids["tag-draft"].onclick();ids["tag-draft"].onclick();
     assert.equal(ids.draft.value,"[topic:#44] follow up");
     ids["all-topics"].onclick();await settle();
+    assert.equal(ids["changes-heading"].hidden,false);
+    assert.equal(ids["all-topics"].hidden,true);
     assert.equal(ids.viewport.hidden,false);
     ids["close-details"].onclick();await h.tick();
     assert.equal(ids.messages.children.length,2);
@@ -612,13 +616,17 @@ test("dispatch separates the selected plan, issue snapshot and multi-topic evide
     assert.equal(ids.plan.textContent,"Local todos");
     assert.equal(ids.issues.textContent,"Issues 2");
     assert.match(ids.schedule.text(),/Next · Publish.*#3 needs #1/);
-    const work=ids["work-list"];
-    assert.match(work.text(),/Needs you.*Owner · worker.*Verification.*<img>.*Approve.*Monitoring.*Queued/s);
-    assert.doesNotMatch(work.children[0].children[1].children[0].text(),/<img>|Approve/);
+    const work=ids.decisions;
+    assert.match(work.text(),/Needs you.*Owner · worker.*Approve.*Verification.*<img>/s);
+    assert.match(ids["work-list"].text(),/Monitoring.*Queued/s);
+    assert.doesNotMatch(ids["work-list"].text(),/Needs you/);
+    assert.doesNotMatch(work.children[0].children[1].children[0].text(),/<img>/);
     assert.doesNotMatch(work.text(),/Waiting for CI/);
     work.children[0].open=false;
-    ids.issues.onclick();assert.match(work.text(),/Unknown.*Release/);
-    ids.subjects.onclick();assert.match(work.text(),/Unassigned.*Other work/s);
+    ids.issues.onclick();assert.match(ids["work-list"].text(),/Unknown.*Release/);
+    assert.equal(ids.subjects,undefined);
+    assert.match(ids.topic.text(),/Filter by topic.*#42.*#99.*Unassigned/);
+    assert.doesNotMatch(work.text(),/Other work/);
     ids.plan.onclick();assert.equal(work.children[0].open,false);
     ids.sessions.children[1].onclick();await settle();
     assert.equal(ids.dispatch.hidden,true);assert.equal(work.children.length,0);
@@ -726,4 +734,49 @@ test("dark surfaces and appearance samples stay neutral with the same scrim opac
 test("the one-pixel toolbar rule crosses the full interactive details divider",()=>{
     const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
     assert.match(css,/#inspector-divider::before\s*\{[^}]*inset:calc\(var\(--toolbar-height\) - 1px\) 0 auto;[^}]*height:1px;[^}]*pointer-events:none/);
+});
+
+test("acceptance orders gaps first and never promotes PR checks to round acceptance",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const plan={task:"one",todos:[],blocks:[],queue:null,phase:null,
+        pr:{topic:"#22",state:"OPEN",checks:{passing:4,pending:0,failing:0},unresolved:0,at:14},
+        acceptance:{round:3,items:[
+            {criterion:"Output",at:12,report:'{"scope":"round","status":"met","evidence":"Replayed"}'},
+            {criterion:"Latency",at:14,report:'{"scope":"round","status":"unmet","gap":"220 ms","fix":"Cache","retest":"Run again"}'},
+            {criterion:"Review",at:14,report:'{"scope":"pr","status":"met","evidence":"Only one PR"}'},
+            {criterion:"Coverage",at:14,report:'{"scope":"round","status":"unverified","pending":"Test ARM"}'},
+            {criterion:"Migration",at:14,report:'{"scope":"round","status":"unmet","gap":"No reader"}'},
+            {criterion:"No evidence",report:'{"scope":"round","status":"met"}'},
+            {criterion:"Malformed",report:"Content withheld"}]}};
+    h.dispatch=async()=>({ok:true,json:async()=>plan});
+    h.topics=async()=>({ok:true,json:async()=>({task:"one",more:false,messages:[]})});
+    await h.tick();await ids.details.onclick();
+    assert.deepEqual(ids.criteria.children.map(x=>x.dataset.result),
+        ["Unmet","Unmet","Unverified","Unverified","Unverified","Unverified","Met"]);
+    assert.match(ids.criteria.text(),/220 ms.*Cache.*Run again.*No reader.*Plan needed.*Test ARM.*Replayed/s);
+    assert.match(ids["pr-status"].text(),/#22 only.*Review decision unknown.*0 unresolved/);
+    assert.equal(ids.decisions.children.length,0);
+    plan.acceptance=null;plan.pr=null;await h.tick();await settle();
+    assert.equal(ids.criteria.children.length,0);
+    assert.match(ids["accept-source"].text(),/No verified list/);
+    assert.equal(ids["pr-status"].hidden,true);
+});
+
+test("ordinary blocks are distinct from explicitly outstanding user decisions",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const plan={task:"one",todos:[{id:1,at:2,text:"Format #42",status:"blocked",topics:["#42"]}],blocks:[]};
+    const note=(id,text)=>({id,text,at:id,topics:["#42","#43"],sender:"supervisor",receiver:"user"});
+    const messages=[note(1,"Do you approve the format for #42? Also tracking #43.")];
+    h.dispatch=async()=>({ok:true,json:async()=>plan});
+    h.topics=async()=>({ok:true,json:async()=>({task:"one",more:false,messages})});
+    await h.tick();await ids.details.onclick();
+    assert.equal(ids.decisions.children.length,0);
+    assert.match(ids["work-list"].text(),/Blocked/);
+    messages.push(note(2,"#42 still awaiting your decision. #43 is ready."));
+    await h.tick();await settle();
+    assert.match(ids.decisions.text(),/Needs you.*Do you approve the format for #42/s);
+    assert.doesNotMatch(ids["work-list"].text(),/Format/);
+    messages.push({...note(3,"Confirmed"),sender:"user",receiver:"supervisor"});
+    await h.tick();await settle();
+    assert.equal(ids.decisions.children.length,0);
 });
