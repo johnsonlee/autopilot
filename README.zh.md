@@ -281,7 +281,7 @@ flowchart LR
 1. **预检**。`autopilot doctor` 检查工具、`gh` 的登录状态和 MCP 服务器；`autopilot playbook list` 把经验和该 CLI 的启动配方交给 supervisor。
 2. **定义**。`autopilot task new` 创建任务。指定了仓库的任务会在共享克隆上得到自己的 worktree。
 3. **启动**。`autopilot prompt` 组装目标：先是你的目标，然后是 Policy、Tips 和 Acceptance criteria，匹配的经验已经包含在内。`autopilot launch` 先用 `autopilot resources` 确认机器没有饱和，再在 tmux 里启动内层 CLI；`autopilot dispatch` 把目标交给它，一轮就此开始。
-4. **监督**。第一次启动任务时会启动共享 supervisor。派发后，它通过共享收件箱处理每个任务的事件。如需在当前会话监督，启动时传入 `--manual-supervisor`，再运行 `autopilot watch`。它会一直阻塞，直到内层 agent 需要关注：出现阻塞性的提示，或者屏幕有一段时间没有新的文字（计时器或转圈动画不算进展）。supervisor 读取屏幕并采取行动：对话框用 `autopilot choose`，指引用 `autopilot send`，需要机密时用 `autopilot secret`。
+4. **监督**。第一次启动任务时会启动共享 supervisor。派发后，它通过共享收件箱处理每个任务的事件。如需直接观察 worker，运行 `autopilot watch`。它会一直阻塞，直到内层 agent 需要关注：出现阻塞性的提示，或者屏幕有一段时间没有新的文字（计时器或转圈动画不算进展）。supervisor 读取屏幕并采取行动：对话框用 `autopilot choose`，指引用 `autopilot send`，需要机密时用 `autopilot secret`。
 5. **验证并报告**。supervisor 检查每一条标准，用 `autopilot round` 记录结果，用 `autopilot stop` 关闭任务。从任务创建到关闭，每条改变任务记录的命令执行后报告都会重新生成；`autopilot report` 则按需生成。关闭任务的同时还会刷新跨任务报告，并把已经离开其窗口的任务的原始记录归档。
 6. **复利**。障碍及其解法在发生时就被记录下来；下一节讲的是它们之后的去向。
 
@@ -357,7 +357,7 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 **机器负载**。`autopilot resources` 读取负载、内存、磁盘和网络，并报告一个级别：`green`、`yellow` 或 `red`。`autopilot launch` 会先检查它，在已经饱和的机器上拒绝再启动一个内层 agent（supervisor 可以用 `--force` 强制启动）。负载高时，停滞检测会等待更久，并且会让正在运行的 agent 把繁重的工作串行执行。
 
-**共享监督**。同一状态目录下启动的任务共用一个 supervisor。首次启动可用 `--supervisor-agent codex|claude|devin` 选择 CLI，默认是 Codex。用 `autopilot supervisor status` 查看 tmux 会话、线程 ID、分配的任务及 watchdog 日志。发起方处理启动对话框和首次派发。之后，独立 watchdog 将需要关注的提示、评审检查点、静默画面和 worker 退出写入收件箱。supervisor pane 退出或会话消失时，watchdog 会重新打开原来的 CLI 会话和保存的 goal。任务记录和未确认的事件在恢复后仍可读取。用 `autopilot supervisor pause` 暂停监督，worker 可以继续运行。用 `autopilot supervisor resume` 恢复。传入 `--manual-supervisor` 可由当前会话监督，也适用于未安装所选 CLI 的机器。通过 `autopilot supervisor track` 登记交付 PR，即使 worker 空闲也会继续检查 GitHub。记录达成前需用 `--pr` 提供 PR URL，或事先登记。GitHub 必须确认已合并。
+**共享监督**。同一状态目录下启动的任务共用一个 supervisor。首次启动可用 `--supervisor-agent codex|claude|devin` 选择 CLI，默认是 Codex。用 `autopilot supervisor status` 查看 tmux 会话、线程 ID、分配的任务及 watchdog 日志。发起方处理启动对话框和首次派发。之后，独立 watchdog 将需要关注的提示、评审检查点、静默画面和 worker 退出写入收件箱。supervisor pane 退出或会话消失时，watchdog 会重新打开原来的 CLI 会话和保存的 goal。任务记录和未确认的事件在恢复后仍可读取。用 `autopilot supervisor pause` 暂停监督，worker 可以继续运行。用 `autopilot supervisor resume` 恢复。所选 supervisor CLI 必须在 PATH 中。通过 `autopilot supervisor track` 登记交付 PR，即使 worker 空闲也会继续检查 GitHub。记录达成前需用 `--pr` 提供 PR URL，或事先登记。GitHub 必须确认已合并。
 
 监督者在派发前准备[本地验收检查](skills/autopilot/references/acceptance-authority.md)，并在交付时复验。 底线不明确时，两个 agent 对标成熟的同类交付物；在定义问题、执行和评审阶段用覆盖模型查漏补缺，并用反例检验最终结论。
 

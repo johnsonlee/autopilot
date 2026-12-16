@@ -408,8 +408,8 @@ The outer agent does all of this through the `autopilot` CLI, in six steps:
    inner CLI in tmux, after checking with `autopilot resources` that the machine is not
    saturated, and `autopilot dispatch` hands it the goal, which starts a round.
 4. **Supervise.** The first launch starts a shared supervisor. After dispatch, the
-   supervisor attends to each task through a shared inbox. For foreground supervision,
-   launch with `--manual-supervisor` and use `autopilot watch`. It blocks until the inner agent needs attention: a blocking
+   supervisor attends to each task through a shared inbox. To observe a worker directly,
+   use `autopilot watch`. It blocks until the inner agent needs attention: a blocking
    prompt, or a screen with no new words for a while (a timer or a spinner does not count as
    progress). The supervisor reads the screen and acts: `autopilot choose` for a dialog,
    `autopilot send` for guidance, `autopilot secret` when a secret is needed.
@@ -552,8 +552,8 @@ watchdog queues attention prompts, review checkpoints, quiet screens and worker 
 When the supervisor pane dies or the session disappears, the watchdog reopens the original
 CLI session and saved goal. Task records and unacknowledged events survive that restart.
 `autopilot supervisor pause` stops supervision while leaving the workers running.
-`autopilot supervisor resume` resumes the service. Launch with `--manual-supervisor`
-to keep control in the calling session, including on machines without the selected CLI. Register a delivery PR with
+`autopilot supervisor resume` resumes the service. The selected supervisor CLI must be on PATH.
+Register a delivery PR with
 `autopilot supervisor track` to keep checking GitHub while its worker is idle. To record a PR
 deliverable as achieved, provide its URL with `--pr` or register it first. GitHub must report merged.
 

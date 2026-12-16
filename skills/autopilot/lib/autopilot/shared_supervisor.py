@@ -115,7 +115,7 @@ class SharedSupervisor:
             if configured and agent != self.agent:
                 raise ValueError(f"this state root already uses {self.agent} as supervisor")
             if not self.runner.which(agent):
-                raise ValueError(f"shared supervision requires {agent}; use --manual-supervisor to supervise locally")
+                raise ValueError(f"shared supervision requires {agent} on PATH")
             if not configured:
                 durable_json(self.config, {"agent": agent})
             return agent

@@ -302,7 +302,7 @@ class IntegrityTest(Case):
         sim = TmuxSim(self.runner)
         self.assertEqual(self.run_cli("stop", "example", "--outcome", "partial")[0], 0)
         before = (self.task.dir / "task.json").read_bytes()
-        code, out = self.run_cli("launch", "example", "--force", "--manual-supervisor", "--", "sleep", "60")
+        code, out = self.run_cli("launch", "example", "--force", "--", "sleep", "60")
         self.assertEqual(code, 2, out)
         self.assertRegex(out, r"task example is closed \(partial\): nothing was launched")
         self.assertEqual((sim.sessions, self.runner.argvs("tmux", "new-session")), ({}, []))
@@ -423,18 +423,19 @@ class IntegrityTest(Case):
                 console.route("/api/tasks?" + query)
 
     def test_issue_141_concurrent_cli_launches_have_a_single_session(self):
-        from tests.independent_acceptance_smoke import isolated, cleanup
+        from tests.independent_acceptance_smoke import isolated, cleanup, isolated_supervisor
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             env, socket = isolated(Path(tmp).resolve())
             ap = [sys.executable, str(ROOT / "skills/autopilot/bin/autopilot"), "--json"]
             subprocess.run(ap + ["task", "new", "--id", "parallel", "--agent", "codex", "--title", "Race"],
                            check=True, env=env, capture_output=True)
-            launch = ap + ["launch", "parallel", "--force", "--manual-supervisor",
+            launch = ap + ["launch", "parallel", "--force",
                            "--ready-timeout", "0", "--", "sleep", "45"]
             try:
-                workers = [subprocess.Popen(launch, env=env, stdout=subprocess.PIPE,
-                                            stderr=subprocess.PIPE) for _ in range(2)]
-                outputs = [worker.communicate(timeout=25) for worker in workers]
+                with isolated_supervisor(env):
+                    workers = [subprocess.Popen(launch, env=env, stdout=subprocess.PIPE,
+                                                stderr=subprocess.PIPE) for _ in range(2)]
+                    outputs = [worker.communicate(timeout=25) for worker in workers]
                 self.assertEqual(sorted(worker.returncode for worker in workers), [0, 2], outputs)
                 names = subprocess.check_output(["tmux", "-S", str(socket), "list-sessions",
                                                  "-F", "#{session_name}"], text=True)
