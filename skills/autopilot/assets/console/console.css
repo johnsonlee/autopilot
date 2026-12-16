@@ -33,8 +33,14 @@ button {border:0;background:transparent;cursor:pointer}
 .sidebar-title svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;flex:none}
 .sidebar-toggle {margin-left:auto}
 h2 {font-size:12px;letter-spacing:.025em;font-weight:600;color:var(--muted)}
-.rail-title {flex:none;display:flex;align-items:center;justify-content:space-between;margin:14px 8px 8px}
-.rail-title span {font:11px var(--mono)}
+.conversation-group {flex:none;min-width:0;width:100%}
+.rail-title {cursor:pointer;padding:12px 8px;font-size:12px;font-weight:600;color:var(--muted)}
+.rail-title:hover {color:var(--text)}
+.rail-title span:last-child {float:right;font:11px/18px var(--mono)}
+.rail-title span:nth-child(2):not(:empty) {margin-left:6px;color:var(--amber)}
+body[data-collapsed=true] #conversation-list .rail-title {text-align:center;padding-inline:0}
+body[data-collapsed=true] #conversation-list .rail-title span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+body[data-collapsed=true] #conversation-list .rail-title:has(span:nth-child(2):not(:empty)) {color:var(--amber)}
 #other button strong {color:var(--muted)}
 #other button svg {color:var(--muted)}
 nav {flex:none}
@@ -82,7 +88,7 @@ body[data-system-collapsed=true] {--right-divider:0px}
 body[data-collapsed=true] #divider {visibility:hidden}
 nav button svg {display:none}
 body[data-collapsed=true] #conversation-list #sidebar {display:flex;flex-direction:column;padding:0 4px;align-items:center}
-body[data-collapsed=true] #conversation-list :is(.sidebar-title,.rail-title,nav strong,nav small,#warning,#older-conversations) {display:none}
+body[data-collapsed=true] #conversation-list :is(.sidebar-title,nav strong,nav small,#warning,#older-conversations) {display:none}
 body[data-collapsed=true] #conversation-list .sidebar-header,
 body[data-system-collapsed=true] #system-sidebar .sidebar-header {justify-content:center;padding:4px 0;border:0}
 body[data-collapsed=true] #conversation-list .sidebar-toggle,

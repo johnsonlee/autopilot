@@ -11,6 +11,11 @@ release workflow turns that section into a version when it is merged, and sets
 - Expand Agent Activity in a console conversation to follow that task's supervisor and
   worker messages and recent todo states without changing anyone's read receipts.
 
+### Changed
+
+- Only Active conversations start expanded. Each group keeps its expansion state during
+  refreshes and shows the number of unread replies even when folded.
+
 ## [0.18.0] - 2026-12-16
 
 ### Removed

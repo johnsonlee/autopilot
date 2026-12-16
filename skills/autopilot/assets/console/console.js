@@ -489,10 +489,13 @@ function reconcile(list) {
         button.remove();
         rows.delete(id);
     }
-    el("count").textContent = String(groups[0].length);
-    el("active-title").hidden = !groups[0].length;
-    el("other-count").textContent = String(groups[1].length);
-    el("other-title").hidden = !groups[0].length || !groups[1].length;
+    groups.forEach((group, which) => {
+        const name = which ? "other" : "active";
+        const unread = group.reduce((sum, task) => sum + (task.unread || 0), 0);
+        el(name + "-group").hidden = !group.length;
+        el(which ? "other-count" : "count").textContent = String(group.length);
+        el(name + "-unread").textContent = unread ? unread + " unread" : "";
+    });
     groups.forEach((group, which) => group.forEach((task, index) => {
         const nav = navs[which];
         let button = rows.get(task.id);

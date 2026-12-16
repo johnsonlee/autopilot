@@ -462,3 +462,23 @@ test("activity is opt-in, read-only, paged and discarded on task changes", async
     assert.equal(list.children.length,0);
     assert.equal(ids["activity-task"].textContent,"");
 });
+
+test("only Active starts open and polling retains group choices and unread totals",async()=>{
+    assert.match(html,/<details [^>]*id="active-group" open hidden>/);
+    assert.match(html,/<details [^>]*id="other-group" hidden>/);
+    assert.match(html,/id="other-group"[^>]*>[^]*?id="older-conversations"[^]*?<\/details>/);
+    const h=harness(),{ids}=h;await settle();
+    const active=ids["active-group"],other=ids["other-group"];
+    h.tasks=[one,{...two,liveness:"ended",unread:3}];await h.tick();
+    assert.equal(ids["other-count"].textContent,"1");
+    assert.equal(ids["other-unread"].textContent,"3 unread");
+    other.open=true;active.open=false;
+    ids.other.children[0].onclick();await settle();
+    await h.tick();
+    assert.equal(other.open,true);assert.equal(active.open,false);
+    other.open=false;
+    h.tasks=[{...two,liveness:"ended",unread:0}];await h.tick();
+    assert.equal(active.hidden,true);assert.equal(other.hidden,false);
+    assert.equal(other.open,false);assert.equal(ids["other-unread"].textContent,"");
+    assert.equal(ids.other.children[0]["aria-current"],"true");
+});

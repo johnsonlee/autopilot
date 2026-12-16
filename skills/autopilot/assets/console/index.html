@@ -51,11 +51,15 @@
           <h2 class="sidebar-title"><svg aria-hidden="true"><use href="#i-chat"/></svg><span>Conversations</span></h2>
           <button id="toggle" class="icon-button sidebar-toggle" aria-controls="sidebar" aria-expanded="true" title="Collapse conversation sidebar" aria-label="Collapse conversation sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
         </header>
-        <h2 class="rail-title" id="active-title" hidden>Active <span id="count">0</span></h2>
-        <nav id="sessions" aria-label="Active conversations"></nav>
-        <h2 class="rail-title" id="other-title" hidden>Other <span id="other-count">0</span></h2>
-        <nav id="other" aria-label="Other conversations"></nav>
-        <button id="older-conversations" class="action" type="button" hidden>Show older conversations</button>
+        <details class="conversation-group" id="active-group" open hidden>
+          <summary class="rail-title"><span>Active</span><span id="active-unread"></span><span id="count">0</span></summary>
+          <nav id="sessions" aria-label="Active conversations"></nav>
+        </details>
+        <details class="conversation-group" id="other-group" hidden>
+          <summary class="rail-title"><span>Other</span><span id="other-unread"></span><span id="other-count">0</span></summary>
+          <nav id="other" aria-label="Other conversations"></nav>
+          <button id="older-conversations" class="action" type="button" hidden>Show older conversations</button>
+        </details>
         <p id="warning" role="status"></p>
       </aside>
     </div>
