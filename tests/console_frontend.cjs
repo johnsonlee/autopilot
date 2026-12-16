@@ -570,3 +570,9 @@ test("only default details width is capped, manual sizing reserves a readable th
     bar.onkeydown({key:"Home",preventDefault(){}});
     assert.equal(style["--details-width"],"328px");
 });
+
+test("the details toggle follows both workspace tabs in keyboard order",()=>{
+    const toolbar=html.slice(html.indexOf('<header class="toolbar">'),html.indexOf('</header>'));
+    assert.deepEqual([...toolbar.matchAll(/<button id="([^"]+)"/g)].map(match=>match[1]),
+        ["task-picker-toggle","conversation-tab","report-tab","details"]);
+});

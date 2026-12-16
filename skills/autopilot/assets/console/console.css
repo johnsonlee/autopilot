@@ -116,7 +116,7 @@ main {container-type:inline-size;min-width:0;min-height:0;display:flex;flex-dire
 #workspace {display:grid;flex:1;min-height:0;grid-template-columns:var(--sidebar-width,268px) var(--left-divider,6px) minmax(0,1fr)}
 .thread,.workspace-panel {flex:1;min-height:0;min-width:0;display:flex;flex-direction:column}
 .toolbar {height:var(--toolbar-height);flex:none;display:grid;align-items:center;gap:10px;padding-right:16px;
-    grid-template-columns:calc(var(--sidebar-width,268px) + var(--left-divider,6px)) minmax(0,1fr) auto;
+    grid-template-columns:calc(var(--sidebar-width,268px) + var(--left-divider,6px)) minmax(0,1fr) auto auto;
     border-bottom:1px solid var(--edge)}
 .app-brand {height:100%;display:flex;align-items:center;gap:var(--space-2);padding-left:16px;font-weight:650;background:var(--rail)}
 svg:not(.icons) {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -136,6 +136,7 @@ body[data-collapsed=false] .app-brand {margin-right:6px;border-right:1px solid v
 #details {color:var(--text);border:1px solid var(--edge)}
 #details svg {transform:scaleX(-1)}
 #details[aria-expanded=true],.workspace-tabs button[aria-selected=true] {color:var(--accent);background:var(--selection)}
+.workspace-tabs {gap:8px}
 .workspace-tabs button {display:flex;align-items:center}
 :is(.action,.icon-button,#details,.workspace-tabs button):hover {background:var(--hover);color:var(--text)}
 .groups {flex:1;overflow:auto;min-height:60px}
@@ -307,7 +308,6 @@ body[data-docked=true] #inspector {position:static;width:100%;height:100%}
 }
 @container (max-width:960px) {
     #quick-status {display:none}
-    #details {margin-left:auto}
     .task-heading {padding-left:4px;gap:8px}
 }
 @container (max-width:790px) {
@@ -316,7 +316,7 @@ body[data-docked=true] #inspector {position:static;width:100%;height:100%}
 }
 @media(max-width:700px) {
     :root {--toolbar-height:56px}
-    .toolbar {grid-template-columns:auto minmax(0,1fr) auto;gap:3px;padding:0 6px}
+    .toolbar {grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;padding:0 8px}
     #workspace {grid-template-columns:minmax(0,1fr)}
     #conversation-list,#divider,.app-brand,#task-picker .brand,#details svg {display:none}
     #task-name {font-size:14px}
@@ -342,6 +342,10 @@ body[data-docked=true] #inspector {position:static;width:100%;height:100%}
     #draft {width:100%;height:46px}
     #topic-bar {padding-inline:12px}
     #inspector :is(#activity,#topic-view,#overview) {padding-inline:16px}
+}
+@media(max-width:360px) {
+    .toolbar {gap:6px;padding:0 6px}
+    .workspace-tabs {gap:5px}
 }
 @media(pointer:coarse) {
     button,.topic-tag {min-height:40px}
