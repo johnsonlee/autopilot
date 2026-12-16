@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import sqlite3
 import stat
 import tarfile
 import time
@@ -24,11 +25,11 @@ from urllib.parse import parse_qs, urlsplit
 from .console_stats import SystemStatus
 from .archive import Archive, LEDGER, REPORT
 from .liveness import ORDER, Standing
-from .messaging import Messaging, Principal, SUPERVISOR, USER
+from .messaging import Messaging, Principal, SUPERVISOR, TODO_STATES, USER
 from .redact import Redactor
 from .report import Report
 from .storage import Preserve, open_directory, read_regular
-from .task import Task, check_task_id
+from .task import REOPENED, RESOLVED, STATUSES, Task, check_task_id
 from .tmux import RUNNING, census
 
 INVALID = (OSError, Preserve, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError, EOFError, tarfile.TarError, zlib.error)
@@ -222,6 +223,52 @@ class Console:
         return self.messages.conversation(Principal(USER), task_id,
                                           **{name: int(values[0]) for name, values in cursor.items()})
 
+    def activity_text(self, content):
+        # Only short coordination notes. Never fall back to terminal captures,
+        # transcripts or journal entries when a note is absent or unsafe.
+        if len(content) > 1200 or re.search(
+                r"[\x00-\x1f\x7f\u2028-\u202e\u2066-\u2069]|\x60\x60\x60|^\s*[$>%#] |"
+                r"^\s*(?:\[?(?:DEBUG|TRACE|INFO|WARN|ERROR)\b|\d{4}-\d\d-\d\d[T ]\d\d:)|"
+                r"(?:[\w.-]+@\S+[$#]|[?&](?:key|sig|auth)=|<think|<analysis|<reasoning)|"
+                r"\b(?:private|internal only|analysis|chain.of.thought|"
+                r"reasoning|terminal (?:output|log)|traceback|stdout|stderr|bearer|password|passwd|"
+                r"secret|token|api.key|credential|authorization|cookie|private.key)\b|"
+                r"私有|推理过程|思维链|终端日志|密钥|[A-Za-z0-9_/-]{40,}", content, re.I):
+            return "Content withheld"
+        return self.clean(content)
+
+    def activity(self, task_id, query):
+        task = self.task(task_id)
+        params = parse_qs(query, strict_parsing=True)
+        if set(params) - {"before", "after"} or sum(map(len, params.values())) > 1:
+            raise ValueError("invalid activity query")
+        newer = "after" in params
+        cursor = int(params["after" if newer else "before"][0]) if params else 2**63 - 1
+        if not 0 < cursor < 2**63:
+            raise ValueError("invalid activity cursor")
+        # Message IDs are immutable. Receipts must neither advance this cursor
+        # nor get written by a reader of the activity feed.
+        order = "id > ? ORDER BY id ASC" if newer else "id < ? ORDER BY id DESC"
+        with self.messages.connect() as db:
+            rows = list(db.execute(f"""SELECT id, sender, created_at, content FROM messages
+                                      WHERE task_id=? AND channel='inner' AND {order} LIMIT 31""",
+                                   (task_id, cursor)))
+            todos = list(db.execute("""SELECT id, status, updated_at, content FROM todos
+                                       WHERE task_id=? ORDER BY updated_at DESC, id DESC LIMIT 20""", (task_id,)))
+        obstacles = []
+        for item in task.data.get("obstacles", []):
+            title = self.activity_text(item["title"])
+            for event in item["sightings"] + item.get("history", []):
+                status = event.get("event") or event["status"]
+                if status in (*STATUSES, RESOLVED, REOPENED):
+                    obstacles.append(dict(at=timestamp(event["at"]), status=status, text=title))
+        obstacles.sort(key=lambda event: event["at"], reverse=True)
+        return dict(task=task_id, more=len(rows) > 30, obstacles=obstacles[:20],
+                    messages=[dict(id=r["id"], sender=r["sender"], at=timestamp(r["created_at"]),
+                                   text=self.activity_text(r["content"])) for r in rows[:30]],
+                    todos=[dict(id=r["id"], status=r["status"], at=timestamp(r["updated_at"]),
+                                text=self.activity_text(r["content"])) for r in todos if r["status"] in TODO_STATES])
+
     def post(self, task_id, body):
         if not isinstance(body, dict) or set(body) - {"content", "priority"}:
             raise ValueError("only content and priority can be submitted")
@@ -305,15 +352,16 @@ def handler(console):
                 return
             try:
                 target = urlsplit(self.path)
-                match = re.fullmatch(r"/api/messages/([a-z0-9][a-z0-9-]{0,63})", target.path)
+                match = re.fullmatch(r"/api/(messages|activity)/([a-z0-9][a-z0-9-]{0,63})", target.path)
                 if match:
                     if not self.conversation_request(origin):
                         return
-                    value = console.conversation(match[1], target.query)
+                    read = console.activity if match[1] == "activity" else console.conversation
+                    value = read(match[2], target.query)
                     mime, body, policy = "application/json", json.dumps(value).encode(), POLICY
                 else:
                     mime, body, policy = console.route(self.path)
-            except INVALID:
+            except INVALID + (sqlite3.Error,):
                 self.send_error(404)
                 return
             self.respond(mime, body, policy, origin)

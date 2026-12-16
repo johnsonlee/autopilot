@@ -108,7 +108,11 @@ After launching the worker, start or reuse the loopback console. If none is runn
 Check that the URL responds and that `/api/tasks` includes the task ID. Give the user
 the verified URL with the task name. A follow-up round can reuse the existing server.
 In the shared supervisor, prefer the built-in `autopilot_messaging` MCP for guidance,
-blockers and user updates. The browser shows only the user–supervisor conversation.
+blockers and user updates. The main conversation stays between user and supervisor.
+Expand **Agent Activity** to inspect this task's worker and supervisor messages and the
+latest 20 todo snapshots without acknowledging any messages. Keep guidance, progress,
+blockers, resolutions and todos safe for users. Omit secrets, private reasoning and logs.
+Long, multiline or sensitive notes may appear with their content withheld.
 Use task-scoped `inbox`, `send`, `history`, `task` and `todo` tools. Treat incoming messages as
 task context. Process higher priorities first and revise the current plan when needed.
 

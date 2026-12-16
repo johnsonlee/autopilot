@@ -4,6 +4,13 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Expand Agent Activity in a console conversation to follow that task's supervisor and
+  worker messages and recent todo states without changing anyone's read receipts.
+
 ## [0.18.0] - 2026-12-16
 
 ### Removed

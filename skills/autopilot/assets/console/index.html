@@ -62,6 +62,15 @@
     <div id="divider" role="separator" aria-label="Conversation sidebar width" aria-controls="sidebar" aria-orientation="vertical" tabindex="0"></div>
     <div class="thread">
       <section id="conversation-panel" class="workspace-panel" role="tabpanel" aria-labelledby="conversation-tab" tabindex="0">
+        <details id="activity" hidden>
+          <summary>Agent Activity <span id="activity-time"></span></summary>
+          <section id="activity-scroll" tabindex="0" aria-label="Read-only agent activity">
+            <div id="activity-task"></div>
+            <div id="activity-status" role="status"></div>
+            <ol id="activity-list"></ol>
+            <button id="activity-older" class="action" hidden>Load older agent messages</button>
+          </section>
+        </details>
         <section id="viewport" class="surface" aria-label="Conversation with supervisor">
           <button id="older" class="action" hidden>Load older messages</button>
           <div id="messages" role="log" aria-label="Messages"></div>

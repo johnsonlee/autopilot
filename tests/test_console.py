@@ -214,6 +214,61 @@ class ConsoleTest(Case):
         self.assertTrue(self.snapshot()["warning"])
         self.request("/reports/history", 404)
 
+    def test_activity_is_scoped_read_only_and_independent_of_receipts(self):
+        from autopilot.messaging import Principal, INNER, SUPERVISOR, USER
+        task = Task.create(self.home, "Activity", 10, "work")
+        Task.create(self.home, "Other", 10, "other")
+        path = "/api/activity/work"
+        headers = {"X-Autopilot-Console": "1"}
+        self.request(path, 403)
+        self.request(path, 403, headers=dict(headers, Origin="http://evil.invalid"))
+        self.request(path, 403, headers=dict(headers, Host="elsewhere"))
+        origin = f"http://127.0.0.1:{self.server.server_port}"
+        self.request(path, 404, "POST", dict(headers, Origin=origin))
+        for suffix in ("?before=0", "?after=-1", "?after=1&after=2", "?after=1&before=2", "?task=other"):
+            self.request(path + suffix, 404, headers=headers)
+        self.request("/api/activity/missing", 404, headers=headers)
+
+        def read(query=""):
+            return json.loads(self.request(path + query, headers=headers)[0])
+
+        self.assertEqual(read()["messages"], [])
+        store = self.console.messages
+        supervisor, worker = Principal(SUPERVISOR), Principal(INNER, task.id)
+        store.send(supervisor, "other", INNER, "Unrelated")
+        store.send(supervisor, task.id, USER, "User reply")
+        store.send(supervisor, task.id, INNER, "Check build")
+        for i in range(30):
+            store.send(worker, task.id, SUPERVISOR, f"Step {i}")
+        store.todo(worker, task.id, "Investigate token=hidden", status="blocked")
+        task.obstacles.sight("build", "blocked", 1, 11, title="Missing dependency")
+        task.obstacles.resolve("build", 12)
+        task.obstacles.items[0]["history"].append({"at": 13, "event": "unknown"})
+        task.save()
+        before = store.history(supervisor, task.id, limit=100)
+        page = read()
+        self.assertTrue(page["more"])
+        self.assertEqual([item["status"] for item in page["obstacles"]], ["resolved", "blocked"])
+        self.assertEqual(page["todos"][0]["text"], "Content withheld")
+        self.assertEqual(len(page["messages"]), 30)
+        latest, oldest = page["messages"][0], page["messages"][-1]
+        self.assertEqual(latest["sender"], INNER)
+        self.assertEqual(latest["text"], "Step 29")
+        self.assertEqual(set(latest), {"sender", "id", "text", "at"})
+        older = read(f'?before={oldest["id"]}')
+        self.assertFalse(older["more"])
+        self.assertEqual([item["text"] for item in older["messages"]], ["Check build"])
+        self.assertEqual(store.history(supervisor, task.id, limit=100), before)
+        self.assertEqual(store.unread(USER)[task.id][0], 1)
+        self.assertEqual(store.receive(worker)[0]["content"], "Check build")
+        for text in ("Private reasoning", "$ cat log\noutput", "ghp_" + "a" * 30, "INFO raw log", "Fixed <build>"):
+            store.send(supervisor, task.id, INNER, text)
+        task.close("partial", 20)
+        task.save()
+        updates = read(f'?after={latest["id"]}')["messages"]
+        self.assertEqual([item["text"] for item in updates],
+                         ["Content withheld"] * 2 + ["[REDACTED:github-token]", "Content withheld", "Fixed <build>"])
+
     def test_messaging_is_the_only_browser_interaction(self):
         from autopilot.messaging import Principal, INNER, SUPERVISOR
         task = Task.create(self.home, "Chat", 10, "chat")

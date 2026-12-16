@@ -291,6 +291,74 @@ function renderMessage(item, thread) {
     thread.rows.set(item.id, article);
 }
 
+const activity = el("activity");
+const timeline = el("activity-list");
+function renderActivity(feed, frame, older) {
+    const task = tasks.find(t => t.id === frame.task);
+    const events = [...feed.notes.values(), ...frame.todos.map(item => ({...item, kind:"Todo"})),
+        ...frame.obstacles.map(item => ({...item, kind:"Obstacle"}))];
+    events.sort((a,b) => b.at - a.at || (b.id || 0) - (a.id || 0));
+    const latest = events[0]?.at;
+    el("activity-time").textContent = latest == null ? "" : "Latest " + age(Date.now()/1000 - latest) + " ago";
+    el("activity-task").textContent = [task.title, task.id, task.liveness, task.outcome].filter(Boolean).join(" · ");
+    el("activity-status").textContent = feed.notes.size ? "" : "No supervisor–worker messages recorded.";
+    el("activity-older").hidden = !feed.more;
+    const key = JSON.stringify(events);
+    if (feed.key === key) return;
+    feed.key = key;
+    const panel = el("activity-scroll");
+    const offset = panel.scrollTop, height = panel.scrollHeight;
+    timeline.replaceChildren(...events.map(event => {
+        const row = document.createElement("li");
+        const label = document.createElement("strong");
+        const time = document.createElement("time");
+        const body = document.createElement("p");
+        row.dataset.kind = event.kind || event.sender;
+        if (event.kind) {
+            label.textContent = (event.kind === "Todo" ? "Todo #" + event.id + " · current" : "Obstacle")
+                + " · " + event.status.replaceAll("_", " ");
+        } else {
+            label.textContent = event.sender === "inner" ? "Worker → Supervisor" : "Supervisor → Worker";
+        }
+        const date = new Date(event.at * 1000);
+        time.dateTime = date.toISOString();
+        time.textContent = date.toLocaleString();
+        body.textContent = event.text;
+        row.append(label, time, body);
+        return row;
+    }));
+    if (offset && !older) panel.scrollTop = offset + panel.scrollHeight - height;
+}
+
+async function refreshActivity(older = false) {
+    const thread = conversation;
+    if (!thread || !activity.open || activeTab !== "conversation") return;
+    const feed = thread.activity;
+    if (feed.pending) return;
+    const query = older ? "?before=" + feed.first : feed.last ? "?after=" + feed.last : "";
+    feed.pending = true;
+    try {
+        const response = await fetch("/api/activity/" + encodeURIComponent(thread.id) + query,
+            {headers, cache:"no-store", signal:thread.controller.signal});
+        if (!response.ok) throw Error();
+        const frame = await response.json();
+        if (thread !== conversation || !activity.open || frame.task !== thread.id) return;
+        if (older || !feed.last) feed.more = frame.more;
+        for (const note of frame.messages) {
+            feed.notes.set(note.id, note);
+            feed.first = Math.min(feed.first, note.id);
+            feed.last = Math.max(feed.last, note.id);
+        }
+        renderActivity(feed, frame, older);
+    } catch {
+        if (thread === conversation) el("activity-status").textContent = "Activity unavailable. Retrying…";
+    } finally {
+        feed.pending = false;
+    }
+}
+activity.ontoggle = () => refreshActivity();
+el("activity-older").onclick = () => refreshActivity(true);
+
 function nearBottom() {
     return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 70;
 }
@@ -390,9 +458,16 @@ function select(id, force = false) {
     el("compose").hidden = !task;
     el("compose-fields").hidden = !canSend;
     el("compose").dataset.readOnly = String(!canSend);
+    activity.hidden = !task;
     if (changed) {
+        activity.open = false;
+        timeline.replaceChildren();
+        el("activity-task").textContent = el("activity-time").textContent = "";
+        el("activity-status").textContent = "Loading activity…";
+        el("activity-older").hidden = true;
         conversation?.controller.abort();
-        conversation = task ? {id, cursor:null, rows:new Map(), controller:new AbortController(), scrollOffset:0, followLatest:true} : null;
+        conversation = task ? {id, activity:{notes:new Map(), first:Infinity, last:0}, cursor:null,
+            rows:new Map(), controller:new AbortController(), scrollOffset:0, followLatest:true} : null;
         messages.replaceChildren();
         el("older").hidden = true;
         el("draft").value = drafts.get(id) || "";
@@ -570,6 +645,7 @@ async function poll() {
         const frame = await refreshTasks();
         if (!frame) return;
         meters(frame.system);
+        refreshActivity();
         await refreshMessages();
         el("warning").textContent = [frame.warning, frame.skipped ? "Some task records are unavailable." : ""].filter(Boolean).join(" ");
     } catch {

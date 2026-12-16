@@ -258,3 +258,20 @@ footer svg {width:12px;height:12px}
     .toolbar .workspace-tabs button,#task-picker nav button,#send {min-height:44px}
     .icon-button,.themes span {min-width:44px}
 }
+
+#activity {flex:none;min-width:0;border-bottom:1px solid var(--edge);font-size:13px}
+#activity summary {cursor:pointer;padding:12px var(--thread-gutter);font-weight:620;color:var(--accent)}
+#activity summary:hover {background:var(--hover)}
+#activity-time,#activity time {font-weight:400;font-size:12px;color:var(--muted);display:inline-block;margin-left:10px}
+#activity-scroll {max-height:32vh;max-height:32dvh;overflow:auto;overscroll-behavior:contain;
+    padding:0 var(--thread-gutter) 12px;overflow-wrap:anywhere;overflow-anchor:none}
+#activity-task,#activity-status {color:var(--muted);font-size:12px}
+#activity-list {list-style:none;padding:0;margin:10px 0 0 5px}
+#activity-list li {position:relative;padding:0 0 14px 16px;border-left:1px solid var(--edge)}
+#activity-list li::before {content:"";position:absolute;top:6px;left:-4px;width:7px;height:7px;
+    border-radius:50%;background:var(--muted)}
+#activity-list li[data-kind=inner]::before {background:var(--green)}
+#activity-list li[data-kind=supervisor]::before {background:var(--accent)}
+#activity-list li[data-kind=Obstacle]::before {background:var(--amber)}
+#activity-list p {margin:3px 0 0;white-space:pre-wrap;unicode-bidi:plaintext}
+#activity :focus-visible {outline:2px solid var(--accent);outline-offset:-2px}

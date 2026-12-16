@@ -89,6 +89,7 @@ function harness(stored=null,denied=false) {
     h.lists = [];
     h.sent = [];
     const fetch = async (url,options) => {
+        if (url.startsWith("/api/activity/")) return h.activity(url, options);
         if (url.startsWith("/reports/")) return h.report(url, options);
         if (url.startsWith("/api/messages/")) {
             const name = url.split("/").at(-1).split("?")[0];
@@ -411,4 +412,53 @@ test("conversation preserves theme preferences independently of the open task",a
     h.media.matches=false;h.media.change();
     assert.equal(h.document.documentElement.dataset.theme,"light");
     assert.equal(h.document.title,one.title + " · Autopilot");
+});
+
+test("activity is opt-in, read-only, paged and discarded on task changes", async () => {
+    const h=harness(), {ids}=h, panel=ids.activity, list=ids["activity-list"], calls=[];
+    await settle();
+    let frame={task:"one",messages:[],todos:[],obstacles:[],more:false};
+    h.activity=async (url, options)=>{
+        calls.push(url);
+        assert.equal(options.headers["X-Autopilot-Console"],"1");
+        assert.equal(options.method,undefined);
+        return {ok:true,json:async()=>frame};
+    };
+    h.tasks=[one,two];await h.tick();
+    assert.equal(panel.open,false);
+    assert.equal(calls.length,0);
+    panel.open=true;await panel.ontoggle();
+    assert.match(ids["activity-status"].text(),/No supervisor/);
+    frame.messages=[{id:4,sender:"inner",at:12,text:"<img onerror=fail>"}];
+    frame.todos=[{id:9,status:"in_progress",at:9,text:"Check"}];
+    frame.obstacles=[{status:"resolved",at:10,text:"Build"}];
+    frame.more=true;
+    await h.tick();await settle();
+    assert.match(list.text(),/Worker → Supervisor.*<img onerror=fail>.*resolved.*in progress/);
+    assert.match(ids["activity-task"].text(),/one/);
+    assert.match(ids["activity-time"].text(),/Latest/);
+    assert.equal(ids.messages.children.length,0);
+    frame.messages=[{id:1,sender:"supervisor",at:1,text:"Start"}];frame.more=false;
+    await ids["activity-older"].onclick();
+    assert.equal(calls.at(-1),"/api/activity/one?before=4");
+    assert.match(list.text(),/Supervisor → Worker.*Start/);
+    assert.equal(ids["activity-older"].hidden,true);
+    frame.messages=[{id:5,sender:"inner",at:13,text:"Done"}];
+    await h.tick();await settle();
+    assert.equal(calls.at(-1),"/api/activity/one?after=4");
+    assert.match(list.children[0].text(),/Done/);
+    panel.open=false;await panel.ontoggle();
+    const count=calls.length;
+    await h.tick();assert.equal(calls.length,count);
+    h.activity=async()=>({ok:false});
+    panel.open=true;await panel.ontoggle();
+    assert.match(ids["activity-status"].text(),/unavailable/);
+    let finish;
+    h.activity=()=>new Promise(resolve=>finish=resolve);
+    const pending=panel.ontoggle();
+    ids.sessions.children[1].onclick();
+    panel.open=true;
+    finish({ok:true,json:async()=>frame});await pending;
+    assert.equal(list.children.length,0);
+    assert.equal(ids["activity-task"].textContent,"");
 });
