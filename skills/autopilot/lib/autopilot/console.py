@@ -22,6 +22,8 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+from .console_context import summary, topics
+from .shared_supervisor import session_name
 from .console_stats import SystemStatus
 from .archive import Archive, LEDGER, REPORT
 from .liveness import ORDER, Standing
@@ -111,6 +113,8 @@ class Console:
         """Where the task stands at this request, as `status` says it, redacted for a
         browser: liveness from tmux now, the last observed state as history with its time."""
         facts = Standing.of(task, live, time.time()).to_dict()
+        if task.data.get("shared_supervisor") and facts["status"] == "open":
+            facts["supervisor"] = live.state(session_name(self.home.root.resolve() / "shared-supervisor"))[0]
         seen = facts.get("last_seen")
         if seen:
             seen["state"] = self.clean(str(seen["state"]))
@@ -215,13 +219,24 @@ class Console:
             observed = None  # a closed task shows its outcome and no execution state
         return dict(standing, journal_offset=len(lines) - len(journal) if journal else 0, events=events, observed=observed, journal=journal, warnings=warnings)
 
+    def summary(self, task_id, query):
+        if query:
+            raise ValueError("unexpected summary query")
+        task = self.task(task_id)
+        with self.messages.connect() as db:
+            return summary(task, db, time.time())
+
     def conversation(self, task_id, query):
-        self.messages.save_task(self.task(task_id).data, import_only=True)
+        task = self.task(task_id)
+        self.messages.save_task(task.data, import_only=True)
         cursor = parse_qs(query, strict_parsing=True) if query else {}
         if set(cursor) - {"before", "after"} or any(len(values) != 1 for values in cursor.values()):
             raise ValueError("invalid conversation query")
-        return self.messages.conversation(Principal(USER), task_id,
-                                          **{name: int(values[0]) for name, values in cursor.items()})
+        frame = self.messages.conversation(Principal(USER), task_id,
+                                           **{name: int(values[0]) for name, values in cursor.items()})
+        for row in frame["messages"]:
+            row["topics"] = topics(task, self.clean(row["content"]))
+        return frame
 
     def activity_text(self, content):
         # Only short coordination notes. Never fall back to terminal captures,
@@ -237,7 +252,10 @@ class Console:
             return "Content withheld"
         return self.clean(content)
 
-    def activity(self, task_id, query):
+    def topic_history(self, task_id, query):
+        return self.activity(task_id, query, combined=True)
+
+    def activity(self, task_id, query, combined=False):
         task = self.task(task_id)
         params = parse_qs(query, strict_parsing=True) if query else {}
         if set(params) - {"before", "after"} or sum(map(len, params.values())) > 1:
@@ -249,9 +267,10 @@ class Console:
         # Message IDs are immutable. Receipts must neither advance this cursor
         # nor get written by a reader of the activity feed.
         order = "id > ? ORDER BY id ASC" if newer else "id < ? ORDER BY id DESC"
+        channel = "" if combined else "AND channel='inner'"
         with self.messages.connect() as db:
-            rows = list(db.execute(f"""SELECT id, sender, created_at, content FROM messages
-                                      WHERE task_id=? AND channel='inner' AND {order} LIMIT 31""",
+            rows = list(db.execute(f"""SELECT id, sender, receiver, channel, created_at, content FROM messages
+                                      WHERE task_id=? {channel} AND {order} LIMIT 31""",
                                    (task_id, cursor)))
             todos = list(db.execute("""SELECT id, status, updated_at, content FROM todos
                                        WHERE task_id=? ORDER BY updated_at DESC, id DESC LIMIT 20""", (task_id,)))
@@ -263,17 +282,27 @@ class Console:
                 if status in (*STATUSES, RESOLVED, REOPENED):
                     obstacles.append(dict(at=timestamp(event["at"]), status=status, text=title))
         obstacles.sort(key=lambda event: event["at"], reverse=True)
-        return dict(task=task_id, more=len(rows) > 30, obstacles=obstacles[:20],
-                    messages=[dict(id=r["id"], sender=r["sender"], at=timestamp(r["created_at"]),
-                                   text=self.activity_text(r["content"])) for r in rows[:30]],
-                    todos=[dict(id=r["id"], status=r["status"], at=timestamp(r["updated_at"]),
-                                text=self.activity_text(r["content"])) for r in todos if r["status"] in TODO_STATES])
+        messages = []
+        for row in rows[:30]:
+            clean = self.clean if row["channel"] == USER else self.activity_text
+            messages.append(dict(id=row["id"], sender=row["sender"], receiver=row["receiver"],
+                                 at=timestamp(row["created_at"]), text=clean(row["content"])))
+        items = [dict(id=r["id"], status=r["status"], at=timestamp(r["updated_at"]),
+                      text=self.activity_text(r["content"])) for r in todos if r["status"] in TODO_STATES]
+        for entry in messages + items + obstacles[:20]:
+            entry["topics"] = topics(task, entry["text"])
+        for item in items:
+            item["topics"] = list(dict.fromkeys(["todo-" + str(item["id"]), *item["topics"]]))
+        return dict(task=task_id, more=len(rows) > 30, obstacles=obstacles[:20], messages=messages, todos=items)
 
     def post(self, task_id, body):
         if not isinstance(body, dict) or set(body) - {"content", "priority"}:
             raise ValueError("only content and priority can be submitted")
-        self.messages.save_task(self.task(task_id).data, import_only=True)
-        return self.messages.send(Principal(USER), task_id, SUPERVISOR, **body)
+        task = self.task(task_id)
+        self.messages.save_task(task.data, import_only=True)
+        message = self.messages.send(Principal(USER), task_id, SUPERVISOR, **body)
+        message["topics"] = topics(task, self.clean(message["content"]))
+        return message
 
     def route(self, path):
         if path in ASSETS:
@@ -352,11 +381,12 @@ def handler(console):
                 return
             try:
                 target = urlsplit(self.path)
-                match = re.fullmatch(r"/api/(messages|activity)/([a-z0-9][a-z0-9-]{0,63})", target.path)
+                match = re.fullmatch(r"/api/(messages|activity|summary|topics)/([a-z0-9][a-z0-9-]{0,63})", target.path)
                 if match:
                     if not self.conversation_request(origin):
                         return
-                    read = console.activity if match[1] == "activity" else console.conversation
+                    read = {"messages": console.conversation, "activity": console.activity,
+                            "summary": console.summary, "topics": console.topic_history}[match[1]]
                     value = read(match[2], target.query)
                     mime, body, policy = "application/json", json.dumps(value).encode(), POLICY
                 else:

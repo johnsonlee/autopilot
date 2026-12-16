@@ -8,6 +8,10 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Added
 
+- The console shows task-local todo counts, agent sessions, recent sends and measured
+  phase durations. Choose a topic to trace both conversation and agent activity together.
+  Use `[topic:slug]` to keep replies associated even when they mention other work.
+
 - Expand Agent Activity in a console conversation to follow that task's supervisor and
   worker messages and recent todo states without changing anyone's read receipts.
 

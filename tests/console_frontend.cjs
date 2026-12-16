@@ -89,6 +89,8 @@ function harness(stored=null,denied=false) {
     h.lists = [];
     h.sent = [];
     const fetch = async (url,options) => {
+        if (url.startsWith("/api/summary/")) return h.summary ? h.summary(url,options) : {ok:false};
+        if (url.startsWith("/api/topics/")) return h.topics(url,options);
         if (url.startsWith("/api/activity/")) return h.activity(url, options);
         if (url.startsWith("/reports/")) return h.report(url, options);
         if (url.startsWith("/api/messages/")) {
@@ -429,7 +431,7 @@ test("activity is opt-in, read-only, paged and discarded on task changes", async
     assert.equal(calls.length,0);
     panel.open=true;await panel.ontoggle();
     assert.match(ids["activity-status"].text(),/No supervisor/);
-    frame.messages=[{id:4,sender:"inner",at:12,text:"<img onerror=fail>"}];
+    frame.messages=[{id:4,sender:"inner",receiver:"supervisor",at:12,text:"<img onerror=fail>"}];
     frame.todos=[{id:9,status:"in_progress",at:9,text:"Check"}];
     frame.obstacles=[{status:"resolved",at:10,text:"Build"}];
     frame.more=true;
@@ -438,12 +440,12 @@ test("activity is opt-in, read-only, paged and discarded on task changes", async
     assert.match(ids["activity-task"].text(),/one/);
     assert.match(ids["activity-time"].text(),/Latest/);
     assert.equal(ids.messages.children.length,0);
-    frame.messages=[{id:1,sender:"supervisor",at:1,text:"Start"}];frame.more=false;
+    frame.messages=[{id:1,sender:"supervisor",receiver:"inner",at:1,text:"Start"}];frame.more=false;
     await ids["activity-older"].onclick();
     assert.equal(calls.at(-1),"/api/activity/one?before=4");
     assert.match(list.text(),/Supervisor → Worker.*Start/);
     assert.equal(ids["activity-older"].hidden,true);
-    frame.messages=[{id:5,sender:"inner",at:13,text:"Done"}];
+    frame.messages=[{id:5,sender:"inner",receiver:"supervisor",at:13,text:"Done"}];
     await h.tick();await settle();
     assert.equal(calls.at(-1),"/api/activity/one?after=4");
     assert.match(list.children[0].text(),/Done/);
@@ -481,4 +483,60 @@ test("only Active starts open and polling retains group choices and unread total
     assert.equal(active.hidden,true);assert.equal(other.hidden,false);
     assert.equal(other.open,false);assert.equal(ids["other-unread"].textContent,"");
     assert.equal(ids.other.children[0]["aria-current"],"true");
+});
+
+test("the overview and shared topic follow the selected task without reading hidden messages",async()=>{
+    const h=harness(),{ids}=h;await settle();
+    h.tasks=[{...one,supervisor:"running"},two];
+    const facts={task:"one",counts:{done:2,in_progress:1,blocked:1,pending:0,cancelled:1},
+        time:{elapsed:300,execution:100,unknown:200},last:{supervisor:5}};
+    h.summary=async(url,options)=>{
+        assert.equal(options.headers["X-Autopilot-Console"],"1");
+        return {ok:true,json:async()=>facts};
+    };
+    h.chat.one=[{id:1,sender:"supervisor",content:"Decision",created_at:2,topics:["#44","release"]}];
+    const older={id:1,sender:"supervisor",receiver:"user",at:2,text:"Decision",topics:["#44","release"]};
+    const feedback={id:6,sender:"inner",receiver:"supervisor",at:5,text:"Verified",topics:["#44"]};
+    const unknown={id:4,sender:"user",receiver:"supervisor",at:6,text:"No references",topics:[]};
+    const requests=[];
+    h.topics=async(url,options)=>{
+        requests.push(url);
+        assert.equal(options.headers["X-Autopilot-Console"],"1");
+        const messages=url.includes("before")?[older]:url.includes("after")?[feedback]:[unknown];
+        return {ok:true,json:async()=>({task:"one",messages,more:!url.includes("?"),todos:[],obstacles:[]})};
+    };
+    await h.tick();await settle();
+    assert.match(ids["todo-counts"].text(),/5 local todos · 2 done · 1 in progress · 1 blocked/);
+    assert.equal(ids["todo-progress"].max,5);
+    assert.match(ids.Supervisor.text(),/Supervisor 1 · running/);
+    assert.match(ids.Worker.text(),/last sent unknown/);
+    assert.match(ids["phase-time"].text(),/CI wait unknown.*Unknown 3m/);
+    ids.draft.value="follow up";
+    ids.messages.children[0].querySelector(".topic-tag").onclick();await settle();
+    assert.equal(ids.topic.value,"#44");
+    assert.deepEqual(requests,["/api/topics/one","/api/topics/one?before=4"]);
+    assert.equal(ids.viewport.hidden,true);
+    assert.match(ids["topic-list"].text(),/Supervisor → You.*Decision/);
+    assert.doesNotMatch(ids["topic-list"].text(),/No references/);
+    h.chat.one.push({id:5,sender:"supervisor",content:"Hidden",created_at:8});
+    await h.tick();await settle();
+    assert.equal(ids.messages.children.length,1);
+    assert.equal(ids.activity.hidden,true);
+    assert.match(ids["topic-list"].text(),/Worker → Supervisor.*Verified.*Decision/);
+    ids["tag-draft"].onclick();ids["tag-draft"].onclick();
+    assert.equal(ids.draft.value,"[topic:#44] follow up");
+    ids["all-topics"].onclick();await settle();
+    assert.equal(ids.viewport.hidden,false);
+    assert.equal(ids.messages.children.length,2);
+    ids.messages.children[1].querySelector(".topic-tag").onclick();await settle();
+    assert.equal(ids.topic.value,"Unassigned");
+    assert.match(ids["topic-list"].text(),/No references/);
+    assert.equal(ids["tag-draft"].hidden,true);
+    ids.sessions.children[1].onclick();await settle();
+    assert.equal(ids.topic.value,"");
+    assert.equal(ids["topic-list"].children.length,0);
+    assert.equal(ids["summary-data"].hidden,true);
+    assert.equal(ids.draft.value,"");
+    ids.sessions.children[0].onclick();
+    assert.equal(ids.draft.value,"[topic:#44] follow up");
 });

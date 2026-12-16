@@ -65,13 +65,38 @@
     </div>
     <div id="divider" role="separator" aria-label="Conversation sidebar width" aria-controls="sidebar" aria-orientation="vertical" tabindex="0"></div>
     <div class="thread">
+      <section id="overview" aria-label="Task overview" hidden>
+        <div class="overview-heading"><strong id="task-name"></strong><span id="elapsed"></span></div>
+        <p id="summary-error" role="status"></p>
+        <div id="summary-data" hidden>
+          <div class="todo-line"><progress id="todo-progress" aria-label="Local todos completed"></progress><span id="todo-counts"></span></div>
+          <div class="agents"><span id="Supervisor"></span><span id="Worker"></span></div>
+          <details id="time-info">
+            <summary id="phase-time"></summary>
+            <p>Local todos include cancelled items and cover only this task. Agent counts are running sessions.
+              Times cover recorded phases between marks in the same round. Quiet periods and unbounded time are unknown.
+              Use [topic:slug] in a message to name a topic. Repeat tags to bind more than one.</p>
+          </details>
+        </div>
+      </section>
       <section id="conversation-panel" class="workspace-panel" role="tabpanel" aria-labelledby="conversation-tab" tabindex="0">
+        <div id="topic-bar" hidden>
+          <label for="topic">Topic</label>
+          <select id="topic"></select>
+          <button id="all-topics" class="action" hidden>Show all</button>
+          <button id="tag-draft" class="action" hidden>Tag draft</button>
+        </div>
+        <section id="topic-view" class="surface" tabindex="0" aria-label="Conversation and agent activity by topic" hidden>
+          <p id="topic-status" role="status"></p>
+          <ol id="topic-list" class="timeline"></ol>
+          <button id="topic-older" class="action" hidden>Search older messages</button>
+        </section>
         <details id="activity" hidden>
           <summary>Agent Activity <span id="activity-time"></span></summary>
           <section id="activity-scroll" tabindex="0" aria-label="Read-only agent activity">
             <div id="activity-task"></div>
             <div id="activity-status" role="status"></div>
-            <ol id="activity-list"></ol>
+            <ol id="activity-list" class="timeline"></ol>
             <button id="activity-older" class="action" hidden>Load older agent messages</button>
           </section>
         </details>
@@ -83,7 +108,7 @@
         <form id="compose" hidden>
           <div id="compose-fields">
             <label class="sr" for="draft">Message to supervisor</label>
-            <textarea id="draft" rows="2" maxlength="16000" placeholder="Message your supervisor" required></textarea>
+            <textarea id="draft" rows="2" maxlength="16000" placeholder="Message your supervisor · optional [topic:slug]" required></textarea>
             <div class="compose-actions">
               <label>Priority <select id="priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
               <button id="send" type="submit">Send</button>

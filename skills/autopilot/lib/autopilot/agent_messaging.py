@@ -15,13 +15,17 @@ STATE = "XDG_STATE_HOME"
 AGENTS = ("codex", "claude", "devin")
 ALLOW = "mcp__autopilot_messaging__*"
 WAKE = "Autopilot inbox has new messages. Read them with the autopilot_messaging inbox tool."
+TOPIC_GUIDANCE = (
+    "Keep each decision, update and result on its topic. Reuse [topic:slug] or [topic:owner/repo#123] "
+    "in messages and todos, including replies. Repeat tags for multiple topics. Do not infer missing links."
+)
 WORKER_GUIDANCE = (
     "Use the autopilot_messaging MCP server for communication with your supervisor. "
     "Call inbox at startup, before choosing or changing your next action, and between tool steps. "
     "Handle urgent and high priority messages before lower priorities. When waiting for other work, "
     "long-poll inbox. Use send to report progress, questions, blockers and outcomes to the supervisor. "
     "Your messages and todos can appear in Agent Activity. Keep them concise and safe for users. "
-    "Use task and todo to keep your work plan current."
+    "Use task and todo to keep your work plan current. " + TOPIC_GUIDANCE
 )
 SUPERVISOR_GUIDANCE = (
     "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
@@ -35,7 +39,7 @@ SUPERVISOR_GUIDANCE = (
     "a new event. Count from the last user update. Say what is running and what you will check "
     "next. Check task history to avoid "
     "duplicate updates on repeated polls or resume. Keep monitoring the inbox while idle without "
-    "sending status messages."
+    "sending status messages. " + TOPIC_GUIDANCE
 )
 
 

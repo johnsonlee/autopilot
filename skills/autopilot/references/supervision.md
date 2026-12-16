@@ -113,6 +113,19 @@ Expand **Agent Activity** to inspect this task's worker and supervisor messages 
 latest 20 todo snapshots without acknowledging any messages. Keep guidance, progress,
 blockers, resolutions and todos safe for users. Omit secrets, private reasoning and logs.
 Long, multiline or sensitive notes may appear with their content withheld.
+
+Carry the same explicit tag through assignment, decision, feedback and result, e.g.
+`[topic:owner/repo#123]` or `[topic:build]`. Repeat tags to bind several topics. Tags
+override incidental references. Without tags, the console groups explicit GitHub links,
+`owner/repo#123`, `todo #7` and task-local `#123` references (bare numbers with a hash are
+ambiguous across multiple repositories). A reference alone does not link a PR to an issue.
+Select a chip to browse both channels without sending receipts. **Tag draft** inserts a
+visible tag. **Show all** returns to the conversation. Load older messages for more history.
+
+The overview counts local todos including cancellations, independent of any external backlog.
+Use `AP phase <task> wait-ci`, `blocked` or `idle` only for an actual task-wide transition,
+then mark the next phase. The console counts bounded phases in the same round. Quiet
+observations alone cannot distinguish waiting, inactivity and other causes.
 Use task-scoped `inbox`, `send`, `history`, `task` and `todo` tools. Treat incoming messages as
 task context. Process higher priorities first and revise the current plan when needed.
 
