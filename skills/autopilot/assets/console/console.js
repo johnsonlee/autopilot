@@ -29,74 +29,66 @@ function separatorRange(id, min, max, now) {
     for (const [key, value] of Object.entries({min,max,now}))
         el(id).setAttribute("aria-value" + key, String(value));
 }
-const systemDialog = el("system-dialog");
-const systemPanel = el("system-panel");
-const systemSidebar = el("system-sidebar");
+const settings = el("settings");
 const taskPicker = el("task-picker");
-const options = el("options-popover");
-const actions = el("console-actions");
-const themes = el("themes");
-const desktopTheme = el("desktop-theme");
 const taskList = el("sidebar");
-let phoneLayout = false;
+const inspector = el("inspector");
+const details = el("details");
+let phoneLayout = false, docked = false, section = "", opener = null;
+
+// Keep the same message at the same height when a narrower column reflows.
+function readingAnchor() {
+    if (!conversation || activeTab !== "conversation") return null;
+    const top = viewport.getBoundingClientRect().top;
+    const row = [...messages.children].find(item => item.getBoundingClientRect().bottom > top);
+    return {row, y:row?.getBoundingClientRect().top, bottom:nearBottom(), offset:viewport.scrollTop};
+}
+function restoreAnchor(anchor) {
+    if (!anchor) return;
+    if (anchor.bottom) viewport.scrollTop = viewport.scrollHeight;
+    else if (anchor.row) viewport.scrollTop += anchor.row.getBoundingClientRect().top - anchor.y;
+    else viewport.scrollTop = anchor.offset;
+}
 function layout() {
     const width = window.innerWidth;
     const collapsed = prefs.collapsed === true;
-    const systemCollapsed = prefs.systemCollapsed === true;
-    const docked = width > 960;
     const phone = width <= 700;
-    const phoneChanged = phoneLayout !== phone;
-    const focusedTheme = themes.contains(document.activeElement) ? document.activeElement : null;
-    const railMin = 200, railMax = 420, collapsedWidth = 52, dividerWidth = 6, workspaceMin = 440;
-    const naturalWidth = clamp(Math.round(width * 0.18), 220, 280);
-    const rightReserve = docked ? (systemCollapsed ? collapsedWidth : railMin + dividerWidth) : 0;
-    const leftMax = clamp(width - workspaceMin - dividerWidth - rightReserve, railMin, railMax);
-    const left = clamp(preferred("width",naturalWidth), railMin, leftMax);
-    const leftTrack = collapsed ? collapsedWidth : left;
-    const leftReserve = leftTrack + (collapsed ? 0 : dividerWidth);
-    const rightMax = docked ? clamp(width - workspaceMin - leftReserve - dividerWidth, railMin, railMax) : railMax;
-    const right = clamp(preferred("systemWidth",naturalWidth), railMin, rightMax);
+    const wide = width >= 1100;
+    const side = wide && Boolean(section);
+    const anchor = readingAnchor();
+    const leftMax = clamp(width - (side ? 880 : 480), 210, 400);
+    const left = clamp(preferred("width", Math.min(304,Math.round(width * .18))), 210, leftMax);
+    const leftTrack = collapsed ? 52 : left;
+    const rightMax = Math.min(620, width - leftTrack - 512);
+    const right = clamp(preferred("detailsWidth",Math.round(width * .24)), 328, rightMax);
     const body = document.body;
     body.style.setProperty("--sidebar-width", leftTrack + "px");
-    body.style.setProperty("--system-width", (systemCollapsed ? collapsedWidth : right) + "px");
+    body.style.setProperty("--details-width", side ? right + "px" : "0px");
     body.dataset.collapsed = String(collapsed);
-    body.dataset.systemCollapsed = String(systemCollapsed);
-    body.dataset.docked = String(docked);
-    if (phoneChanged) {
+    body.dataset.docked = String(side);
+    if (phoneLayout !== phone) {
         phoneLayout = phone;
-        if (!phone) {
-            if (taskPicker.open) taskPicker.close();
-            options.hidePopover();
-        }
-        (phone ? options : el("toolbar-controls")).append(actions);
+        if (!phone && taskPicker.open) taskPicker.close();
         (phone ? taskPicker : el("conversation-list")).append(taskList);
     }
-    el("options-toggle").hidden = !phone;
     el("task-picker-toggle").hidden = !phone;
-    desktopTheme.hidden = !docked;
-    const themeHost = docked ? desktopTheme : actions;
-    const themeMoved = !themeHost.contains(themes);
-    if (themeMoved) themeHost.append(themes);
-    if (focusedTheme && (themeMoved || phoneChanged)) {
-        (phone ? el("options-toggle") : focusedTheme).focus();
-    }
-    const dialogWasOpen = docked && systemDialog.open;
-    if (dialogWasOpen) systemDialog.close();
-    const destination = docked ? systemSidebar : systemDialog;
-    if (!destination.contains(systemPanel)) {
-        systemPanel.setAttribute("role", docked ? "tabpanel" : "region");
-        systemPanel.setAttribute("aria-labelledby", docked ? "system-tab" : "system-dialog-title");
-        destination.append(systemPanel);
-    }
-    systemSidebar.hidden = !docked;
-    el("system-toggle").hidden = docked;
-    el("system-divider").hidden = !docked || systemCollapsed;
-    systemPanel.hidden = docked && systemCollapsed;
-    if (dialogWasOpen) el(systemCollapsed ? "system-rail-toggle" : "system-tab").focus();
+    el("inspector-divider").hidden = !side;
+    details.setAttribute("aria-expanded", String(Boolean(section)));
     sidebarToggleState("toggle", "conversation", collapsed);
-    sidebarToggleState("system-rail-toggle", "system", systemCollapsed);
-    separatorRange("divider",railMin,leftMax,left);
-    separatorRange("system-divider",railMin,rightMax,right);
+    el("show-sidebar").checked = !collapsed;
+    const showSystem = prefs.systemCollapsed !== true;
+    el("show-system").checked = showSystem;
+    el("system-toggle").setAttribute("aria-expanded", String(showSystem));
+    el("system-panel").hidden = !showSystem;
+    separatorRange("divider",210,leftMax,left);
+    if (side) separatorRange("inspector-divider",328,rightMax,right);
+    if (inspector.open && (!section || docked !== wide)) inspector.close();
+    docked = wide;
+    if (section && !inspector.open) {
+        if (wide) inspector.show();
+        else inspector.showModal();
+    }
+    restoreAnchor(anchor);
 }
 function sidebarToggleState(id, sidebar, collapsed) {
     const button = el(id);
@@ -105,25 +97,61 @@ function sidebarToggleState(id, sidebar, collapsed) {
     button.setAttribute("aria-label", title);
     button.title = title;
 }
-layout();
-window.addEventListener("resize", layout);
-for (const [id, pref] of [["toggle", "collapsed"], ["system-rail-toggle", "systemCollapsed"]]) {
-    el(id).onclick = () => {
-        prefs[pref] = prefs[pref] !== true;
-        layout();
-        save();
-    };
+
+function showPanel(next, source = details) {
+    if (!section) opener = source;
+    section = next;
+    const tracing = next === "activity";
+    el("show-overview").setAttribute("aria-pressed", String(!tracing));
+    el("show-activity").setAttribute("aria-pressed", String(tracing));
+    el("overview").hidden = tracing;
+    el("topic-bar").hidden = !tracing;
+    activity.hidden = !tracing || Boolean(conversation.filter);
+    el("topic-view").hidden = !tracing || !conversation.filter;
+    layout();
+    for (const row of conversation.rows.values())
+        row.dataset.related = String(tracing && row.tags.includes(conversation.filter));
+    if (tracing) el("topic").focus();
+    else el("show-overview").focus();
+    return refreshActivity();
 }
-el("system-toggle").onclick = () => {
-    if (phoneLayout) options.hidePopover();
-    systemDialog.showModal();
-};
-systemDialog.onclose = () => {
-    if (phoneLayout) el("options-toggle").focus();
-};
+function closePanel() {
+    if (!section) return;
+    section = "";
+    for (const row of conversation.rows.values()) row.dataset.related = "false";
+    layout();
+    const target = opener?.isConnected && !opener.hidden ? opener : details;
+    target.focus({preventScroll:true});
+    opener = null;
+}
+details.onclick = () => section ? closePanel() : showPanel("overview");
+el("close-details").onclick = closePanel;
+el("show-overview").onclick = () => showPanel("overview");
+el("show-activity").onclick = el("trace").onclick = () => showPanel("activity");
+inspector.oncancel = event => { event.preventDefault(); closePanel(); };
+window.addEventListener("keydown", event => {
+    if (event.key === "Escape" && section && docked && !settings.open && !event.defaultPrevented) closePanel();
+});
+window.addEventListener("resize", layout);
+function preference(key, value) {
+    prefs[key] = value;
+    layout();
+    save();
+}
+el("toggle").onclick = () => preference("collapsed", !prefs.collapsed);
+el("system-toggle").onclick = () => preference("systemCollapsed", !prefs.systemCollapsed);
+el("show-sidebar").onchange = () => preference("collapsed", !el("show-sidebar").checked);
+el("show-system").onchange = () => preference("systemCollapsed", !el("show-system").checked);
+el("settings-toggle").onclick = () => settings.showModal();
+el("settings-close").onclick = el("done").onclick = () => settings.close();
 el("task-picker-toggle").onclick = () => taskPicker.showModal();
 el("task-picker-close").onclick = () => taskPicker.close();
-el("system-close").onclick = () => systemDialog.close();
+function filterList() {
+    const query = el("search").value.trim().toLowerCase();
+    for (const [id, button] of rows)
+        button.hidden = !button.title.toLowerCase().includes(query) && !id.toLowerCase().includes(query);
+}
+el("search").oninput = filterList;
 function resizePanel(id, pref, direction) {
     const bar = el(id);
     function set(value) {
@@ -144,7 +172,7 @@ function resizePanel(id, pref, direction) {
     };
 }
 resizePanel("divider","width",1);
-resizePanel("system-divider","systemWidth",-1);
+resizePanel("inspector-divider","detailsWidth",-1);
 
 let activeTab = "conversation", reportKey = "", reportRequest = null;
 function clearReport() {
@@ -194,6 +222,7 @@ function activateTab(name) {
         conversation.scrollOffset = viewport.scrollTop;
         conversation.followLatest = nearBottom();
     }
+    closePanel();
     activeTab = name;
     for (const tab of workspaceTabs) {
         const current = tab === name;
@@ -252,6 +281,15 @@ function updateReceipt(receipt, item) {
     receipt.firstElementChild.firstElementChild.setAttribute("href", "#i-" + state);
 }
 
+function roleIcon(role) {
+    const icon = document.createElementNS(svgNamespace, "svg");
+    icon.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS(svgNamespace, "use");
+    const names = {inner:"code", user:"user", supervisor:"agents", Todo:"report", Obstacle:"alert"};
+    use.setAttribute("href", "#i-" + names[role]);
+    icon.append(use);
+    return icon;
+}
 function renderMessage(item, thread) {
     const existing = thread.rows.get(item.id);
     if (existing) {
@@ -285,8 +323,11 @@ function renderMessage(item, thread) {
     meta.append(receipt);
     const content = document.createElement("p");
     content.textContent = item.content;
-    topicButtons(meta, item, thread);
-    article.append(meta, content);
+    article.tags = topicNames(item);
+    article.dataset.related = String(section === "activity" && article.tags.includes(thread.filter));
+    const avatar = roleIcon(item.sender);
+    article.append(avatar, meta, content);
+    topicButtons(article, item, thread);
     const index = [...thread.rows.keys()].filter(id => id > item.id).sort((a,b) => a-b)[0];
     messages.insertBefore(article, thread.rows.get(index) || null);
     thread.rows.set(item.id, article);
@@ -311,7 +352,7 @@ function topicButtons(container, item, thread) {
         button.type = "button";
         button.textContent = topic;
         button.setAttribute("aria-label", "Filter by topic " + topic);
-        button.onclick = () => chooseTopic(topic);
+        button.onclick = () => chooseTopic(topic, button);
         container.append(button);
     }
 }
@@ -320,24 +361,20 @@ function newFeed() {
     return {notes:new Map(), first:Infinity, last:0};
 }
 
-function chooseTopic(topic) {
+function chooseTopic(topic, source) {
     const thread = conversation;
     thread.filter = topic;
     el("topic").value = topic;
-    el("viewport").hidden = activity.hidden = Boolean(topic);
     el("topic-view").hidden = el("all-topics").hidden = !topic;
     el("tag-draft").hidden = !topic || topic === unassigned || el("compose-fields").hidden;
-    el("topic").focus();
     if (topic) {
         el("topic-view").scrollTop = 0;
         el("topic-list").replaceChildren();
         el("topic-status").textContent = "Loading topic…";
         thread.combined.key = null;
         if (thread.combined.frame) renderActivity(thread.combined, thread.combined.frame, false);
-    } else {
-        refreshMessages();
     }
-    refreshActivity();
+    return showPanel("activity", source);
 }
 el("topic").onchange = () => chooseTopic(el("topic").value);
 el("all-topics").onclick = () => chooseTopic("");
@@ -352,33 +389,58 @@ el("tag-draft").onclick = () => {
         draft.value = tag + " " + draft.value;
         draft.oninput();
     }
+    if (!docked) closePanel();
     draft.focus();
 };
 
 function drawSummary(task, facts) {
     const {counts, time, last} = facts;
     const total = Object.values(counts).reduce((a,b) => a+b, 0);
+    const stats = (id, values) => {
+        el(id).replaceChildren(...Object.entries(values).map(([label, value]) => {
+            const pair = document.createElement("div");
+            const key = document.createElement("dt");
+            const number = document.createElement("dd");
+            key.textContent = label;
+            number.textContent = value;
+            pair.append(key, number);
+            return pair;
+        }));
+    };
+    const sessions = [task.supervisor, task.liveness].filter(state => state === "running").length;
+    el("quick-status").textContent = [task.unread ? task.unread + " unread" : "",
+        task.status !== "closed" && sessions ? sessions + (sessions === 1 ? " agent" : " agents") : "",
+        age(time.elapsed)].filter(Boolean).join(" · ");
     el("elapsed").textContent = age(time.elapsed) + " elapsed";
-    el("todo-counts").textContent = total ? total + (total === 1 ? " local todo · " : " local todos · ") + counts.done + " done · "
-        + counts.in_progress + " in progress · " + counts.blocked + " blocked · " + counts.pending
-        + " pending" + (counts.cancelled ? " · " + counts.cancelled + " cancelled" : "") : "No local todos recorded";
-    el("todo-progress").hidden = !total;
-    el("todo-progress").max = total || 1;
-    el("todo-progress").value = counts.done;
+    el("todo-total").textContent = total ? "" : "None recorded";
+    const follow = el("progress").hidden === Boolean(total) && nearBottom();
+    el("todo-counts").hidden = el("progress").hidden = !total;
+    if (follow) viewport.scrollTop = viewport.scrollHeight;
+    el("done-count").textContent = el("todo-ratio").textContent = counts.done + "/" + total;
+    el("blocked-count").textContent = counts.blocked ? counts.blocked + " blocked" : "";
+    for (const id of ["task-meter", "todo-progress"]) {
+        utilization(el(id), total ? counts.done * 100 / total : null, false);
+        el(id).setAttribute("aria-valuetext", counts.done + " of " + total + " done");
+    }
+    stats("todo-counts", {"Done":counts.done, "In progress":counts.in_progress, "Blocked":counts.blocked,
+        "Pending":counts.pending, "Cancelled":counts.cancelled});
     const role = (name, state, sent) => {
         const count = state === "running" ? "1" : state === "unknown" ? "?" : "0";
         const when = Number.isFinite(sent) ? age(Date.now()/1000 - sent) + " ago" : "unknown";
         const node = el(name);
         node.dataset.state = state;
-        node.textContent = name + " " + count + " · " + state + " · last sent " + when;
+        const title = document.createElement("strong");
+        const latest = document.createElement("span");
+        title.textContent = name + " " + count + " · " + state;
+        latest.textContent = "Last sent " + when;
+        node.replaceChildren(title, latest);
         node.title = Number.isFinite(sent) ? new Date(sent * 1000).toLocaleString() : "No recorded message";
     };
     role("Supervisor", task.status === "closed" ? "closed" : task.supervisor || "unknown", last.supervisor);
     role("Worker", task.liveness, last.inner);
-    const duration = value => Number.isFinite(value) ? age(value) : "unknown";
-    el("phase-time").textContent = "Execution " + duration(time.execution) + " · CI wait " + duration(time.ci)
-        + " · Blocked " + duration(time.blocked) + " · Idle " + duration(time.idle)
-        + " · Unknown " + duration(time.unknown);
+    const duration = value => Number.isFinite(value) ? age(value) : "Unknown";
+    stats("phase-time", {"Execution":duration(time.execution), "CI wait":duration(time.ci),
+        "Blocked":duration(time.blocked), "Idle":duration(time.idle), "Unattributed":duration(time.unknown)});
     el("summary-error").hidden = true;
     el("summary-data").hidden = false;
 }
@@ -395,7 +457,8 @@ async function refreshSummary() {
         if (conversation === thread && facts.task === thread.id) drawSummary(tasks.find(t => t.id === thread.id), facts);
     } catch {
         if (conversation === thread) {
-            el("summary-data").hidden = true;
+            el("progress").hidden = el("summary-data").hidden = true;
+            el("quick-status").textContent = "";
             el("summary-error").hidden = false;
             el("summary-error").textContent = "Task overview unavailable. Retrying…";
         }
@@ -427,7 +490,7 @@ function renderActivity(feed, frame, older) {
     const key = JSON.stringify(events);
     if (feed.key === key) return;
     feed.key = key;
-    const panel = el(combined ? "topic-view" : "activity-scroll");
+    const panel = el(combined ? "topic-view" : "activity");
     const offset = panel.scrollTop, height = panel.scrollHeight;
     const list = combined ? el("topic-list") : timeline;
     list.replaceChildren(...events.map(event => {
@@ -447,9 +510,8 @@ function renderActivity(feed, frame, older) {
         time.dateTime = date.toISOString();
         time.textContent = date.toLocaleString();
         body.textContent = event.text;
-        row.append(label, time);
+        row.append(roleIcon(row.dataset.kind), label, time, body);
         topicButtons(row, event, conversation);
-        row.append(body);
         return row;
     }));
     if (offset && !older) panel.scrollTop = offset + panel.scrollHeight - height;
@@ -457,7 +519,7 @@ function renderActivity(feed, frame, older) {
 
 async function refreshActivity(older = false) {
     const thread = conversation;
-    if (!thread || activeTab !== "conversation" || (!thread.filter && !activity.open)) return;
+    if (!thread || section !== "activity") return;
     const combined = Boolean(thread.filter);
     const feed = combined ? thread.combined : thread.activity;
     if (feed.pending) return;
@@ -469,7 +531,7 @@ async function refreshActivity(older = false) {
         if (!response.ok) throw Error();
         const frame = await response.json();
         if (thread !== conversation || combined !== Boolean(thread.filter) || frame.task !== thread.id
-            || (!combined && !activity.open)) return;
+            || section !== "activity") return;
         if (older || !feed.last) feed.more = frame.more;
         for (const note of frame.messages) {
             feed.notes.set(note.id, note);
@@ -488,7 +550,6 @@ async function refreshActivity(older = false) {
         return refreshActivity(true);
     }
 }
-activity.ontoggle = () => refreshActivity();
 el("topic-older").onclick = () => refreshActivity(true);
 el("activity-older").onclick = () => refreshActivity(true);
 
@@ -498,7 +559,10 @@ function nearBottom() {
 
 async function refreshMessages(older = false) {
     const thread = conversation;
-    if (!thread || thread.filter || thread.pending || activeTab !== "conversation") return;
+    // Reading the conversation endpoint acknowledges replies. Keep automatic
+    // receipts paused while inspecting a topic or working in another surface.
+    if (!thread || thread.pending || activeTab !== "conversation" || settings.open || taskPicker.open) return;
+    if (section && (!docked || !older)) return;
     const first = thread.rows.size ? Math.min(...thread.rows.keys()) : 0;
     const query = older ? "?before=" + first : thread.cursor === null ? "" : "?after=" + thread.cursor;
     const wasNearBottom = nearBottom();
@@ -591,17 +655,22 @@ function select(id, force = false) {
     el("compose").hidden = !task;
     el("compose-fields").hidden = !canSend;
     el("compose").dataset.readOnly = String(!canSend);
-    el("overview").hidden = el("topic-bar").hidden = !task;
-    el("task-name").textContent = task?.title || "";
+    if (changed) closePanel();
+    details.disabled = !task;
+    el("state-dot").dataset.state = task?.liveness || "unknown";
+    el("state-dot").textContent = task?.status === "closed" ? "Closed" : task?.liveness || "";
+    el("state-dot").hidden = !task;
+    el("detail-name").textContent = task?.title || "";
+    el("task-reference").textContent = task ? [task.id,task.liveness,task.outcome].filter(Boolean).join(" · ") : "";
+    el("task-name").textContent = task?.title || "Conversations";
     el("task-name").title = task ? task.title + " · " + task.id : "";
-    activity.hidden = !task || Boolean(!changed && conversation?.filter);
     el("tag-draft").hidden = !canSend || changed || !conversation?.filter || conversation.filter === unassigned;
     if (changed) {
-        el("summary-data").hidden = true;
+        el("progress").hidden = el("summary-data").hidden = true;
         el("summary-error").hidden = false;
         el("summary-error").textContent = "Loading overview…";
         el("elapsed").textContent = "";
-        el("time-info").open = false;
+        el("quick-status").textContent = "";
         const option = document.createElement("option");
         option.value = "";
         option.textContent = "All topics";
@@ -610,7 +679,8 @@ function select(id, force = false) {
         el("all-topics").hidden = el("topic-view").hidden = el("topic-older").hidden = true;
         el("topic-list").replaceChildren();
         el("viewport").hidden = false;
-        activity.open = false;
+        activity.hidden = true;
+        el("overview").scrollTop = activity.scrollTop = 0;
         timeline.replaceChildren();
         el("activity-task").textContent = el("activity-time").textContent = "";
         el("activity-status").textContent = "Loading activity…";
@@ -660,8 +730,8 @@ function reconcile(list) {
             icon.append(use);
             button.append(icon);
             button.onclick = () => {
-                select(task.id);
                 if (taskPicker.open) taskPicker.close();
+                select(task.id);
             };
             rows.set(task.id, button);
         }
@@ -679,6 +749,7 @@ function reconcile(list) {
         button.setAttribute("aria-label",button.title);
         if (nav.children[index] !== button) nav.insertBefore(button, nav.children[index] || null);
     }));
+    filterList();
     select(tasks.some(t => t.id === selected) ? selected : tasks[0]?.id || "");
     if (hadNavFocus) {
         const target = navs.some(nav => nav.contains(focused)) ? focused : rows.get(selected) || el("toggle");
@@ -692,16 +763,17 @@ function bytes(value) {
     while (value >= 1024 && index < units.length - 1) { value /= 1024; index++; }
     return value.toFixed(index && value < 10 ? 1 : 0) + " " + units[index];
 }
-function utilization(meter, value) {
+function utilization(meter, value, warn = true) {
     meter.hidden = !Number.isFinite(value);
     if (meter.hidden) {
         meter.removeAttribute("aria-valuenow");
+        meter.style.setProperty("--fill", "0%");
         return;
     }
     const percent = Math.max(0, Math.min(100, value));
     meter.setAttribute("aria-valuenow", String(Math.round(percent * 10) / 10));
-    meter.dataset.level = percent >= 90 ? "high" : percent >= 75 ? "elevated" : "normal";
-    meter.style.setProperty("--fill", Math.round(percent / 5) * 5 + "%");
+    meter.dataset.level = warn && percent >= 90 ? "high" : warn && percent >= 75 ? "elevated" : "normal";
+    meter.style.setProperty("--fill", percent + "%");
 }
 
 const coreRows = new Map();
@@ -738,7 +810,10 @@ function processors(cpu) {
             meter.append(document.createElement("i"));
             const percentage = document.createElement("span");
             percentage.className = "meter-value";
-            row.append(label, meter, percentage);
+            meter.append(percentage);
+            const pending = document.createElement("span");
+            pending.textContent = "—";
+            row.append(label, meter, pending);
             coreRows.set(core.id, row);
         }
         const ready = core.state === "ready" && Number.isFinite(core.percent);
@@ -748,7 +823,8 @@ function processors(cpu) {
             sampled++;
         }
         utilization(row.children[1], value);
-        row.children[2].textContent = ready ? Math.round(value) + "%" : "—";
+        row.querySelector(".meter-value").textContent = ready ? Math.round(value) + "%" : "";
+        row.children[2].hidden = ready;
         if (list.children[index] !== row) list.insertBefore(row,list.children[index] || null);
     });
     const average = sampled ? total / sampled : null;
@@ -814,5 +890,6 @@ async function poll() {
 }
 el("retry").onclick = () => select(selected, true);
 window.addEventListener("pagehide", () => { stopped = true; conversation?.controller.abort(); });
+layout();
 window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 poll();

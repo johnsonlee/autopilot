@@ -109,7 +109,7 @@ Check that the URL responds and that `/api/tasks` includes the task ID. Give the
 the verified URL with the task name. A follow-up round can reuse the existing server.
 In the shared supervisor, prefer the built-in `autopilot_messaging` MCP for guidance,
 blockers and user updates. The main conversation stays between user and supervisor.
-Expand **Agent Activity** to inspect this task's worker and supervisor messages and the
+Open **Details** and choose **Activity** to inspect this task's worker and supervisor messages and the
 latest 20 todo snapshots without acknowledging any messages. Keep guidance, progress,
 blockers, resolutions and todos safe for users. Omit secrets, private reasoning and logs.
 Long, multiline or sensitive notes may appear with their content withheld.
@@ -120,7 +120,8 @@ override incidental references. Without tags, the console groups explicit GitHub
 `owner/repo#123`, `todo #7` and task-local `#123` references (bare numbers with a hash are
 ambiguous across multiple repositories). A reference alone does not link a PR to an issue.
 Select a chip to browse both channels without sending receipts. **Tag draft** inserts a
-visible tag. **Show all** returns to the conversation. Load older messages for more history.
+visible tag. **Show all** restores all activity. Close details to resume the conversation.
+Load older messages for more history.
 
 The overview counts local todos including cancellations, independent of any external backlog.
 Use `AP phase <task> wait-ci`, `blocked` or `idle` only for an actual task-wide transition,

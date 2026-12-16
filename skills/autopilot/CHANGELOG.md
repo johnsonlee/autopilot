@@ -8,6 +8,10 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Added
 
+- Conversations keeps the transcript and composer in place while you inspect a task
+  or trace a topic beside it. Search loaded conversations and expand system metrics
+  in the left sidebar. Settings saves theme and layout choices in this browser.
+
 - The console shows task-local todo counts, agent sessions, recent sends and measured
   phase durations. Choose a topic to trace both conversation and agent activity together.
   Use `[topic:slug]` to keep replies associated even when they mention other work.

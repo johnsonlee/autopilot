@@ -48,17 +48,13 @@ function harness(stored=null,denied=false) {
         set innerHTML(value) { throw Error("Task data must use text nodes"); }
     }
     const ids = Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(m => [m[1], new Element("div")]));
-    const systemDialog=ids["system-dialog"];
-    ids["system-sidebar"].append(ids["system-panel"]);
-    systemDialog.open=false;
-    systemDialog.showModal=() => { systemDialog.open=true; ids["system-close"].focus(); };
-    systemDialog.close=() => { systemDialog.open=false; ids["system-toggle"].focus(); systemDialog.onclose?.(); };
-    ids["options-popover"].hidePopover=()=>{};
-    ids["toolbar-controls"].append(ids["console-actions"]);
-    ids["console-actions"].append(ids.themes);
+    for (const dialog of [ids.inspector,ids.settings,ids["task-picker"]]) {
+        dialog.open=false;
+        dialog.showModal=()=>{ dialog.open=true;dialog.modal=true; };
+        dialog.show=()=>{ dialog.open=true;dialog.modal=false; };
+        dialog.close=()=>{ dialog.open=false; };
+    }
     ids["conversation-list"].append(ids.sidebar);
-    ids["task-picker"].showModal=()=>{ ids["task-picker"].open=true; };
-    ids["task-picker"].close=()=>{ ids["task-picker"].open=false; };
     document.body = new Element("body");
     document.body.style = {setProperty:(k,v) => document.body.style[k]=v};
     document.documentElement = new Element("html");
@@ -135,13 +131,13 @@ test("four actual meters, pending values, network directions and unavailable sam
     assert.equal(ids.cores.hidden,false);
     await h.tick();
     assert.equal(ids.cores.hidden,false);assert.equal(ids.cores.children[0],row);
-    assert.equal(row.children[2].textContent,"12%");assert.equal(ids.cores.children[1].children[2].textContent,"83%");
+    assert.equal(row.querySelector(".meter-value").textContent,"12%");assert.equal(ids.cores.children[1].querySelector(".meter-value").textContent,"83%");
     assert.equal(ids.memory.textContent,"25%");assert.equal(ids["memory-detail"].textContent,"1.0 KiB / 4.0 KiB");
     assert.equal(ids.disk.textContent,"50%");assert.equal(ids["disk-detail"].textContent,"512 B free");
     assert.equal(ids["network-rates"].hidden,false);
     assert.equal(ids["network-upload"].textContent,"2.0 KiB/s");
     assert.equal(ids["network-download"].textContent,"350 B/s");
-    assert.equal(meter["aria-valuenow"],"12.3");assert.equal(meter.style["--fill"],"10%");
+    assert.equal(meter["aria-valuenow"],"12.3");assert.equal(meter.style["--fill"],"12.3%");
     assert.equal(ids["memory-meter"].style["--fill"],"25%");assert.equal(ids["disk-meter"].style["--fill"],"50%");
     h.system.cpu.cores=[{id:0,state:"ready",percent:112}];await h.tick();
     assert.equal(ids.cores.children.length,1);assert.equal(meter["aria-valuenow"],"100");assert.equal(meter.dataset.level,"high");
@@ -201,89 +197,63 @@ test("workspace tabs keep the task, draft and reading position with keyboard nav
     assert.equal(viewport.scrollTop,200);
 });
 
-test("system metrics move between the desktop sidebar and the mobile dialog",async () => {
-    const h=harness(), {ids}=h;
-    const dialog=ids["system-dialog"], panel=ids["system-panel"];
-    await settle();
-    assert.equal(ids["system-sidebar"].hidden,false);
-    assert.equal(panel.parent,ids["system-sidebar"]);
-    assert.equal(ids["system-divider"].hidden,false);
-    assert.equal(ids["system-toggle"].hidden,true);
-    h.window.innerWidth=390;h.listeners.resize();
-    assert.equal(ids["system-sidebar"].hidden,true);
-    assert.equal(ids["system-divider"].hidden,true);
-    assert.equal(ids["system-toggle"].hidden,false);
-    assert.equal(panel.parent,dialog);
-    assert.equal(panel.role,"region");
-    assert.equal(dialog.open,false);
-    ids["system-toggle"].onclick();
-    assert.equal(dialog.open,true);
-    assert.equal(h.document.activeElement,ids["system-close"]);
-    ids["system-close"].onclick();
-    assert.equal(dialog.open,false);
-    assert.equal(h.document.activeElement,ids["options-toggle"]);
-    ids["system-toggle"].onclick();
-    h.window.innerWidth=1200;h.listeners.resize();
-    assert.equal(dialog.open,false);
-    assert.equal(panel.parent,ids["system-sidebar"]);
-    assert.equal(panel.role,"tabpanel");
-    assert.equal(h.document.activeElement,ids["system-tab"]);
-});
-
-test("both desktop sidebar toggles preserve width and collapse state independently",async () => {
-    const h=harness('{"width":280,"systemWidth":300}'), {ids}=h;
-    await settle();
-    ids.toggle.onclick();
-    assert.equal(h.document.body.style["--sidebar-width"],"52px");
-    assert.equal(ids.toggle["aria-expanded"],"false");
-    assert.equal(h.document.body.style["--system-width"],"300px");
-    ids["system-rail-toggle"].onclick();
-    assert.equal(h.document.body.style["--system-width"],"52px");
-    assert.equal(ids["system-rail-toggle"]["aria-expanded"],"false");
-    assert.equal(ids["system-panel"].hidden,true);
-    assert.equal(ids["system-divider"].hidden,true);
-    ids["system-rail-toggle"].onclick();
-    assert.equal(h.document.body.style["--system-width"],"300px");
-    assert.equal(ids["system-panel"].hidden,false);
-    assert.equal(h.saved.collapsed,true);
-    assert.equal(h.saved.systemCollapsed,false);
-    ids.toggle.onclick();
-    assert.equal(h.document.body.style["--sidebar-width"],"280px");
-});
-
-test("the default rails respond to width and preserve manual sizing",async () => {
-    const h=harness(), {ids}=h;
-    await settle();
-    const style=h.document.body.style;
-    h.window.innerWidth=1400;h.listeners.resize();
-    assert.equal(style["--sidebar-width"],"252px");
-    assert.equal(style["--system-width"],"252px");
-    h.window.innerWidth=970;h.listeners.resize();
-    assert.equal(style["--sidebar-width"],"220px");
-    assert.equal(style["--system-width"],"220px");
-    ids["system-divider"].onkeydown({key:"End",preventDefault(){}});
-    const chosen=style["--system-width"];
-    h.window.innerWidth=700;h.listeners.resize();
-    assert.equal(ids["system-sidebar"].hidden,true);
-    assert.equal(ids["task-picker-toggle"].hidden,false);
-    h.window.innerWidth=1400;h.listeners.resize();
-    assert.equal(style["--system-width"],chosen);
-});
-
-test("the phone header opens task selection and keeps actions in the options menu",async () => {
+test("settings and rail controls share saved preferences independently of the task",async()=>{
     const h=harness(), {ids}=h;
     await settle();h.tasks=[one,two];await h.tick();
+    ids["settings-toggle"].onclick();
+    assert.equal(ids.settings.modal,true);
+    ids["show-sidebar"].checked=false;ids["show-sidebar"].onchange();
+    assert.equal(h.saved.collapsed,true);
+    assert.equal(h.document.body.style["--sidebar-width"],"52px");
+    ids["show-system"].checked=false;ids["show-system"].onchange();
+    assert.equal(ids["system-panel"].hidden,true);
+    assert.equal(ids["system-toggle"]["aria-expanded"],"false");
+    ids.done.onclick();
+    assert.equal(ids.settings.open,false);
+    const copy=harness(JSON.stringify(h.saved));
+    assert.equal(copy.ids["show-system"].checked,false);
+    assert.equal(copy.ids["show-sidebar"].checked,false);
+    ids.toggle.onclick();
+    ids["system-toggle"].onclick();
+    assert.equal(ids["show-system"].checked,true);
+    assert.equal(ids["system-panel"].hidden,false);
+    assert.equal(ids["show-sidebar"].checked,true);
+    ids.search.value="sec";ids.search.oninput();await h.tick();
+    assert.equal(ids.sessions.children[0].hidden,true);
+    assert.equal(ids.sessions.children[1].hidden,false);
+    assert.equal(ids.sessions.children[0]["aria-current"],"true");
+});
+
+test("independent keyboard resizing, responsive details, focus and draft recovery",async()=>{
+    const h=harness(),{ids}=h, style=h.document.body.style;
+    await settle();h.tasks=[one,two];await h.tick();
+    h.window.innerWidth=1440;h.listeners.resize();
+    ids.divider.onkeydown({key:"End",preventDefault(){}});
+    assert.equal(style["--sidebar-width"],"400px");
+    ids.draft.value="here";ids.draft.oninput();
+    await ids.details.onclick();
+    assert.equal(ids.inspector.modal,false);
+    ids["inspector-divider"].onkeydown({key:"ArrowLeft",preventDefault(){}});
+    assert.equal(style["--details-width"],"362px");
+    assert.equal(h.saved.width,400);
     h.window.innerWidth=390;h.listeners.resize();
+    assert.equal(ids.inspector.modal,true);
+    assert.equal(style["--details-width"],"0px");
+    ids.inspector.oncancel({preventDefault(){}});
+    assert.equal(h.document.activeElement,ids.details);
+    assert.equal(ids.draft.value,"here");
     assert.equal(ids.sidebar.parent,ids["task-picker"]);
-    assert.equal(ids["console-actions"].parent,ids["options-popover"]);
     ids["task-picker-toggle"].onclick();
-    assert.equal(ids["task-picker"].open,true);
     ids.sessions.children[1].onclick();
     assert.equal(ids["task-picker"].open,false);
     assert.equal(h.document.title,two.title + " · Autopilot");
-    h.window.innerWidth=1200;h.listeners.resize();
+    h.window.innerWidth=1440;h.listeners.resize();
     assert.equal(ids.sidebar.parent,ids["conversation-list"]);
-    assert.equal(ids["console-actions"].parent,ids["toolbar-controls"]);
+    ids.details.onclick();
+    assert.equal(style["--details-width"],"362px");
+    h.listeners.keydown({key:"Escape"});
+    assert.equal(ids.inspector.open,false);
+    assert.equal(style["--sidebar-width"],"400px");
 });
 
 test("conversation sends through the supervisor only and renders live messages as text",async () => {
@@ -293,7 +263,7 @@ test("conversation sends through the supervisor only and renders live messages a
     h.tasks=[one,{...two, unread:1}];
     h.chat.one=[{id:1,content:"<b>safe text</b>",sender:"supervisor",status:"read",created_at:3}];
     await h.tick(); await settle();
-    assert.equal(ids.messages.children[0].children[1].textContent,"<b>safe text</b>");
+    assert.equal(ids.messages.children[0].children[2].textContent,"<b>safe text</b>");
     assert.equal(ids.messages.children[0].querySelector(".receipt")["aria-label"],"Read");
     assert.match(ids.sessions.children[1].text(),/1 unread/);
     ids.draft.value="priority update";
@@ -357,7 +327,7 @@ test("older closed conversations are asked for a page at a time and can be selec
     assert.equal(ids["compose-fields"].hidden,true);
     ids.other.children[0].onclick();await settle();
     assert.equal(h.document.title,"Old reply · Autopilot");
-    assert.equal(ids.messages.children[0].children[1].textContent,"the reply");
+    assert.equal(ids.messages.children[0].children[2].textContent,"the reply");
     h.offline=true;
     await more.onclick();
     assert.equal(ids.other.children.length,46,"a failed request leaves the list as it was");
@@ -399,16 +369,8 @@ test("conversation preserves theme preferences independently of the open task",a
     const h=harness('{"theme":"light"}'), {ids}=h;
     await settle();h.tasks=[one];await h.tick();
     assert.equal(h.document.documentElement.dataset.theme,"light");
-    assert.equal(ids.themes.parent,ids["desktop-theme"]);
-    assert.equal(ids["desktop-theme"].hidden,false);
-    h.window.innerWidth=800;h.listeners.resize();
-    assert.equal(ids.themes.parent,ids["console-actions"]);
-    assert.equal(ids["desktop-theme"].hidden,true);
-    h.window.innerWidth=390;h.listeners.resize();
-    assert.equal(ids["options-popover"].contains(ids.themes),true);
     assert.equal(ids["theme-light"].checked,true);
-    h.window.innerWidth=1200;h.listeners.resize();
-    assert.equal(ids.themes.parent,ids["desktop-theme"]);
+    ids["settings-toggle"].onclick();
     ids["theme-system"].checked=true; ids["theme-system"].onchange();
     assert.equal(h.document.documentElement.dataset.theme,"dark");
     h.media.matches=false;h.media.change();
@@ -417,7 +379,7 @@ test("conversation preserves theme preferences independently of the open task",a
 });
 
 test("activity is opt-in, read-only, paged and discarded on task changes", async () => {
-    const h=harness(), {ids}=h, panel=ids.activity, list=ids["activity-list"], calls=[];
+    const h=harness(), {ids}=h, panel=ids.inspector, list=ids["activity-list"], calls=[];
     await settle();
     let frame={task:"one",messages:[],todos:[],obstacles:[],more:false};
     h.activity=async (url, options)=>{
@@ -429,7 +391,7 @@ test("activity is opt-in, read-only, paged and discarded on task changes", async
     h.tasks=[one,two];await h.tick();
     assert.equal(panel.open,false);
     assert.equal(calls.length,0);
-    panel.open=true;await panel.ontoggle();
+    await ids["show-activity"].onclick();
     assert.match(ids["activity-status"].text(),/No supervisor/);
     frame.messages=[{id:4,sender:"inner",receiver:"supervisor",at:12,text:"<img onerror=fail>"}];
     frame.todos=[{id:9,status:"in_progress",at:9,text:"Check"}];
@@ -449,17 +411,17 @@ test("activity is opt-in, read-only, paged and discarded on task changes", async
     await h.tick();await settle();
     assert.equal(calls.at(-1),"/api/activity/one?after=4");
     assert.match(list.children[0].text(),/Done/);
-    panel.open=false;await panel.ontoggle();
+    ids["close-details"].onclick();
     const count=calls.length;
     await h.tick();assert.equal(calls.length,count);
     h.activity=async()=>({ok:false});
-    panel.open=true;await panel.ontoggle();
+    await ids["show-activity"].onclick();
     assert.match(ids["activity-status"].text(),/unavailable/);
     let finish;
     h.activity=()=>new Promise(resolve=>finish=resolve);
-    const pending=panel.ontoggle();
+    const pending=ids["show-activity"].onclick();
     ids.sessions.children[1].onclick();
-    panel.open=true;
+    assert.equal(panel.open,false);
     finish({ok:true,json:async()=>frame});await pending;
     assert.equal(list.children.length,0);
     assert.equal(ids["activity-task"].textContent,"");
@@ -506,16 +468,20 @@ test("the overview and shared topic follow the selected task without reading hid
         return {ok:true,json:async()=>({task:"one",messages,more:!url.includes("?"),todos:[],obstacles:[]})};
     };
     await h.tick();await settle();
-    assert.match(ids["todo-counts"].text(),/5 local todos · 2 done · 1 in progress · 1 blocked/);
-    assert.equal(ids["todo-progress"].max,5);
+    assert.match(ids["todo-counts"].text(),/Done 2.*In progress 1.*Blocked 1/);
+    assert.equal(ids["done-count"].textContent,"2/5");
+    assert.equal(ids["task-meter"]["aria-valuetext"],"2 of 5 done");
+    assert.equal(ids["task-meter"]["aria-valuenow"],"40");
+    assert.equal(ids["todo-progress"]["aria-valuenow"],"40");
     assert.match(ids.Supervisor.text(),/Supervisor 1 · running/);
-    assert.match(ids.Worker.text(),/last sent unknown/);
-    assert.match(ids["phase-time"].text(),/CI wait unknown.*Unknown 3m/);
+    assert.match(ids.Worker.text(),/Last sent unknown/);
+    assert.match(ids["phase-time"].text(),/CI wait Unknown.*Unattributed 3m/);
     ids.draft.value="follow up";
     ids.messages.children[0].querySelector(".topic-tag").onclick();await settle();
     assert.equal(ids.topic.value,"#44");
     assert.deepEqual(requests,["/api/topics/one","/api/topics/one?before=4"]);
-    assert.equal(ids.viewport.hidden,true);
+    assert.equal(ids.viewport.hidden,false);
+    assert.equal(ids.inspector.open,true);
     assert.match(ids["topic-list"].text(),/Supervisor → You.*Decision/);
     assert.doesNotMatch(ids["topic-list"].text(),/No references/);
     h.chat.one.push({id:5,sender:"supervisor",content:"Hidden",created_at:8});
@@ -527,6 +493,7 @@ test("the overview and shared topic follow the selected task without reading hid
     assert.equal(ids.draft.value,"[topic:#44] follow up");
     ids["all-topics"].onclick();await settle();
     assert.equal(ids.viewport.hidden,false);
+    ids["close-details"].onclick();await h.tick();
     assert.equal(ids.messages.children.length,2);
     ids.messages.children[1].querySelector(".topic-tag").onclick();await settle();
     assert.equal(ids.topic.value,"Unassigned");
@@ -539,4 +506,38 @@ test("the overview and shared topic follow the selected task without reading hid
     assert.equal(ids.draft.value,"");
     ids.sessions.children[0].onclick();
     assert.equal(ids.draft.value,"[topic:#44] follow up");
+});
+
+test("local completion is never a saturation warning and disappears on missing evidence",async()=>{
+    const h=harness(),{ids}=h;await settle();
+    const facts={task:"one",counts:{done:12,pending:0,blocked:0,in_progress:0,cancelled:0},last:{},time:{elapsed:60}};
+    h.tasks=[one];h.summary=async()=>({ok:true,json:async()=>facts});
+    h.system={memory:{used:96,total:100}};
+    await h.tick();await settle();
+    assert.equal(ids["memory-meter"].dataset.level,"high");
+    assert.equal(ids["task-meter"].dataset.level,"normal");
+    assert.equal(ids["todo-ratio"].textContent,"12/12");
+    assert.equal(ids["blocked-count"].textContent,"");
+    facts.counts.done=0;
+    await h.tick();await settle();
+    assert.equal(ids.progress.hidden,true);
+    assert.equal(ids["todo-progress"].hidden,true);
+    assert.equal(ids["todo-total"].textContent,"None recorded");
+    h.summary=async()=>({ok:false});
+    await h.tick();await settle();
+    assert.equal(ids["quick-status"].textContent,"");
+    assert.equal(ids["summary-data"].hidden,true);
+});
+
+test("dialogs leave incoming replies pending until the user returns",async()=>{
+    const h=harness(),{ids}=h;await settle();
+    h.tasks=[one];await h.tick();await settle();
+    ids["settings-toggle"].onclick();
+    h.chat.one.push({id:1,content:"Reply",sender:"supervisor",status:"unread",created_at:7});
+    await h.tick();assert.equal(ids.messages.children.length,0);
+    ids["settings-close"].onclick();
+    ids.details.onclick();
+    await h.tick();assert.equal(ids.messages.children.length,0);
+    ids["close-details"].onclick();await h.tick();
+    assert.equal(ids.messages.children.length,1);
 });
