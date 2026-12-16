@@ -714,3 +714,16 @@ test("local progress shares the conversation toolbar with a single bottom rule",
     const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
     assert.doesNotMatch(css,/#progress\s*\{[^}]*border-bottom/);
 });
+
+test("dark surfaces and appearance samples stay neutral with the same scrim opacity",()=>{
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    assert.match(css,/--base:#101112; --terminal:#18191b; --rail:#141516/);
+    assert.match(css,/data-theme=dark\] #settings::backdrop \{background:rgba\(0,0,0,\.65\)/);
+    assert.match(css,/data-theme=dark\] #settings \{background:#262729/);
+    assert.match(css,/\.dark-card \.mini,\.system-card \.mini:last-child\{--bg:#18191b;--line:#53555a;--panel:#141516/);
+});
+
+test("the one-pixel toolbar rule crosses the full interactive details divider",()=>{
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    assert.match(css,/#inspector-divider::before\s*\{[^}]*inset:calc\(var\(--toolbar-height\) - 1px\) 0 auto;[^}]*height:1px;[^}]*pointer-events:none/);
+});

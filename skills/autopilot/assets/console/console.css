@@ -163,7 +163,12 @@ body[data-collapsed=true] #conversation-list #settings-toggle {justify-content:c
     width:1px;background:var(--edge);pointer-events:none;
 }
 #inspector-divider {background:linear-gradient(to right,var(--rail) 4px,var(--edge) 4px 5px,transparent 5px)}
-#inspector-divider {transform:scaleX(-1)}
+#inspector-divider {position:relative;transform:scaleX(-1)}
+/* Carry the toolbar rule through the entire resize target, including the rail inset. */
+#inspector-divider::before {
+    content:"";position:absolute;inset:calc(var(--toolbar-height) - 1px) 0 auto;
+    height:1px;background:var(--edge);pointer-events:none;
+}
 [role=separator]:is(:hover,:focus-visible) {background:var(--accent)!important}
 .sidebar-title {font-size:15px;letter-spacing:-.15px}
 
@@ -217,8 +222,8 @@ dialog h2 {font-size:17px;color:var(--text);letter-spacing:-.3px}
 #settings {width:min(606px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;
     border-radius:20px;background:var(--terminal);box-shadow:0 24px 76px #10282236}
 #settings::backdrop {background:rgba(25,38,36,.24)}
-:root[data-theme=dark] #settings::backdrop {background:rgba(0,5,5,.65)}
-:root[data-theme=dark] #settings {background:#242e2d;box-shadow:0 0 0 1px #4e605d,0 24px 88px #0009}
+:root[data-theme=dark] #settings::backdrop {background:rgba(0,0,0,.65)}
+:root[data-theme=dark] #settings {background:#262729;box-shadow:0 0 0 1px #626469,0 24px 88px #0009}
 #settings header,#settings footer {padding:0 30px;min-height:76px}
 #settings h2 {font-size:24px}
 .preferences {padding:23px 30px 17px}
@@ -235,7 +240,7 @@ dialog h2 {font-size:17px;color:var(--text);letter-spacing:-.3px}
 .preview{position:relative;height:89px;border-radius:6px;overflow:hidden}
 .mini{--bg:#fff;--line:#d4dbd9;--panel:#f2f5f4;--shade:#d6e9e3;--mark:#448174;position:absolute;inset:0;display:grid;grid-template-columns:30% 70%;background:var(--bg);border:1px solid var(--line);border-radius:6px;overflow:hidden}
 
-.dark-card .mini,.system-card .mini:last-child{--bg:#262f30;--line:#4c5959;--panel:#1b2324;--shade:#31544c;--mark:#82c4ae}
+.dark-card .mini,.system-card .mini:last-child{--bg:#18191b;--line:#53555a;--panel:#141516;--shade:#31544c;--mark:#82c4ae}
 
 .system-card .mini:last-child{clip-path:polygon(60% 0,100% 0,100% 100%,40% 100%)}
 
