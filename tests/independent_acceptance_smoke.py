@@ -30,7 +30,9 @@ def isolated_supervisor(env):
     """Stand in for the watchdog so CLI tests never start a real agent or orphan a daemon."""
     root = Path(env["XDG_STATE_HOME"]) / "autopilot" / "shared-supervisor"
     root.mkdir(parents=True, exist_ok=True)
-    (root / "codex").symlink_to("/bin/false")
+    stub = root / "codex"
+    stub.write_text("#!/bin/sh\nexit 1\n")
+    stub.chmod(0o755)
     env["PATH"] = str(root) + os.pathsep + env["PATH"]
     with (root / "watchdog.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
