@@ -1,5 +1,7 @@
 """Exercise real CLI dispatch and acceptance as an ordinary user."""
 import argparse
+from contextlib import contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -23,6 +25,20 @@ def isolated(directory, environ=None):
     return env, directory / ("tmux-%d" % os.getuid()) / "default"
 
 
+@contextmanager
+def isolated_supervisor(env):
+    """Stand in for the watchdog so CLI tests never start a real agent or orphan a daemon."""
+    root = Path(env["XDG_STATE_HOME"]) / "autopilot" / "shared-supervisor"
+    root.mkdir(parents=True, exist_ok=True)
+    stub = root / "codex"
+    stub.write_text("#!/bin/sh\nexit 1\n")
+    stub.chmod(0o755)
+    env["PATH"] = str(root) + os.pathsep + env["PATH"]
+    with (root / "watchdog.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def cleanup(env, socket):
     """End the test's own server, by its socket: never the one a variable would select."""
     subprocess.run(["tmux", "-S", str(socket), "kill-server"], env=env, capture_output=True)
@@ -30,6 +46,11 @@ def cleanup(env, socket):
 
 def smoke(directory, ap):
     env, socket = isolated(directory)
+    with isolated_supervisor(env):
+        run_smoke(directory, ap, env, socket)
+
+
+def run_smoke(directory, ap, env, socket):
 
     def command(*args, expect=0):
         result = subprocess.run([str(ap), "--json", *args], cwd=directory, env=env,
@@ -41,8 +62,9 @@ def smoke(directory, ap):
         command("task", "new", "--id", task, "--title", "Decision brief", "--agent", "codex")
         command("prompt", task, "--goal", "Deliver a decision with ownership", "--accept",
                 "Reader can identify the decision and the owner", *options)
-        command("launch", task, "--manual-supervisor", "--force", "--ready-timeout", "1", "--", "/bin/cat")
+        command("launch", task, "--force", "--ready-timeout", "1", "--", "/bin/cat")
         command("dispatch", task, "--no-guard")
+        assert task in command("supervisor", "status")["tasks"]
 
     task = "checked"
     try:

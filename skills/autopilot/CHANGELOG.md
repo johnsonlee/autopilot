@@ -4,6 +4,14 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Removed
+
+- Removed `launch --manual-supervisor`. Omit the flag in launch scripts. Every new launch
+  registers the task with the shared supervisor so its inbox can receive user messages.
+  The configured supervisor CLI must be on PATH.
+
 ## [0.17.12] - 2026-12-16
 
 ### Fixed

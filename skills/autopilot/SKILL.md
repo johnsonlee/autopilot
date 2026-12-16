@@ -100,7 +100,7 @@ CLI's first screen. Answer its start-up dialogs with `AP choose` (`dispatch` typ
 
 ### 4. Supervise
 
-After dispatch, check the shared supervisor with `AP supervisor status`. Select the CLI with `--supervisor-agent` at first launch. With `--manual-supervisor`, use the loop below.
+After dispatch, check the shared supervisor with `AP supervisor status`. Select the CLI with `--supervisor-agent` at first launch. Verify the task is listed and the supervisor is running.
 Loop until the intended outcome, quality bar and acceptance criteria are supported by evidence:
 
 ```

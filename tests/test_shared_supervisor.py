@@ -248,7 +248,8 @@ class SharedSupervisorTest(Case):
                 mock.patch("autopilot.cli.App.shared_supervisor", self.shared), mock.patch("builtins.print"):
             self.assertEqual(self.cli("run"), {})
 
-    def test_first_launch_ensures_watchdog_and_manual_launch_does_not(self):
+    def test_every_launch_registers_with_the_shared_supervisor_and_ensures_watchdog(self):
+        from autopilot.messaging import SUPERVISOR, USER, Principal
         for name in ("first", "second", "manual", "unavailable"):
             Task.create(self.home, name, self.clock(), name)
         app = self.app()
@@ -259,11 +260,17 @@ class SharedSupervisorTest(Case):
             for name in ("first", "second"):
                 self.assertEqual(main(["launch", name, "--", "worker"], app), 0)
                 self.assertTrue(Task.load(self.home, name).data["shared_supervisor"])
-            self.assertEqual(main(["launch", "manual", "--manual-supervisor", "--", "worker"], app), 0)
-            self.assertFalse(Task.load(self.home, "manual").data["shared_supervisor"])
+            with self.assertRaises(SystemExit) as rejected, mock.patch("sys.stderr"):
+                main(["launch", "manual", "--manual-supervisor", "--", "worker"], app)
+            self.assertEqual(rejected.exception.code, 2)
             self.runner.missing.add("codex")
             self.assertEqual(main(["launch", "unavailable", "--", "worker"], app), 2)
         self.assertEqual(ensure.call_count, 2)
+        self.assertEqual({task.id for task in self.shared.tasks()}, {"first", "second"})
+        self.assertEqual(set(self.sim.sessions), {"autopilot-first", "autopilot-second"})
+        self.shared.messages.send(Principal(USER), "second", SUPERVISOR, "Progress?")
+        self.assertEqual(self.cli("inbox", "--timeout", "0")["events"],
+                         [{"event": "messages", "task": "second", "unread": 1}])
 
     def test_protocol_matches_responses_and_declines_server_requests(self):
         incoming = io.StringIO("".join(json.dumps(item) + "\n" for item in [

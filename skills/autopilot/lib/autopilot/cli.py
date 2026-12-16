@@ -781,8 +781,7 @@ class App:
                    "playbook": sources, "machine": capacity.level}
 
     def cmd_launch(self, args: argparse.Namespace) -> Outcome:
-        shared = not args.manual_supervisor
-        if shared and (self._worker_enabled or args.supervisor_agent):
+        if self._worker_enabled or args.supervisor_agent:
             self.shared_supervisor.configure(args.supervisor_agent or "")
         launch_tasks = {args.task}
         additional_repo = ""
@@ -812,7 +811,7 @@ class App:
             if len(repos) == 1 and not args.cwd and not Path(repos[0]["path"]).is_dir():
                 raise Refused("the task worktree is unavailable; provide a working directory with --cwd")
             command = args.extra
-            managed = bool(shared and self._worker_enabled and command and Path(command[0]).name in AGENTS)
+            managed = bool(self._worker_enabled and command and Path(command[0]).name in AGENTS)
             if managed:
                 command = ["env", f"{STATE}={self.home.root.resolve().parent}",
                            str(self.installed.root / "bin" / "autopilot"), "messaging", "worker",
@@ -822,11 +821,11 @@ class App:
                 goal_limit=args.goal_limit, attention=args.attention or "",
                 identity=args.prompt_identity or "", working=args.working or "",
                 force=args.force, cwd=args.cwd or "", ready_timeout=args.ready_timeout)
-            supervisor.task.data["shared_supervisor"] = shared
+            supervisor.task.data["shared_supervisor"] = True
             if managed:
                 supervisor.task.data["messaging"] = True
             supervisor.task.save()
-        if shared and self._worker_enabled:
+        if self._worker_enabled:
             self.shared_supervisor.ensure()
             result["supervisor"] = self.shared_supervisor.session
         return 0, result
@@ -1627,8 +1626,6 @@ def build_parser() -> argparse.ArgumentParser:
                      help="the text that tells one such prompt from another, when comparing the "
                           "whole screen misjudges this CLI")
     sub.add_argument("--force", action="store_true", help="start even when the machine is saturated")
-    sub.add_argument("--manual-supervisor", action="store_true",
-                     help="keep this task with the calling supervisor")
     sub.add_argument("--supervisor-agent", choices=SUPERVISOR_AGENTS,
                      help="choose the shared supervisor on the first launch (defaults to codex)")
     sub.add_argument("--cwd")

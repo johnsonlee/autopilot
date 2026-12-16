@@ -281,7 +281,7 @@ flowchart LR
 1. **プリフライト**。`autopilot doctor` がツール、`gh` のサインイン、MCP サーバーを確認します。`autopilot playbook list` が、教訓とその CLI の起動レシピを supervisor に渡します。
 2. **定義**。`autopilot task new` がタスクを作成します。リポジトリを指定したタスクには、共有クローンから専用の worktree が用意されます。
 3. **起動**。`autopilot prompt` がゴールを組み立てます。あなたのゴールに続いて Policy、Tips、Acceptance criteria が並び、該当する教訓はすでに組み込まれています。`autopilot launch` は、`autopilot resources` でマシンが飽和していないことを確かめたうえで、tmux の中で内側の CLI を起動します。そして `autopilot dispatch` がゴールを渡し、ラウンドが始まります。
-4. **監督**。最初の起動時に共有 supervisor が立ち上がります。ディスパッチ後、各タスクのイベントを共有受信箱で処理します。呼び出し元で監督する場合は、起動時に `--manual-supervisor` を指定して `autopilot watch` を使います。これは内側のエージェントが注意を必要とするまでブロックします。ブロックしているプロンプトが出たとき、またはしばらく新しい言葉が出ない画面になったときです（タイマーやスピナーは進捗に数えません）。supervisor は画面を読んで行動します。ダイアログには `autopilot choose`、ガイダンスには `autopilot send`、シークレットが必要なときは `autopilot secret` を使います。
+4. **監督**。最初の起動時に共有 supervisor が立ち上がります。ディスパッチ後、各タスクのイベントを共有受信箱で処理します。ワーカーを直接確認するには `autopilot watch` を使います。これは内側のエージェントが注意を必要とするまでブロックします。ブロックしているプロンプトが出たとき、またはしばらく新しい言葉が出ない画面になったときです（タイマーやスピナーは進捗に数えません）。supervisor は画面を読んで行動します。ダイアログには `autopilot choose`、ガイダンスには `autopilot send`、シークレットが必要なときは `autopilot secret` を使います。
 5. **検証とレポート**。supervisor は各基準を確認し、`autopilot round` で結果を記録し、`autopilot stop` でタスクを閉じます。レポートは、タスクの作成から終了まで、タスクの記録を変えるコマンドのたびに生成し直されます。`autopilot report` は必要なときに生成します。タスクを閉じると、タスク横断レポートも更新され、そのウィンドウから外れたタスクの元の記録がアーカイブされます。
 6. **複利**。障害とその対処法は、起きたその場で記録されます。それらがその後どうなるかは、次のセクションで説明します。
 
@@ -358,7 +358,7 @@ Devin のレシピは、まず CLI のヘルプとドキュメントから導き
 
 **マシンの負荷**。`autopilot resources` は負荷、メモリ、ディスク、ネットワークを読み取り、`green`、`yellow`、`red` のいずれかのレベルを報告します。`autopilot launch` はまずそれを確認し、飽和したマシンでは内側のエージェントをもう 1 つ起動することを拒否します（supervisor は `--force` で上書きできます）。負荷が高いときは、停滞の検出が長めに待つようになり、実行中のエージェントには重い作業を直列で行うよう伝えられます。
 
-**共有監督**。同じ状態ディレクトリで起動したタスクは、1 つの supervisor を共有します。初回起動時に `--supervisor-agent codex|claude|devin` を指定できます。既定は Codex です。`autopilot supervisor status` で tmux セッション、スレッド ID、担当タスク、watchdog のログを確認できます。起動時のダイアログと最初のディスパッチは呼び出し元が担当します。その後は独立した watchdog が、処理の必要なプロンプト、レビューチェックポイント、静止画面、ワーカーの終了を受信箱に登録します。supervisor のペインが終了するかセッションが消えると、watchdog は元の CLI セッションと保存済みのゴールを再開します。タスクの記録と未確認のイベントは再起動後も残ります。`autopilot supervisor pause` はワーカーを実行したまま監督を一時停止します。`autopilot supervisor resume` で監督を再開します。呼び出し元で監督するには `--manual-supervisor` を指定します。選んだ CLI がない環境でも使えます。`autopilot supervisor track` で成果物の PR を登録すると、ワーカーが待機中でも GitHub を確認します。達成を記録するには URL を `--pr` で渡すか事前に登録します。GitHub でのマージ確認が必要です。
+**共有監督**。同じ状態ディレクトリで起動したタスクは、1 つの supervisor を共有します。初回起動時に `--supervisor-agent codex|claude|devin` を指定できます。既定は Codex です。`autopilot supervisor status` で tmux セッション、スレッド ID、担当タスク、watchdog のログを確認できます。起動時のダイアログと最初のディスパッチは呼び出し元が担当します。その後は独立した watchdog が、処理の必要なプロンプト、レビューチェックポイント、静止画面、ワーカーの終了を受信箱に登録します。supervisor のペインが終了するかセッションが消えると、watchdog は元の CLI セッションと保存済みのゴールを再開します。タスクの記録と未確認のイベントは再起動後も残ります。`autopilot supervisor pause` はワーカーを実行したまま監督を一時停止します。`autopilot supervisor resume` で監督を再開します。選択した supervisor CLI は PATH に含まれている必要があります。`autopilot supervisor track` で成果物の PR を登録すると、ワーカーが待機中でも GitHub を確認します。達成を記録するには URL を `--pr` で渡すか事前に登録します。GitHub でのマージ確認が必要です。
 
 監督者が派遣前に[ローカル検証](skills/autopilot/references/acceptance-authority.md)を準備し、最終成果物で再実行します。 基準が不明な場合、両エージェントは普及した同種の成果物を比較し、対象範囲と反例を検討します。
 
