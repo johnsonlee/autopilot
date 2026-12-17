@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import sqlite3
 import stat
 import tarfile
 import time
@@ -21,14 +22,16 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+from .console_context import dispatch, summary, topics
+from .shared_supervisor import session_name
 from .console_stats import SystemStatus
 from .archive import Archive, LEDGER, REPORT
 from .liveness import ORDER, Standing
-from .messaging import Messaging, Principal, SUPERVISOR, USER
+from .messaging import Messaging, Principal, SUPERVISOR, TODO_STATES, USER
 from .redact import Redactor
 from .report import Report
 from .storage import Preserve, open_directory, read_regular
-from .task import Task, check_task_id
+from .task import REOPENED, RESOLVED, STATUSES, Task, check_task_id
 from .tmux import RUNNING, census
 
 INVALID = (OSError, Preserve, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError, EOFError, tarfile.TarError, zlib.error)
@@ -110,6 +113,8 @@ class Console:
         """Where the task stands at this request, as `status` says it, redacted for a
         browser: liveness from tmux now, the last observed state as history with its time."""
         facts = Standing.of(task, live, time.time()).to_dict()
+        if task.data.get("shared_supervisor") and facts["status"] == "open":
+            facts["supervisor"] = live.state(session_name(self.home.root.resolve() / "shared-supervisor"))[0]
         seen = facts.get("last_seen")
         if seen:
             seen["state"] = self.clean(str(seen["state"]))
@@ -214,19 +219,117 @@ class Console:
             observed = None  # a closed task shows its outcome and no execution state
         return dict(standing, journal_offset=len(lines) - len(journal) if journal else 0, events=events, observed=observed, journal=journal, warnings=warnings)
 
+    def summary(self, task_id, query):
+        if query:
+            raise ValueError("unexpected summary query")
+        task = self.task(task_id)
+        with self.messages.connect() as db:
+            return summary(task, db, time.time())
+
+    def dispatch(self, task_id, query):
+        if query:
+            raise ValueError("unexpected dispatch query")
+        task = self.task(task_id)
+        with self.messages.connect() as db:
+            return dispatch(task, db, self.home.root / "shared-supervisor", self.activity_text)
+
+    def preview(self, task_id, query):
+        """Rebuild a transcript behind restored details without sending receipts."""
+        task = self.task(task_id)
+        params = parse_qs(query, strict_parsing=True) if query else {}
+        if set(params) - {"before"} or len(params.get("before", [])) > 1:
+            raise ValueError("invalid preview cursor")
+        before = int(params["before"][0]) if params else 2**63 - 1
+        with self.messages.connect() as db:
+            rows = list(db.execute("""SELECT id, sender, content, priority, status, created_at
+                                      FROM messages WHERE task_id=? AND channel='user' AND id < ?
+                                      ORDER BY id DESC LIMIT 50""", (task.id, before)))
+        messages = []
+        for row in reversed(rows):
+            item = dict(row)
+            item["content"] = self.clean(item["content"])
+            item["topics"] = topics(task, item["content"])
+            messages.append(item)
+        return dict(messages=messages)
+
     def conversation(self, task_id, query):
-        self.messages.save_task(self.task(task_id).data, import_only=True)
+        task = self.task(task_id)
+        self.messages.save_task(task.data, import_only=True)
         cursor = parse_qs(query, strict_parsing=True) if query else {}
         if set(cursor) - {"before", "after"} or any(len(values) != 1 for values in cursor.values()):
             raise ValueError("invalid conversation query")
-        return self.messages.conversation(Principal(USER), task_id,
-                                          **{name: int(values[0]) for name, values in cursor.items()})
+        frame = self.messages.conversation(Principal(USER), task_id,
+                                           **{name: int(values[0]) for name, values in cursor.items()})
+        for row in frame["messages"]:
+            row["topics"] = topics(task, self.clean(row["content"]))
+        return frame
+
+    def activity_text(self, content):
+        # Only short coordination notes. Never fall back to terminal captures,
+        # transcripts or journal entries when a note is absent or unsafe.
+        if len(content) > 1200 or re.search(
+                r"[\x00-\x1f\x7f\u2028-\u202e\u2066-\u2069]|\x60\x60\x60|^\s*[$>%#] |"
+                r"^\s*(?:\[?(?:DEBUG|TRACE|INFO|WARN|ERROR)\b|\d{4}-\d\d-\d\d[T ]\d\d:)|"
+                r"(?:[\w.-]+@\S+[$#]|[?&](?:key|sig|auth)=|<think|<analysis|<reasoning)|"
+                r"\b(?:private|internal only|analysis|chain.of.thought|"
+                r"reasoning|terminal (?:output|log)|traceback|stdout|stderr|bearer|password|passwd|"
+                r"secret|token|api.key|credential|authorization|cookie|private.key)\b|"
+                r"私有|推理过程|思维链|终端日志|密钥|[A-Za-z0-9_/-]{40,}", content, re.I):
+            return "Content withheld"
+        return self.clean(content)
+
+    def topic_history(self, task_id, query):
+        return self.activity(task_id, query, combined=True)
+
+    def activity(self, task_id, query, combined=False):
+        task = self.task(task_id)
+        params = parse_qs(query, strict_parsing=True) if query else {}
+        if set(params) - {"before", "after"} or sum(map(len, params.values())) > 1:
+            raise ValueError("invalid activity query")
+        newer = "after" in params
+        cursor = int(params["after" if newer else "before"][0]) if params else 2**63 - 1
+        if not 0 < cursor < 2**63:
+            raise ValueError("invalid activity cursor")
+        # Message IDs are immutable. Receipts must neither advance this cursor
+        # nor get written by a reader of the activity feed.
+        order = "id > ? ORDER BY id ASC" if newer else "id < ? ORDER BY id DESC"
+        channel = "" if combined else "AND channel='inner'"
+        with self.messages.connect() as db:
+            rows = list(db.execute(f"""SELECT id, sender, receiver, channel, created_at, content FROM messages
+                                      WHERE task_id=? {channel} AND {order} LIMIT 31""",
+                                   (task_id, cursor)))
+            todos = list(db.execute("""SELECT id, status, updated_at, content FROM todos
+                                       WHERE task_id=? ORDER BY updated_at DESC, id DESC LIMIT ?""",
+                                    (task_id, -1 if combined else 20)))
+        obstacles = []
+        for item in task.data.get("obstacles", []):
+            title = self.activity_text(item["title"])
+            for event in item["sightings"] + item.get("history", []):
+                status = event.get("event") or event["status"]
+                if status in (*STATUSES, RESOLVED, REOPENED):
+                    obstacles.append(dict(at=timestamp(event["at"]), status=status, text=title))
+        obstacles.sort(key=lambda event: event["at"], reverse=True)
+        messages = []
+        for row in rows[:30]:
+            clean = self.clean if row["channel"] == USER else self.activity_text
+            messages.append(dict(id=row["id"], sender=row["sender"], receiver=row["receiver"],
+                                 at=timestamp(row["created_at"]), text=clean(row["content"])))
+        items = [dict(id=r["id"], status=r["status"], at=timestamp(r["updated_at"]),
+                      text=self.activity_text(r["content"])) for r in todos if r["status"] in TODO_STATES]
+        for entry in messages + items + obstacles[:20]:
+            entry["topics"] = topics(task, entry["text"])
+        for item in items:
+            item["topics"] = list(dict.fromkeys(["todo-" + str(item["id"]), *item["topics"]]))
+        return dict(task=task_id, more=len(rows) > 30, obstacles=obstacles[:20], messages=messages, todos=items)
 
     def post(self, task_id, body):
         if not isinstance(body, dict) or set(body) - {"content", "priority"}:
             raise ValueError("only content and priority can be submitted")
-        self.messages.save_task(self.task(task_id).data, import_only=True)
-        return self.messages.send(Principal(USER), task_id, SUPERVISOR, **body)
+        task = self.task(task_id)
+        self.messages.save_task(task.data, import_only=True)
+        message = self.messages.send(Principal(USER), task_id, SUPERVISOR, **body)
+        message["topics"] = topics(task, self.clean(message["content"]))
+        return message
 
     def route(self, path):
         if path in ASSETS:
@@ -306,15 +409,18 @@ def handler(console):
                 return
             try:
                 target = urlsplit(self.path)
-                match = re.fullmatch(r"/api/messages/([a-z0-9][a-z0-9-]{0,63})", target.path)
+                match = re.fullmatch(r"/api/(messages|activity|summary|topics|dispatch|preview)/([a-z0-9][a-z0-9-]{0,63})", target.path)
                 if match:
                     if not self.conversation_request(origin):
                         return
-                    value = console.conversation(match[1], target.query)
+                    read = {"messages": console.conversation, "activity": console.activity,
+                            "summary": console.summary, "topics": console.topic_history,
+                            "dispatch": console.dispatch, "preview": console.preview}[match[1]]
+                    value = read(match[2], target.query)
                     mime, body, policy = "application/json", json.dumps(value).encode(), POLICY
                 else:
                     mime, body, policy = console.route(self.path)
-            except INVALID:
+            except INVALID + (sqlite3.Error,):
                 self.send_error(404)
                 return
             self.respond(mime, body, policy, origin)

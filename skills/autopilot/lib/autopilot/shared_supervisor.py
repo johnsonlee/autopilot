@@ -86,6 +86,10 @@ class Protocol:
         raise RuntimeError(f"{self.agent} disconnected during {method}")
 
 
+def session_name(root):
+    return "ap-supervisor-" + hashlib.sha256(os.fsencode(root)).hexdigest()[:24]
+
+
 class SharedSupervisor:
     def __init__(self, home: Home, runner: Runner, launcher: Path,
                  env: Mapping[str, str], clock: Callable[[], float],
@@ -93,8 +97,7 @@ class SharedSupervisor:
         self.home, self.runner, self.launcher = home, runner, launcher
         self.env, self.clock, self.sleep = env, clock, sleep
         self.root = home.root.resolve() / "shared-supervisor"
-        digest = hashlib.sha256(os.fsencode(self.root)).hexdigest()[:24]
-        self.session = "ap-supervisor-" + digest
+        self.session = session_name(self.root)
         self.state = self.root / "thread.json"
         self.config = self.root / "config.json"
         self.paused = self.root / "paused"

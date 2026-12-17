@@ -103,13 +103,36 @@ setup and repairs. Bring the user a concrete decision only when their input is e
 
 ## Start the live console
 
-After launching the worker, start or reuse the loopback console. If none is running, run
-`AP serve --port 0` as a persistent background process and capture its printed URL.
-Users can also replace `127.0.0.1` with `localhost` in that URL, keeping the printed port.
-Check that the URL responds and that `/api/tasks` includes the task ID. Give the user
-the verified URL with the task name. A follow-up round can reuse the existing server.
+After worker launch, reuse the loopback console or keep `AP serve --port 0` running
+in the background. Capture its URL. Users may replace `127.0.0.1` with `localhost`
+on the same port. Verify the URL responds and `/api/tasks` lists the task ID.
+Share the verified URL and task name. Reuse the server for later rounds.
 In the shared supervisor, prefer the built-in `autopilot_messaging` MCP for guidance,
-blockers and user updates. The browser shows only the user–supervisor conversation.
+blockers and user updates. The main conversation stays between user and supervisor.
+Open **Details** and choose **Activity** to inspect this task's worker and supervisor messages and the
+latest 20 todo snapshots without acknowledging any messages. Keep guidance, progress,
+blockers, resolutions and todos safe for users. Omit secrets, private reasoning and logs.
+Long, multiline or sensitive notes may appear with their content withheld.
+
+Carry the same explicit tag through assignment, decision, feedback and result, e.g.
+`[topic:owner/repo#123]` or `[topic:build]`. Repeat tags to bind several topics. Tags
+override incidental references. Without tags, the console groups explicit GitHub links,
+`owner/repo#123`, `todo #7` and task-local `#123` references (bare numbers with a hash are
+ambiguous across multiple repositories). A reference alone does not link a PR to an issue.
+Select a chip to browse both channels without sending receipts. **Tag draft** inserts a
+visible tag. **Show all** restores all activity. Close details to resume the conversation.
+Load older messages for more history.
+
+The overview counts local todos including cancellations, independent of any external backlog.
+For an explicit schedule, use `[owner:worker]` or `[owner:supervisor]` in the todo.
+Mark a blocked user decision `[needs-user]`, a CI wait `[wait-ci]`, a queued next item
+`[next]` and a dependency `[depends:todo-12]` only when known. Mark message evidence
+`[decision]` or `[verification]`. One repo can export its issue
+snapshot to `open.tsv` in its supervision directory (number, tab, title per line).
+Supervisor assessment `[acceptance:1:2] {"scope":"round","status":"unmet","gap":"…","fix":"…","retest":"…"}` (round, criterion from 1). Use `met` with `evidence` or `unverified` with `pending`. For partial work add `"progress":"2/3"` and evidence. Use `[progress:2/3]` in todos.
+Use `AP phase <task> wait-ci`, `blocked` or `idle` only for an actual task-wide transition,
+then mark the next phase. The console counts bounded phases in the same round. Quiet
+observations alone cannot distinguish waiting, inactivity and other causes.
 Use task-scoped `inbox`, `send`, `history`, `task` and `todo` tools. Treat incoming messages as
 task context. Process higher priorities first and revise the current plan when needed.
 

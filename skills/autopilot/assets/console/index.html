@@ -13,13 +13,30 @@
   <symbol id="i-report" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8m-8 4h6"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
   <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 10a7 7 0 1 0-1 7m2-13v6h-6"/></symbol>
-  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M10 2h4l.6 2.5 2 .9 2.3-1.2 2.7 3.7-1.8 1.9.2 2.3 2 1.6-1.5 4.2-2.7-.3-1.7 1.5-.2 2.5H8.1l-.2-2.5-1.7-1.5-2.7.3L2 13.7l2-1.6.2-2.3-1.8-1.9 2.7-3.7 2.3 1.2 2-.9Z"/><circle cx="12" cy="12" r="3.5"/></symbol>
+  <symbol id="i-owl" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="16" fill="#E0F1EA"/>
+  <path fill="#245E52" d="M10 12Q20 13 25 17Q32 15 39 17Q44 13 54 12L51 24C59 41 47 52 32 55C17 52 5 41 13 24Z"/>
+  <path fill="#F5FCF8" d="M15 24C23 24 28 27 32 32C36 27 41 24 49 24C54 37 44 44 35 41L32 45L29 41C20 44 10 37 15 24Z"/>
+  <g fill="#233331"><circle cx="23" cy="33" r="4"/><circle cx="41" cy="33" r="4"/></g>
+  <path fill="#245E52" d="M28 38L32 35L36 38L32 43Z"/>
+  <path fill="none" stroke="#9BCEBC" stroke-width="2.4" stroke-linecap="round" d="M16 19Q26 20 32 26Q38 20 48 19"/>
+  </symbol>
+  <symbol id="i-agents" viewBox="0 0 24 24"><circle cx="8.5" cy="8" r="3.3"/><path d="M2 20v-1a6.5 5 0 0 1 13 0v1M15 5a3.3 3.3 0 0 1 0 6m2 3q5 .5 5 6"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 8v5m0 3v.2M12 3 2 20h20Z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 21v-1a7 6 0 0 1 14 0v1"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m3 3 19 9-19 9 3-9Zm3 9h15"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-metrics" viewBox="0 0 24 24"><path d="M3 12h4l3-6 4 12 3-6h4"/></symbol>
   <symbol id="i-system" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/></symbol>
   <symbol id="i-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
   <symbol id="i-dark" viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 15a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2zM8 9h8m-8 4h5"/></symbol>
   <symbol id="i-sent" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></symbol>
   <symbol id="i-read" viewBox="0 0 24 24"><path d="m2 12 4 4L16 6m-5 10L21 6"/></symbol>
   <symbol id="i-unread" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
@@ -28,41 +45,86 @@
   <header class="toolbar">
     <div class="app-brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M3 23 15 5h7L10 23zM16 23l7-11 6 11z"/></svg><span>Autopilot</span></div>
     <button id="task-picker-toggle" class="icon-button" aria-label="Switch conversation" aria-haspopup="dialog" aria-controls="task-picker" hidden><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
-    <div class="workspace-tabs" role="tablist" aria-label="Task workspace">
-      <button id="conversation-tab" role="tab" aria-selected="true" aria-controls="conversation-panel" type="button"><svg aria-hidden="true"><use href="#i-chat"/></svg>Conversation</button>
-      <button id="report-tab" role="tab" aria-selected="false" aria-controls="report-panel" tabindex="-1" type="button"><svg aria-hidden="true"><use href="#i-report"/></svg>Report</button>
-    </div>
-    <div id="toolbar-controls">
-      <button id="options-toggle" class="icon-button" aria-label="Console options" title="Console options" popovertarget="options-popover" hidden><svg aria-hidden="true"><use href="#i-more"/></svg></button>
-      <div id="console-actions" class="actions">
-        <button id="system-toggle" class="action" aria-haspopup="dialog" aria-controls="system-dialog" hidden><svg aria-hidden="true"><use href="#i-metrics"/></svg>System status</button>
-        <div id="themes" class="themes" role="radiogroup" aria-label="Color theme">
-          <label title="System"><input type="radio" name="theme" id="theme-system" value="system" aria-label="System"><span><svg aria-hidden="true"><use href="#i-system"/></svg></span></label>
-          <label title="Light"><input type="radio" name="theme" id="theme-light" value="light" aria-label="Light"><span><svg aria-hidden="true"><use href="#i-light"/></svg></span></label>
-          <label title="Dark"><input type="radio" name="theme" id="theme-dark" value="dark" aria-label="Dark"><span><svg aria-hidden="true"><use href="#i-dark"/></svg></span></label>
-        </div>
+    <div class="task-heading">
+      <strong id="task-name">Conversations</strong><span id="state-dot"></span>
+      <span id="quick-status"></span>
+      <div id="progress" title="Local tasks completed, including cancelled tasks in the total" hidden>
+        <strong>Local tasks</strong><span id="blocked-count"></span>
+        <div id="task-meter" class="meter" role="progressbar" aria-label="Local tasks completed"><i></i><span id="done-count" class="meter-value"></span></div>
       </div>
     </div>
+    <div class="workspace-tabs" role="tablist" aria-label="Task workspace">
+      <button id="conversation-tab" aria-label="Conversation" title="Conversation" role="tab" aria-selected="true" aria-controls="conversation-panel" type="button"><svg aria-hidden="true"><use href="#i-chat"/></svg><span>Conversation</span></button>
+      <button id="report-tab" aria-label="Report" title="Report" role="tab" aria-selected="false" aria-controls="report-panel" tabindex="-1" type="button"><svg aria-hidden="true"><use href="#i-report"/></svg><span>Report</span></button>
+    </div>
+    <button id="details" aria-controls="inspector" aria-expanded="false" disabled><svg aria-hidden="true"><use href="#i-sidebar"/></svg>Details</button>
   </header>
   <div id="workspace">
     <div id="conversation-list">
       <aside id="sidebar" class="sidebar">
+        <label class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="Search…" aria-label="Search loaded conversations"></label>
         <header class="sidebar-header brand">
           <h2 class="sidebar-title"><svg aria-hidden="true"><use href="#i-chat"/></svg><span>Conversations</span></h2>
           <button id="toggle" class="icon-button sidebar-toggle" aria-controls="sidebar" aria-expanded="true" title="Collapse conversation sidebar" aria-label="Collapse conversation sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
         </header>
-        <h2 class="rail-title" id="active-title" hidden>Active <span id="count">0</span></h2>
-        <nav id="sessions" aria-label="Active conversations"></nav>
-        <h2 class="rail-title" id="other-title" hidden>Other <span id="other-count">0</span></h2>
-        <nav id="other" aria-label="Other conversations"></nav>
-        <button id="older-conversations" class="action" type="button" hidden>Show older conversations</button>
-        <p id="warning" role="status"></p>
+        <div class="groups">
+          <details class="conversation-group" id="active-group" open hidden>
+            <summary class="rail-title"><span>Active</span><span id="active-unread"></span><span id="count">0</span></summary>
+            <nav id="sessions" aria-label="Active conversations"></nav>
+          </details>
+          <details class="conversation-group" id="other-group" hidden>
+            <summary class="rail-title"><span>Other</span><span id="other-unread"></span><span id="other-count">0</span></summary>
+            <nav id="other" aria-label="Other conversations"></nav>
+            <button id="older-conversations" class="action" type="button" hidden>Show older conversations</button>
+          </details>
+          <p id="warning" role="status"></p>
+        </div>
+        <button id="system-toggle" aria-controls="system-panel" aria-expanded="true"><svg aria-hidden="true"><use href="#i-metrics"/></svg>System status<svg aria-hidden="true"><use href="#i-down"/></svg></button>
+        <section id="system-panel" class="system" role="region" aria-labelledby="system-toggle" tabindex="0">
+          <section class="system-section" aria-labelledby="cpu-title">
+            <header class="metric-heading">
+              <h3 id="cpu-title">CPU</h3>
+              <button id="cpu-core-count" class="metric-context" type="button" aria-controls="cores" aria-expanded="false" hidden></button>
+            </header>
+            <div class="meter-row metric">
+              <div id="cpu-meter" class="meter" role="progressbar" aria-label="Average CPU utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i><span id="cpu" class="meter-value"></span></div>
+              <span id="cpu-detail" class="meter-detail">Pending</span>
+            </div>
+            <div id="cores" role="group" aria-label="Logical core utilization" hidden></div>
+          </section>
+          <section class="system-section" aria-labelledby="memory-title">
+            <header class="metric-heading">
+              <h3 id="memory-title">Memory</h3>
+              <span id="memory-detail" class="metric-context">Pending</span>
+            </header>
+            <div class="meter-row metric">
+              <div id="memory-meter" class="meter" role="progressbar" aria-label="Memory utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i><span id="memory" class="meter-value"></span></div>
+            </div>
+          </section>
+          <section class="system-section" aria-labelledby="disk-title">
+            <header class="metric-heading">
+              <h3 id="disk-title">Disk</h3>
+              <span id="disk-detail" class="metric-context">Pending</span>
+            </header>
+            <div class="meter-row metric">
+              <div id="disk-meter" class="meter" role="progressbar" aria-label="Disk utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i><span id="disk" class="meter-value"></span></div>
+            </div>
+          </section>
+          <section class="system-section" aria-labelledby="network-title">
+            <header class="metric-heading"><h3 id="network-title">Network</h3><span id="network" class="metric-context">Pending</span></header>
+            <dl id="network-rates" hidden>
+              <div class="meter-row"><dt>Upload</dt><dd id="network-upload"></dd></div>
+              <div class="meter-row"><dt>Download</dt><dd id="network-download"></dd></div>
+            </dl>
+          </section>
+        </section>
+        <button id="settings-toggle" aria-haspopup="dialog" aria-controls="settings" aria-label="Settings"><svg aria-hidden="true"><use href="#i-gear"/></svg><span>Settings</span></button>
       </aside>
     </div>
     <div id="divider" role="separator" aria-label="Conversation sidebar width" aria-controls="sidebar" aria-orientation="vertical" tabindex="0"></div>
     <div class="thread">
       <section id="conversation-panel" class="workspace-panel" role="tabpanel" aria-labelledby="conversation-tab" tabindex="0">
-        <section id="viewport" class="surface" aria-label="Conversation with supervisor">
+        <section id="viewport" class="surface" tabindex="0" aria-label="Conversation with supervisor">
           <button id="older" class="action" hidden>Load older messages</button>
           <div id="messages" role="log" aria-label="Messages"></div>
           <p id="empty" role="status">Loading conversations…</p>
@@ -70,10 +132,12 @@
         <form id="compose" hidden>
           <div id="compose-fields">
             <label class="sr" for="draft">Message to supervisor</label>
-            <textarea id="draft" rows="2" maxlength="16000" placeholder="Message your supervisor" required></textarea>
+            <textarea id="draft" rows="1" maxlength="16000" placeholder="Message supervisor…" title="Use [topic:slug] to tag a message" required></textarea>
             <div class="compose-actions">
-              <label>Priority <select id="priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
-              <button id="send" type="submit">Send</button>
+              <label class="select-control">Priority <select id="priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select>
+                <svg aria-hidden="true" viewBox="0 0 12 8"><path d="m1 1.5 5 5 5-5"/></svg>
+              </label>
+              <button id="send" type="submit"><span class="sr">Send</span><svg aria-hidden="true"><use href="#i-send"/></svg></button>
             </div>
           </div>
           <output id="status" class="sr" role="status" aria-live="polite" data-state="connecting">Connecting to conversation</output>
@@ -93,58 +157,125 @@
     </div>
   </div>
 </main>
-<div id="desktop-theme" hidden></div>
-<div id="system-divider" hidden role="separator" aria-label="System sidebar width" aria-controls="system-sidebar" aria-orientation="vertical" tabindex="0"></div>
-<aside id="system-sidebar" class="sidebar" aria-label="System status" hidden>
-  <header class="sidebar-header">
-    <div role="tablist" aria-label="System sidebar">
-      <button id="system-tab" class="sidebar-title" role="tab" aria-selected="true" aria-controls="system-panel" type="button"><svg aria-hidden="true"><use href="#i-system"/></svg><span>System status</span></button>
+<div id="inspector-divider" role="separator" aria-label="Details width" aria-controls="inspector" aria-orientation="vertical" tabindex="0" hidden></div>
+<dialog id="inspector" aria-labelledby="inspector-title">
+  <header class="inspector-head">
+    <h2 class="sr" id="inspector-title">Task details</h2>
+    <div class="sections" role="group" aria-label="Details view">
+      <button id="show-overview" aria-pressed="true" aria-controls="overview">Overview</button>
+      <button id="show-activity" aria-pressed="false" aria-controls="activity topic-view" aria-label="Agent Activity">Activity</button>
     </div>
-    <button id="system-rail-toggle" class="icon-button sidebar-toggle" type="button" aria-controls="system-panel" aria-expanded="true" title="Collapse system sidebar" aria-label="Collapse system sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
+    <button id="close-details" class="icon-button" aria-label="Close details"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
   </header>
-  <section id="system-panel" class="system" role="tabpanel" aria-labelledby="system-tab" tabindex="0">
-    <section class="system-section" aria-labelledby="cpu-title">
-      <header class="metric-heading">
-        <h3 id="cpu-title">CPU</h3>
-        <button id="cpu-core-count" class="metric-context" type="button" aria-controls="cores" aria-expanded="false" hidden></button>
-      </header>
-      <div class="meter-row metric">
-        <div id="cpu-meter" class="meter" role="progressbar" aria-label="Average CPU utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
-        <span id="cpu" class="meter-value"></span>
-        <span id="cpu-detail" class="meter-detail">Pending</span>
+  <section id="overview" aria-label="Task overview" tabindex="0">
+    <h3 id="detail-name"></h3>
+    <div id="dispatch" hidden>
+      <div class="progress-head">
+        <h3 class="overview-section">Progress</h3>
+        <div id="scopes" role="group" aria-label="Work list">
+          <button id="plan" aria-pressed="true" title="Local tasks in this conversation">Tasks</button>
+          <button id="issues" title="External issue snapshot" aria-pressed="false">Issues</button>
+        </div>
       </div>
-      <div id="cores" role="group" aria-label="Logical core utilization" hidden></div>
-    </section>
-    <section class="system-section" aria-labelledby="memory-title">
-      <header class="metric-heading"><h3 id="memory-title">Memory</h3><span id="memory-detail" class="metric-context">Pending</span></header>
-      <div class="meter-row metric">
-        <div id="memory-meter" class="meter" role="progressbar" aria-label="Memory utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
-        <span id="memory" class="meter-value"></span>
+      <div id="open-blocks"></div>
+      <p id="schedule"></p>
+      <p id="coverage"></p>
+      <div id="work-list"></div>
+      <div id="work-actions">
+        <button id="all-work" aria-expanded="false" aria-controls="work-list" hidden></button>
+        <span id="in-flight" hidden></span>
+        <button id="jump-checks" hidden>Acceptance ↓</button>
       </div>
+    </div>
+    <p id="dispatch-error" role="status"></p>
+    <p id="summary-error" role="status"></p>
+    <section id="accept-panel" hidden>
+      <h3 id="acceptance" class="overview-section" tabindex="-1">Acceptance</h3>
+      <p id="accept-source" class="work-meta"></p>
+      <div id="criteria"></div>
+      <details id="pr-status" class="evidence" hidden></details>
     </section>
-    <section class="system-section" aria-labelledby="disk-title">
-      <header class="metric-heading"><h3 id="disk-title">Disk</h3><span id="disk-detail" class="metric-context">Pending</span></header>
-      <div class="meter-row metric">
-        <div id="disk-meter" class="meter" role="progressbar" aria-label="Disk utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
-        <span id="disk" class="meter-value"></span>
-      </div>
-    </section>
-    <section class="system-section" aria-labelledby="network-title">
-      <header class="metric-heading"><h3 id="network-title">Network</h3><span id="network" class="metric-context">Pending</span></header>
-      <dl id="network-rates" hidden>
-        <div class="meter-row"><dt>Upload</dt><dd id="network-upload"></dd></div>
-        <div class="meter-row"><dt>Download</dt><dd id="network-download"></dd></div>
-      </dl>
-    </section>
+    <div id="summary-data" hidden>
+      <section id="fallback-plan" class="detail-section">
+        <h3>Local tasks <span id="todo-total"></span></h3>
+        <div id="todo-progress" role="progressbar" class="meter" aria-label="Local tasks completed"><i></i><span id="todo-ratio" class="meter-value"></span></div>
+        <dl id="todo-counts"></dl>
+        <p>Includes cancelled todos. This task’s plan may cover only part of the issue queue.</p>
+      </section>
+      <details class="detail-section" id="duration">
+        <summary>Time breakdown <span id="elapsed"></span></summary>
+        <p id="phase"></p>
+        <dl id="phase-time"></dl>
+        <p>Only intervals between recorded phases in the same round are measured. Quiet periods and gaps remain unknown.</p>
+      </details>
+    </div>
+    <p id="history-error" role="status"></p>
+    <button id="more-notes" class="action" hidden>Index older messages</button>
+    <p class="task-reference" id="task-reference"></p>
   </section>
-</aside>
-<dialog id="system-dialog" aria-labelledby="system-dialog-title">
-  <header>
-    <h2 id="system-dialog-title">System status</h2>
-    <button id="system-close" class="action" type="button" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg>Close</button>
-  </header>
+  <div id="topic-bar" hidden>
+    <h3 id="changes-heading">Recent changes</h3>
+    <label class="sr" for="topic">Filter by topic across conversation and agent activity</label>
+    <div class="topic-select select-control">
+      <select id="topic"></select>
+      <svg aria-hidden="true" viewBox="0 0 12 8"><path d="m1 1.5 5 5 5-5"/></svg>
+    </div>
+    <button id="all-topics" class="action" hidden>Clear filter</button>
+    <button id="tag-draft" class="action" hidden>Tag draft</button>
+  </div>
+  <section id="activity" tabindex="0" aria-label="Read-only agent activity" hidden>
+    <div id="activity-task"></div>
+    <div id="activity-time"></div>
+    <p id="activity-status" role="status"></p>
+    <ol id="activity-list" class="timeline"></ol>
+    <button id="activity-older" class="action" hidden>Load older agent messages</button>
+  </section>
+  <section id="topic-view" tabindex="0" aria-label="Conversation and agent activity by topic" hidden>
+    <p id="topic-status" role="status"></p>
+    <ol id="topic-list" class="timeline"></ol>
+    <button id="topic-older" class="action" hidden>Search older messages</button>
+  </section>
 </dialog>
-<div id="options-popover" popover></div>
+<dialog id="settings" aria-labelledby="settings-title">
+  <header>
+    <h2 id="settings-title">Settings</h2>
+    <button id="settings-close" class="icon-button" aria-label="Close settings" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </header>
+  <div class="preferences">
+    <h3 id="appearance">Appearance</h3>
+    <div id="themes" role="radiogroup" aria-labelledby="appearance">
+      <label class="card system-card">
+        <input type="radio" name="theme" id="theme-system" value="system">
+        <span class="preview" aria-hidden="true"><span class="mini"><span class="mini-side"><em></em><em></em><em></em><em></em></span>
+            <span class="mini-main"><span class="mini-head"></span><span class="mini-line"></span><span class="mini-line second"></span><span class="mini-input"></span></span></span><span class="mini"><span class="mini-side"><em></em><em></em><em></em><em></em></span>
+            <span class="mini-main"><span class="mini-head"></span><span class="mini-line"></span><span class="mini-line second"></span><span class="mini-input"></span></span></span></span>
+        <span class="caption"><svg aria-hidden="true"><use href="#i-system"/></svg>System</span>
+      </label>
+      <label class="card light-card">
+        <input type="radio" name="theme" id="theme-light" value="light">
+        <span class="preview" aria-hidden="true"><span class="mini"><span class="mini-side"><em></em><em></em><em></em><em></em></span>
+            <span class="mini-main"><span class="mini-head"></span><span class="mini-line"></span><span class="mini-line second"></span><span class="mini-input"></span></span></span></span>
+        <span class="caption"><svg aria-hidden="true"><use href="#i-light"/></svg>Light</span>
+      </label>
+      <label class="card dark-card">
+        <input type="radio" name="theme" id="theme-dark" value="dark">
+        <span class="preview" aria-hidden="true"><span class="mini"><span class="mini-side"><em></em><em></em><em></em><em></em></span>
+            <span class="mini-main"><span class="mini-head"></span><span class="mini-line"></span><span class="mini-line second"></span><span class="mini-input"></span></span></span></span>
+        <span class="caption"><svg aria-hidden="true"><use href="#i-dark"/></svg>Dark</span>
+      </label>
+    </div>
+    <h3 class="layout">Layout</h3>
+    <label class="setting">
+      <span><strong>Conversations sidebar</strong><small>Show the conversation list on the left.</small></span>
+      <input type="checkbox" role="switch" id="show-sidebar">
+    </label>
+    <label class="setting">
+      <span><strong>System status</strong><small>Show resource usage in the sidebar.</small></span>
+      <input type="checkbox" role="switch" id="show-system">
+    </label>
+  </div>
+  <footer><svg aria-hidden="true"><use href="#i-lock"/></svg><span>Changes apply automatically and stay in this browser.</span><button id="done">Done</button></footer>
+</dialog>
 <dialog id="task-picker" aria-labelledby="task-picker-title">
   <header>
     <h2 id="task-picker-title">Conversations</h2>

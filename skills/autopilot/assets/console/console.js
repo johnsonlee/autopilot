@@ -29,74 +29,72 @@ function separatorRange(id, min, max, now) {
     for (const [key, value] of Object.entries({min,max,now}))
         el(id).setAttribute("aria-value" + key, String(value));
 }
-const systemDialog = el("system-dialog");
-const systemPanel = el("system-panel");
-const systemSidebar = el("system-sidebar");
+const settings = el("settings");
 const taskPicker = el("task-picker");
-const options = el("options-popover");
-const actions = el("console-actions");
-const themes = el("themes");
-const desktopTheme = el("desktop-theme");
 const taskList = el("sidebar");
-let phoneLayout = false;
+const inspector = el("inspector");
+const details = el("details");
+let phoneLayout = false, docked = false, section = "", opener = null;
+
+// Keep the same message at the same height when a narrower column reflows.
+function readingAnchor() {
+    if (!conversation || activeTab !== "conversation") return null;
+    const top = viewport.getBoundingClientRect().top;
+    const row = [...messages.children].find(item => item.getBoundingClientRect().bottom > top);
+    return {row, y:row?.getBoundingClientRect().top, bottom:nearBottom(), offset:viewport.scrollTop};
+}
+function restoreAnchor(anchor) {
+    if (!anchor) return;
+    if (anchor.bottom) viewport.scrollTop = viewport.scrollHeight;
+    else if (anchor.row) viewport.scrollTop += anchor.row.getBoundingClientRect().top - anchor.y;
+    else viewport.scrollTop = anchor.offset;
+}
 function layout() {
     const width = window.innerWidth;
     const collapsed = prefs.collapsed === true;
-    const systemCollapsed = prefs.systemCollapsed === true;
-    const docked = width > 960;
     const phone = width <= 700;
-    const phoneChanged = phoneLayout !== phone;
-    const focusedTheme = themes.contains(document.activeElement) ? document.activeElement : null;
-    const railMin = 200, railMax = 420, collapsedWidth = 52, dividerWidth = 6, workspaceMin = 440;
-    const naturalWidth = clamp(Math.round(width * 0.18), 220, 280);
-    const rightReserve = docked ? (systemCollapsed ? collapsedWidth : railMin + dividerWidth) : 0;
-    const leftMax = clamp(width - workspaceMin - dividerWidth - rightReserve, railMin, railMax);
-    const left = clamp(preferred("width",naturalWidth), railMin, leftMax);
-    const leftTrack = collapsed ? collapsedWidth : left;
-    const leftReserve = leftTrack + (collapsed ? 0 : dividerWidth);
-    const rightMax = docked ? clamp(width - workspaceMin - leftReserve - dividerWidth, railMin, railMax) : railMax;
-    const right = clamp(preferred("systemWidth",naturalWidth), railMin, rightMax);
+    const wide = width >= 1100;
+    const side = wide && Boolean(section);
+    if (conversation && docked !== wide) remember();
+    const anchor = readingAnchor();
+    const leftMax = clamp(width - (side ? 880 : 480), 210, 400);
+    const left = clamp(preferred("width", Math.min(304,Math.round(width * .18))), 210, leftMax);
+    const leftTrack = collapsed ? 52 : left;
+    // Only the initial size has a cap. Reserve the visible separators and a
+    // readable conversation when clamping a saved choice on smaller displays.
+    const dividerWidth = 6, conversationMin = 500;
+    const rightMax = width - leftTrack - (collapsed ? 1 : 2) * dividerWidth - conversationMin;
+    const defaultRight = Math.min(620, Math.round(width * .24));
+    const manual = preferred("detailsWidth." + selected, preferred("detailsWidth", defaultRight));
+    const right = clamp(manual, 328, rightMax);
     const body = document.body;
     body.style.setProperty("--sidebar-width", leftTrack + "px");
-    body.style.setProperty("--system-width", (systemCollapsed ? collapsedWidth : right) + "px");
+    body.style.setProperty("--details-width", side ? right + "px" : "0px");
     body.dataset.collapsed = String(collapsed);
-    body.dataset.systemCollapsed = String(systemCollapsed);
-    body.dataset.docked = String(docked);
-    if (phoneChanged) {
+    body.dataset.docked = String(side);
+    if (phoneLayout !== phone) {
         phoneLayout = phone;
-        if (!phone) {
-            if (taskPicker.open) taskPicker.close();
-            options.hidePopover();
-        }
-        (phone ? options : el("toolbar-controls")).append(actions);
+        if (!phone && taskPicker.open) taskPicker.close();
         (phone ? taskPicker : el("conversation-list")).append(taskList);
     }
-    el("options-toggle").hidden = !phone;
     el("task-picker-toggle").hidden = !phone;
-    desktopTheme.hidden = !docked;
-    const themeHost = docked ? desktopTheme : actions;
-    const themeMoved = !themeHost.contains(themes);
-    if (themeMoved) themeHost.append(themes);
-    if (focusedTheme && (themeMoved || phoneChanged)) {
-        (phone ? el("options-toggle") : focusedTheme).focus();
-    }
-    const dialogWasOpen = docked && systemDialog.open;
-    if (dialogWasOpen) systemDialog.close();
-    const destination = docked ? systemSidebar : systemDialog;
-    if (!destination.contains(systemPanel)) {
-        systemPanel.setAttribute("role", docked ? "tabpanel" : "region");
-        systemPanel.setAttribute("aria-labelledby", docked ? "system-tab" : "system-dialog-title");
-        destination.append(systemPanel);
-    }
-    systemSidebar.hidden = !docked;
-    el("system-toggle").hidden = docked;
-    el("system-divider").hidden = !docked || systemCollapsed;
-    systemPanel.hidden = docked && systemCollapsed;
-    if (dialogWasOpen) el(systemCollapsed ? "system-rail-toggle" : "system-tab").focus();
+    el("inspector-divider").hidden = !side;
+    details.setAttribute("aria-expanded", String(Boolean(section)));
     sidebarToggleState("toggle", "conversation", collapsed);
-    sidebarToggleState("system-rail-toggle", "system", systemCollapsed);
-    separatorRange("divider",railMin,leftMax,left);
-    separatorRange("system-divider",railMin,rightMax,right);
+    el("show-sidebar").checked = !collapsed;
+    const showSystem = prefs.systemCollapsed !== true;
+    el("show-system").checked = showSystem;
+    el("system-toggle").setAttribute("aria-expanded", String(showSystem));
+    el("system-panel").hidden = !showSystem;
+    separatorRange("divider",210,leftMax,left);
+    if (side) separatorRange("inspector-divider",328,rightMax,right);
+    if (inspector.open && (!section || docked !== wide)) inspector.close();
+    docked = wide;
+    if (section && !inspector.open) {
+        if (wide) inspector.show();
+        else inspector.showModal();
+    }
+    restoreAnchor(anchor);
 }
 function sidebarToggleState(id, sidebar, collapsed) {
     const button = el(id);
@@ -105,29 +103,73 @@ function sidebarToggleState(id, sidebar, collapsed) {
     button.setAttribute("aria-label", title);
     button.title = title;
 }
-layout();
-window.addEventListener("resize", layout);
-for (const [id, pref] of [["toggle", "collapsed"], ["system-rail-toggle", "systemCollapsed"]]) {
-    el(id).onclick = () => {
-        prefs[pref] = prefs[pref] !== true;
-        layout();
-        save();
-    };
+
+function showPanel(next, source = details) {
+    if (!section) opener = source;
+    section = next;
+    const tracing = next === "activity";
+    el("show-overview").setAttribute("aria-pressed", String(!tracing));
+    el("show-activity").setAttribute("aria-pressed", String(tracing));
+    el("overview").hidden = tracing;
+    el("topic-bar").hidden = !tracing;
+    activity.hidden = !tracing || Boolean(conversation.filter);
+    el("topic-view").hidden = !tracing || !conversation.filter;
+    layout();
+    for (const row of conversation.rows.values())
+        row.dataset.related = String(tracing && row.tags.includes(conversation.filter));
+    if (tracing) el(conversation.filter ? "topic" : "show-activity").focus();
+    else el("show-overview").focus();
+    return tracing ? refreshActivity() : refreshDispatch();
 }
-el("system-toggle").onclick = () => {
-    if (phoneLayout) options.hidePopover();
-    systemDialog.showModal();
+function closePanel() {
+    if (!section) return;
+    section = "";
+    for (const row of conversation.rows.values()) row.dataset.related = "false";
+    layout();
+    const target = opener?.isConnected && !opener.hidden ? opener : details;
+    target.focus({preventScroll:true});
+    opener = null;
+}
+details.onclick = () => section ? closePanel() : showPanel("overview");
+el("close-details").onclick = closePanel;
+el("show-overview").onclick = () => showPanel("overview");
+el("show-activity").onclick = () => showPanel("activity");
+for (const id of ["show-overview","show-activity"]) el(id).onkeydown = event => {
+    if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? "overview" : event.key === "End" || id === "show-overview" ? "activity" : "overview";
+    showPanel(next);
+    el("show-" + next).focus();
 };
-systemDialog.onclose = () => {
-    if (phoneLayout) el("options-toggle").focus();
-};
+inspector.oncancel = event => { event.preventDefault(); closePanel(); };
+window.addEventListener("keydown", event => {
+    if (event.key === "Escape" && section && docked && !settings.open && !event.defaultPrevented) closePanel();
+});
+window.addEventListener("resize", layout);
+function preference(key, value) {
+    prefs[key] = value;
+    layout();
+    save();
+}
+el("toggle").onclick = () => preference("collapsed", !prefs.collapsed);
+el("system-toggle").onclick = () => preference("systemCollapsed", !prefs.systemCollapsed);
+el("show-sidebar").onchange = () => preference("collapsed", !el("show-sidebar").checked);
+el("show-system").onchange = () => preference("systemCollapsed", !el("show-system").checked);
+el("settings-toggle").onclick = () => settings.showModal();
+el("settings-close").onclick = el("done").onclick = () => settings.close();
 el("task-picker-toggle").onclick = () => taskPicker.showModal();
 el("task-picker-close").onclick = () => taskPicker.close();
-el("system-close").onclick = () => systemDialog.close();
+function filterList() {
+    const query = el("search").value.trim().toLowerCase();
+    for (const [id, button] of rows)
+        button.hidden = !button.title.toLowerCase().includes(query) && !id.toLowerCase().includes(query);
+}
+el("search").oninput = filterList;
 function resizePanel(id, pref, direction) {
     const bar = el(id);
     function set(value) {
-        prefs[pref] = clamp(Math.round(value), Number(bar.getAttribute("aria-valuemin")), Number(bar.getAttribute("aria-valuemax")));
+        const key = direction === -1 ? pref + "." + selected : pref;
+        prefs[key] = clamp(Math.round(value), Number(bar.getAttribute("aria-valuemin")), Number(bar.getAttribute("aria-valuemax")));
         layout();
     }
     bar.onpointerdown = e => {
@@ -144,7 +186,7 @@ function resizePanel(id, pref, direction) {
     };
 }
 resizePanel("divider","width",1);
-resizePanel("system-divider","systemWidth",-1);
+resizePanel("inspector-divider","detailsWidth",-1);
 
 let activeTab = "conversation", reportKey = "", reportRequest = null;
 function clearReport() {
@@ -194,6 +236,7 @@ function activateTab(name) {
         conversation.scrollOffset = viewport.scrollTop;
         conversation.followLatest = nearBottom();
     }
+    closePanel();
     activeTab = name;
     for (const tab of workspaceTabs) {
         const current = tab === name;
@@ -252,6 +295,161 @@ function updateReceipt(receipt, item) {
     receipt.firstElementChild.firstElementChild.setAttribute("href", "#i-" + state);
 }
 
+function roleIcon(role) {
+    const icon = document.createElementNS(svgNamespace, "svg");
+    icon.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS(svgNamespace, "use");
+    if (role === "supervisor") icon.setAttribute("class", "owl");
+    const names = {inner:"code", user:"user", supervisor:"owl", Todo:"report", Obstacle:"alert"};
+    use.setAttribute("href", "#i-" + names[role]);
+    icon.append(use);
+    return icon;
+}
+// A deliberately small, DOM-only Markdown dialect. No HTML parser, embedded
+// resources, dynamic element names from messages, or remote dependencies.
+function inline(parent, text, nested = false) {
+    const tokens = /(`{1,4})([^`\n]+)\1|(!?)\[([^\]\n]{1,512})\]\(([^\s()]+)\)|(\*\*|__)([^\n]+?)\6/g;
+    let cursor = 0;
+    const plain = value => { if (value) parent.append(document.createTextNode(value)); };
+    for (const match of text.matchAll(tokens)) {
+        plain(text.slice(cursor,match.index));
+        const [raw, tick, code, image, caption, target, bold, value] = match;
+        if (tick) parent.append(node("code",code));
+        else if (bold && !nested) {
+            const strong = node("strong");
+            inline(strong,value,true);
+            parent.append(strong);
+        } else if (target && !image && /^https?:\/\/[^\/]/i.test(target) && !/[\\\u0000-\u001f\u007f]/.test(target)) {
+            try {
+                const url = new URL(target);
+                if (url.username || url.password) throw Error();
+                const link = node("a",caption || url.hostname);
+                link.href = url.href;
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+                link.title = url.href;
+                parent.append(link);
+            } catch { plain(raw); }
+        } else plain(raw);
+        cursor = match.index + raw.length;
+    }
+    plain(text.slice(cursor));
+    return parent;
+}
+
+function markdown(source) {
+    const content = node("div","","markdown");
+    const lines = source.replace(/\r\n?/g,"\n").split("\n");
+    const fence = /^ {0,3}(`{3,}|~{3,})/;
+    const heading = /^ {0,3}(#{1,6})\s+(.+)$/;
+    const bullet = /^\s*([-+*]|\d+[.)])\s+(.+)$/;
+    const quote = /^ {0,3}> ?/;
+    const cells = line => line.trim().replace(/^\||\|$/g,"").split(/(?<!\\)\|/).map(s=>s.trim().replace(/\\\|/g,"|"));
+    function tableAt(i) {
+        if (!lines[i].includes("|") || !lines[i+1]?.includes("|")) return false;
+        const rule = cells(lines[i+1]);
+        return rule.length === cells(lines[i]).length && rule.every(c=>/^:?-{3,}:?$/.test(c));
+    }
+    for (let i=0; i<lines.length;) {
+        const line = lines[i];
+        if (!line.trim()) { i++; continue; }
+        const start = line.match(fence);
+        const title = line.match(heading);
+        const first = line.match(bullet);
+        if (start) {
+            const close = new RegExp("^ {0,3}"+start[1][0]+"{"+start[1].length+",}\\s*$");
+            const from = ++i;
+            while (i<lines.length && !close.test(lines[i])) i++;
+            const block = node("pre");
+            block.tabIndex = 0;
+            block.append(node("code",lines.slice(from,i).join("\n")));
+            content.append(block);
+            i++;
+        } else if (title) {
+            content.append(inline(node("h"+title[1].length),title[2]));
+            i++;
+        } else if (quote.test(line)) {
+            const parts = [];
+            while (i<lines.length && quote.test(lines[i])) parts.push(lines[i++].replace(quote,""));
+            content.append(inline(node("blockquote"),parts.join("\n")));
+        } else if (first) {
+            const ordered = /^\d/.test(first[1]);
+            const list = node(ordered ? "ol" : "ul");
+            if (ordered) list.start = parseInt(first[1],10);
+            while (i<lines.length) {
+                const part = lines[i].match(bullet);
+                if (!part || /^\d/.test(part[1]) !== ordered) break;
+                const item = node("li");
+                const task = part[2].match(/^\[([ xX])\]\s+(.*)$/);
+                if (task) {
+                    item.className = "task-line";
+                    const check = node("input");
+                    check.type = "checkbox";
+                    check.checked = task[1] !== " ";
+                    check.disabled = true;
+                    check.setAttribute("aria-label",task[2]);
+                    item.append(check);
+                }
+                list.append(inline(item,task ? task[2] : part[2]));
+                i++;
+            }
+            content.append(list);
+        } else if (tableAt(i)) {
+            const scroll = node("div","","table-scroll");
+            scroll.tabIndex = 0;
+            const table = node("table");
+            const addRow = (values,tag) => {
+                const tr = node("tr");
+                for (const value of values) tr.append(inline(node(tag),value));
+                table.append(tr);
+            };
+            addRow(cells(line),"th");
+            i+=2;
+            while (i<lines.length && lines[i].includes("|") && !fence.test(lines[i])) addRow(cells(lines[i++]),"td");
+            scroll.append(table);
+            content.append(scroll);
+        } else {
+            const from = i++;
+            while (i<lines.length && lines[i].trim() && ![fence,heading,quote,bullet].some(re=>re.test(lines[i])) && !tableAt(i)) i++;
+            content.append(inline(node("p"),lines.slice(from,i).join("\n")));
+        }
+    }
+    return content;
+}
+
+function copyAction(source) {
+    const action = node("button","","copy-source");
+    action.type = "button";
+    action.title = "Copy original Markdown";
+    action.setAttribute("aria-label", action.title);
+    const icon = document.createElementNS(svgNamespace,"svg");
+    icon.setAttribute("aria-hidden","true");
+    const use = document.createElementNS(svgNamespace,"use");
+    use.setAttribute("href","#i-copy");
+    icon.append(use);
+    const feedback = node("span", "", "sr");
+    feedback.setAttribute("role","status");
+    action.append(icon,feedback);
+    let clear;
+    action.onclick = async () => {
+        window.clearTimeout(clear);
+        try {
+            await navigator.clipboard.writeText(source);
+            feedback.textContent = "Copied";
+        } catch {
+            feedback.textContent = "Copy failed";
+        }
+        use.setAttribute("href", feedback.textContent === "Copied" ? "#i-check" : "#i-alert");
+        action.title = feedback.textContent;
+        clear = window.setTimeout(()=>{
+            feedback.textContent = "";
+            use.setAttribute("href","#i-copy");
+            action.title = "Copy original Markdown";
+        },1800);
+    };
+    return action;
+}
+
 function renderMessage(item, thread) {
     const existing = thread.rows.get(item.id);
     if (existing) {
@@ -283,13 +481,696 @@ function renderMessage(item, thread) {
     }
     meta.prepend(author, time);
     meta.append(receipt);
-    const content = document.createElement("p");
-    content.textContent = item.content;
-    article.append(meta, content);
+    const content = markdown(item.content);
+    article.tags = topicNames(item);
+    article.dataset.related = String(section === "activity" && article.tags.includes(thread.filter));
+    const avatar = roleIcon(item.sender);
+    article.append(avatar, meta, content, copyAction(item.content));
+    topicButtons(article, item, thread);
     const index = [...thread.rows.keys()].filter(id => id > item.id).sort((a,b) => a-b)[0];
     messages.insertBefore(article, thread.rows.get(index) || null);
     thread.rows.set(item.id, article);
 }
+
+const activity = el("activity");
+const timeline = el("activity-list");
+const unassigned = "Unassigned";
+function topicNames(item) {
+    return item.topics?.length ? item.topics : [unassigned];
+}
+function topicLabel(topic) {
+    return topic.replace(/^todo-(\d+)$/, "Task #$1");
+}
+function registerTopic(thread, topic) {
+    if (thread.known.has(topic)) return;
+    thread.known.add(topic);
+    const option = document.createElement("option");
+    option.value = topic;
+    option.textContent = topicLabel(topic);
+    el("topic").append(option);
+}
+function topicButtons(container, item, thread) {
+    for (const topic of topicNames(item)) {
+        registerTopic(thread, topic);
+        const button = document.createElement("button");
+        button.className = "topic-tag";
+        button.type = "button";
+        button.textContent = topicLabel(topic);
+        button.setAttribute("aria-label", "Filter by topic " + topicLabel(topic));
+        button.onclick = () => chooseTopic(topic, button);
+        container.append(button);
+    }
+}
+
+function indexNotes(feed, frame) {
+    for (const note of frame.messages) {
+        feed.notes.set(note.id, note);
+        feed.first = Math.min(feed.first, note.id);
+        feed.last = Math.max(feed.last, note.id);
+    }
+}
+function newFeed() {
+    return {notes:new Map(), first:Infinity, last:0};
+}
+
+function chooseTopic(topic, source) {
+    const thread = conversation;
+    thread.filter = topic;
+    if (topic) registerTopic(thread, topic);
+    el("changes-heading").hidden = Boolean(topic);
+    el("topic").value = topic;
+    el("topic-view").hidden = el("all-topics").hidden = !topic;
+    el("tag-draft").hidden = !topic || topic === unassigned || el("compose-fields").hidden;
+    if (topic) {
+        el("topic-view").scrollTop = 0;
+        el("topic-list").replaceChildren();
+        el("topic-status").textContent = "Loading topic…";
+        thread.combined.key = null;
+        if (thread.combined.frame) renderActivity(thread.combined, thread.combined.frame, false);
+    }
+    return showPanel("activity", source);
+}
+el("topic").onchange = () => chooseTopic(el("topic").value);
+el("all-topics").onclick = () => chooseTopic("");
+el("tag-draft").onclick = () => {
+    const draft = el("draft");
+    const tag = "[topic:" + conversation.filter + "]";
+    if (draft.value.length + tag.length + 1 > draft.maxLength) {
+        el("send-error").textContent = "Shorten the draft before adding a topic.";
+        return;
+    }
+    if (!draft.value.includes(tag)) {
+        draft.value = tag + " " + draft.value;
+        draft.oninput();
+    }
+    if (!docked) closePanel();
+    draft.focus();
+};
+
+// Keep indexed history separate from the inbox cursor. A mention is evidence
+// to inspect, never an assignment, a dependency or the status of a whole issue.
+const roles = {inner:"Worker", supervisor:"Supervisor", user:"You"};
+const workOrder = ["Needs you", "Blocked", "Waiting for CI", "In progress",
+    "Queued", "Completed", "Cancelled", "Unknown"];
+const stamp = at => new Date(at * 1000).toLocaleString();
+function node(tag, text, className) {
+    const item = document.createElement(tag);
+    if (text) item.textContent = text;
+    if (className) item.className = className;
+    return item;
+}
+function workState(todo) {
+    if (todo.status === "blocked" && /\[needs-user\]/i.test(todo.text)) return "Needs you";
+    if (["blocked","in_progress"].includes(todo.status) && /\[wait-ci\]/i.test(todo.text)) return "Waiting for CI";
+    return {blocked:"Blocked",in_progress:"In progress",pending:"Queued",done:"Completed",
+            cancelled:"Cancelled"}[todo.status] || "Unknown";
+}
+function rememberToggle(element, keys, key, defaultOpen = false) {
+    element.open = defaultOpen !== keys.has(key);
+    element.capture = () => {
+        if (element.open !== defaultOpen) keys.add(key);
+        else keys.delete(key);
+    };
+    element.ontoggle = () => { if (element.isConnected) element.capture(); };
+}
+function captureGroups() {
+    el("duration").capture?.();
+    el("pr-status").capture?.();
+    for (const id of ["criteria","work-list","activity-list","topic-list"])
+        for (const item of el(id).querySelectorAll("details")) item.capture();
+}
+function brief(text) {
+    return text.replace(/\[(?:owner:(?:worker|supervisor)|progress:\d+\/\d+|needs-user|wait-ci|next|depends:todo-\d+|decision|verification)\]\s*/gi, "").trim() || text;
+}
+// A block alone says nothing about who can unblock it. For older untagged
+// records require an unanswered approval request AND a later, still-pending
+// confirmation from the supervisor, both naming the same single issue.
+function pendingDecision(todo, notes) {
+    if (todo.status !== "blocked" || todo.topics.length !== 1 || !/^#\d+$/.test(todo.topics[0])) return;
+    const topic = todo.topics[0];
+    let pending = false;
+    for (const note of notes) {
+        if (note.sender === "user") return;
+        if (note.sender !== "supervisor" || note.receiver !== "user" || !topicNames(note).includes(topic)) continue;
+        const parts = note.text.split(/(?<=[。！？!?])|\n|\.\s/).map(text => text.replace(/\*\*/g,"").trim())
+            .filter(text => (text.match(/#\d+/g) || []).join() === topic);
+        if (!pending) {
+            if (!parts.some(text => /^(?:#\d+\s*仍待[^。？]{0,64}(?:决定|确认)|#\d+\s+still awaiting your (?:approval|decision))/i.test(text))) return;
+            pending = true;
+            continue;
+        }
+        const question = parts.find(text => /^(?:是否同意|是否允许|do you approve|may I\b)/i.test(text) && /[？?]$/.test(text));
+        if (question) return {note, question};
+    }
+}
+
+function fraction(text) {
+    const match = /^(0|[1-9]\d{0,5})\/([1-9]\d{0,5})$/.exec(text);
+    return match && +match[1] < +match[2] ? {value:text, some:+match[1] > 0} : null;
+}
+
+function progressMark(todo) {
+    const ratio = fraction(todo?.text.match(/\[progress:([^\]]+)\]/i)?.[1]);
+    if (todo?.status === "done") return ["complete","Done"];
+    if (ratio) return [ratio.some ? "partial" : "empty", (ratio.some ? "Partial " : "Not done ") + ratio.value];
+    if (todo?.status === "pending") return ["empty","Pending"];
+    return ["unknown","Progress unknown"];
+}
+
+function mark(title, state, label) {
+    const box = node("i", state === "complete" ? "✓" : state === "unknown" ? "?" : "", "check-mark");
+    box.dataset.fill = state;
+    box.setAttribute("role","img");
+    box.setAttribute("aria-label",label);
+    title.append(box);
+    return box;
+}
+
+function workRow(item, thread, shown) {
+    const row = node("details", "", "work-row");
+    const title = node("summary");
+    const notes = item.notes;
+    // Multi-topic notes remain traceable, but do not summarize one topic with another's update.
+    const single = notes.filter(n => topicNames(n).length === 1 && topicNames(n)[0] !== unassigned);
+    const question = item.request?.note || single.find(n => n.receiver === "user" && /[?？]/.test(n.text));
+    const owner = item.todo?.text.match(/\[owner:(worker|supervisor)\]/i)?.[1];
+    row.dataset.key = item.key;
+    row.dataset.state = item.state;
+    const [fill, progress] = progressMark(item.todo);
+    const box = mark(title, fill, item.state === "In progress" ? item.state + " · " + progress : progress);
+    if (fill === "unknown" && item.state === "In progress") {
+        box.textContent = "";
+        box.dataset.active = "true";
+    }
+    if (fill === "unknown" && ["Needs you","Blocked"].includes(item.state)) {
+        box.textContent = "!";
+        box.setAttribute("aria-label", item.state + " · " + progress);
+    }
+    const showTime = item.state === "In progress" && thread.focusList && item.todo?.at;
+    const context = [
+        ["Needs you","Blocked","Waiting for CI","Cancelled"].includes(item.state) && item.state,
+        progress.match(/\d+\/\d+$/)?.[0], owner && "Owner · " + owner,
+        showTime && "Updated " + shortStamp(item.todo.at)
+    ].filter(Boolean);
+    title.append(node("strong", brief(item.title)));
+    if (context.length) title.append(node("span", context.join(" · "), "work-meta"));
+    if (item.todo && brief(item.title) !== brief(item.todo.text))
+        title.append(node("span", brief(item.todo.text), "excerpt"));
+    if (item.state === "Needs you" && !thread.index.failed) {
+        const prompt = item.request?.question || question?.text.match(/[^。！？.!?\n]*[？?]/)?.[0];
+        if (prompt && !shown.has(question.id)) {
+            title.append(node("span", prompt, "decision"));
+            shown.add(question.id);
+        }
+    }
+    row.append(title);
+    if (showTime) title.title = stamp(item.todo.at);
+    if (item.todo && !showTime) row.append(node("p", "Updated " + stamp(item.todo.at), "work-meta"));
+    for (const name of item.links) {
+        const chip = node("button", "Trace " + topicLabel(name), "topic-tag");
+        chip.dataset.topic = name;
+        chip.onclick = () => chooseTopic(name, chip);
+        row.append(chip);
+    }
+    row.append(node("p", thread.index.failed ? "Message history incomplete" :
+        !thread.index.loaded ? "Looking up linked messages…" :
+        notes.length + " linked messages · both channels" + (thread.index.more ? " · older history available" : ""), "work-meta"));
+    rememberToggle(row, thread.expanded, item.key);
+    return row;
+}
+
+function assessment(item, index) {
+    let report;
+    try { report = JSON.parse(item.report); } catch {}
+    const field = key => typeof report?.[key] === "string" ? report[key].trim() : "";
+    // Never promote a PR result, a missing check or an agent's status into a round verdict.
+    const scoped = field("scope") === "round" && item.criterion !== "Content withheld";
+    const ratio = fraction(field("progress"));
+    const partial = ratio?.some && field("evidence");
+    const status = scoped && field("gap") && (field("status") === "unmet" || field("status") === "partial" && partial)
+        ? partial ? "Partial" : "Unmet"
+        : scoped && field("status") === "met" && !field("progress") && field("evidence") ? "Met" : "Unverified";
+    return {index, item, field, status, scoped, ratio};
+}
+
+function drawAcceptance(thread) {
+    const {acceptance, pr} = thread.plan;
+    el("accept-panel").hidden = false;
+    rememberToggle(el("duration"), thread.expanded, "duration");
+    const list = el("criteria");
+    list.replaceChildren();
+    el("accept-source").textContent = acceptance ? "Round " + acceptance.round + " · frozen criteria"
+        : "No verified list of criteria for this round.";
+    const checks = (acceptance?.items || []).map(assessment);
+    if (checks.length && checks.every(check => check.status === "Unverified"))
+        el("accept-source").textContent = "Round " + acceptance.round + " · " + checks.length + " awaiting verification";
+    const order = ["Unmet","Partial","Unverified","Met"];
+    for (const {index,item,field,status,scoped,ratio} of checks.sort((a,b) => order.indexOf(a.status) - order.indexOf(b.status))) {
+        const row = node("details", "", "criterion");
+        row.dataset.key = "criterion." + acceptance.round + "." + index;
+        row.dataset.result = status;
+        const title = node("summary");
+        mark(title, {Met:"complete",Partial:"partial",Unmet:"empty",Unverified:"unknown"}[status], status);
+        const amount = status === "Partial" || status === "Unmet" && ratio && !ratio.some ? " " + ratio.value : "";
+        if (amount) title.append(node("strong", amount.trim()));
+        title.append(node("span", item.criterion, "criterion-name"));
+        if (status === "Unmet" || status === "Partial") {
+            title.append(node("span", "Gap · " + field("gap"), "gap"),
+                node("span", "Remedy · " + (field("fix") || "Plan needed")),
+                node("span", "Recheck · " + (field("retest") || "Plan needed")));
+        }
+        if (status === "Unverified" && scoped && field("pending"))
+            title.append(node("span", "To verify · " + field("pending"), "work-meta"));
+        row.append(title);
+        if (scoped && (field("evidence") || status !== "Unverified")) {
+            row.append(node("p", "Criterion " + (index+1) + " · Supervisor assessment · " + stamp(item.at), "work-meta"),
+                node("p", field("evidence") || "No additional evidence recorded."));
+        } else row.append(node("p","No matching round evidence. Verify this criterion against the delivered work.","work-meta"));
+        rememberToggle(row, thread.expanded, row.dataset.key);
+        list.append(row);
+    }
+    const snapshot = el("pr-status");
+    snapshot.replaceChildren();
+    snapshot.hidden = !pr;
+    if (pr) {
+        const {passing, pending, failing} = pr.checks;
+        const review = pr.changes ? "Changes requested" : "Review decision unknown";
+        const ci = passing || pending || failing ? passing + " non-failing · " + pending + " pending · " + failing + " failing" : "No CI results";
+        const label = "PR " + pr.topic + " only · " + (pr.draft ? "Draft" : pr.state);
+        const signals = [failing && failing + " failing", pending && pending + " pending",
+            pr.changes && review, pr.unresolved && pr.unresolved + " unresolved"].filter(Boolean);
+        snapshot.append(node("summary", [label,...signals].join(" · ")),
+            node("p",review + " · " + pr.unresolved + " unresolved threads"),
+            node("p", "CI · " + ci + ". Non-failing includes skipped and neutral checks."),
+            node("p", "Snapshot · " + stamp(pr.at) + ". No round verdict or recheck inferred."));
+        rememberToggle(snapshot, thread.expanded, "pr." + pr.topic);
+    }
+}
+
+el("jump-checks").onclick = () => {
+    el("acceptance").focus();
+    el("acceptance").scrollIntoView({block:"start"});
+};
+
+function drawWork(thread) {
+    captureGroups();
+    const overview = el("overview");
+    const offset = overview.scrollTop;
+    const focus = document.activeElement;
+    const previous = focus?.closest?.(".work-row,.criterion")?.dataset.key;
+    const {todos, queue, blocks, phase} = thread.plan;
+    const notes = [...thread.index.notes.values()].sort((a,b) => b.id - a.id);
+    const byTopic = new Map();
+    for (const note of notes) for (const topic of topicNames(note)) {
+        registerTopic(thread, topic);
+        if (!byTopic.has(topic)) byTopic.set(topic, []);
+        byTopic.get(topic).push(note);
+    }
+    const shown = new Set();
+    const requests = new Map(todos.map(todo => [todo, !thread.index.failed && pendingDecision(todo, notes)]));
+    const stateOf = todo => requests.get(todo) ? "Needs you" : workState(todo);
+    el("phase").textContent = phase ? "Last " + (phase.overlay ? "observation" : "phase") + " · "
+        + phase.name + " · " + stamp(phase.at) : "Last phase unknown";
+
+    el("open-blocks").replaceChildren(...blocks.map(b => node("p", b.title + " · " + (b.reason || "Reason unknown"), "decision")));
+
+    const scopes = {plan:"Tasks",issues:"Issues " + (queue ? Object.keys(queue.issues).length : "—")};
+    for (const [key, label] of Object.entries(scopes)) {
+        el(key).textContent = label;
+        if (key === "plan" && todos.length) el(key).append(node("span", " " + todos.length, "drawer-count"));
+        el(key).setAttribute("aria-pressed", String(thread.scope === key));
+    }
+    const upcoming = todos.filter(t => t.status === "pending" && /\[next\]/i.test(t.text));
+    const dependencies = todos.filter(t => !["done","cancelled"].includes(t.status) && /\[depends:todo-\d+\]/i.test(t.text));
+    el("schedule").textContent = [upcoming.length ? "Next · " + upcoming.map(t => brief(t.text)).join(" · ") : "",
+        dependencies.length ? "Dependencies · " + dependencies.map(t => "#" + t.id + " needs " +
+            [...t.text.matchAll(/\[depends:todo-(\d+)\]/gi)].map(m => "#" + m[1]).join(", ")).join(" · ")
+            : ""].filter(Boolean).join(" · ");
+    el("in-flight").textContent = "";
+    const list = [];
+    if (thread.scope === "plan") {
+        el("coverage").textContent = todos.length ? "" : "No local tasks recorded";
+        for (const todo of todos) {
+            const links = ["todo-" + todo.id, ...todo.topics];
+            list.push({key:"t"+todo.id, title:todo.text, todo, links, state:stateOf(todo), request:requests.get(todo),
+                notes:notes.filter(n => topicNames(n).some(name => links.includes(name)))});
+        }
+    } else {
+        el("coverage").textContent = queue ? queue.repo + " · open.tsv · " + stamp(queue.at)
+            + " · Snapshot only. Marks show linked local work." : "No issue snapshot for this task.";
+        const names = Object.keys(queue?.issues || {}).map(n => "#" + n);
+        for (const name of names) {
+            const linked = todos.filter(t => t.topics.length === 1 && t.topics[0] === name || name === "todo-" + t.id);
+            const states = new Set(linked.map(stateOf));
+            list.push({key:thread.scope+name, title:name + " · " + queue.issues[name.slice(1)],
+                todo:linked.length === 1 ? linked[0] : null, request:linked.length === 1 && requests.get(linked[0]), links:[name], state:states.size === 1 ? [...states][0] : "Unknown",
+                notes:byTopic.get(name) || []});
+        }
+    }
+    el("more-notes").hidden = !thread.index.more;
+    el("coverage").hidden = !el("coverage").textContent;
+    drawAcceptance(thread);
+    list.sort((a,b) => workOrder.indexOf(a.state) - workOrder.indexOf(b.state));
+    thread.focusList = thread.scope === "plan" && list.length > 6;
+    if (thread.focusList) {
+        // Keep every decision, block and explicit next step visible. Recent
+        // updates describe the recorded task state, not live agent activity.
+        const priority = list.filter(i => i.todo.status === "blocked" || i.state === "Waiting for CI" || upcoming.includes(i.todo));
+        const recent = list.filter(i => i.state === "In progress").sort((a,b) => b.todo.at - a.todo.at);
+        if (recent.length) el("in-flight").textContent = recent.length + " in progress";
+        const visible = new Set([...priority, ...recent.slice(0,2)]);
+        if (!visible.size) for (const item of list.slice(0,2)) visible.add(item);
+        list.sort((a,b) => Number(visible.has(b)) - Number(visible.has(a)) ||
+            (a.state === "In progress" && b.state === "In progress" ? b.todo.at - a.todo.at : 0));
+        thread.preview = visible.size;
+    } else thread.preview = list.length;
+    el("work-list").replaceChildren(...list.map(item => workRow(item, thread, shown)));
+    foldWork(thread);
+    if (previous) {
+        const row = Array.from(overview.querySelectorAll("details")).find(r => r.dataset.key === previous);
+        const fallback = el("all-work").hidden ? el(thread.scope) : el("all-work");
+        const chip = row?.open && focus.dataset.topic &&
+            Array.from(row.querySelectorAll("button")).find(btn => btn.dataset.topic === focus.dataset.topic);
+        const target = row && !row.hidden ? chip || row.firstElementChild : fallback;
+        target.focus({preventScroll:true});
+    }
+    overview.scrollTop = offset;
+    el("fallback-plan").hidden = true;
+    el("dispatch").hidden = false;
+}
+function shortStamp(at) {
+    const date = new Date(at*1000);
+    return date.toDateString() === new Date().toDateString()
+        ? date.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})
+        : date.toLocaleDateString([], {month:"short",day:"numeric"});
+}
+function foldWork(thread) {
+    const rows = Array.from(el("work-list").children);
+    const expanded = thread.expanded.has("all-work");
+    const button = el("all-work");
+    button.hidden = rows.length <= thread.preview;
+    button.setAttribute("aria-expanded",String(expanded));
+    const count = rows.length - thread.preview;
+    button.textContent = expanded ? "Show fewer tasks" : "Show " + count + (count === 1 ? " more task" : " more tasks");
+    el("in-flight").hidden = !el("in-flight").textContent || expanded;
+    const jump = el("jump-checks");
+    jump.hidden = (expanded ? rows.length : thread.preview) <= 6;
+    // Match keyboard order to the position of the controls in both layouts.
+    const actions = el("work-actions");
+    const list = el("work-list");
+    const before = jump.hidden ? null : list;
+    if (actions.nextElementSibling !== before) el("dispatch").insertBefore(actions,before);
+    rows.forEach((row,i) => row.hidden = !expanded && i >= thread.preview);
+}
+el("all-work").onclick = () => {
+    const thread = conversation;
+    const expanded = thread.expanded.has("all-work");
+    if (expanded) thread.expanded.delete("all-work");
+    else thread.expanded.add("all-work");
+    foldWork(thread);
+    if (!expanded) el("work-list").children[thread.preview]?.firstElementChild.focus();
+    else {
+        el("all-work").focus();
+        el("overview").scrollTop = 0;
+    }
+};
+for (const key of ["plan","issues"]) el(key).onclick = () => {
+    conversation.scope = key;
+    drawWork(conversation);
+};
+el("more-notes").onclick = () => refreshDispatch(true);
+
+async function readOverview(thread, path) {
+    const signal = thread.controller.signal;
+    const response = await fetch("/api/" + path, {headers, cache:"no-store",
+        signal:typeof AbortSignal !== "undefined" && AbortSignal.any
+            ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : signal});
+    if (!response.ok) throw Error();
+    const result = await response.json();
+    if (result.task !== thread.id) throw Error();
+    return result;
+}
+
+function paintOverview(thread) {
+    if (!thread.plan || thread !== conversation || section !== "overview") return;
+    const feed = thread.index;
+    feed.failed = feed.latestError || feed.olderError || feed.catchingUp;
+    el("history-error").textContent = feed.latestError ? "Message history unavailable. Retrying…" :
+        feed.olderError ? "Older evidence unavailable. Retry below." :
+        feed.catchingUp ? "Loading recent evidence…" : "";
+    const key = JSON.stringify([thread.plan,feed.notes.size,feed.more,feed.loaded,Boolean(feed.failed)]);
+    if (key === feed.key) return;
+    if (thread.scope === "issues" && !thread.plan.queue) thread.scope = "plan";
+    drawWork(thread);
+    if (thread.restore && Number.isFinite(thread.restore.top)) {
+        el("overview").scrollTop = thread.restore.top;
+        thread.restore = null;
+    }
+    feed.key = key;
+}
+
+async function refreshPlan(thread) {
+    if (thread.planPending) return;
+    thread.planPending = true;
+    try {
+        const plan = await readOverview(thread,"dispatch/" + encodeURIComponent(thread.id));
+        if (thread !== conversation || section !== "overview") return;
+        thread.plan = plan;
+        el("dispatch-error").textContent = "";
+        paintOverview(thread);
+    } catch {
+        if (thread === conversation && section === "overview")
+            el("dispatch-error").textContent = "Schedule unavailable. Last data may be stale. Retrying…";
+    } finally {
+        thread.planPending = false;
+    }
+}
+
+async function refreshEvidence(thread, older) {
+    const feed = thread.index;
+    if (feed.pending || older && (!feed.more || !Number.isFinite(feed.first))) return;
+    feed.pending = true;
+    const path = "topics/" + encodeURIComponent(thread.id);
+    const initial = !feed.last;
+    const batch = Math.max(6, Math.ceil((thread.restore?.indexed || 0) / 30));
+    try {
+        // An incremental poll only confirms recent messages. Keep any gap in
+        // older evidence visible until that exact page has been retried.
+        for (let page = 0; page < batch; page++) {
+            const before = feed.first;
+            const query = older ? "?before=" + before : feed.last ? "?after=" + feed.last : "";
+            const frame = await readOverview(thread,path + query);
+            if (thread !== conversation || section !== "overview") return;
+            indexNotes(feed,frame);
+            if (older) feed.olderError = false;
+            else {
+                feed.loaded = true;
+                feed.latestError = false;
+                feed.catchingUp = !initial && frame.more;
+            }
+            if (older || initial) feed.more = frame.more;
+            if (!feed.more || !older && !initial || feed.first >= before) break;
+            older = true;
+        }
+    } catch {
+        if (older) feed.olderError = true;
+        else feed.latestError = true;
+    } finally {
+        feed.pending = false;
+        paintOverview(thread);
+    }
+}
+
+function refreshDispatch(older = false) {
+    const thread = conversation;
+    if (!thread || section !== "overview") return;
+    // Independent requests let progress continue polling while history loads.
+    return Promise.all([refreshPlan(thread), refreshEvidence(thread,older)]);
+}
+
+function drawSummary(task, facts) {
+    const {counts, time} = facts;
+    const total = Object.values(counts).reduce((a,b) => a+b, 0);
+    const stats = (id, values) => {
+        el(id).replaceChildren(...Object.entries(values).map(([label, value]) => {
+            const pair = document.createElement("div");
+            const key = document.createElement("dt");
+            const number = document.createElement("dd");
+            key.textContent = label;
+            number.textContent = value;
+            pair.append(key, number);
+            return pair;
+        }));
+    };
+    const sessions = [task.supervisor, task.liveness].filter(state => state === "running").length;
+    el("quick-status").textContent = [task.unread ? task.unread + " unread" : "",
+        task.status !== "closed" && sessions ? sessions + (sessions === 1 ? " agent" : " agents") : "",
+        age(time.elapsed)].filter(Boolean).join(" · ");
+    el("elapsed").textContent = age(time.elapsed) + " elapsed";
+    el("todo-total").textContent = total ? "" : "None recorded";
+    const follow = el("progress").hidden === Boolean(total) && nearBottom();
+    el("todo-counts").hidden = el("progress").hidden = !total;
+    if (follow) viewport.scrollTop = viewport.scrollHeight;
+    el("done-count").textContent = el("todo-ratio").textContent = counts.done + "/" + total;
+    el("blocked-count").textContent = counts.blocked ? counts.blocked + " blocked" : "";
+    for (const id of ["task-meter", "todo-progress"]) {
+        utilization(el(id), total ? counts.done * 100 / total : null, false);
+        el(id).setAttribute("aria-valuetext", counts.done + " of " + total + " done");
+    }
+    stats("todo-counts", {"Done":counts.done, "In progress":counts.in_progress, "Blocked":counts.blocked,
+        "Pending":counts.pending, "Cancelled":counts.cancelled});
+    const duration = value => Number.isFinite(value) ? age(value) : "Unknown";
+    stats("phase-time", {"Execution":duration(time.execution), "CI wait":duration(time.ci),
+        "Blocked":duration(time.blocked), "Idle":duration(time.idle), "Unattributed":duration(time.unknown)});
+    el("summary-error").hidden = true;
+    el("summary-data").hidden = false;
+}
+
+async function refreshSummary() {
+    const thread = conversation;
+    if (!thread || thread.fetchingSummary) return;
+    thread.fetchingSummary = true;
+    try {
+        const response = await fetch("/api/summary/" + encodeURIComponent(thread.id),
+            {headers, cache:"no-store", signal:thread.controller.signal});
+        if (!response.ok) throw Error();
+        const facts = await response.json();
+        if (conversation === thread && facts.task === thread.id) drawSummary(tasks.find(t => t.id === thread.id), facts);
+    } catch {
+        if (conversation === thread) {
+            el("progress").hidden = el("summary-data").hidden = true;
+            el("quick-status").textContent = "";
+            el("summary-error").hidden = false;
+            el("summary-error").textContent = "Task overview unavailable. Retrying…";
+        }
+    } finally {
+        thread.fetchingSummary = false;
+    }
+}
+
+// Compare only consecutive, explicitly attributed reports. Strip a poll clock,
+// never a result, revision, count, task number or arbitrary timestamp.
+function changes(events) {
+    const rows = [];
+    for (const event of events) {
+        const text = event.text;
+        const alert = /\b(?:fail(?:ure|ed|ures|ing)?|errors?|blocked|regression|timeout|timed out|cancelled)\b|失败|错误|阻塞|超时|异常/i.test(text);
+        const kind = event.kind ? "" : alert ? "Attention" : /\[decision\]/i.test(text) ? "Decision"
+            : /\[verification\]/i.test(text) ? "Verification" : /\[result\]/i.test(text) ? "Result" : "";
+        const topic = topicNames(event);
+        const comparable = !event.kind && !kind && event.sender !== "user" && event.receiver !== "user"
+            && topic.length === 1 && topic[0] !== unassigned && !/[?？]/.test(text);
+        const key = comparable && JSON.stringify([event.sender,event.receiver,topic[0],
+            text.replace(/^\d\d:\d\d(?::\d\d)?(?: [A-Z]{2,4})? (?=(?:refresh|poll|status)\b)/i,"")]);
+        const last = rows[rows.length-1];
+        if (key && last?.key === key) last.events.push(event);
+        else rows.push({key,kind,events:[event]});
+    }
+    return rows;
+}
+
+function renderActivity(feed, frame, older) {
+    const filter = conversation.filter;
+    const combined = Boolean(filter);
+    const task = tasks.find(t => t.id === frame.task);
+    const all = [...feed.notes.values(), ...frame.todos.map(item => ({...item, kind:"Todo"})),
+        ...frame.obstacles.map(item => ({...item, kind:"Obstacle"}))];
+    const events = combined ? all.filter(item => topicNames(item).includes(filter)) : all;
+    feed.noMatches = !events.length;
+    events.sort((a,b) => b.at - a.at || (b.id || 0) - (a.id || 0));
+    if (combined) {
+        el("topic-status").textContent = (events.length ? events.length + " matches" : "No matches loaded")
+            + " · Conversation + Agent Activity · Read-only history" + (feed.more ? " · Older messages available" : "");
+        el("topic-older").hidden = !feed.more;
+    } else {
+        const latest = events[0]?.at;
+        el("activity-time").textContent = latest == null ? "" : "Latest " + age(Date.now()/1000 - latest) + " ago";
+        el("activity-task").textContent = [task.title, task.id, task.outcome].filter(Boolean).join(" · ");
+        el("activity-status").textContent = feed.notes.size ? "" : "No supervisor–worker messages recorded.";
+        el("activity-older").hidden = !feed.more;
+    }
+    const key = JSON.stringify(events);
+    if (feed.key === key) return;
+    feed.key = key;
+    const panel = el(combined ? "topic-view" : "activity");
+    const offset = panel.scrollTop, height = panel.scrollHeight;
+    const list = combined ? el("topic-list") : timeline;
+    for (const item of list.querySelectorAll("details")) item.capture();
+    list.replaceChildren(...changes(events).map(group => {
+        const [event] = group.events;
+        const row = document.createElement("li");
+        const label = document.createElement("strong");
+        const time = document.createElement("time");
+        const body = document.createElement("p");
+        row.dataset.kind = event.kind || event.sender;
+        if (event.kind) {
+            label.textContent = (event.kind === "Todo" ? "Task #" + event.id + " · current" : "Obstacle")
+                + " · " + event.status.replaceAll("_", " ");
+        } else {
+            label.textContent = (group.kind ? group.kind + " · " : "") + roles[event.sender] + " → " + roles[event.receiver];
+        }
+        const date = new Date(event.at * 1000);
+        time.dateTime = date.toISOString();
+        time.textContent = date.toLocaleString();
+        row.dataset.tone = group.kind === "Attention" || event.status === "blocked" ? "alert"
+            : group.kind || ["done","resolved","reopened"].includes(event.status) ? "change" : "normal";
+        row.append(roleIcon(row.dataset.kind), label, time);
+        const repeat = group.events.length > 1;
+        const long = event.text.length > 180 && row.dataset.tone !== "alert" && event.sender !== "user";
+        const preview = group.kind && group.kind !== "Attention"
+            ? event.text.replace(/^\[(decision|verification|result)\]\s*/i, "") || event.text : event.text;
+        body.textContent = long ? preview.slice(0,175) + "…" : preview;
+        row.append(body);
+        if (repeat || long || preview !== event.text) {
+            const original = node("details", "", "evidence");
+            original.append(node("summary", repeat ? group.events.length + " matching updates · show originals" : "Full message"));
+            for (const source of group.events) original.append(node("p", (repeat ? stamp(source.at) + "\n" : "") + source.text));
+            rememberToggle(original, conversation.expanded, JSON.stringify(["event",filter,event.kind,event.id,event.at]));
+            row.append(original);
+        }
+        if (!combined || topicNames(event).length > 1) topicButtons(row, event, conversation);
+        return row;
+    }));
+    if (offset && !older) panel.scrollTop = offset + panel.scrollHeight - height;
+}
+
+async function refreshActivity(older = false) {
+    const thread = conversation;
+    if (!thread || section !== "activity") return;
+    const combined = Boolean(thread.filter);
+    const feed = combined ? thread.combined : thread.activity;
+    if (feed.pending) return;
+    const query = older ? "?before=" + feed.first : feed.last ? "?after=" + feed.last : "";
+    feed.pending = true;
+    try {
+        const response = await fetch((combined ? "/api/topics/" : "/api/activity/") + encodeURIComponent(thread.id) + query,
+            {headers, cache:"no-store", signal:thread.controller.signal});
+        if (!response.ok) throw Error();
+        const frame = await response.json();
+        if (thread !== conversation || combined !== Boolean(thread.filter) || frame.task !== thread.id
+            || section !== "activity") return;
+        if (older || !feed.last) feed.more = frame.more;
+        indexNotes(feed, frame);
+        feed.frame = frame;
+        renderActivity(feed, frame, older);
+    } catch {
+        if (thread === conversation) el(combined ? "topic-status" : "activity-status").textContent = "Activity unavailable. Retrying…";
+        return;
+    } finally {
+        feed.pending = false;
+    }
+    if (thread !== conversation || section !== "activity") return;
+    const saved = thread.restore;
+    const target = combined ? saved?.combined : saved?.history;
+    if (feed.more && ((combined && feed.noMatches) || feed.notes.size < target)) return refreshActivity(true);
+    if (saved) {
+        thread.restore = null;
+        if (combined && feed.noMatches) return chooseTopic("");
+        el(combined ? "topic-view" : "activity").scrollTop = (combined ? saved.topic : saved.activity) || 0;
+    }
+}
+el("topic-older").onclick = () => refreshActivity(true);
+el("activity-older").onclick = () => refreshActivity(true);
 
 function nearBottom() {
     return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 70;
@@ -297,14 +1178,19 @@ function nearBottom() {
 
 async function refreshMessages(older = false) {
     const thread = conversation;
-    if (!thread || thread.pending || activeTab !== "conversation") return;
+    // Reading the conversation endpoint acknowledges replies. Keep automatic
+    // receipts paused while inspecting a topic or working in another surface.
+    if (!thread || thread.pending || activeTab !== "conversation" || settings.open || taskPicker.open) return;
+    const preview = Boolean(section);
+    if (preview && !older && (thread.previewed || thread.cursor !== null)) return;
     const first = thread.rows.size ? Math.min(...thread.rows.keys()) : 0;
     const query = older ? "?before=" + first : thread.cursor === null ? "" : "?after=" + thread.cursor;
     const wasNearBottom = nearBottom();
     const oldHeight = viewport.scrollHeight, oldOffset = viewport.scrollTop;
     thread.pending = true;
     try {
-        const response = await fetch(endpoint(thread.id) + query, {headers, cache:"no-store",
+        const path = preview ? "/api/preview/" + encodeURIComponent(thread.id) : endpoint(thread.id);
+        const response = await fetch(path + query, {headers, cache:"no-store",
                                                                  signal:thread.controller.signal});
         if (!response.ok) throw Error();
         const frame = await response.json();
@@ -313,11 +1199,21 @@ async function refreshMessages(older = false) {
             if (older || item.id >= first || thread.rows.has(item.id)) renderMessage(item, thread);
         }
         if (older || thread.cursor === null) el("older").hidden = frame.messages.length < 50;
-        if (!older) thread.cursor = frame.cursor;
+        if (preview) thread.previewed = true;
+        else if (!older) thread.cursor = frame.cursor;
         status("Conversation connected", "attached", thread.rows.size ? "" : "Start a conversation with your supervisor.");
         if (activeTab === "conversation") {
             if (older) viewport.scrollTop = oldOffset + viewport.scrollHeight - oldHeight;
             else if (wasNearBottom) viewport.scrollTop = viewport.scrollHeight;
+            if (thread.reading) {
+                const saved = thread.reading;
+                if (thread.rows.size < saved.messages && frame.messages.length === 50) {
+                    thread.pending = false;
+                    return await refreshMessages(true);
+                }
+                if (!saved.bottom && Number.isFinite(saved.offset)) viewport.scrollTop = saved.offset;
+                thread.reading = null;
+            }
         }
     } catch {
         if (conversation === thread) status("Conversation unavailable", "lost",
@@ -343,7 +1239,11 @@ el("compose").onsubmit = async event => {
             body:JSON.stringify({content, priority:el("priority").value})});
         if (!response.ok) throw Error();
         const message = await response.json();
-        if (drafts.get(thread.id) === content) drafts.delete(thread.id);
+        if (drafts.get(thread.id) === content) {
+            drafts.delete(thread.id);
+            const reading = readTab("reading."+thread.id);
+            if (reading.draft === content) writeTab("reading."+thread.id, {...reading,draft:""});
+        }
         if (conversation === thread) {
             if (draft.value === content) draft.value = "";
             renderMessage(message, thread);
@@ -379,9 +1279,52 @@ function lastSeen(task) {
     if (!seen) return "";
     return "Last seen " + seen.state + (Number.isFinite(seen.at) ? ", " + age(Date.now() / 1000 - seen.at) + " ago" : "");
 }
+// Reading state and unsent text belong to this tab. Never copy the transcript
+// into storage. Keep the drawer independent of the desktop inspector.
+function readTab(key) {
+    try { return JSON.parse(sessionStorage.getItem("autopilot." + key)) || {}; }
+    catch { return {}; }
+}
+function writeTab(key, value) {
+    try { sessionStorage.setItem("autopilot." + key, JSON.stringify(value)); } catch {}
+}
+const initial = readTab("selection");
+const paneKey = (id, wide) => (wide ? "desk." : "drawer.") + id;
+function remember(thread = conversation) {
+    if (!thread) return;
+    captureGroups();
+    const state = {
+        section, scope:thread.scope, filter:thread.filter, expanded:[...thread.expanded],
+        top:el("overview").scrollTop, activity:activity.scrollTop, topic:el("topic-view").scrollTop,
+        indexed:thread.index.notes.size, history:thread.activity.notes.size, combined:thread.combined.notes.size
+    };
+    writeTab(paneKey(thread.id, docked), state);
+    writeTab("selection", {id:thread.id, active:el("active-group").open, other:el("other-group").open});
+    writeTab("reading."+thread.id, {draft:el("draft").value, priority:el("priority").value,
+        offset:viewport.scrollTop, bottom:nearBottom(), messages:thread.rows.size});
+}
+function recover(thread) {
+    const state = readTab(paneKey(thread.id, window.innerWidth >= 1100));
+    const reading = readTab("reading."+thread.id);
+    if (typeof reading.draft === "string" && !drafts.has(thread.id)) drafts.set(thread.id, reading.draft);
+    el("draft").value = drafts.get(thread.id) || "";
+    el("priority").value = ["low","normal","high","urgent"].includes(reading.priority) ? reading.priority : "normal";
+    thread.reading = reading;
+    if (!["overview","activity"].includes(state.section)) return;
+    thread.scope = state.scope === "issues" ? state.scope : "plan";
+    thread.expanded = new Set(Array.isArray(state.expanded) ? state.expanded : []);
+    thread.restore = state;
+    if (typeof state.filter === "string" && state.filter && state.filter.length < 230 && state.section === "activity") {
+        chooseTopic(state.filter);
+        return;
+    }
+    showPanel(state.section);
+}
+
 function select(id, force = false) {
     const task = tasks.find(t => t.id === id);
     const changed = selected !== id;
+    if (changed) remember();
     selected = id;
     for (const [key, button] of rows) button.setAttribute("aria-current", String(key === id));
     document.title = (task?.title || "Conversations") + " · Autopilot";
@@ -390,15 +1333,55 @@ function select(id, force = false) {
     el("compose").hidden = !task;
     el("compose-fields").hidden = !canSend;
     el("compose").dataset.readOnly = String(!canSend);
+    if (changed) closePanel();
+    details.disabled = !task;
+    el("state-dot").dataset.state = task?.liveness || "unknown";
+    el("state-dot").textContent = task?.status === "closed" ? "Closed" : task?.liveness || "";
+    el("state-dot").hidden = !task;
+    el("detail-name").textContent = task?.title || "";
+    el("task-reference").textContent = task?.outcome || "";
+    el("detail-name").title = task?.id || "";
+    el("task-name").textContent = task?.title || "Conversations";
+    el("task-name").title = task ? task.title + " · " + task.id : "";
+    el("tag-draft").hidden = !canSend || changed || !conversation?.filter || conversation.filter === unassigned;
     if (changed) {
+        el("accept-panel").hidden = el("dispatch").hidden = true;
+        el("duration").open = el("pr-status").open = false;
+        el("fallback-plan").hidden = false;
+        el("dispatch-error").textContent = el("history-error").textContent = "";
+        el("more-notes").hidden = true;
+        for (const key of ["criteria","work-list","open-blocks","phase","pr-status","coverage","schedule","phase-time","todo-counts"]) el(key).replaceChildren();
+        el("progress").hidden = el("summary-data").hidden = true;
+        el("summary-error").hidden = false;
+        el("summary-error").textContent = "Loading overview…";
+        el("elapsed").textContent = "";
+        el("quick-status").textContent = "";
+        const option = document.createElement("option");
+        option.value = "";
+        option.textContent = "Filter by topic";
+        el("changes-heading").hidden = false;
+        el("topic").replaceChildren(option);
+        el("topic").value = "";
+        el("all-topics").hidden = el("topic-view").hidden = el("topic-older").hidden = true;
+        el("topic-list").replaceChildren();
+        el("viewport").hidden = false;
+        activity.hidden = true;
+        el("overview").scrollTop = activity.scrollTop = 0;
+        timeline.replaceChildren();
+        el("activity-task").textContent = el("activity-time").textContent = "";
+        el("activity-status").textContent = "Loading activity…";
+        el("activity-older").hidden = true;
         conversation?.controller.abort();
-        conversation = task ? {id, cursor:null, rows:new Map(), controller:new AbortController(), scrollOffset:0, followLatest:true} : null;
+        conversation = task ? {id, scope:"plan", index:newFeed(), expanded:new Set(), activity:newFeed(), combined:newFeed(), known:new Set(), filter:"", cursor:null,
+            rows:new Map(), controller:new AbortController(), scrollOffset:0, followLatest:true} : null;
         messages.replaceChildren();
         el("older").hidden = true;
-        el("draft").value = drafts.get(id) || "";
+        if (conversation) recover(conversation);
+        else el("draft").value = "";
         el("send-error").textContent = "";
         el("send").disabled = false;
     }
+    refreshSummary();
     if (!task) status("Idle", "idle", "No open conversations");
     else if (changed || force) refreshMessages();
 }
@@ -414,10 +1397,13 @@ function reconcile(list) {
         button.remove();
         rows.delete(id);
     }
-    el("count").textContent = String(groups[0].length);
-    el("active-title").hidden = !groups[0].length;
-    el("other-count").textContent = String(groups[1].length);
-    el("other-title").hidden = !groups[0].length || !groups[1].length;
+    groups.forEach((group, which) => {
+        const name = which ? "other" : "active";
+        const unread = group.reduce((sum, task) => sum + (task.unread || 0), 0);
+        el(name + "-group").hidden = !group.length;
+        el(which ? "other-count" : "count").textContent = String(group.length);
+        el(name + "-unread").textContent = unread ? unread + " unread" : "";
+    });
     groups.forEach((group, which) => group.forEach((task, index) => {
         const nav = navs[which];
         let button = rows.get(task.id);
@@ -431,8 +1417,8 @@ function reconcile(list) {
             icon.append(use);
             button.append(icon);
             button.onclick = () => {
-                select(task.id);
                 if (taskPicker.open) taskPicker.close();
+                select(task.id);
             };
             rows.set(task.id, button);
         }
@@ -450,7 +1436,13 @@ function reconcile(list) {
         button.setAttribute("aria-label",button.title);
         if (nav.children[index] !== button) nav.insertBefore(button, nav.children[index] || null);
     }));
-    select(tasks.some(t => t.id === selected) ? selected : tasks[0]?.id || "");
+    filterList();
+    const preferredId = selected || initial.id;
+    if (!selected && initial.id) {
+        if (typeof initial.active === "boolean") el("active-group").open = initial.active;
+        if (typeof initial.other === "boolean") el("other-group").open = initial.other;
+    }
+    select(tasks.some(t => t.id === preferredId) ? preferredId : tasks[0]?.id || "");
     if (hadNavFocus) {
         const target = navs.some(nav => nav.contains(focused)) ? focused : rows.get(selected) || el("toggle");
         if (target !== document.activeElement) target.focus({preventScroll:true});
@@ -463,16 +1455,17 @@ function bytes(value) {
     while (value >= 1024 && index < units.length - 1) { value /= 1024; index++; }
     return value.toFixed(index && value < 10 ? 1 : 0) + " " + units[index];
 }
-function utilization(meter, value) {
+function utilization(meter, value, warn = true) {
     meter.hidden = !Number.isFinite(value);
     if (meter.hidden) {
         meter.removeAttribute("aria-valuenow");
+        meter.style.setProperty("--fill", "0%");
         return;
     }
     const percent = Math.max(0, Math.min(100, value));
     meter.setAttribute("aria-valuenow", String(Math.round(percent * 10) / 10));
-    meter.dataset.level = percent >= 90 ? "high" : percent >= 75 ? "elevated" : "normal";
-    meter.style.setProperty("--fill", Math.round(percent / 5) * 5 + "%");
+    meter.dataset.level = warn && percent >= 90 ? "high" : warn && percent >= 75 ? "elevated" : "normal";
+    meter.style.setProperty("--fill", percent + "%");
 }
 
 const coreRows = new Map();
@@ -509,7 +1502,10 @@ function processors(cpu) {
             meter.append(document.createElement("i"));
             const percentage = document.createElement("span");
             percentage.className = "meter-value";
-            row.append(label, meter, percentage);
+            meter.append(percentage);
+            const pending = document.createElement("span");
+            pending.textContent = "—";
+            row.append(label, meter, pending);
             coreRows.set(core.id, row);
         }
         const ready = core.state === "ready" && Number.isFinite(core.percent);
@@ -519,7 +1515,8 @@ function processors(cpu) {
             sampled++;
         }
         utilization(row.children[1], value);
-        row.children[2].textContent = ready ? Math.round(value) + "%" : "—";
+        row.querySelector(".meter-value").textContent = ready ? Math.round(value) + "%" : "";
+        row.children[2].hidden = ready;
         if (list.children[index] !== row) list.insertBefore(row,list.children[index] || null);
     });
     const average = sampled ? total / sampled : null;
@@ -570,6 +1567,8 @@ async function poll() {
         const frame = await refreshTasks();
         if (!frame) return;
         meters(frame.system);
+        if (section === "overview") refreshDispatch();
+        else refreshActivity();
         await refreshMessages();
         el("warning").textContent = [frame.warning, frame.skipped ? "Some task records are unavailable." : ""].filter(Boolean).join(" ");
     } catch {
@@ -583,6 +1582,7 @@ async function poll() {
     }
 }
 el("retry").onclick = () => select(selected, true);
-window.addEventListener("pagehide", () => { stopped = true; conversation?.controller.abort(); });
+window.addEventListener("pagehide", () => { remember(); stopped = true; conversation?.controller.abort(); });
+layout();
 window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 poll();
