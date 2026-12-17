@@ -32,6 +32,13 @@ release workflow turns that section into a version when it is merged, and sets
 - Only Active conversations start expanded. Each group keeps its expansion state during
   refreshes and shows the number of unread replies even when folded.
 
+## [0.18.1] - 2026-12-17
+
+### Fixed
+
+- The local console now accepts `localhost` as well as `127.0.0.1` on the printed port.
+  Conversation requests still have to match the origin of the page.
+
 ## [0.18.0] - 2026-12-16
 
 ### Removed

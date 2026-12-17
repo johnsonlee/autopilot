@@ -361,9 +361,10 @@ def handler(console):
             pass  # URLs can contain private text.
 
         def local(self):
-            host = "127.0.0.1:%d" % self.server.server_port
-            if self.headers.get_all("Host") == [host]:
-                return "http://" + host
+            port = self.server.server_port
+            hosts = self.headers.get_all("Host", [])
+            if len(hosts) == 1 and hosts[0] in (f"127.0.0.1:{port}", f"localhost:{port}"):
+                return "http://" + hosts[0]
             self.send_error(403)
             return ""
 

@@ -103,10 +103,10 @@ setup and repairs. Bring the user a concrete decision only when their input is e
 
 ## Start the live console
 
-After launching the worker, start or reuse the loopback console. If none is running, run
-`AP serve --port 0` as a persistent background process and capture its printed URL.
-Check that the URL responds and that `/api/tasks` includes the task ID. Give the user
-the verified URL with the task name. A follow-up round can reuse the existing server.
+After worker launch, reuse the loopback console or keep `AP serve --port 0` running
+in the background. Capture its URL. Users may replace `127.0.0.1` with `localhost`
+on the same port. Verify the URL responds and `/api/tasks` lists the task ID.
+Share the verified URL and task name. Reuse the server for later rounds.
 In the shared supervisor, prefer the built-in `autopilot_messaging` MCP for guidance,
 blockers and user updates. The main conversation stays between user and supervisor.
 Open **Details** and choose **Activity** to inspect this task's worker and supervisor messages and the
