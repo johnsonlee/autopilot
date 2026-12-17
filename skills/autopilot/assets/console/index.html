@@ -93,17 +93,21 @@
             <div id="cores" role="group" aria-label="Logical core utilization" hidden></div>
           </section>
           <section class="system-section" aria-labelledby="memory-title">
-            <header class="metric-heading"><h3 id="memory-title">Memory</h3></header>
+            <header class="metric-heading">
+              <h3 id="memory-title">Memory</h3>
+              <span id="memory-detail" class="metric-context">Pending</span>
+            </header>
             <div class="meter-row metric">
               <div id="memory-meter" class="meter" role="progressbar" aria-label="Memory utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i><span id="memory" class="meter-value"></span></div>
-              <span id="memory-detail" class="metric-context">Pending</span>
             </div>
           </section>
           <section class="system-section" aria-labelledby="disk-title">
-            <header class="metric-heading"><h3 id="disk-title">Disk</h3></header>
+            <header class="metric-heading">
+              <h3 id="disk-title">Disk</h3>
+              <span id="disk-detail" class="metric-context">Pending</span>
+            </header>
             <div class="meter-row metric">
               <div id="disk-meter" class="meter" role="progressbar" aria-label="Disk utilization" aria-valuemin="0" aria-valuemax="100" hidden><i></i><span id="disk" class="meter-value"></span></div>
-              <span id="disk-detail" class="metric-context">Pending</span>
             </div>
           </section>
           <section class="system-section" aria-labelledby="network-title">

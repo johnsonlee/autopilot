@@ -51,11 +51,16 @@ nav button[aria-current=true] {background:var(--selection)}
 nav button[aria-current=true] strong {color:var(--accent)}
 #older-conversations.action {white-space:normal;margin:8px}
 #warning {color:var(--amber);font-size:12px;padding:0 8px}
-.system {flex:none;min-height:0;overflow:auto;max-height:46dvh;padding:10px 9px 22px;font-variant-numeric:tabular-nums}
+.system {container:metric / inline-size;flex:none;min-height:0;overflow:auto;max-height:46dvh;padding:10px 9px 22px;font-variant-numeric:tabular-nums}
 .system-section + .system-section {margin-top:var(--space-6)}
 .metric-heading {display:flex;justify-content:space-between;align-items:center;gap:var(--space-2);min-height:20px;margin-bottom:var(--space-2)}
 .metric-heading h3 {font-size:14px;font-weight:650}
 .metric-context {min-width:0;padding:0;font:13px/1.5 var(--sans);color:var(--muted);text-align:right}
+@container metric (max-width:190px) {
+    .system-section {margin-inline:-6px}
+    .metric-heading {gap:4px}
+    .metric-context {font-size:12px}
+}
 button.metric-context {border-radius:4px}
 button.metric-context:hover {color:var(--text);text-decoration:underline}
 #cpu-core-count::after {content:"▸";margin-left:4px}
@@ -155,7 +160,6 @@ svg:not(.icons) {width:18px;height:18px;fill:none;stroke:currentColor;stroke-wid
 :is(#system-toggle,#settings-toggle):is(:hover,:focus-visible) {background:var(--selection);color:var(--accent)}
 body[data-collapsed=true] #conversation-list :is(.search,#system-toggle,#system-panel,#settings-toggle span) {display:none}
 body[data-collapsed=true] #conversation-list #settings-toggle {justify-content:center}
-.metric .metric-context {grid-column:1/-1;margin-top:6px}
 /* Extend one 1px line through the toolbar without extending the drag target. */
 #divider {position:relative}
 #divider::before {

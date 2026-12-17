@@ -130,6 +130,17 @@ const one = {id:"one", title:"<sample>",session:"autopilot-one",report:true,live
 const two = {...one,id:"two",title:"Second",session:"autopilot-two"};
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
+test("system readings share the heading above each utilization meter", () => {
+    for (const [name,reading] of [["cpu","cpu-core-count"],["memory","memory-detail"],["disk","disk-detail"]]) {
+        const section=html.split('aria-labelledby="'+name+'-title">')[1].split("</section>")[0];
+        const heading=section.split("</header>")[0];
+        assert.ok(heading.includes('<header class="metric-heading">'));
+        assert.ok(heading.includes('id="'+reading+'" class="metric-context"'));
+        assert.equal(section.split('id="'+reading+'"').length,2);
+        assert.ok(section.indexOf('id="'+name+'-meter"')>heading.length);
+    }
+});
+
 test("four actual meters, pending values, network directions and unavailable samples", async () => {
     const h=harness(), {ids}=h;await settle();
     h.system={cpu:{state:"pending",cores:[{id:0,state:"pending"}]},network:{state:"unavailable"}};await h.tick();
