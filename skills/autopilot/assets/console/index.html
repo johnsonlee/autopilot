@@ -170,19 +170,31 @@
   <section id="overview" aria-label="Task overview" tabindex="0">
     <h3 id="detail-name"></h3>
     <div id="dispatch" hidden>
-      <h3 class="overview-section">Progress <button id="jump-checks" class="action">Acceptance ↓</button></h3>
+      <div class="progress-head">
+        <h3 class="overview-section">Progress</h3>
+        <div id="scopes" role="group" aria-label="Work list">
+          <button id="plan" aria-pressed="true" title="Local tasks in this conversation">Tasks</button>
+          <button id="issues" title="External issue snapshot" aria-pressed="false">Issues</button>
+        </div>
+      </div>
       <div id="open-blocks"></div>
       <p id="schedule"></p>
-      <div id="scopes" role="group" aria-label="Work list">
-        <button id="plan" aria-pressed="true" title="Local tasks in this conversation">Tasks</button>
-        <button id="issues" title="External issue snapshot" aria-pressed="false">Issues</button>
-      </div>
       <p id="coverage"></p>
       <div id="work-list"></div>
-      <button id="more-notes" class="action" hidden>Index older messages</button>
+      <div id="work-actions">
+        <button id="all-work" aria-expanded="false" aria-controls="work-list" hidden></button>
+        <span id="in-flight" hidden></span>
+        <button id="jump-checks" hidden>Acceptance ↓</button>
+      </div>
     </div>
     <p id="dispatch-error" role="status"></p>
     <p id="summary-error" role="status"></p>
+    <section id="accept-panel" hidden>
+      <h3 id="acceptance" class="overview-section" tabindex="-1">Acceptance</h3>
+      <p id="accept-source" class="work-meta"></p>
+      <div id="criteria"></div>
+      <details id="pr-status" class="evidence" hidden></details>
+    </section>
     <div id="summary-data" hidden>
       <section id="fallback-plan" class="detail-section">
         <h3>Local tasks <span id="todo-total"></span></h3>
@@ -197,12 +209,8 @@
         <p>Only intervals between recorded phases in the same round are measured. Quiet periods and gaps remain unknown.</p>
       </details>
     </div>
-    <section id="accept-panel" hidden>
-      <h3 id="acceptance" class="overview-section" tabindex="-1">Acceptance</h3>
-      <p id="accept-source" class="work-meta"></p>
-      <div id="criteria"></div>
-      <details id="pr-status" class="evidence" hidden></details>
-    </section>
+    <p id="history-error" role="status"></p>
+    <button id="more-notes" class="action" hidden>Index older messages</button>
     <p class="task-reference" id="task-reference"></p>
   </section>
   <div id="topic-bar" hidden>

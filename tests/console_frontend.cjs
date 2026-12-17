@@ -864,3 +864,138 @@ test("Conversation renders a safe Markdown subset from text nodes and keeps code
     assert.equal(copy.title,"Copy failed");
     assert.doesNotMatch(copy.text(),/Copied/);
 });
+
+test("a large plan exposes every block and next step and keeps all work retrievable",async()=>{
+    const tab=new Map(),h=harness(null,false,tab),{ids}=h;await settle();h.tasks=[one];
+    const todos=Array.from({length:57},(_,i)=>({id:i+1,status:i<28?"done":i<54?"in_progress":i===54?"pending":"blocked",
+        text:(i===56?"[needs-user] ":i===54?"[next] ":"")+"Work "+(i+1),topics:[],at:i}));
+    h.dispatch=async()=>({ok:true,json:async()=>({task:"one",todos,blocks:[]})});
+    h.topics=async()=>({ok:true,json:async()=>({task:"one",messages:[],more:false})});
+    await h.tick();await ids.details.onclick();
+    const visible=()=>ids["work-list"].children.filter(r=>!r.hidden);
+    assert.equal(visible().length,5);
+    assert.equal(visible()[0].dataset.state,"Needs you");
+    assert.deepEqual(visible().map(r=>r.dataset.key).sort(),["t53","t54","t55","t56","t57"]);
+    ids["all-work"].onclick();
+    assert.equal(visible().length,57);
+    assert.equal(ids["all-work"]["aria-expanded"],"true");
+    h.listeners.pagehide();
+    assert.ok(JSON.parse(tab.get("autopilot.desk.one")).expanded.includes("all-work"));
+    ids["all-work"].onclick();assert.equal(visible().length,5);
+    const restored=harness(null,false,tab);await settle();
+    restored.tasks=h.tasks;restored.dispatch=h.dispatch;restored.topics=h.topics;
+    await restored.tick();await settle();
+    assert.equal(restored.ids["work-list"].children.filter(r=>!r.hidden).length,57);
+    assert.equal(restored.ids["all-work"]["aria-expanded"],"true");
+});
+
+test("CI waits stay visible alongside all explicit next steps without inflating the running count",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const todos=["[wait-ci] Verify build","Work A","Work B","Work C","[next] Publish","[next] Notify","Later"]
+        .map((text,i)=>({id:i+1,text,status:i<4?"in_progress":"pending",topics:[],at:i+1}));
+    h.dispatch=async()=>({ok:true,json:async()=>({task:"one",todos,blocks:[]})});
+    h.topics=async()=>({ok:true,json:async()=>({task:"one",messages:[],more:false})});
+    await h.tick();await ids.details.onclick();
+    const rows=ids["work-list"].children.filter(r=>!r.hidden);
+    assert.deepEqual(rows.map(r=>r.dataset.key).sort(),["t1","t3","t4","t5","t6"]);
+    assert.equal(rows[0].dataset.state,"Waiting for CI");
+    assert.equal(ids["in-flight"].hidden,false);
+    assert.match(ids["in-flight"].text(),/3 in progress/i);
+    const active=rows.find(r=>r.dataset.key==="t4").querySelector(".check-mark");
+    assert.equal(active.dataset.active,"true");
+    assert.equal(active.dataset.fill,"unknown");
+    assert.match(active["aria-label"],/In progress/i);
+});
+
+test("pending or failed history cannot delay plan refresh or discard the latest criteria",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    let plan={task:"one",todos:[{id:1,status:"blocked",text:"Import fixture",topics:["#1"],at:6}],blocks:[],
+        acceptance:{round:1,items:[{criterion:"Check both readers"}]}};
+    h.dispatch=async()=>({ok:true,json:async()=>plan});
+    let release;
+    const history=new Promise(resolve=>release=resolve);
+    h.topics=()=>history;
+    await h.tick();const request=ids.details.onclick();await settle();
+    assert.equal(ids.dispatch.hidden,false);assert.match(ids.criteria.text(),/Check both readers/);
+    assert.doesNotMatch(ids.schedule.text(),/unknown/i);
+    plan={...plan,todos:[{...plan.todos[0],text:"Import revised fixture",at:7}],
+        acceptance:{round:2,items:[{criterion:"Check replay"}]}};
+    await h.tick();await settle();
+    assert.match(ids["work-list"].text(),/Import revised fixture/);
+    assert.match(ids.criteria.text(),/Check replay/);
+    release({ok:false});await request;await settle();
+    assert.match(ids["history-error"].text(),/unavailable|incomplete/i);
+    assert.equal(ids["dispatch-error"].text(),"");
+    assert.match(ids["work-list"].text(),/Import revised fixture/);
+    assert.doesNotMatch(ids["work-list"].text(),/Needs you/);
+    assert.match(ids.criteria.text(),/Check replay/);
+    assert.equal(ids.criteria.children[0].dataset.result,"Unverified");
+});
+
+test("an empty history does not rebuild unchanged task and acceptance rows on every poll",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const plan={task:"one",todos:[{id:1,status:"pending",text:"Publish",topics:[],at:3}],blocks:[],
+        acceptance:{round:1,items:[{criterion:"Package installs"}]}};
+    h.dispatch=async()=>({ok:true,json:async()=>plan});
+    h.topics=async()=>({ok:true,json:async()=>({task:"one",messages:[],more:false})});
+    await h.tick();await ids.details.onclick();await settle();
+    const work=ids["work-list"].firstElementChild,criterion=ids.criteria.firstElementChild;
+    assert.ok(work && criterion);
+    await h.tick();await settle();
+    assert.ok(ids["work-list"].firstElementChild===work,"poll replaced the task row");
+    assert.ok(ids.criteria.firstElementChild===criterion,"poll replaced the criterion");
+    assert.equal(ids["more-notes"].hidden,true);
+});
+
+test("an older page failure survives a successful incremental poll and retries the same cursor",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const plan={task:"one",todos:[{id:1,status:"pending",text:"Publish",topics:["#21"],at:4}],blocks:[]};
+    const note=id=>({id,at:id,text:"Progress",sender:"inner",receiver:"supervisor",topics:["#21"]});
+    h.dispatch=async()=>({ok:true,json:async()=>plan});
+    const history=(messages,more)=>({ok:true,json:async()=>({task:"one",messages,more})});
+    const requests=[];
+    let retry=false;
+    h.topics=async url=>{
+        requests.push(url);
+        if (url.includes("?before=")) return retry ? history([note(2)],false) : {ok:false};
+        return url.includes("?after=") ? history([],false) : history([note(5)],true);
+    };
+    await h.tick();await ids.details.onclick();await settle();
+    assert.match(ids["history-error"].text(),/unavailable|incomplete/i);
+    assert.equal(ids["more-notes"].hidden,false);
+    await h.tick();await settle();
+    assert.ok(requests.includes("/api/topics/one?after=5"));
+    assert.match(ids["history-error"].text(),/unavailable|incomplete/i);
+    assert.equal(ids["more-notes"].hidden,false);
+    retry=true;
+    await ids["more-notes"].onclick();await settle();
+    assert.equal(requests.at(-1),"/api/topics/one?before=5");
+    assert.equal(ids["history-error"].text(),"");
+    assert.equal(ids["more-notes"].hidden,true);
+    assert.match(ids["work-list"].text(),/2 linked messages/);
+});
+
+test("switching tasks drops the old paging control and ignores late history even when the new plan fails",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one,two];
+    h.dispatch=async url=>({ok:url.endsWith("one"),json:async()=>({task:"one",todos:[],blocks:[]})});
+    h.topics=async url=>({ok:!url.includes("?before="),json:async()=>({
+        task:"one",messages:[{id:5,at:5,topics:["#21"],text:"Progress"}],more:true})});
+    await h.tick();await ids.details.onclick();await settle();
+    assert.equal(ids["more-notes"].hidden,false);
+    let release,retryURL;
+    const late=new Promise(resolve=>release=resolve);
+    h.topics=async url=>{
+        if (url.includes("one")) { retryURL=url;return late; }
+        return {ok:true,json:async()=>({task:"two",messages:[],more:false})};
+    };
+    const retry=ids["more-notes"].onclick();await settle();
+    assert.equal(retryURL,"/api/topics/one?before=5");
+    ids.sessions.children[1].onclick();await ids.details.onclick();await settle();
+    assert.equal(ids["more-notes"].hidden,true);
+    assert.equal(ids["history-error"].text(),"");
+    release({ok:true,json:async()=>({task:"one",messages:[{id:1,at:1,topics:["#99"],text:"Prior work"}],more:false})});
+    await retry;await settle();
+    assert.equal(ids["more-notes"].hidden,true);
+    assert.doesNotMatch(ids.topic.text(),/#99|#21/);
+    assert.match(ids["dispatch-error"].text(),/unavailable/i);
+});

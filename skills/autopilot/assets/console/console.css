@@ -403,33 +403,47 @@ body[data-docked=true] .drawer-count,
 body[data-docked=true] #detail-name,
 body[data-docked=true] #elapsed,
 body[data-docked=true]:has(#overview:not([hidden]) #dispatch:not([hidden])) :is(#blocked-count,#progress strong) {display:none}
-#phase,#pr-status,#coverage,#schedule,#dispatch-error,.work-meta {font-size:13px;color:var(--muted);line-height:1.5}
+#phase,#pr-status,#coverage,#schedule,#dispatch-error,#history-error,.work-meta {font-size:13px;color:var(--muted);line-height:1.5}
 #detail-name {margin-top:14px}
 .message > svg.owl,.timeline li > svg.owl {padding:0;background:transparent;stroke:none}
-#phase,#pr-status {margin-top:5px}
-#scopes {margin:16px 0 9px;display:flex;gap:3px;background:var(--hover);padding:3px;border-radius:10px}
-#scopes button {flex:1;min-height:36px;padding:4px;font-size:13px;font-weight:570;border-radius:8px}
-#scopes button[aria-pressed=true] {background:var(--terminal);color:var(--accent);box-shadow:0 1px 3px #10181715}
-#schedule {margin-top:5px}
-#pr-status {margin-bottom:12px}
+#phase {margin-top:5px}
+.progress-head,#work-actions {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}
+.progress-head {margin:16px 0 12px}
+.progress-head .overview-section {margin:0}
+#scopes {display:flex;flex-wrap:wrap}
+#scopes button {min-height:32px;color:var(--muted);padding:4px 10px;font-size:13px;font-weight:570;border-radius:8px}
+#scopes button[aria-pressed=true] {color:var(--accent);background:var(--selection)}
+#schedule:empty {display:none}
 #dispatch summary {cursor:pointer}
-.work-row {padding:7px 0 7px 26px}
-.work-row:is([data-state="Needs you"],[data-state=Blocked]) summary .work-meta {color:var(--amber)}
+#work-actions button,#more-notes {display:inline-flex;align-items:center;font-size:13px;color:var(--accent);
+    font-weight:550;min-height:36px;padding:4px 0}
+#work-actions button:hover,#more-notes:hover {text-decoration:underline}
+#all-work::before {content:"";width:6px;height:6px;margin:0 14px 4px 4px;transform:rotate(45deg);
+    border:solid currentColor;border-width:0 1.5px 1.5px 0}
+#all-work[aria-expanded=true]::before {transform:rotate(-135deg);margin-block:4px 0}
+#jump-checks {margin-left:auto}
+#in-flight {font:13px/1.45 var(--sans);color:var(--muted)}
+@media(pointer:coarse) {
+    #work-actions button,#scopes button,#more-notes {min-height:42px}
+}
+.work-row {padding:9px 0 9px 26px}
+.work-row:is([data-state="Needs you"],[data-state=Blocked]) summary .work-meta {color:var(--amber);font-weight:550}
+.work-row:is([data-state="Needs you"],[data-state=Blocked]) summary strong {font-weight:620}
 .work-row[data-state=Completed] summary .work-meta {color:var(--accent)}
 .work-row > summary,.criterion > summary {position:relative;list-style:none;cursor:pointer}
 .work-row > summary::-webkit-details-marker,.criterion > summary::-webkit-details-marker {display:none}
 .work-row > summary::before,.criterion > summary::before {content:"›";float:right;color:var(--accent);font-size:19px;line-height:1;padding:1px 4px}
 .work-row[open] > summary::before,.criterion[open] > summary::before {transform:rotate(90deg)}
-.work-row strong {font-size:14px;font-weight:570}
+.work-row strong {font-size:15px;line-height:1.4;font-weight:560}
 .work-row summary:hover strong {color:var(--accent)}
-.work-row span {display:block;margin-top:2px}
+.work-row span {display:block;margin-top:4px}
 .work-row .topic-tag {margin:8px 5px 5px 0;background:var(--selection);max-width:100%}
 .excerpt {display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;unicode-bidi:plaintext}
 .decision {margin:8px 0;padding:9px 12px;color:var(--amber);border-radius:8px;background:color-mix(in srgb,var(--amber) 9%,transparent)}
 .evidence {margin:8px 0}
 .evidence summary {font-size:13px;color:var(--accent)}
 .evidence p {white-space:pre-wrap;unicode-bidi:plaintext;background:var(--terminal);border-radius:8px;padding:10px;margin-top:6px}
-#more-notes {color:var(--accent);white-space:normal}
+#more-notes {white-space:normal}
 
 body[data-docked=true] #activity-task {display:none}
 .timeline li[data-tone=alert] > strong {color:var(--amber)}
@@ -441,8 +455,7 @@ body[data-docked=true] #activity-task {display:none}
 
 
 .overview-section {display:flex;align-items:center;justify-content:space-between;font-size:18px;margin-top:12px}
-#jump-checks {font-size:13px;color:var(--accent)}
-#acceptance {border-top:1px solid var(--edge);padding-top:16px;scroll-margin-top:10px}
+#acceptance {border-top:1px solid var(--edge);margin-top:14px;padding-top:18px;scroll-margin-top:10px}
 #accept-source {margin:4px 0 10px}
 .criterion {padding:7px 0 7px 26px;font-size:14px}
 .criterion strong {float:right;margin:1px 8px 0;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -456,6 +469,10 @@ body[data-docked=true] #activity-task {display:none}
 .check-mark[data-fill=complete] {border-color:var(--accent);background:var(--accent);color:var(--terminal)}
 .check-mark[data-fill=partial] {border-color:var(--accent);background:linear-gradient(to right,var(--accent) 50%,transparent 50%)}
 .check-mark[data-fill=unknown] {border-radius:50%;border-style:dashed}
+.check-mark[data-active] {border:1.5px solid var(--accent);color:var(--accent)}
+.check-mark[data-active]::before {content:"";margin-left:2px;border:4px solid transparent;border-left:6px solid currentColor;border-right:0}
+.work-row:is([data-state=Blocked],[data-state="Needs you"]) .check-mark[data-fill=unknown] {
+    border:1.5px solid var(--amber);color:var(--amber);background:color-mix(in srgb,var(--amber) 10%,transparent);font-size:13px;font-weight:700}
 .criterion summary span {display:block}
 .criterion summary span + span {margin-top:3px}
 :is(.work-row,.criterion) summary:focus-visible .check-mark::after,.check-mark:hover::after {
@@ -463,7 +480,7 @@ body[data-docked=true] #activity-task {display:none}
     background:var(--text);color:var(--terminal);font:500 12px/1.4 var(--sans);
     border-radius:5px;padding:3px 8px;white-space:nowrap;pointer-events:none
 }
-.criterion .criterion-name {font-weight:550}
+.criterion .criterion-name {font-size:15px;font-weight:460;line-height:1.52}
 .work-row:not([open]) > summary strong,.criterion:not([open]) .criterion-name {
     display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .criterion:not([open]) .criterion-name {-webkit-line-clamp:3}

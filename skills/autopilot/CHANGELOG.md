@@ -29,6 +29,10 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Changed
 
+- Overview shows progress and acceptance without waiting for message history.
+  Long local plans put decisions, blockers, CI waits, recent work and explicit next
+  steps first. Expand the list for all tasks. Issue snapshots stay separate.
+
 - Only Active conversations start expanded. Each group keeps its expansion state during
   refreshes and shows the number of unread replies even when folded.
 

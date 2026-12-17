@@ -643,6 +643,7 @@ function mark(title, state, label) {
     box.setAttribute("role","img");
     box.setAttribute("aria-label",label);
     title.append(box);
+    return box;
 }
 
 function workRow(item, thread, shown) {
@@ -653,18 +654,29 @@ function workRow(item, thread, shown) {
     const single = notes.filter(n => topicNames(n).length === 1 && topicNames(n)[0] !== unassigned);
     const question = item.request?.note || single.find(n => n.receiver === "user" && /[?？]/.test(n.text));
     const owner = item.todo?.text.match(/\[owner:(worker|supervisor)\]/i)?.[1];
+    row.dataset.key = item.key;
     row.dataset.state = item.state;
     const [fill, progress] = progressMark(item.todo);
-    mark(title, fill, item.state === "In progress" ? item.state + " · " + progress : progress);
+    const box = mark(title, fill, item.state === "In progress" ? item.state + " · " + progress : progress);
+    if (fill === "unknown" && item.state === "In progress") {
+        box.textContent = "";
+        box.dataset.active = "true";
+    }
+    if (fill === "unknown" && ["Needs you","Blocked"].includes(item.state)) {
+        box.textContent = "!";
+        box.setAttribute("aria-label", item.state + " · " + progress);
+    }
+    const showTime = item.state === "In progress" && thread.focusList && item.todo?.at;
     const context = [
         ["Needs you","Blocked","Waiting for CI","Cancelled"].includes(item.state) && item.state,
-        progress.match(/\d+\/\d+$/)?.[0], owner && "Owner · " + owner
+        progress.match(/\d+\/\d+$/)?.[0], owner && "Owner · " + owner,
+        showTime && "Updated " + shortStamp(item.todo.at)
     ].filter(Boolean);
     title.append(node("strong", brief(item.title)));
     if (context.length) title.append(node("span", context.join(" · "), "work-meta"));
     if (item.todo && brief(item.title) !== brief(item.todo.text))
         title.append(node("span", brief(item.todo.text), "excerpt"));
-    if (item.state === "Needs you") {
+    if (item.state === "Needs you" && !thread.index.failed) {
         const prompt = item.request?.question || question?.text.match(/[^。！？.!?\n]*[？?]/)?.[0];
         if (prompt && !shown.has(question.id)) {
             title.append(node("span", prompt, "decision"));
@@ -672,13 +684,17 @@ function workRow(item, thread, shown) {
         }
     }
     row.append(title);
-    if (item.todo) row.append(node("p", "Updated " + stamp(item.todo.at), "work-meta"));
+    if (showTime) title.title = stamp(item.todo.at);
+    if (item.todo && !showTime) row.append(node("p", "Updated " + stamp(item.todo.at), "work-meta"));
     for (const name of item.links) {
         const chip = node("button", "Trace " + topicLabel(name), "topic-tag");
+        chip.dataset.topic = name;
         chip.onclick = () => chooseTopic(name, chip);
         row.append(chip);
     }
-    row.append(node("p", notes.length + " linked messages · both channels", "work-meta"));
+    row.append(node("p", thread.index.failed ? "Message history incomplete" :
+        !thread.index.loaded ? "Looking up linked messages…" :
+        notes.length + " linked messages · both channels" + (thread.index.more ? " · older history available" : ""), "work-meta"));
     rememberToggle(row, thread.expanded, item.key);
     return row;
 }
@@ -706,9 +722,12 @@ function drawAcceptance(thread) {
     el("accept-source").textContent = acceptance ? "Round " + acceptance.round + " · frozen criteria"
         : "No verified list of criteria for this round.";
     const checks = (acceptance?.items || []).map(assessment);
+    if (checks.length && checks.every(check => check.status === "Unverified"))
+        el("accept-source").textContent = "Round " + acceptance.round + " · " + checks.length + " awaiting verification";
     const order = ["Unmet","Partial","Unverified","Met"];
     for (const {index,item,field,status,scoped,ratio} of checks.sort((a,b) => order.indexOf(a.status) - order.indexOf(b.status))) {
         const row = node("details", "", "criterion");
+        row.dataset.key = "criterion." + acceptance.round + "." + index;
         row.dataset.result = status;
         const title = node("summary");
         mark(title, {Met:"complete",Partial:"partial",Unmet:"empty",Unverified:"unknown"}[status], status);
@@ -727,7 +746,7 @@ function drawAcceptance(thread) {
             row.append(node("p", "Criterion " + (index+1) + " · Supervisor assessment · " + stamp(item.at), "work-meta"),
                 node("p", field("evidence") || "No additional evidence recorded."));
         } else row.append(node("p","No matching round evidence. Verify this criterion against the delivered work.","work-meta"));
-        rememberToggle(row, thread.expanded, "criterion." + acceptance.round + "." + index);
+        rememberToggle(row, thread.expanded, row.dataset.key);
         list.append(row);
     }
     const snapshot = el("pr-status");
@@ -737,8 +756,11 @@ function drawAcceptance(thread) {
         const {passing, pending, failing} = pr.checks;
         const review = pr.changes ? "Changes requested" : "Review decision unknown";
         const ci = passing || pending || failing ? passing + " non-failing · " + pending + " pending · " + failing + " failing" : "No CI results";
-        snapshot.append(node("summary", "PR " + pr.topic + " only · " + (pr.draft ? "Draft" : pr.state)
-            + " · " + (failing ? failing + " failing checks · " : "") + review + " · " + pr.unresolved + " unresolved threads"),
+        const label = "PR " + pr.topic + " only · " + (pr.draft ? "Draft" : pr.state);
+        const signals = [failing && failing + " failing", pending && pending + " pending",
+            pr.changes && review, pr.unresolved && pr.unresolved + " unresolved"].filter(Boolean);
+        snapshot.append(node("summary", [label,...signals].join(" · ")),
+            node("p",review + " · " + pr.unresolved + " unresolved threads"),
             node("p", "CI · " + ci + ". Non-failing includes skipped and neutral checks."),
             node("p", "Snapshot · " + stamp(pr.at) + ". No round verdict or recheck inferred."));
         rememberToggle(snapshot, thread.expanded, "pr." + pr.topic);
@@ -752,6 +774,10 @@ el("jump-checks").onclick = () => {
 
 function drawWork(thread) {
     captureGroups();
+    const overview = el("overview");
+    const offset = overview.scrollTop;
+    const focus = document.activeElement;
+    const previous = focus?.closest?.(".work-row,.criterion")?.dataset.key;
     const {todos, queue, blocks, phase} = thread.plan;
     const notes = [...thread.index.notes.values()].sort((a,b) => b.id - a.id);
     const byTopic = new Map();
@@ -761,11 +787,11 @@ function drawWork(thread) {
         byTopic.get(topic).push(note);
     }
     const shown = new Set();
-    const requests = new Map(todos.map(todo => [todo, pendingDecision(todo, notes)]));
+    const requests = new Map(todos.map(todo => [todo, !thread.index.failed && pendingDecision(todo, notes)]));
     const stateOf = todo => requests.get(todo) ? "Needs you" : workState(todo);
     el("phase").textContent = phase ? "Last " + (phase.overlay ? "observation" : "phase") + " · "
         + phase.name + " · " + stamp(phase.at) : "Last phase unknown";
-    drawAcceptance(thread);
+
     el("open-blocks").replaceChildren(...blocks.map(b => node("p", b.title + " · " + (b.reason || "Reason unknown"), "decision")));
 
     const scopes = {plan:"Tasks",issues:"Issues " + (queue ? Object.keys(queue.issues).length : "—")};
@@ -776,10 +802,11 @@ function drawWork(thread) {
     }
     const upcoming = todos.filter(t => t.status === "pending" && /\[next\]/i.test(t.text));
     const dependencies = todos.filter(t => !["done","cancelled"].includes(t.status) && /\[depends:todo-\d+\]/i.test(t.text));
-    el("schedule").textContent = [upcoming.length ? "Next · " + upcoming.map(t => brief(t.text)).join(" · ") : "Next unknown",
+    el("schedule").textContent = [upcoming.length ? "Next · " + upcoming.map(t => brief(t.text)).join(" · ") : "",
         dependencies.length ? "Dependencies · " + dependencies.map(t => "#" + t.id + " needs " +
             [...t.text.matchAll(/\[depends:todo-(\d+)\]/gi)].map(m => "#" + m[1]).join(", ")).join(" · ")
-            : "Dependencies unknown"].join(" · ");
+            : ""].filter(Boolean).join(" · ");
+    el("in-flight").textContent = "";
     const list = [];
     if (thread.scope === "plan") {
         el("coverage").textContent = todos.length ? "" : "No local tasks recorded";
@@ -801,70 +828,164 @@ function drawWork(thread) {
         }
     }
     el("more-notes").hidden = !thread.index.more;
-    if (thread.index.more) el("coverage").textContent += " Older messages not indexed.";
     el("coverage").hidden = !el("coverage").textContent;
-    const overview = el("overview");
-    const offset = overview.scrollTop;
+    drawAcceptance(thread);
     list.sort((a,b) => workOrder.indexOf(a.state) - workOrder.indexOf(b.state));
+    thread.focusList = thread.scope === "plan" && list.length > 6;
+    if (thread.focusList) {
+        // Keep every decision, block and explicit next step visible. Recent
+        // updates describe the recorded task state, not live agent activity.
+        const priority = list.filter(i => i.todo.status === "blocked" || i.state === "Waiting for CI" || upcoming.includes(i.todo));
+        const recent = list.filter(i => i.state === "In progress").sort((a,b) => b.todo.at - a.todo.at);
+        if (recent.length) el("in-flight").textContent = recent.length + " in progress";
+        const visible = new Set([...priority, ...recent.slice(0,2)]);
+        if (!visible.size) for (const item of list.slice(0,2)) visible.add(item);
+        list.sort((a,b) => Number(visible.has(b)) - Number(visible.has(a)) ||
+            (a.state === "In progress" && b.state === "In progress" ? b.todo.at - a.todo.at : 0));
+        thread.preview = visible.size;
+    } else thread.preview = list.length;
     el("work-list").replaceChildren(...list.map(item => workRow(item, thread, shown)));
+    foldWork(thread);
+    if (previous) {
+        const row = Array.from(overview.querySelectorAll("details")).find(r => r.dataset.key === previous);
+        const fallback = el("all-work").hidden ? el(thread.scope) : el("all-work");
+        const chip = row?.open && focus.dataset.topic &&
+            Array.from(row.querySelectorAll("button")).find(btn => btn.dataset.topic === focus.dataset.topic);
+        const target = row && !row.hidden ? chip || row.firstElementChild : fallback;
+        target.focus({preventScroll:true});
+    }
     overview.scrollTop = offset;
     el("fallback-plan").hidden = true;
     el("dispatch").hidden = false;
 }
+function shortStamp(at) {
+    const date = new Date(at*1000);
+    return date.toDateString() === new Date().toDateString()
+        ? date.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})
+        : date.toLocaleDateString([], {month:"short",day:"numeric"});
+}
+function foldWork(thread) {
+    const rows = Array.from(el("work-list").children);
+    const expanded = thread.expanded.has("all-work");
+    const button = el("all-work");
+    button.hidden = rows.length <= thread.preview;
+    button.setAttribute("aria-expanded",String(expanded));
+    const count = rows.length - thread.preview;
+    button.textContent = expanded ? "Show fewer tasks" : "Show " + count + (count === 1 ? " more task" : " more tasks");
+    el("in-flight").hidden = !el("in-flight").textContent || expanded;
+    const jump = el("jump-checks");
+    jump.hidden = (expanded ? rows.length : thread.preview) <= 6;
+    // Match keyboard order to the position of the controls in both layouts.
+    const actions = el("work-actions");
+    const list = el("work-list");
+    const before = jump.hidden ? null : list;
+    if (actions.nextElementSibling !== before) el("dispatch").insertBefore(actions,before);
+    rows.forEach((row,i) => row.hidden = !expanded && i >= thread.preview);
+}
+el("all-work").onclick = () => {
+    const thread = conversation;
+    const expanded = thread.expanded.has("all-work");
+    if (expanded) thread.expanded.delete("all-work");
+    else thread.expanded.add("all-work");
+    foldWork(thread);
+    if (!expanded) el("work-list").children[thread.preview]?.firstElementChild.focus();
+    else {
+        el("all-work").focus();
+        el("overview").scrollTop = 0;
+    }
+};
 for (const key of ["plan","issues"]) el(key).onclick = () => {
     conversation.scope = key;
     drawWork(conversation);
 };
 el("more-notes").onclick = () => refreshDispatch(true);
 
-async function refreshDispatch(older = false) {
-    const thread = conversation;
-    if (!thread || section !== "overview" || thread.index.pending) return;
+async function readOverview(thread, path) {
+    const signal = thread.controller.signal;
+    const response = await fetch("/api/" + path, {headers, cache:"no-store",
+        signal:typeof AbortSignal !== "undefined" && AbortSignal.any
+            ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : signal});
+    if (!response.ok) throw Error();
+    const result = await response.json();
+    if (result.task !== thread.id) throw Error();
+    return result;
+}
+
+function paintOverview(thread) {
+    if (!thread.plan || thread !== conversation || section !== "overview") return;
     const feed = thread.index;
-    feed.pending = true;
-    const read = async path => {
-        const response = await fetch("/api/" + path, {headers, cache:"no-store", signal:thread.controller.signal});
-        if (!response.ok) throw Error();
-        const result = await response.json();
-        if (result.task !== thread.id) throw Error();
-        return result;
-    };
+    feed.failed = feed.latestError || feed.olderError || feed.catchingUp;
+    el("history-error").textContent = feed.latestError ? "Message history unavailable. Retrying…" :
+        feed.olderError ? "Older evidence unavailable. Retry below." :
+        feed.catchingUp ? "Loading recent evidence…" : "";
+    const key = JSON.stringify([thread.plan,feed.notes.size,feed.more,feed.loaded,Boolean(feed.failed)]);
+    if (key === feed.key) return;
+    if (thread.scope === "issues" && !thread.plan.queue) thread.scope = "plan";
+    drawWork(thread);
+    if (thread.restore && Number.isFinite(thread.restore.top)) {
+        el("overview").scrollTop = thread.restore.top;
+        thread.restore = null;
+    }
+    feed.key = key;
+}
+
+async function refreshPlan(thread) {
+    if (thread.planPending) return;
+    thread.planPending = true;
     try {
-        const id = encodeURIComponent(thread.id);
-        const query = older ? "?before=" + feed.first : feed.last ? "?after=" + feed.last : "";
-        const [plan, frame] = await Promise.all([read("dispatch/"+id), read("topics/"+id+query)]);
-        if (conversation !== thread || section !== "overview") return;
-        const initial = !feed.last;
-        if (older || initial) feed.more = frame.more;
-        indexNotes(feed, frame);
-        // Bound automatic backfill. Older evidence remains reachable on demand.
-        const batch = Math.max(6, Math.ceil((thread.restore?.indexed || 0) / 30));
-        for (let pages = 1; (initial || older) && feed.more && pages < batch; pages++) {
-            const before = feed.first;
-            const page = await read("topics/" + id + "?before=" + before);
-            if (conversation !== thread || section !== "overview") return;
-            indexNotes(feed, page);
-            feed.more = page.more;
-            if (feed.first >= before) break;
-        }
-        const task = tasks.find(t => t.id === thread.id);
-        const key = JSON.stringify([plan,feed.notes.size,feed.more,task.liveness,task.supervisor]);
+        const plan = await readOverview(thread,"dispatch/" + encodeURIComponent(thread.id));
+        if (thread !== conversation || section !== "overview") return;
+        thread.plan = plan;
         el("dispatch-error").textContent = "";
-        if (key !== feed.key) {
-            thread.plan = plan;
-            if (thread.scope === "issues" && !plan.queue) thread.scope = "plan";
-            drawWork(thread);
-            if (thread.restore && Number.isFinite(thread.restore.top)) {
-                el("overview").scrollTop = thread.restore.top;
-                thread.restore = null;
+        paintOverview(thread);
+    } catch {
+        if (thread === conversation && section === "overview")
+            el("dispatch-error").textContent = "Schedule unavailable. Last data may be stale. Retrying…";
+    } finally {
+        thread.planPending = false;
+    }
+}
+
+async function refreshEvidence(thread, older) {
+    const feed = thread.index;
+    if (feed.pending || older && (!feed.more || !Number.isFinite(feed.first))) return;
+    feed.pending = true;
+    const path = "topics/" + encodeURIComponent(thread.id);
+    const initial = !feed.last;
+    const batch = Math.max(6, Math.ceil((thread.restore?.indexed || 0) / 30));
+    try {
+        // An incremental poll only confirms recent messages. Keep any gap in
+        // older evidence visible until that exact page has been retried.
+        for (let page = 0; page < batch; page++) {
+            const before = feed.first;
+            const query = older ? "?before=" + before : feed.last ? "?after=" + feed.last : "";
+            const frame = await readOverview(thread,path + query);
+            if (thread !== conversation || section !== "overview") return;
+            indexNotes(feed,frame);
+            if (older) feed.olderError = false;
+            else {
+                feed.loaded = true;
+                feed.latestError = false;
+                feed.catchingUp = !initial && frame.more;
             }
-            feed.key = key;
+            if (older || initial) feed.more = frame.more;
+            if (!feed.more || !older && !initial || feed.first >= before) break;
+            older = true;
         }
     } catch {
-        if (thread === conversation) el("dispatch-error").textContent = "Schedule unavailable. Last data may be stale. Retrying…";
+        if (older) feed.olderError = true;
+        else feed.latestError = true;
     } finally {
         feed.pending = false;
+        paintOverview(thread);
     }
+}
+
+function refreshDispatch(older = false) {
+    const thread = conversation;
+    if (!thread || section !== "overview") return;
+    // Independent requests let progress continue polling while history loads.
+    return Promise.all([refreshPlan(thread), refreshEvidence(thread,older)]);
 }
 
 function drawSummary(task, facts) {
@@ -1218,7 +1339,8 @@ function select(id, force = false) {
     el("state-dot").textContent = task?.status === "closed" ? "Closed" : task?.liveness || "";
     el("state-dot").hidden = !task;
     el("detail-name").textContent = task?.title || "";
-    el("task-reference").textContent = task ? [task.id,task.outcome].filter(Boolean).join(" · ") : "";
+    el("task-reference").textContent = task?.outcome || "";
+    el("detail-name").title = task?.id || "";
     el("task-name").textContent = task?.title || "Conversations";
     el("task-name").title = task ? task.title + " · " + task.id : "";
     el("tag-draft").hidden = !canSend || changed || !conversation?.filter || conversation.filter === unassigned;
@@ -1226,7 +1348,8 @@ function select(id, force = false) {
         el("accept-panel").hidden = el("dispatch").hidden = true;
         el("duration").open = el("pr-status").open = false;
         el("fallback-plan").hidden = false;
-        el("dispatch-error").textContent = "";
+        el("dispatch-error").textContent = el("history-error").textContent = "";
+        el("more-notes").hidden = true;
         for (const key of ["criteria","work-list","open-blocks","phase","pr-status","coverage","schedule","phase-time","todo-counts"]) el(key).replaceChildren();
         el("progress").hidden = el("summary-data").hidden = true;
         el("summary-error").hidden = false;
