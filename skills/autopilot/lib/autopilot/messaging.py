@@ -16,6 +16,7 @@ PRIORITIES = {"low": 0, "normal": 1, "high": 2, "urgent": 3}
 TODO_STATES = ("pending", "in_progress", "blocked", "done", "cancelled")
 MAX_CONTENT = 16000
 PAGE_SIZE = 100
+SHARED_PREFIX = "[shared with worker] "
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -57,6 +58,20 @@ CREATE INDEX IF NOT EXISTS messages_changes ON messages(task_id, channel, revisi
 CREATE INDEX IF NOT EXISTS messages_by_revision ON messages(revision);
 """
 
+# Created by the first explicit share. Old clients continue to use the original
+# user-to-supervisor message and receipt. Visibility never depends on its text.
+_POSTS = """CREATE TABLE IF NOT EXISTS channel_posts (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    task_id TEXT NOT NULL REFERENCES tasks(id),
+    worker_read_at REAL, worker_revision INTEGER NOT NULL
+)"""
+_POST_JOIN = """FROM channel_posts p JOIN messages m
+                ON m.id=p.message_id AND m.task_id=p.task_id AND m.sender='user'"""
+
+
+def _has_posts(db):
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='channel_posts'").fetchone()
+
 
 @dataclass(frozen=True)
 class Principal:
@@ -88,6 +103,15 @@ def _page(limit: int) -> int:
     if type(limit) is not int or not 1 <= limit <= PAGE_SIZE:
         raise ValueError(f"limit must be between 1 and {PAGE_SIZE}")
     return limit
+
+
+def _window(before, after, limit):
+    if before and after is not None:
+        raise ValueError("select either message history or live changes")
+    for cursor in (before, 0 if after is None else after):
+        if type(cursor) is not int or not 0 <= cursor < 2**63:
+            raise ValueError("invalid message cursor")
+    return _page(limit)
 
 
 class Messaging:
@@ -124,12 +148,50 @@ class Messaging:
                   "DO UPDATE SET goal=excluded.goal, cwd=excluded.cwd, worktrees=excluded.worktrees,"
                   " outcomes=excluded.outcomes, status=excluded.status, updated_at=excluded.updated_at,"
                   " record=excluded.record")
-        db.execute("""INSERT INTO tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                      ON CONFLICT(id) """ + update,
-                   (record["id"], record.get("goal", ""), record.get("cwd", ""),
-                    json.dumps(record["repos"]), json.dumps({"task": record["outcome"],
-                                                             "rounds": record["rounds"]}),
-                    record["status"], record["created"], self.clock(), json.dumps(record)))
+        try:
+            db.execute("""INSERT INTO tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                          ON CONFLICT(id) """ + update,
+                       (record["id"], record.get("goal", ""), record.get("cwd", ""),
+                        json.dumps(record["repos"]), json.dumps({"task": record["outcome"],
+                                                                 "rounds": record["rounds"]}),
+                        record["status"], record["created"], self.clock(), json.dumps(record)))
+        except sqlite3.IntegrityError as error:
+            if str(error) != "task was permanently deleted":
+                raise
+            if not import_only:
+                raise ValueError(str(error)) from error
+
+    def deleted(self, task_id):
+        if not self.path.exists():
+            return False
+        with self.connect() as db:
+            table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='deleted_tasks'").fetchone()
+            return bool(table and db.execute("SELECT 1 FROM deleted_tasks WHERE id=?", (task_id,)).fetchone())
+
+    @staticmethod
+    def check_deletion(db, record):
+        current = db.execute("SELECT record FROM tasks WHERE id=?", (record["id"],)).fetchone()
+        if current and json.loads(current[0]) != record:
+            raise ValueError("task changed, refresh before deleting")
+
+    @contextmanager
+    def deleting(self, record):
+        """Serialize deletion with task saves, including writes by an older running process."""
+        task = record["id"]
+        with self.connect(write=True) as db:
+            self.check_deletion(db, record)
+            # Keep only the retired ID. A SQLite trigger also protects the old writer
+            # that has already loaded task.json and could otherwise recreate it.
+            db.execute("CREATE TABLE IF NOT EXISTS deleted_tasks (id TEXT PRIMARY KEY)")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS refuse_deleted_task BEFORE INSERT ON tasks
+                          WHEN EXISTS (SELECT 1 FROM deleted_tasks WHERE id=NEW.id)
+                          BEGIN SELECT RAISE(ABORT, 'task was permanently deleted'); END""")
+            db.execute("INSERT INTO deleted_tasks VALUES (?)", (task,))
+            # channel_posts is optional and cascades from messages on its foreign key.
+            for table in ("messages", "todos", "principals"):
+                db.execute("DELETE FROM " + table + " WHERE task_id=?", (task,))
+            db.execute("DELETE FROM tasks WHERE id=?", (task,))
+            yield
 
     def task(self, db, actor, task_id):
         actor.require(task_id)
@@ -164,39 +226,68 @@ class Messaging:
         return db.execute("SELECT revision FROM message_clock WHERE id = 1").fetchone()[0]
 
     def send(self, actor, task, receiver, content, priority="normal"):
-        channel = USER if USER in (actor.role, receiver) else INNER
         if (actor.role, receiver) not in ((USER, SUPERVISOR), (SUPERVISOR, USER),
                                          (INNER, SUPERVISOR), (SUPERVISOR, INNER)):
             raise PermissionError("this sender cannot message that recipient")
-        content, priority = _content(content), _priority(priority)
         with self.connect(write=True) as db:
-            if self.task(db, actor, task)["status"] != "open":
-                raise ValueError("task is closed")
-            cursor = db.execute("""INSERT INTO messages(task_id, sender, receiver, channel, content, priority,
-                                     status, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, 'unread', ?, ?)""",
-                                (task, actor.role, receiver, channel, content, priority,
-                                 self.clock(), self.revision(db)))
-            return dict(db.execute("SELECT * FROM messages WHERE id = ?", (cursor.lastrowid,)).fetchone())
+            return self._insert(db, actor, task, receiver, content, priority)
+
+    def _insert(self, db, actor, task, receiver, content, priority):
+        channel = USER if USER in (actor.role, receiver) else INNER
+        content, priority = _content(content), _priority(priority)
+        if self.task(db, actor, task)["status"] != "open":
+            raise ValueError("task is closed")
+        cursor = db.execute("""INSERT INTO messages(task_id, sender, receiver, channel, content, priority,
+                                 status, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, 'unread', ?, ?)""",
+                            (task, actor.role, receiver, channel, content, priority,
+                             self.clock(), self.revision(db)))
+        return dict(db.execute("SELECT * FROM messages WHERE id = ?", (cursor.lastrowid,)).fetchone())
+
+    def share(self, actor, task, content, priority="normal"):
+        """One user post, addressed to the supervisor and explicitly shared with this task's worker."""
+        if actor.role != USER:
+            raise PermissionError("only the user can share a post")
+        with self.connect(write=True) as db:
+            message = self._insert(db, actor, task, SUPERVISOR, SHARED_PREFIX + _content(content), priority)
+            db.execute(_POSTS)
+            db.execute("CREATE INDEX IF NOT EXISTS posts_by_task ON channel_posts(task_id, message_id)")
+            db.execute("""CREATE INDEX IF NOT EXISTS posts_unread ON channel_posts(task_id, message_id)
+                          WHERE worker_read_at IS NULL""")
+            db.execute("INSERT INTO channel_posts(message_id, task_id, worker_revision) VALUES (?, ?, ?)",
+                       (message["id"], task, message["revision"]))
+            return message
+
+    def _inbox(self, db, actor, task):
+        condition, values = self.inbox_filter(actor, task)
+        query = f"SELECT * FROM messages WHERE {condition}"
+        if actor.role == INNER and _has_posts(db):
+            query += f" UNION ALL SELECT m.* {_POST_JOIN} WHERE p.worker_read_at IS NULL"
+            if task is not None:
+                query += " AND p.task_id=?"
+                values += (task,)
+        return query, values
 
     def receive(self, actor, *, task=None, limit=20, wait=0):
         _page(limit)
         if type(wait) not in (int, float) or not 0 <= wait <= 45:
             raise ValueError("wait must be between 0 and 45 seconds")
         scope = actor.task if task is None else task
-        condition, values = self.inbox_filter(actor, scope)
-        query = f"SELECT id FROM messages WHERE {condition} ORDER BY priority DESC, id LIMIT ?"
         deadline = self.clock() + wait
         while True:
             with self.connect() as db:
-                ready = db.execute(query, (*values, 1)).fetchone() is not None
+                query, values = self._inbox(db, actor, scope)
+                ready = db.execute(query + " LIMIT 1", values).fetchone() is not None
             if ready:
                 with self.connect(write=True) as db:
-                    ids = tuple(row[0] for row in db.execute(query, (*values, limit)))
-                    if ids:
-                        receipt = self.mark_read(db, ids)
-                        rows = db.execute("SELECT * FROM messages WHERE revision = ? ORDER BY priority DESC, id",
-                                          (receipt,))
-                        return [dict(row) for row in rows]
+                    # Recheck both queues under the writer lock, including a concurrent first share.
+                    query, values = self._inbox(db, actor, scope)
+                    rows = list(db.execute(query + " ORDER BY priority DESC, id LIMIT ?", (*values, limit)))
+                    if rows:
+                        direct = [r["id"] for r in rows if r["receiver"] == actor.role]
+                        posts = [r["id"] for r in rows if r["receiver"] != actor.role]
+                        now = self.clock()
+                        receipt = self.mark_read(db, direct, posts, now)
+                        return [dict(row, status="read", read_at=now, revision=receipt) for row in rows]
             remaining = deadline - self.clock()
             if remaining <= 0:
                 return []
@@ -211,9 +302,9 @@ class Messaging:
 
     def unread(self, receiver):
         with self.connect() as db:
+            query, values = self._inbox(db, Principal(receiver), None)
             return {row["task_id"]: (row["total"], row["latest"]) for row in db.execute(
-                """SELECT task_id, count(*) AS total, max(id) AS latest FROM messages
-                   WHERE receiver = ? AND status = 'unread' GROUP BY task_id""", (receiver,))}
+                f"SELECT task_id, count(*) AS total, max(id) AS latest FROM ({query}) GROUP BY task_id", values)}
 
     def closed_conversations(self, limit=20):
         """``(records, older)``: the closed tasks that have a conversation with the user.
@@ -239,23 +330,23 @@ class Messaging:
             records = [json.loads(row[0]) for row in rows]
             return [record for record in records if record.get("shared_supervisor")]
 
-    def mark_read(self, db, ids):
+    def mark_read(self, db, ids, posts, now):
         version = self.revision(db)
-        placeholders = ",".join("?" for _ in ids)
-        db.execute(f"""UPDATE messages SET status='read', read_at=?, revision=?
-                       WHERE status='unread' AND id IN ({placeholders})""", (self.clock(), version, *ids))
+        if ids:
+            placeholders = ",".join("?" for _ in ids)
+            db.execute(f"""UPDATE messages SET status='read', read_at=?, revision=?
+                           WHERE status='unread' AND id IN ({placeholders})""", (now, version, *ids))
+        if posts:
+            placeholders = ",".join("?" for _ in posts)
+            db.execute(f"""UPDATE channel_posts SET worker_read_at=?, worker_revision=?
+                           WHERE worker_read_at IS NULL AND message_id IN ({placeholders})""", (now, version, *posts))
         return version
 
     def conversation(self, actor, task, *, before=0, after=None, limit=50):
         """User-only channel, with keyset history and a cursor that includes read receipts."""
         if actor.role != USER:
             raise PermissionError("the console conversation belongs to the user")
-        if before and after is not None:
-            raise ValueError("select either message history or live changes")
-        limit = _page(limit)
-        for cursor in (before, 0 if after is None else after):
-            if type(cursor) is not int or not 0 <= cursor < 2**63:
-                raise ValueError("invalid message cursor")
+        limit = _window(before, after, limit)
         with self.connect(write=True) as db:
             self.task(db, actor, task)
             scope = "task_id = ? AND channel = 'user'"
@@ -276,14 +367,15 @@ class Messaging:
                       if after is None else max((row["revision"] for row in rows), default=after))
             ids = [row["id"] for row in messages if row["receiver"] == USER and row["status"] == "unread"]
             if ids:
-                version = self.mark_read(db, ids)
+                now = self.clock()
+                version = self.mark_read(db, ids, (), now)
                 # Read, a closed conversation is listed by recency, no longer for its unread
                 # reply: it is the most recent then, so reading it does not make it vanish.
                 db.execute("UPDATE tasks SET updated_at=? WHERE id=? AND status='closed'",
                            (self.clock(), task))
                 for row in messages:
                     if row["id"] in ids:
-                        row.update(status="read", revision=version, read_at=self.clock())
+                        row.update(status="read", revision=version, read_at=now)
                 if after is None:
                     cursor = version
             return {"messages": messages, "cursor": cursor}
@@ -298,11 +390,40 @@ class Messaging:
                 "SELECT * FROM todos WHERE task_id = ? ORDER BY priority DESC, id", (task,))]
             return result
 
+    def channel(self, actor, task, *, before=0, after=None, limit=31):
+        """Read the agents' exchange and explicit user posts by immutable ID, without receipts."""
+        if actor.role != USER:
+            raise PermissionError("the console channel belongs to the user")
+        return self._channel(actor, task, before, after, _window(before, after, limit))
+
+    def _channel(self, actor, task, before, after, limit):
+        sign, order, cursor = ("<", "DESC", before or 2**63 - 1) if after is None else (">", "ASC", after)
+        with self.connect() as db:
+            # The schema lookup and the page must see the same snapshot during a first share.
+            db.execute("BEGIN")
+            self.task(db, actor, task)
+            query = f"""SELECT m.*, NULL AS worker_read_at, NULL AS worker_revision
+                        FROM messages m WHERE m.task_id=? AND m.channel='inner' AND m.id {sign} ?"""
+            values = (task, cursor)
+            if _has_posts(db):
+                query += f""" UNION ALL SELECT m.*, p.worker_read_at, p.worker_revision {_POST_JOIN}
+                              WHERE p.task_id=? AND p.message_id {sign} ?"""
+                values += (task, cursor)
+            rows = db.execute(query + f" ORDER BY id {order} LIMIT ?", (*values, limit))
+            messages = []
+            for row in rows:
+                item = dict(row)
+                at, revision = item.pop("worker_read_at"), item.pop("worker_revision")
+                if actor.role == INNER and revision is not None:
+                    item.update(status="unread" if at is None else "read", read_at=at, revision=revision)
+                messages.append(item)
+            return messages
+
     def history(self, actor, task, *, before=0, limit=30):
         """Recover previous deliveries and inspect receipts without changing inbox state."""
-        limit = _page(limit)
-        if type(before) is not int or not 0 <= before < 2**63:
-            raise ValueError("invalid message cursor")
+        limit = _window(before, None, limit)
+        if actor.role == INNER:
+            return self._channel(actor, task, before, None, limit)
         with self.connect() as db:
             self.task(db, actor, task)
             where = "task_id=? AND id < ?"

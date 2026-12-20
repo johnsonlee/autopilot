@@ -4,6 +4,58 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- The sidebar prioritizes pending user decisions. The supervisor records routine
+  progress in todos and reserves proactive messages for decisions, new blockers,
+  key milestones and completion unless the user requests a reporting schedule.
+- Delete an inactive task from Other after reviewing its files and confirming
+  the task ID. Worktree cleanup is optional and preserves Git branches.
+
+- Channels maps the supervisor to each open task's worker. Each connection shows
+  the full agent message count and opens a conversation with earlier messages.
+  A user can join under their own name. Only explicitly shared posts reach both
+  inboxes. Each agent reads them independently.
+- Briefing puts two pending decisions and cross-task review status above one row
+  per open task. Each row shows progress, status and time left when known. Expand
+  for the plan, blockers and evidence of lessons applied without marking messages
+  read. Reply opens the right conversation and preserves an unsent draft.
+- Details shows progress and acceptance checklists for the selected conversation, optional
+  issue and PR snapshots, and read-only evidence from both channels. The supervisor
+  has an owl avatar. Reloading restores the inspector and draft in the same tab.
+  Sidebar rules meet at the rail edge and dark settings have a stronger backdrop.
+  The dark palette uses near-black surfaces with pine accents.
+- Conversation renders Markdown headings, lists, code, links, quotes and tables.
+  Copy the original message from its header. HTML and embedded images stay text.
+
+- Conversations keeps the transcript and composer in place while you inspect a task
+  or trace a topic beside it. Search loaded conversations and expand system metrics
+  in the left sidebar. Settings saves theme and layout choices in this browser.
+
+- The console shows task-local todo counts, agent sessions, recent sends and measured
+  phase durations. Choose a topic to trace both conversation and agent activity together.
+  Use `[topic:slug]` to keep replies associated even when they mention other work.
+
+- Expand Agent Activity in a console conversation to follow that task's supervisor and
+  worker messages and recent todo states without changing anyone's read receipts.
+
+### Changed
+
+- Conversations and worker channels fold adjacent identical messages from the
+  same sender at the same priority. Expand a run to inspect each timestamp and
+  receipt. Consecutive withheld entries have a separate count.
+- The supervisor groups related updates and skips unchanged status unless the user
+  requests a reporting interval. Decisions and blockers still get prompt updates.
+
+- Overview shows progress and acceptance without waiting for message history.
+  Long local plans put decisions, blockers, CI waits, recent work and explicit next
+  steps first. Expand the list for all tasks. Issue snapshots stay separate.
+
+- Only Active conversations start expanded. Each group keeps its expansion state during
+  refreshes and shows the number of unread replies even when folded.
+
 ## [0.19.0] - 2026-12-20
 
 ### Added

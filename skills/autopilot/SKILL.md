@@ -118,7 +118,7 @@ For a dialog, interruption, handoff or checkpoint, use the
 Inspect blocking prompts before answering. Use `AP secret` for credentials.
 Record phase changes with `AP phase` and material findings with `AP note`.
 
-Tell the user what changed after every wake-up, in one or two lines. `AP status <task>` and `AP peek <task>` show the current picture.
+Keep routine progress in task todos. Reply to users and honor their requested cadence. Otherwise notify them once per required decision, new blocker, key milestone or task completion. Record each decision as a blocked `[needs-user]` todo and resolve it by ID. `AP status <task>` and `AP peek <task>` show the current picture.
 Before the first `AP send` or `AP choose`, read [Reading and typing into the session](references/session.md). Use the [correction guidance](references/supervision.md#dispatch-and-correction) when reviewing progress or revising the brief.
 
 **Record obstacles.** Keep one-offs in the task. For repeatable work, reuse or improve a tool

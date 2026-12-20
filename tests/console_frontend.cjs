@@ -5,10 +5,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const assets = path.join(__dirname, "../skills/autopilot/assets/console");
-const source = fs.readFileSync(path.join(assets, "console.js"), "utf8");
+const source = ["channels.js", "deletion.js", "console.js"].map(name => fs.readFileSync(path.join(assets, name), "utf8")).join("\n");
 const html = fs.readFileSync(path.join(assets, "index.html"), "utf8");
 
-function harness(stored=null,denied=false) {
+function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
     const document = {};
     class Element {
         constructor(tagName) {
@@ -30,6 +30,9 @@ function harness(stored=null,denied=false) {
             this.parent = null;
         }
         addEventListener(name, fn) { this["on"+name]=fn; }
+        querySelectorAll(tag) {
+            return this.children.flatMap(n => [...(n.tagName===tag.toUpperCase()?[n]:[]),...n.querySelectorAll(tag)]);
+        }
         querySelector(selector) {
             return this.children.find(node => "." + node.className === selector || node.querySelector(selector))
                 ?.find(selector) || null;
@@ -47,18 +50,15 @@ function harness(stored=null,denied=false) {
         text() { return [this.textContent, ...this.children.map(child => child.text())].join(" "); }
         set innerHTML(value) { throw Error("Task data must use text nodes"); }
     }
+    document.createTextNode=text=>Object.assign(new Element("#text"),{textContent:text});
     const ids = Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(m => [m[1], new Element("div")]));
-    const systemDialog=ids["system-dialog"];
-    ids["system-sidebar"].append(ids["system-panel"]);
-    systemDialog.open=false;
-    systemDialog.showModal=() => { systemDialog.open=true; ids["system-close"].focus(); };
-    systemDialog.close=() => { systemDialog.open=false; ids["system-toggle"].focus(); systemDialog.onclose?.(); };
-    ids["options-popover"].hidePopover=()=>{};
-    ids["toolbar-controls"].append(ids["console-actions"]);
-    ids["console-actions"].append(ids.themes);
+    for (const dialog of [ids.inspector,ids.settings,ids["task-picker"],ids["delete-dialog"]]) {
+        dialog.open=false;
+        dialog.showModal=()=>{ dialog.open=true;dialog.modal=true; };
+        dialog.show=()=>{ dialog.open=true;dialog.modal=false; };
+        dialog.close=()=>{ dialog.open=false; };
+    }
     ids["conversation-list"].append(ids.sidebar);
-    ids["task-picker"].showModal=()=>{ ids["task-picker"].open=true; };
-    ids["task-picker"].close=()=>{ ids["task-picker"].open=false; };
     document.body = new Element("body");
     document.body.style = {setProperty:(k,v) => document.body.style[k]=v};
     document.documentElement = new Element("html");
@@ -88,7 +88,19 @@ function harness(stored=null,denied=false) {
     h.chat = {one:[],two:[]};
     h.lists = [];
     h.sent = [];
+    h.endpoints=[];
+    // Existing conversation tests resume a conversation. A fresh tab opens the briefing.
+    const sessionStorage={getItem:key=>tab?.get(key) ?? (!fresh && key==="autopilot.selection" ? '{"briefing":false}' : null),
+        setItem:(key,value)=>tab?.set(key,value),removeItem:key=>tab?.delete(key)};
     const fetch = async (url,options) => {
+        if (url.startsWith("/api/messages/") || url.startsWith("/api/preview/")) h.endpoints.push(url);
+        if (url.startsWith("/api/deletion/")) return h.deletion(url,options);
+        if (url.startsWith("/api/preview/")) return {ok:true,json:async()=>({messages:[]})};
+        if (url.startsWith("/api/dispatch/")) return h.dispatch ? h.dispatch(url,options) : {ok:false};
+        if (url.startsWith("/api/channel/")) return h.channel(url,options);
+        if (url.startsWith("/api/summary/")) return h.summary ? h.summary(url,options) : {ok:false};
+        if (url.startsWith("/api/topics/")) return h.topics(url,options);
+        if (url.startsWith("/api/activity/")) return h.activity(url, options);
         if (url.startsWith("/reports/")) return h.report(url, options);
         if (url.startsWith("/api/messages/")) {
             const name = url.split("/").at(-1).split("?")[0];
@@ -107,7 +119,15 @@ function harness(stored=null,denied=false) {
         const page = typeof h.tasks === "function" ? h.tasks(url) : {tasks:h.tasks};
         return {ok:!h.offline,json:async()=>({...page,system:h.system})};
     };
-    vm.runInNewContext(source,{document,window,AbortController,location:{},localStorage,
+    window.clearTimeout=()=>{};
+    window.setTimeout=fn=>{ h.resetCopy=fn; };
+    const navigator={clipboard:{writeText:async text=>{
+        if (h.deniedCopy) throw Error();
+        h.copied=text;
+    }}};
+    const location={hash,pathname:"/",search:""};
+    window.history={replaceState:()=>{ location.hash=""; }};
+    vm.runInNewContext(source,{document,window,URL,navigator,AbortController,location,localStorage,sessionStorage,
         matchMedia:()=>media,fetch,setTimeout(fn) { h.tick=fn; }});
     return h;
 }
@@ -115,6 +135,17 @@ function harness(stored=null,denied=false) {
 const one = {id:"one", title:"<sample>",session:"autopilot-one",report:true,liveness:"running"};
 const two = {...one,id:"two",title:"Second",session:"autopilot-two"};
 const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test("system readings share the heading above each utilization meter", () => {
+    for (const [name,reading] of [["cpu","cpu-core-count"],["memory","memory-detail"],["disk","disk-detail"]]) {
+        const section=html.split('aria-labelledby="'+name+'-title">')[1].split("</section>")[0];
+        const heading=section.split("</header>")[0];
+        assert.ok(heading.includes('<header class="metric-heading">'));
+        assert.ok(heading.includes('id="'+reading+'" class="metric-context"'));
+        assert.equal(section.split('id="'+reading+'"').length,2);
+        assert.ok(section.indexOf('id="'+name+'-meter"')>heading.length);
+    }
+});
 
 test("four actual meters, pending values, network directions and unavailable samples", async () => {
     const h=harness(), {ids}=h;await settle();
@@ -132,13 +163,13 @@ test("four actual meters, pending values, network directions and unavailable sam
     assert.equal(ids.cores.hidden,false);
     await h.tick();
     assert.equal(ids.cores.hidden,false);assert.equal(ids.cores.children[0],row);
-    assert.equal(row.children[2].textContent,"12%");assert.equal(ids.cores.children[1].children[2].textContent,"83%");
+    assert.equal(row.querySelector(".meter-value").textContent,"12%");assert.equal(ids.cores.children[1].querySelector(".meter-value").textContent,"83%");
     assert.equal(ids.memory.textContent,"25%");assert.equal(ids["memory-detail"].textContent,"1.0 KiB / 4.0 KiB");
     assert.equal(ids.disk.textContent,"50%");assert.equal(ids["disk-detail"].textContent,"512 B free");
     assert.equal(ids["network-rates"].hidden,false);
     assert.equal(ids["network-upload"].textContent,"2.0 KiB/s");
     assert.equal(ids["network-download"].textContent,"350 B/s");
-    assert.equal(meter["aria-valuenow"],"12.3");assert.equal(meter.style["--fill"],"10%");
+    assert.equal(meter["aria-valuenow"],"12.3");assert.equal(meter.style["--fill"],"12.3%");
     assert.equal(ids["memory-meter"].style["--fill"],"25%");assert.equal(ids["disk-meter"].style["--fill"],"50%");
     h.system.cpu.cores=[{id:0,state:"ready",percent:112}];await h.tick();
     assert.equal(ids.cores.children.length,1);assert.equal(meter["aria-valuenow"],"100");assert.equal(meter.dataset.level,"high");
@@ -164,7 +195,7 @@ test("report iframe retains scroll across polls and reopening, handles changes, 
     ids["conversation-tab"].onclick();assert.ok(ids["report-panel"].hidden);
     ids["report-tab"].onclick();await h.tick();assert.equal(host.children[0],frame);assert.equal(requests.length,1);
     h.tasks=[{...one,report_version:"two"},two];await h.tick();assert.equal(host.children.length,0);
-    ids.sessions.children[1].onclick();assert.equal(requests[1].options.signal.aborted,true);
+    ids.sessions.children[1].firstElementChild.onclick();assert.equal(requests[1].options.signal.aborted,true);
     requests[1].finish();requests[2].finish(false);await settle();
     assert.equal(host.children.length,0);assert.match(ids["report-message"].textContent,/unavailable/);
     await h.tick();assert.equal(requests.length,3);
@@ -198,89 +229,63 @@ test("workspace tabs keep the task, draft and reading position with keyboard nav
     assert.equal(viewport.scrollTop,200);
 });
 
-test("system metrics move between the desktop sidebar and the mobile dialog",async () => {
-    const h=harness(), {ids}=h;
-    const dialog=ids["system-dialog"], panel=ids["system-panel"];
-    await settle();
-    assert.equal(ids["system-sidebar"].hidden,false);
-    assert.equal(panel.parent,ids["system-sidebar"]);
-    assert.equal(ids["system-divider"].hidden,false);
-    assert.equal(ids["system-toggle"].hidden,true);
-    h.window.innerWidth=390;h.listeners.resize();
-    assert.equal(ids["system-sidebar"].hidden,true);
-    assert.equal(ids["system-divider"].hidden,true);
-    assert.equal(ids["system-toggle"].hidden,false);
-    assert.equal(panel.parent,dialog);
-    assert.equal(panel.role,"region");
-    assert.equal(dialog.open,false);
-    ids["system-toggle"].onclick();
-    assert.equal(dialog.open,true);
-    assert.equal(h.document.activeElement,ids["system-close"]);
-    ids["system-close"].onclick();
-    assert.equal(dialog.open,false);
-    assert.equal(h.document.activeElement,ids["options-toggle"]);
-    ids["system-toggle"].onclick();
-    h.window.innerWidth=1200;h.listeners.resize();
-    assert.equal(dialog.open,false);
-    assert.equal(panel.parent,ids["system-sidebar"]);
-    assert.equal(panel.role,"tabpanel");
-    assert.equal(h.document.activeElement,ids["system-tab"]);
-});
-
-test("both desktop sidebar toggles preserve width and collapse state independently",async () => {
-    const h=harness('{"width":280,"systemWidth":300}'), {ids}=h;
-    await settle();
-    ids.toggle.onclick();
-    assert.equal(h.document.body.style["--sidebar-width"],"52px");
-    assert.equal(ids.toggle["aria-expanded"],"false");
-    assert.equal(h.document.body.style["--system-width"],"300px");
-    ids["system-rail-toggle"].onclick();
-    assert.equal(h.document.body.style["--system-width"],"52px");
-    assert.equal(ids["system-rail-toggle"]["aria-expanded"],"false");
-    assert.equal(ids["system-panel"].hidden,true);
-    assert.equal(ids["system-divider"].hidden,true);
-    ids["system-rail-toggle"].onclick();
-    assert.equal(h.document.body.style["--system-width"],"300px");
-    assert.equal(ids["system-panel"].hidden,false);
-    assert.equal(h.saved.collapsed,true);
-    assert.equal(h.saved.systemCollapsed,false);
-    ids.toggle.onclick();
-    assert.equal(h.document.body.style["--sidebar-width"],"280px");
-});
-
-test("the default rails respond to width and preserve manual sizing",async () => {
-    const h=harness(), {ids}=h;
-    await settle();
-    const style=h.document.body.style;
-    h.window.innerWidth=1400;h.listeners.resize();
-    assert.equal(style["--sidebar-width"],"252px");
-    assert.equal(style["--system-width"],"252px");
-    h.window.innerWidth=970;h.listeners.resize();
-    assert.equal(style["--sidebar-width"],"220px");
-    assert.equal(style["--system-width"],"220px");
-    ids["system-divider"].onkeydown({key:"End",preventDefault(){}});
-    const chosen=style["--system-width"];
-    h.window.innerWidth=700;h.listeners.resize();
-    assert.equal(ids["system-sidebar"].hidden,true);
-    assert.equal(ids["task-picker-toggle"].hidden,false);
-    h.window.innerWidth=1400;h.listeners.resize();
-    assert.equal(style["--system-width"],chosen);
-});
-
-test("the phone header opens task selection and keeps actions in the options menu",async () => {
+test("settings and rail controls share saved preferences independently of the task",async()=>{
     const h=harness(), {ids}=h;
     await settle();h.tasks=[one,two];await h.tick();
+    ids["settings-toggle"].onclick();
+    assert.equal(ids.settings.modal,true);
+    ids["show-sidebar"].checked=false;ids["show-sidebar"].onchange();
+    assert.equal(h.saved.collapsed,true);
+    assert.equal(h.document.body.style["--sidebar-width"],"52px");
+    ids["show-system"].checked=false;ids["show-system"].onchange();
+    assert.equal(ids["system-panel"].hidden,true);
+    assert.equal(ids["system-toggle"]["aria-expanded"],"false");
+    ids.done.onclick();
+    assert.equal(ids.settings.open,false);
+    const copy=harness(JSON.stringify(h.saved));
+    assert.equal(copy.ids["show-system"].checked,false);
+    assert.equal(copy.ids["show-sidebar"].checked,false);
+    ids.toggle.onclick();
+    ids["system-toggle"].onclick();
+    assert.equal(ids["show-system"].checked,true);
+    assert.equal(ids["system-panel"].hidden,false);
+    assert.equal(ids["show-sidebar"].checked,true);
+    ids.search.value="sec";ids.search.oninput();await h.tick();
+    assert.equal(ids.sessions.children[0].hidden,true);
+    assert.equal(ids.sessions.children[1].hidden,false);
+    assert.equal(ids.sessions.children[0].firstElementChild["aria-current"],"true");
+});
+
+test("independent keyboard resizing, responsive details, focus and draft recovery",async()=>{
+    const h=harness(),{ids}=h, style=h.document.body.style;
+    await settle();h.tasks=[one,two];await h.tick();
+    h.window.innerWidth=1440;h.listeners.resize();
+    ids.divider.onkeydown({key:"End",preventDefault(){}});
+    assert.equal(style["--sidebar-width"],"400px");
+    ids.draft.value="here";ids.draft.oninput();
+    await ids.details.onclick();
+    assert.equal(ids.inspector.modal,false);
+    ids["inspector-divider"].onkeydown({key:"ArrowLeft",preventDefault(){}});
+    assert.equal(style["--details-width"],"362px");
+    assert.equal(h.saved.width,400);
     h.window.innerWidth=390;h.listeners.resize();
+    assert.equal(ids.inspector.modal,true);
+    assert.equal(style["--details-width"],"0px");
+    ids.inspector.oncancel({preventDefault(){}});
+    assert.equal(h.document.activeElement,ids.details);
+    assert.equal(ids.draft.value,"here");
     assert.equal(ids.sidebar.parent,ids["task-picker"]);
-    assert.equal(ids["console-actions"].parent,ids["options-popover"]);
     ids["task-picker-toggle"].onclick();
-    assert.equal(ids["task-picker"].open,true);
-    ids.sessions.children[1].onclick();
+    ids.sessions.children[1].firstElementChild.onclick();
     assert.equal(ids["task-picker"].open,false);
     assert.equal(h.document.title,two.title + " · Autopilot");
-    h.window.innerWidth=1200;h.listeners.resize();
+    h.window.innerWidth=1440;h.listeners.resize();
     assert.equal(ids.sidebar.parent,ids["conversation-list"]);
-    assert.equal(ids["console-actions"].parent,ids["toolbar-controls"]);
+    ids.details.onclick();
+    assert.equal(style["--details-width"],"346px","the second task keeps its own width");
+    h.listeners.keydown({key:"Escape"});
+    assert.equal(ids.inspector.open,false);
+    assert.equal(style["--sidebar-width"],"400px");
 });
 
 test("conversation sends through the supervisor only and renders live messages as text",async () => {
@@ -290,9 +295,9 @@ test("conversation sends through the supervisor only and renders live messages a
     h.tasks=[one,{...two, unread:1}];
     h.chat.one=[{id:1,content:"<b>safe text</b>",sender:"supervisor",status:"read",created_at:3}];
     await h.tick(); await settle();
-    assert.equal(ids.messages.children[0].children[1].textContent,"<b>safe text</b>");
+    assert.equal(ids.messages.children[0].children[2].text().trim(),"<b>safe text</b>");
     assert.equal(ids.messages.children[0].querySelector(".receipt")["aria-label"],"Read");
-    assert.match(ids.sessions.children[1].text(),/1 unread/);
+    assert.match(ids.sessions.children[1].firstElementChild.title,/1 unread/);
     ids.draft.value="priority update";
     ids.priority.value="urgent";
     await ids.compose.onsubmit({preventDefault() {}});
@@ -306,7 +311,7 @@ test("conversation sends through the supervisor only and renders live messages a
     assert.equal(ids.messages.children.at(-1).querySelector(".receipt"),receipt);
     assert.equal(receipt["aria-label"],"Read by supervisor");
     assert.equal(receipt.firstElementChild.firstElementChild.href,"#i-read");
-    ids.sessions.children[1].onclick();
+    ids.sessions.children[1].firstElementChild.onclick();
     await settle();
     assert.equal(ids.messages.children.length,0);
     assert.equal(h.document.title,"Second · Autopilot");
@@ -335,7 +340,7 @@ test("older closed conversations are asked for a page at a time and can be selec
     await settle();await h.tick();await settle();
     assert.equal(h.lists.at(-1),"/api/tasks");
     assert.equal(ids.other.children.length,21);
-    assert.match(ids.other.children[0].text(),/Old reply.*1 unread/);
+    assert.match(ids.other.children[0].firstElementChild.title,/Old reply.*1 unread/);
     assert.equal(more.hidden,false);
     await more.onclick();
     assert.equal(h.lists.at(-1),"/api/tasks?closed=40");
@@ -347,14 +352,14 @@ test("older closed conversations are asked for a page at a time and can be selec
     assert.equal(h.lists.at(-1),"/api/tasks?closed=60");
     assert.equal(ids.other.children.length,46);
     assert.equal(more.hidden,true);
-    const last=ids.other.children.at(-1);
+    const last=ids.other.children.at(-1).firstElementChild;
     last.onclick();await settle();
     assert.equal(h.document.title,"Closed 44 · Autopilot");
     assert.equal(last["aria-current"],"true");
     assert.equal(ids["compose-fields"].hidden,true);
-    ids.other.children[0].onclick();await settle();
+    ids.other.children[0].firstElementChild.onclick();await settle();
     assert.equal(h.document.title,"Old reply · Autopilot");
-    assert.equal(ids.messages.children[0].children[1].textContent,"the reply");
+    assert.equal(ids.messages.children[0].children[2].text().trim(),"the reply");
     h.offline=true;
     await more.onclick();
     assert.equal(ids.other.children.length,46,"a failed request leaves the list as it was");
@@ -396,19 +401,1112 @@ test("conversation preserves theme preferences independently of the open task",a
     const h=harness('{"theme":"light"}'), {ids}=h;
     await settle();h.tasks=[one];await h.tick();
     assert.equal(h.document.documentElement.dataset.theme,"light");
-    assert.equal(ids.themes.parent,ids["desktop-theme"]);
-    assert.equal(ids["desktop-theme"].hidden,false);
-    h.window.innerWidth=800;h.listeners.resize();
-    assert.equal(ids.themes.parent,ids["console-actions"]);
-    assert.equal(ids["desktop-theme"].hidden,true);
-    h.window.innerWidth=390;h.listeners.resize();
-    assert.equal(ids["options-popover"].contains(ids.themes),true);
     assert.equal(ids["theme-light"].checked,true);
-    h.window.innerWidth=1200;h.listeners.resize();
-    assert.equal(ids.themes.parent,ids["desktop-theme"]);
+    ids["settings-toggle"].onclick();
     ids["theme-system"].checked=true; ids["theme-system"].onchange();
     assert.equal(h.document.documentElement.dataset.theme,"dark");
     h.media.matches=false;h.media.change();
     assert.equal(h.document.documentElement.dataset.theme,"light");
     assert.equal(h.document.title,one.title + " · Autopilot");
+});
+
+test("activity is opt-in, read-only, paged and discarded on task changes", async () => {
+    const h=harness(), {ids}=h, panel=ids.inspector, list=ids["activity-list"], calls=[];
+    await settle();
+    let frame={task:"one",messages:[],todos:[],obstacles:[],more:false};
+    h.activity=async (url, options)=>{
+        calls.push(url);
+        assert.equal(options.headers["X-Autopilot-Console"],"1");
+        assert.equal(options.method,undefined);
+        return {ok:true,json:async()=>frame};
+    };
+    h.tasks=[one,two];await h.tick();
+    assert.equal(panel.open,false);
+    assert.equal(calls.length,0);
+    await ids["show-activity"].onclick();
+    assert.match(ids["activity-status"].text(),/No supervisor/);
+    frame.messages=[{id:4,sender:"inner",receiver:"supervisor",at:12,text:"<img onerror=fail>"}];
+    frame.todos=[{id:9,status:"in_progress",at:9,text:"Check"}];
+    frame.obstacles=[{status:"resolved",at:10,text:"Build"}];
+    frame.more=true;
+    await h.tick();await settle();
+    assert.match(list.text(),/Worker → Supervisor.*<img onerror=fail>.*resolved.*in progress/);
+    assert.match(ids["activity-task"].text(),/one/);
+    assert.match(ids["activity-time"].text(),/Latest/);
+    assert.equal(ids.messages.children.length,0);
+    frame.messages=[{id:1,sender:"supervisor",receiver:"inner",at:1,text:"Start"}];frame.more=false;
+    await ids["activity-older"].onclick();
+    assert.equal(calls.at(-1),"/api/activity/one?before=4");
+    assert.match(list.text(),/Supervisor → Worker.*Start/);
+    assert.equal(ids["activity-older"].hidden,true);
+    frame.messages=[{id:5,sender:"inner",receiver:"supervisor",at:13,text:"Done"}];
+    await h.tick();await settle();
+    assert.equal(calls.at(-1),"/api/activity/one?after=4");
+    assert.match(list.children[0].text(),/Done/);
+    ids["close-details"].onclick();
+    const count=calls.length;
+    await h.tick();assert.equal(calls.length,count);
+    h.activity=async()=>({ok:false});
+    await ids["show-activity"].onclick();
+    assert.match(ids["activity-status"].text(),/unavailable/);
+    let finish;
+    h.activity=()=>new Promise(resolve=>finish=resolve);
+    const pending=ids["show-activity"].onclick();
+    ids.sessions.children[1].firstElementChild.onclick();
+    assert.equal(panel.open,false);
+    finish({ok:true,json:async()=>frame});await pending;
+    assert.equal(list.children.length,0);
+    assert.equal(ids["activity-task"].textContent,"");
+});
+
+test("only Active starts open and polling retains group choices and decision totals",async()=>{
+    assert.match(html,/<details [^>]*id="active-group" open hidden>/);
+    assert.match(html,/<details [^>]*id="other-group" hidden>/);
+    assert.match(html,/id="other-group"[^>]*>[^]*?id="older-conversations"[^]*?<\/details>/);
+    const h=harness(),{ids}=h;await settle();
+    const active=ids["active-group"],other=ids["other-group"];
+    h.tasks=[one,{...two,liveness:"ended",unread:3,decisions:1}];await h.tick();
+    assert.equal(ids["other-count"].textContent,"1");
+    assert.equal(ids["other-needs"].textContent,"Needs you · 1");
+    other.open=true;active.open=false;
+    ids.other.children[0].firstElementChild.onclick();await settle();
+    await h.tick();
+    assert.equal(other.open,true);assert.equal(active.open,false);
+    other.open=false;
+    h.tasks=[{...two,liveness:"ended",unread:0}];await h.tick();
+    assert.equal(active.hidden,true);assert.equal(other.hidden,false);
+    assert.equal(other.open,false);assert.equal(ids["other-needs"].textContent,"");
+    assert.equal(ids.other.children[0].firstElementChild["aria-current"],"true");
+});
+
+test("the overview and shared topic follow the selected task without reading hidden messages",async()=>{
+    const h=harness(),{ids}=h;await settle();
+    h.tasks=[{...one,supervisor:"running"},two];
+    const facts={task:"one",counts:{done:2,in_progress:1,blocked:1,pending:0,cancelled:1},
+        time:{elapsed:300,execution:100,unknown:200},last:{supervisor:5}};
+    h.summary=async(url,options)=>{
+        assert.equal(options.headers["X-Autopilot-Console"],"1");
+        return {ok:true,json:async()=>facts};
+    };
+    h.chat.one=[{id:1,sender:"supervisor",content:"Decision",created_at:2,topics:["#44","release"]}];
+    const older={id:1,sender:"supervisor",receiver:"user",at:2,text:"Decision",topics:["#44","release"]};
+    const feedback={id:6,sender:"inner",receiver:"supervisor",at:5,text:"Verified",topics:["#44"]};
+    const unknown={id:4,sender:"user",receiver:"supervisor",at:6,text:"No references",topics:[]};
+    const requests=[];
+    h.topics=async(url,options)=>{
+        requests.push(url);
+        assert.equal(options.headers["X-Autopilot-Console"],"1");
+        const messages=url.includes("before")?[older]:url.includes("after")?[feedback]:[unknown];
+        return {ok:true,json:async()=>({task:"one",messages,more:!url.includes("?"),todos:[],obstacles:[]})};
+    };
+    await h.tick();await settle();
+    assert.match(ids["todo-counts"].text(),/Done 2.*In progress 1.*Blocked 1/);
+    assert.equal(ids["done-count"].textContent,"2/5");
+    assert.equal(ids["task-meter"]["aria-valuetext"],"2 of 5 done");
+    assert.equal(ids["task-meter"]["aria-valuenow"],"40");
+    assert.equal(ids["todo-progress"]["aria-valuenow"],"40");
+    assert.match(ids["phase-time"].text(),/CI wait Unknown.*Unattributed 3m/);
+    ids.draft.value="follow up";
+    ids.messages.children[0].querySelector(".topic-tag").onclick();await settle();
+    assert.equal(ids.topic.value,"#44");
+    assert.equal(ids["changes-heading"].hidden,true);
+    assert.equal(ids["all-topics"].hidden,false);
+    assert.deepEqual(requests,["/api/topics/one","/api/topics/one?before=4"]);
+    assert.equal(ids.viewport.hidden,false);
+    assert.equal(ids.inspector.open,true);
+    assert.match(ids["topic-list"].text(),/Supervisor → You.*Decision/);
+    assert.doesNotMatch(ids["topic-list"].text(),/No references/);
+    h.chat.one.push({id:5,sender:"supervisor",content:"Hidden",created_at:8});
+    await h.tick();await settle();
+    assert.equal(ids.messages.children.length,1);
+    assert.equal(ids.activity.hidden,true);
+    assert.match(ids["topic-list"].text(),/Worker → Supervisor.*Verified.*Decision/);
+    ids["tag-draft"].onclick();ids["tag-draft"].onclick();
+    assert.equal(ids.draft.value,"[topic:#44] follow up");
+    ids["all-topics"].onclick();await settle();
+    assert.equal(ids["changes-heading"].hidden,false);
+    assert.equal(ids["all-topics"].hidden,true);
+    assert.equal(ids.viewport.hidden,false);
+    ids["close-details"].onclick();await h.tick();
+    assert.equal(ids.messages.children.length,2);
+    ids.messages.children[1].querySelector(".topic-tag").onclick();await settle();
+    assert.equal(ids.topic.value,"Unassigned");
+    assert.match(ids["topic-list"].text(),/No references/);
+    assert.equal(ids["tag-draft"].hidden,true);
+    ids.sessions.children[1].firstElementChild.onclick();await settle();
+    assert.equal(ids.topic.value,"");
+    assert.equal(ids["topic-list"].children.length,0);
+    assert.equal(ids["summary-data"].hidden,true);
+    assert.equal(ids.draft.value,"");
+    ids.sessions.children[0].firstElementChild.onclick();
+    assert.equal(ids.draft.value,"[topic:#44] follow up");
+});
+
+test("local completion is never a saturation warning and disappears on missing evidence",async()=>{
+    const h=harness(),{ids}=h;await settle();
+    const facts={task:"one",counts:{done:12,pending:0,blocked:0,in_progress:0,cancelled:0},last:{},time:{elapsed:60}};
+    h.tasks=[one];h.summary=async()=>({ok:true,json:async()=>facts});
+    h.system={memory:{used:96,total:100}};
+    await h.tick();await settle();
+    assert.equal(ids["memory-meter"].dataset.level,"high");
+    assert.equal(ids["task-meter"].dataset.level,"normal");
+    assert.equal(ids["todo-ratio"].textContent,"12/12");
+    assert.equal(ids["blocked-count"].textContent,"");
+    facts.counts.done=0;
+    await h.tick();await settle();
+    assert.equal(ids.progress.hidden,true);
+    assert.equal(ids["todo-progress"].hidden,true);
+    assert.equal(ids["todo-total"].textContent,"None recorded");
+    h.summary=async()=>({ok:false});
+    await h.tick();await settle();
+    assert.equal(ids["quick-status"].textContent,"");
+    assert.equal(ids["summary-data"].hidden,true);
+});
+
+test("dialogs leave incoming replies pending until the user returns",async()=>{
+    const h=harness(),{ids}=h;await settle();
+    h.tasks=[one];await h.tick();await settle();
+    ids["settings-toggle"].onclick();
+    h.chat.one.push({id:1,content:"Reply",sender:"supervisor",status:"unread",created_at:7});
+    await h.tick();assert.equal(ids.messages.children.length,0);
+    ids["settings-close"].onclick();
+    ids.details.onclick();
+    await h.tick();assert.equal(ids.messages.children.length,0);
+    ids["close-details"].onclick();await h.tick();
+    assert.equal(ids.messages.children.length,1);
+});
+
+test("only default details width is capped, manual sizing reserves a readable thread",async()=>{
+    const h=harness(),{ids}=h,style=h.document.body.style,bar=ids["inspector-divider"];
+    await settle();h.tasks=[one];await h.tick();
+    const resize=width=>{h.window.innerWidth=width;h.listeners.resize();};
+    resize(3840);ids.details.onclick();
+    assert.equal(style["--details-width"],"620px");
+    resize(2560);
+    assert.equal(style["--details-width"],"614px");
+    assert.equal(bar["aria-valuemax"],"1744");
+    bar.hasPointerCapture=()=>true;
+    bar.onpointermove({pointerId:1,clientX:1360});
+    bar.onlostpointercapture();
+    assert.equal(h.saved["detailsWidth.one"],1200);
+    assert.equal(style["--details-width"],"1200px");
+    resize(1100);
+    assert.equal(style["--details-width"],"378px");
+    resize(800);
+    assert.equal(ids.inspector.modal,true);
+    assert.equal(style["--details-width"],"0px");
+    resize(2560);
+    assert.equal(style["--details-width"],"1200px");
+    bar.onkeydown({key:"End",preventDefault(){}});
+    assert.equal(style["--details-width"],"1744px");
+    ids.toggle.onclick();
+    assert.equal(bar["aria-valuemax"],"2002");
+    bar.onkeydown({key:"Home",preventDefault(){}});
+    assert.equal(style["--details-width"],"328px");
+});
+
+test("sidebar toggle sits on the divider side, clear of the brand, and details follows the tabs",()=>{
+    const toolbar=html.slice(html.indexOf('<header class="toolbar">'),html.indexOf('</header>'));
+    assert.deepEqual([...toolbar.matchAll(/<button id="([^"]+)"/g)].map(match=>match[1]),
+        ["toggle","task-picker-toggle","open-map","conversation-tab","report-tab","details"]);
+    assert.match(toolbar,/<div class="app-brand">\s*<svg[^>]*>.*<\/svg><span>Autopilot<\/span>\s*<button id="toggle"/);
+    assert.equal([...html.matchAll(/id="toggle"/g)].length,1);
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    assert.match(css,/\n#toggle\s*\{[^}]*margin-left:auto/);
+    assert.match(css,/body\[data-collapsed=true\] #toggle\s*\{[^}]*margin:0/);
+});
+
+test("dispatch separates the selected plan, issue snapshot and multi-topic evidence",async()=>{
+    const h=harness(),{ids}=h;await settle();
+    h.tasks=[{...one,status:"open"},{...two,status:"open"}];
+    const plan={task:"one",todos:[
+        {id:1,status:"blocked",text:"[needs-user] [owner:worker] #42 change",topics:["#42"],at:10},
+        {id:2,status:"in_progress",text:"Monitor #99 CI",topics:["#99"],at:20},
+        {id:3,status:"pending",text:"[next] [depends:todo-1] Publish",topics:[],at:30}],
+        queue:{repo:"org/name",issues:{"42":"API","67":"Release"},at:4},blocks:[],phase:null,pr:null};
+    h.dispatch=async(url,options)=>{
+        assert.equal(url,"/api/dispatch/one");
+        assert.equal(options.headers["X-Autopilot-Console"],"1");
+        return {ok:true,json:async()=>plan};
+    };
+    h.topics=async url=>({ok:true,json:async()=>({task:"one",more:!url.includes("?"),messages:url.includes("before")?
+        [{id:1,at:4,sender:"supervisor",receiver:"user",topics:["#42"],text:"Approve?"}]:
+        [{id:3,at:8,sender:"inner",receiver:"supervisor",topics:["#42","#99"],text:"[verification] <img>"},
+         {id:2,at:7,sender:"inner",receiver:"supervisor",topics:[],text:"Other work"}]})});
+    await h.tick();await ids.details.onclick();
+    assert.equal(ids["task-scope"],undefined);
+    assert.equal(ids["detail-name"].textContent,one.title);
+    assert.equal(ids["fallback-plan"].hidden,true);
+    assert.doesNotMatch(ids.coverage.text(),/monitoring|queued/i);
+    assert.equal(ids.plan.textContent,"Tasks");
+    assert.equal(ids.issues.textContent,"Issues 2");
+    assert.match(ids.schedule.text(),/Next · Publish.*#3 needs #1/);
+    const work=ids["work-list"];
+    assert.match(work.text(),/Needs you.*Owner · worker.*Approve.*Trace #42/s);
+    assert.match(work.text(),/Monitor #99 CI.*Publish/s);
+    assert.doesNotMatch(work.text(),/Monitoring|In progress|Todo #|todo-2/i);
+    const monitor=work.children[1];
+    assert.equal(monitor.dataset.state,"In progress");
+    assert.equal(monitor.children[0].querySelector(".work-meta"),null);
+    assert.equal(monitor.querySelector(".topic-tag").textContent,"Trace Task #2");
+    assert.equal(work.children.length,3);
+    assert.equal(work.querySelector(".work-group"),null);
+    assert.doesNotMatch(work.children[0].children[0].text(),/<img>/);
+    assert.doesNotMatch(work.text(),/Waiting for CI/);
+    work.children[0].open=true;
+    ids.issues.onclick();assert.match(ids["work-list"].text(),/Release/i);
+    assert.equal(ids.subjects,undefined);
+    assert.match(ids.topic.text(),/Filter by topic.*#42.*#99.*Unassigned/);
+    assert.doesNotMatch(work.text(),/Other work|<img>|Last report/);
+    ids.plan.onclick();assert.equal(work.children[0].open,true);
+    ids.sessions.children[1].firstElementChild.onclick();await settle();
+    assert.equal(ids.dispatch.hidden,true);assert.equal(work.children.length,0);
+});
+
+test("restoring an open panel uses preview and preserves drafts without reading the conversation",async()=>{
+    const tab=new Map([["autopilot.selection",JSON.stringify({id:"two",other:true})],
+        ["autopilot.desk.two",JSON.stringify({section:"overview",scope:"issues"})],
+        ["autopilot.reading.two",JSON.stringify({draft:"keep me",priority:"high"})]]);
+    const h=harness(null,false,tab),{ids}=h;await settle();
+    h.tasks=[one,two];await h.tick();await settle();
+    assert.equal(ids.inspector.open,true);
+    assert.equal(ids["other-group"].open,true);
+    assert.equal(ids.draft.value,"keep me");
+    assert.equal(ids.priority.value,"high");
+    assert.deepEqual(h.endpoints,["/api/preview/two"]);
+    ids["close-details"].onclick();await h.tick();
+    assert.equal(h.endpoints.at(-1),"/api/messages/two");
+    h.listeners.pagehide();
+    assert.equal(JSON.parse(tab.get("autopilot.desk.two")).section,"");
+    assert.equal(JSON.parse(tab.get("autopilot.reading.two")).draft,"keep me");
+});
+
+test("late dispatch, mismatched response and empty restored plan stay within the selected task",async()=>{
+    const tab=new Map(), h=harness(null,false,tab), {ids}=h;
+    await settle();
+    h.tasks=[one,two];
+    const plan=task=>({task,todos:[],blocks:[],queue:null,phase:null,pr:null});
+    let release;
+    h.dispatch=url=>url.endsWith("one")?new Promise(resolve=>release=resolve):
+        {ok:true,json:async()=>plan("two")};
+    h.topics=async url=>({ok:true,json:async()=>({task:url.split("/").pop(),more:false,messages:[]})});
+    await h.tick();
+    const delayed=ids.details.onclick();
+    ids.sessions.children[1].firstElementChild.onclick();
+    await ids.details.onclick();
+    release({ok:true,json:async()=>({...plan("one"),phase:{name:"foreign phase",at:12}})});
+    await delayed;
+    assert.equal(ids["detail-name"].textContent,two.title);
+    assert.match(ids.coverage.text(),/No local tasks/);
+    assert.doesNotMatch(ids.phase.text(),/foreign/);
+    assert.equal(ids["dispatch-roles"],undefined);
+    h.listeners.pagehide();
+    const restored=harness(null,false,tab);
+    await settle();
+    restored.tasks=h.tasks;
+    restored.topics=h.topics;
+    restored.dispatch=async()=>({ok:true,json:async()=>plan("one")});
+    await restored.tick();await settle();
+    assert.equal(restored.ids["detail-name"].textContent,two.title);
+    assert.equal(restored.ids.dispatch.hidden,true);
+    assert.match(restored.ids["dispatch-error"].text(),/unavailable/);
+    assert.equal(restored.ids["work-list"].children.length,0);
+});
+
+test("Activity groups only adjacent matching single-topic reports and keeps each failure",async()=>{
+    const h=harness(),{ids}=h; await settle();
+    h.tasks=[one];
+    const note=(id,text,topics=["#44"])=>({id,text,topics,at:id,sender:"inner",receiver:"supervisor"});
+    const messages=[note(9,"12:10 KST refresh · pending"),note(8,"12:09 KST refresh · pending"),
+        note(7,"refresh · pending",["#45"]),note(6,"refresh · pending"),note(5,"CI failed"),note(4,"CI failed"),
+        note(3,"[decision] retry"),note(2,"pending",[]),note(1,"pending",[])];
+    h.activity=async()=>({ok:true,json:async()=>({task:"one",messages,todos:[],obstacles:[],more:false})});
+    await h.tick();await ids["show-activity"].onclick();
+    const rows=ids["activity-list"].children;
+    assert.equal(rows.length,8);
+    assert.match(rows[0].text(),/2 matching updates.*12:10 KST.*12:09 KST/s);
+    assert.equal(rows[3].dataset.tone,"alert");
+    assert.equal(rows[4].dataset.tone,"alert");
+    assert.match(rows[5].text(),/Decision/);
+    assert.equal(ids.messages.children.length,0);
+});
+
+test("the single inspector header keeps its name, view order and keyboard navigation",async()=>{
+    const head=html.match(/<header class="inspector-head">([\s\S]*?)<\/header>/)[1];
+    assert.match(head,/class="sr" id="inspector-title"[\s\S]*show-overview[\s\S]*show-activity[\s\S]*close-details/);
+    const h=harness(),{ids}=h;await settle();
+    h.tasks=[one];await h.tick();await ids.details.onclick();
+    ids["show-overview"].onkeydown({key:"ArrowRight",preventDefault(){}});
+    assert.equal(h.document.activeElement,ids["show-activity"]);
+    assert.equal(ids["show-activity"]["aria-pressed"],"true");
+    ids["show-activity"].onkeydown({key:"Home",preventDefault(){}});
+    assert.equal(h.document.activeElement,ids["show-overview"]);
+    assert.equal(ids["show-overview"]["aria-pressed"],"true");
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    assert.doesNotMatch(css,/var\(--lane\)/);
+});
+
+test("local progress shares the conversation toolbar with a single bottom rule",()=>{
+    const toolbar=html.slice(html.indexOf('<header class="toolbar">'),html.indexOf('</header>'));
+    assert.match(toolbar,/id="task-name"[\s\S]*id="task-meter"[\s\S]*id="details"/);
+    assert.equal(html.match(/id="progress"/g).length,1);
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    assert.doesNotMatch(css,/#progress\s*\{[^}]*border-bottom/);
+});
+
+test("dark surfaces and appearance samples stay neutral with the same scrim opacity",()=>{
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    assert.match(css,/--base:#101112; --terminal:#18191b; --rail:#141516/);
+    assert.match(css,/data-theme=dark\] #settings::backdrop \{background:rgba\(0,0,0,\.65\)/);
+    assert.match(css,/data-theme=dark\] #settings \{background:#262729/);
+    assert.match(css,/\.dark-card \.mini,\.system-card \.mini:last-child\{--bg:#18191b;--line:#53555a;--panel:#141516/);
+});
+
+test("the one-pixel toolbar rule crosses the full interactive details divider",()=>{
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    assert.match(css,/#inspector-divider::before\s*\{[^}]*inset:calc\(var\(--toolbar-height\) - 1px\) 0 auto;[^}]*height:1px;[^}]*pointer-events:none/);
+});
+
+test("acceptance orders gaps first and never promotes PR checks to round acceptance",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const plan={task:"one",todos:[],blocks:[],queue:null,phase:null,
+        pr:{topic:"#22",state:"OPEN",checks:{passing:4,pending:0,failing:0},unresolved:0,at:14},
+        acceptance:{round:3,items:[
+            {criterion:"Output",at:12,report:'{"scope":"round","status":"met","evidence":"Replayed"}'},
+            {criterion:"Latency",at:14,report:'{"scope":"round","status":"unmet","gap":"220 ms","fix":"Cache","retest":"Run again"}'},
+            {criterion:"Review",at:14,report:'{"scope":"pr","status":"met","evidence":"Only one PR"}'},
+            {criterion:"Coverage",at:14,report:'{"scope":"round","status":"unverified","pending":"Test ARM"}'},
+            {criterion:"Migration",at:14,report:'{"scope":"round","status":"unmet","gap":"No reader"}'},
+            {criterion:"No evidence",report:'{"scope":"round","status":"met"}'},
+            {criterion:"Malformed",report:"Content withheld"}]}};
+    h.dispatch=async()=>({ok:true,json:async()=>plan});
+    h.topics=async()=>({ok:true,json:async()=>({task:"one",more:false,messages:[]})});
+    await h.tick();await ids.details.onclick();
+    assert.deepEqual(ids.criteria.children.map(x=>x.dataset.result),
+        ["Unmet","Unmet","Unverified","Unverified","Unverified","Unverified","Met"]);
+    assert.match(ids.criteria.text(),/220 ms.*Cache.*Run again.*No reader.*Plan needed.*Test ARM.*Replayed/s);
+    assert.match(ids["pr-status"].text(),/#22 only.*Review decision unknown.*0 unresolved/);
+    assert.doesNotMatch(ids["work-list"].text(),/Needs you/);
+    plan.acceptance=null;plan.pr=null;await h.tick();await settle();
+    assert.equal(ids.criteria.children.length,0);
+    assert.match(ids["accept-source"].text(),/No verified list/);
+    assert.equal(ids["pr-status"].hidden,true);
+});
+
+test("ordinary blocks are distinct from explicitly outstanding user decisions",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const plan={task:"one",todos:[{id:1,at:2,text:"Format #42",status:"blocked",topics:["#42"]}],blocks:[]};
+    const note=(id,text)=>({id,text,at:id,topics:["#42","#43"],sender:"supervisor",receiver:"user"});
+    const messages=[note(1,"Do you approve the format for #42? Also tracking #43.")];
+    h.dispatch=async()=>({ok:true,json:async()=>plan});
+    h.topics=async()=>({ok:true,json:async()=>({task:"one",more:false,messages})});
+    await h.tick();await ids.details.onclick();
+    assert.doesNotMatch(ids["work-list"].text(),/Needs you/);
+    assert.match(ids["work-list"].text(),/Blocked/);
+    messages.push(note(2,"#42 still awaiting your decision. #43 is ready."));
+    await h.tick();await settle();
+    assert.match(ids["work-list"].text(),/Needs you.*Do you approve the format for #42/s);
+    assert.equal(ids["work-list"].children.length,1);
+    messages.push({...note(3,"Confirmed"),sender:"user",receiver:"supervisor"});
+    await h.tick();await settle();
+    assert.doesNotMatch(ids["work-list"].text(),/Needs you/);
+});
+
+test("both native selects reserve a non-interactive trailing chevron",()=>{
+    assert.equal(html.match(/<select /g).length,2);
+    for(const id of ["priority","topic"]) assert.match(html,new RegExp('class="[^"]*select-control">[^<]*<select id="'+id+'"[^]*?</select>\\s*<svg aria-hidden="true"'));
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    assert.match(css,/\.select-control > svg \{[^}]*right:12px[^}]*pointer-events:none/);
+    assert.match(css,/\.topic-select > svg \{right:13px/);
+});
+
+test("read-only checklist marks require counts for partial work and scoped acceptance evidence",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const todos=["done","pending","in_progress","in_progress","blocked"].map((status,id)=>({
+        status,id,at:4,text:["Complete","Queue","[progress:2/3] Restore","Monitor #4","[progress:0/3] Wait"][id],topics:[]}));
+    const report={scope:"round",status:"partial",progress:"1/3",gap:"Two readers",fix:"Add both",retest:"Replay",evidence:"One passed"};
+    const items=[report,{...report,evidence:""},{...report,progress:"3/3"},{...report,status:"unmet",progress:"0/3"},
+        {...report,status:"met",progress:""}].map((r,i)=>({criterion:"Check "+i,report:JSON.stringify(r),at:2}));
+    h.dispatch=async()=>({ok:true,json:async()=>({task:"one",todos,blocks:[],acceptance:{round:1,items}})});
+    h.topics=async()=>({ok:true,json:async()=>({task:"one",messages:[],more:false})});
+    await h.tick();await ids.details.onclick();
+    const marks=root=>root.querySelectorAll("i").map(mark=>mark.dataset.fill);
+    assert.deepEqual(marks(ids.criteria),["empty","partial","unknown","unknown","complete"]);
+    assert.deepEqual(marks(ids["work-list"]).sort(),["complete","empty","empty","partial","unknown"]);
+    assert.match(ids.criteria.text(),/1\/3.*Two readers.*Add both.*Replay/s);
+    assert.match(ids["work-list"].text(),/2\/3/);
+    assert.equal(ids["dispatch-roles"],undefined);
+    assert.equal(ids["fallback-agents"],undefined);
+    for (const root of [ids.criteria,ids["work-list"]]) {
+        for (const mark of root.querySelectorAll("i")) {
+            assert.equal(mark.role,"img");
+            assert.ok(mark["aria-label"]);
+        }
+        assert.doesNotMatch(root.text(),/Completed|Progress unknown|Partial|Unverified|Unmet|\bMet\b/);
+    }
+    const completed=ids["work-list"].children.find(row=>row.dataset.state==="Completed");
+    assert.equal(completed.children[0].querySelector(".work-meta"),null);
+});
+
+test("Conversation renders a safe Markdown subset from text nodes and keeps code literal",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const content=["## Results","","**Passed** and `**literal**`","","- [x] Done","- [ ] Pending","> Context",
+        "1. First","2. Second","| Check | Status |","| --- | --- |","| A | Good |",
+        "```html","<img> **literal** [unsafe](javascript:alert)","```",
+        "[OK](https://example.com/result) [bad](JaVaScRiPt:alert) [data](data:text/html,bad)",
+        "![pixel](https://example.com/blob) <script>bad</script> <img onerror=bad>"].join("\n");
+    h.chat.one=[{id:1,sender:"supervisor",created_at:1,content}];await h.tick();await settle();
+    const message=ids.messages.children[0], body=message.querySelector(".markdown");
+    for(const tag of ["h2","strong","ol","ul","blockquote","pre","table"])assert.equal(body.querySelectorAll(tag).length,1,tag);
+    assert.deepEqual(body.querySelectorAll("input").map(x=>[x.checked,x.disabled]),[[true,true],[false,true]]);
+    assert.deepEqual(body.querySelectorAll("code").map(x=>x.textContent),["**literal**","<img> **literal** [unsafe](javascript:alert)"]);
+    assert.equal(body.querySelectorAll("td").length,2);
+    assert.equal(body.querySelectorAll("img").length+body.querySelectorAll("script").length,0);
+    assert.deepEqual(body.querySelectorAll("a").map(a=>a.href),["https://example.com/result"]);
+    const copy=message.querySelector(".copy-source");
+    assert.equal(copy["aria-label"],"Copy original Markdown");
+    await copy.onclick();
+    assert.equal(h.copied,content);
+    assert.equal(copy.title,"Copied");
+    h.resetCopy();
+    assert.equal(copy.title,"Copy original Markdown");
+    h.deniedCopy=true;
+    await copy.onclick();
+    assert.equal(copy.title,"Copy failed");
+    assert.doesNotMatch(copy.text(),/Copied/);
+});
+
+test("a large plan exposes every block and next step and keeps all work retrievable",async()=>{
+    const tab=new Map(),h=harness(null,false,tab),{ids}=h;await settle();h.tasks=[one];
+    const todos=Array.from({length:57},(_,i)=>({id:i+1,status:i<28?"done":i<54?"in_progress":i===54?"pending":"blocked",
+        text:(i===56?"[needs-user] ":i===54?"[next] ":"")+"Work "+(i+1),topics:[],at:i}));
+    h.dispatch=async()=>({ok:true,json:async()=>({task:"one",todos,blocks:[]})});
+    h.topics=async()=>({ok:true,json:async()=>({task:"one",messages:[],more:false})});
+    await h.tick();await ids.details.onclick();
+    const visible=()=>ids["work-list"].children.filter(r=>!r.hidden);
+    assert.equal(visible().length,5);
+    assert.equal(visible()[0].dataset.state,"Needs you");
+    assert.deepEqual(visible().map(r=>r.dataset.key).sort(),["t53","t54","t55","t56","t57"]);
+    ids["all-work"].onclick();
+    assert.equal(visible().length,57);
+    assert.equal(ids["all-work"]["aria-expanded"],"true");
+    h.listeners.pagehide();
+    assert.ok(JSON.parse(tab.get("autopilot.desk.one")).expanded.includes("all-work"));
+    ids["all-work"].onclick();assert.equal(visible().length,5);
+    const restored=harness(null,false,tab);await settle();
+    restored.tasks=h.tasks;restored.dispatch=h.dispatch;restored.topics=h.topics;
+    await restored.tick();await settle();
+    assert.equal(restored.ids["work-list"].children.filter(r=>!r.hidden).length,57);
+    assert.equal(restored.ids["all-work"]["aria-expanded"],"true");
+});
+
+test("CI waits stay visible alongside all explicit next steps without inflating the running count",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const todos=["[wait-ci] Verify build","Work A","Work B","Work C","[next] Publish","[next] Notify","Later"]
+        .map((text,i)=>({id:i+1,text,status:i<4?"in_progress":"pending",topics:[],at:i+1}));
+    h.dispatch=async()=>({ok:true,json:async()=>({task:"one",todos,blocks:[]})});
+    h.topics=async()=>({ok:true,json:async()=>({task:"one",messages:[],more:false})});
+    await h.tick();await ids.details.onclick();
+    const rows=ids["work-list"].children.filter(r=>!r.hidden);
+    assert.deepEqual(rows.map(r=>r.dataset.key).sort(),["t1","t3","t4","t5","t6"]);
+    assert.equal(rows[0].dataset.state,"Waiting for CI");
+    assert.equal(ids["in-flight"].hidden,false);
+    assert.match(ids["in-flight"].text(),/3 in progress/i);
+    const active=rows.find(r=>r.dataset.key==="t4").querySelector(".check-mark");
+    assert.equal(active.dataset.active,"true");
+    assert.equal(active.dataset.fill,"unknown");
+    assert.match(active["aria-label"],/In progress/i);
+});
+
+test("pending or failed history cannot delay plan refresh or discard the latest criteria",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    let plan={task:"one",todos:[{id:1,status:"blocked",text:"Import fixture",topics:["#1"],at:6}],blocks:[],
+        acceptance:{round:1,items:[{criterion:"Check both readers"}]}};
+    h.dispatch=async()=>({ok:true,json:async()=>plan});
+    let release;
+    const history=new Promise(resolve=>release=resolve);
+    h.topics=()=>history;
+    await h.tick();const request=ids.details.onclick();await settle();
+    assert.equal(ids.dispatch.hidden,false);assert.match(ids.criteria.text(),/Check both readers/);
+    assert.doesNotMatch(ids.schedule.text(),/unknown/i);
+    plan={...plan,todos:[{...plan.todos[0],text:"Import revised fixture",at:7}],
+        acceptance:{round:2,items:[{criterion:"Check replay"}]}};
+    await h.tick();await settle();
+    assert.match(ids["work-list"].text(),/Import revised fixture/);
+    assert.match(ids.criteria.text(),/Check replay/);
+    release({ok:false});await request;await settle();
+    assert.match(ids["history-error"].text(),/unavailable|incomplete/i);
+    assert.equal(ids["dispatch-error"].text(),"");
+    assert.match(ids["work-list"].text(),/Import revised fixture/);
+    assert.doesNotMatch(ids["work-list"].text(),/Needs you/);
+    assert.match(ids.criteria.text(),/Check replay/);
+    assert.equal(ids.criteria.children[0].dataset.result,"Unverified");
+});
+
+test("an empty history does not rebuild unchanged task and acceptance rows on every poll",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const plan={task:"one",todos:[{id:1,status:"pending",text:"Publish",topics:[],at:3}],blocks:[],
+        acceptance:{round:1,items:[{criterion:"Package installs"}]}};
+    h.dispatch=async()=>({ok:true,json:async()=>plan});
+    h.topics=async()=>({ok:true,json:async()=>({task:"one",messages:[],more:false})});
+    await h.tick();await ids.details.onclick();await settle();
+    const work=ids["work-list"].firstElementChild,criterion=ids.criteria.firstElementChild;
+    assert.ok(work && criterion);
+    await h.tick();await settle();
+    assert.ok(ids["work-list"].firstElementChild===work,"poll replaced the task row");
+    assert.ok(ids.criteria.firstElementChild===criterion,"poll replaced the criterion");
+    assert.equal(ids["more-notes"].hidden,true);
+});
+
+test("an older page failure survives a successful incremental poll and retries the same cursor",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const plan={task:"one",todos:[{id:1,status:"pending",text:"Publish",topics:["#21"],at:4}],blocks:[]};
+    const note=id=>({id,at:id,text:"Progress",sender:"inner",receiver:"supervisor",topics:["#21"]});
+    h.dispatch=async()=>({ok:true,json:async()=>plan});
+    const history=(messages,more)=>({ok:true,json:async()=>({task:"one",messages,more})});
+    const requests=[];
+    let retry=false;
+    h.topics=async url=>{
+        requests.push(url);
+        if (url.includes("?before=")) return retry ? history([note(2)],false) : {ok:false};
+        return url.includes("?after=") ? history([],false) : history([note(5)],true);
+    };
+    await h.tick();await ids.details.onclick();await settle();
+    assert.match(ids["history-error"].text(),/unavailable|incomplete/i);
+    assert.equal(ids["more-notes"].hidden,false);
+    await h.tick();await settle();
+    assert.ok(requests.includes("/api/topics/one?after=5"));
+    assert.match(ids["history-error"].text(),/unavailable|incomplete/i);
+    assert.equal(ids["more-notes"].hidden,false);
+    retry=true;
+    await ids["more-notes"].onclick();await settle();
+    assert.equal(requests.at(-1),"/api/topics/one?before=5");
+    assert.equal(ids["history-error"].text(),"");
+    assert.equal(ids["more-notes"].hidden,true);
+    assert.match(ids["work-list"].text(),/2 linked messages/);
+});
+
+test("switching tasks drops the old paging control and ignores late history even when the new plan fails",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one,two];
+    h.dispatch=async url=>({ok:url.endsWith("one"),json:async()=>({task:"one",todos:[],blocks:[]})});
+    h.topics=async url=>({ok:!url.includes("?before="),json:async()=>({
+        task:"one",messages:[{id:5,at:5,topics:["#21"],text:"Progress"}],more:true})});
+    await h.tick();await ids.details.onclick();await settle();
+    assert.equal(ids["more-notes"].hidden,false);
+    let release,retryURL;
+    const late=new Promise(resolve=>release=resolve);
+    h.topics=async url=>{
+        if (url.includes("one")) { retryURL=url;return late; }
+        return {ok:true,json:async()=>({task:"two",messages:[],more:false})};
+    };
+    const retry=ids["more-notes"].onclick();await settle();
+    assert.equal(retryURL,"/api/topics/one?before=5");
+    ids.sessions.children[1].firstElementChild.onclick();await ids.details.onclick();await settle();
+    assert.equal(ids["more-notes"].hidden,true);
+    assert.equal(ids["history-error"].text(),"");
+    release({ok:true,json:async()=>({task:"one",messages:[{id:1,at:1,topics:["#99"],text:"Prior work"}],more:false})});
+    await retry;await settle();
+    assert.equal(ids["more-notes"].hidden,true);
+    assert.doesNotMatch(ids.topic.text(),/#99|#21/);
+    assert.match(ids["dispatch-error"].text(),/unavailable/i);
+});
+
+const freshBrief = (tab=new Map()) => harness(null,false,tab,true);
+const running = {...one,status:"open",supervisor:"running"};
+const todo = (id,text,status="in_progress",topics=[]) => ({id,at:id,text,status,topics});
+const response = json => ({ok:true,json:async()=>json});
+
+test("pending decisions outrank historical unread activity without reading the inbox",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    const routine={...running,unread:311};
+    h.tasks=[routine,{...two,status:"open",decisions:2},{...two,id:"closed",liveness:"closed",status:"closed",decisions:4}];
+    h.dispatch=async url=>response({task:url.split("/").at(-1),blocks:[],todos:[]});
+    await h.tick();await settle();
+    assert.equal(ids["active-needs"].textContent,"Needs you · 2");
+    assert.equal(ids["other-needs"].textContent,"");
+    assert.match(ids.sessions.firstElementChild.text(),/Second.*Needs you · 2/);
+    assert.doesNotMatch(ids.sessions.text(),/unread|311/);
+    assert.match(ids.sessions.children[1].firstElementChild.title,/311 unread/);
+    h.tasks=[routine,{...two,status:"open",decisions:0}];
+    await h.tick();await settle();
+    assert.equal(ids["active-needs"].textContent,"");
+    assert.match(ids.sessions.firstElementChild.text(),/<sample>/);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("inactive task deletion needs a fresh exact ID, keeps worktrees by default and never reads the conversation",async()=>{
+    const tab=new Map(),h=freshBrief(tab),{ids}=h;await settle();
+    const ended={...two,liveness:"ended",status:"open",unread:4};
+    h.tasks=[running,ended,{...running,id:"lost",liveness:"unknown"}];
+    h.dispatch=async url=>response({task:url.split("/").at(-1),blocks:[],todos:[]});
+    const writes=[];
+    h.deletion=async (url,options)=>{
+        assert.equal(url,"/api/deletion/two");
+        assert.equal(options.headers["X-Autopilot-Console"],"1");
+        if(!options.method)return response({task:"two",worker_dir:"<local>",worktrees:[{path:"<tree>",state:"ready"}]});
+        assert.equal(options.method,"POST");writes.push(JSON.parse(options.body));
+        return response({task:"two",deleted:true});
+    };
+    await h.tick();await settle();
+    assert.equal(ids.sessions.firstElementChild.children[1].hidden,true);
+    assert.equal(ids.other.children[1].children[1].hidden,true);
+    const button=ids.other.firstElementChild.children[1],dialog=ids["delete-dialog"],input=ids["delete-input"];
+    const confirm=ids["delete-confirm"],cleanup=ids["delete-worktrees"];
+    assert.equal(button.hidden,false);
+    await button.onclick();
+    assert.ok(dialog.open);assert.match(ids["delete-paths"].text(),/<local>.*<tree>/);
+    assert.equal(cleanup.checked,false);
+    input.value="two ";input.oninput();
+    assert.ok(confirm.disabled);await confirm.onclick();
+    cleanup.checked=true;ids["delete-cancel"].onclick();
+    assert.equal(dialog.open,false);assert.deepEqual(writes,[]);
+    await button.onclick();assert.equal(cleanup.checked,false);
+    input.value="two";input.oninput();assert.equal(confirm.disabled,false);
+    tab.set("autopilot.shared.two","old");tab.set("autopilot.reading.one","other");
+    await confirm.onclick();await h.tick();await settle();
+    assert.deepEqual(writes,[{confirmation:"two",remove_worktrees:false}]);
+    assert.equal(dialog.open,false);
+    assert.equal(tab.has("autopilot.shared.two"),false);
+    assert.equal(tab.get("autopilot.reading.one"),"other");
+    assert.equal(ids.other.children.length,1,"stale polling frame cannot restore the deleted row");
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("worktree refusal keeps task, prevents double submit and exposes a post-delete warning",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[{...two,status:"closed",liveness:"closed"}];
+    let finish,count=0;
+    h.deletion=async(url,options)=>{
+        if(!options.method)return response({task:"two",worktrees:[{path:"git",state:"ready"}]});
+        assert.equal(JSON.parse(options.body).remove_worktrees,true);
+        if(++count===1)return new Promise(resolve=>finish=resolve);
+        return response({task:"two",deleted:true,warning:"Check staging folder"});
+    };
+    await h.tick();await settle();
+    const button=ids.other.firstElementChild.children[1],input=ids["delete-input"],confirm=ids["delete-confirm"];
+    await button.onclick();ids["delete-worktrees"].checked=true;
+    input.value="two";input.oninput();
+    const pending=confirm.onclick();
+    await confirm.onclick();ids["delete-dialog"].oncancel({preventDefault(){}});
+    assert.equal(count,1);assert.equal(ids["delete-dialog"].open,true);
+    finish({ok:false,json:async()=>({error:"Unpublished history"})});await pending;
+    assert.equal(ids["delete-error"].textContent,"Unpublished history");
+    assert.equal(ids.other.children.length,1);assert.equal(input.value,"");
+    input.value="two";input.oninput();await confirm.onclick();
+    assert.equal(ids.other.children.length,0);
+    assert.equal(ids["delete-dialog"].open,true);
+    assert.match(ids["delete-error"].textContent,/staging/);
+    ids["delete-cancel"].onclick();assert.equal(ids["delete-dialog"].open,false);
+});
+
+test("deleting the selected task returns to Briefing without opening another inbox",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[running,{...two,liveness:"closed",status:"closed"}];
+    h.deletion=async(url,options)=>response({task:"two",deleted:!!options.method,worktrees:[]});
+    await h.tick();await settle();
+    const [button,remove]=ids.other.firstElementChild.children;
+    button.onclick();await settle();
+    assert.deepEqual(h.endpoints,["/api/messages/two"]);
+    await remove.onclick();
+    assert.equal(ids["delete-option"].hidden,true);
+    ids["delete-input"].value="two";ids["delete-input"].oninput();
+    await ids["delete-confirm"].onclick();await settle();await h.tick();
+    assert.equal(ids.briefing.hidden,false);
+    assert.deepEqual(h.endpoints,["/api/messages/two"]);
+});
+
+test("a removed task never falls through to a different inbox across tabs or reload",async()=>{
+    const tab=new Map(),h=freshBrief(tab);await settle();
+    h.tasks=[running,{...two,status:"closed",liveness:"closed"}];await h.tick();await settle();
+    h.ids.other.firstElementChild.firstElementChild.onclick();await settle();
+    const stale=new Map([["autopilot.selection", JSON.stringify({id:"two"})]]);
+    h.tasks=[running];await h.tick();await settle();
+    assert.equal(h.ids.briefing.hidden,false);
+    assert.deepEqual(h.endpoints,["/api/messages/two"]);
+    const other=freshBrief(stale);await settle();other.tasks=[running];await other.tick();await settle();
+    assert.equal(other.ids.briefing.hidden,false);
+    assert.deepEqual(other.endpoints,[]);
+});
+
+test("briefing rows keep work and evidence behind a stable, keyboard-accessible summary",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    const active=ids["brief-active"];
+    ids.briefing.append(active,ids["brief-inactive"],ids["decision-list"]);
+    h.tasks=[running,{...two,status:"open",liveness:"ended"}];
+    h.dispatch=async url=>url.endsWith("one") ? response({task:"one",blocks:[],todos:[
+        todo(1,"[ongoing] Monitor feed"),todo(2,"Latest result","done")],
+        queue:{issues:{},at:1,repo:"sample/repo"}}) :
+        response({task:"two",blocks:[{title:"External dependency"}],todos:[]});
+    await h.tick();await settle();
+    const panel=()=>active.querySelectorAll("details")[0];
+    const summary=()=>panel().firstElementChild;
+    assert.equal(ids.following.textContent,"Tasks · 2");
+    assert.equal(panel().open,false);
+    assert.match(summary().text(),/<sample>.*1\/2 done.*Running.*Ongoing/);
+    assert.doesNotMatch(summary().text(),/Monitor feed|Latest result|sample\/repo|lessons/i);
+    assert.match(panel().text(),/Monitor feed.*Latest result.*sample\/repo/);
+    assert.match(ids["brief-inactive"].querySelectorAll("summary")[0].text(),/Exited · 1 block/);
+    const previous=panel();
+    previous.open=true;summary().focus();
+    h.tasks=[{...running,worker_messages:3}];
+    await h.tick();await settle();
+    assert.notEqual(panel(),previous);
+    assert.equal(panel().open,true);
+    assert.equal(h.document.activeElement,summary());
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("briefing prioritizes decisions, previews just two and retains full questions and replies",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[running,{...two,status:"open"}];
+    ids.briefing.append(ids["decision-list"],ids["brief-active"]);
+    const question="Approve "+"this change ".repeat(30)+"today?";
+    h.dispatch=async url=>url.endsWith("two") ? response({task:"two",blocks:[],
+        todos:[question,"Which branch?","Proceed?","When?"].map((q,i)=>todo(i+1,"[needs-user] "+q,"blocked"))}) :
+        response({task:"one",blocks:[],todos:[todo(1,"Other work")]});
+    await h.tick();await settle();
+    const list=ids["decision-list"];
+    assert.equal(ids["decision-label"].textContent,"Needs you · 4");
+    assert.equal(list.children.length,3);
+    const [long,more]=list.querySelectorAll("details");
+    assert.equal(long.open,false);
+    assert.ok(long.text().includes(question));
+    assert.equal(more.firstElementChild.text(),"Show 2 more");
+    assert.equal(more.open,false);
+    assert.match(more.text(),/Proceed.*When/);
+    assert.equal(more.querySelectorAll("button").length,2);
+    const top=ids["brief-active"].querySelectorAll("summary")[0].text();
+    assert.match(top,/Second.*Needs you/);
+    assert.doesNotMatch(top,/Approve|Proceed|Which branch/);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("a withheld blocker leaves decision coverage uncertain without inventing a question",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[running];
+    h.dispatch=async url=>url.endsWith("one") ?
+        response({task:"one",blocks:[],todos:[todo(1,"Content withheld","blocked")]}) :
+        response({task:"two",blocks:[],todos:[todo(2,"[needs-user] Ship?","blocked")]});
+    await h.tick();await settle();
+    assert.match(ids["decision-list"].text(),/Decision status incomplete/);
+    assert.equal(ids["decision-list"].querySelectorAll("button").length,0);
+    h.tasks=[running,{...two,status:"open"}];
+    await h.tick();await settle();
+    assert.equal(ids["decision-label"].textContent,"Needs you · 1 (partial)");
+    assert.equal(ids["decision-list"].querySelectorAll("button").length,1);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("only a sole outstanding item can supply the task estimate",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    const future=new Date(Date.now()+91*60000).toISOString().slice(0,16)+"Z";
+    h.tasks=[running,{...two,status:"open"},{...running,id:"three"},{...running,id:"four"}];
+    const plans={
+        one:[todo(1,"[eta:"+future+"] Publish"),todo(2,"Build","done")],
+        two:[todo(1,"[eta:"+future+"] Test"),todo(2,"Deploy","pending")],
+        three:[todo(1,"[eta:2020-01-01T07:00Z] Late")],
+        four:[todo(1,"[wait-ci] Build","blocked")]
+    };
+    h.dispatch=async url=>{
+        const task=url.split("/").at(-1);
+        return response({task,blocks:[],todos:plans[task]});
+    };
+    await h.tick();await settle();
+    const rows=ids["brief-active"].querySelectorAll("summary").map(row=>row.text());
+    assert.match(rows[0],/~1h \d+m left/);
+    assert.match(rows[1],/No estimate/);
+    assert.match(rows[2],/Estimate expired/);
+    assert.match(rows[3],/Waiting for CI/);
+});
+
+test("a fresh briefing lists open work, separates decisions, and never acknowledges unread replies",async()=>{
+    const tab=new Map(),h=freshBrief(tab),{ids}=h;await settle();
+    const queries=[];
+    h.tasks=[running,{...two,status:"open",liveness:"ended"},{...two,id:"three",status:"closed"}];
+    h.dispatch=async(url,options)=>{
+        queries.push(url); assert.equal(options.headers["X-Autopilot-Console"],"1");
+        if(url.endsWith("two")) return response({task:"two",todos:[],blocks:[{title:"External dependency"}]});
+        return response({task:"one",todos:[todo(1,"[needs-user] Ship #9?","blocked",["#9"]),
+            todo(2,"Unrelated blocker","blocked"),todo(3,"[ongoing] Monitor queue"),
+            todo(4,"Cancelled","cancelled"),todo(5,"<last done>","done")],blocks:[],
+            queue:{issues:{},repo:"org/repo",at:10}});
+    };
+    await h.tick();await settle();
+    assert.deepEqual(queries,["/api/dispatch/one","/api/dispatch/two"]);
+    assert.deepEqual(h.endpoints,[]);
+    assert.match(ids["decision-list"].text(),/Ship #9/);
+    assert.doesNotMatch(ids["decision-list"].text(),/Unrelated blocker|External dependency/);
+    assert.match(ids["brief-inactive"].text(),/1 unresolved block.*External dependency/);
+    const list=ids["brief-active"];
+    assert.match(list.text(),/1\/5 done.*1 cancelled.*Unrelated blocker.*Ongoing.*<last done>.*0 open issues/);
+    assert.doesNotMatch(list.text(),/\[ongoing\]|Ship #9/);
+    await h.tick();assert.equal(queries.length,2);
+    ids["active-group"].open=false;
+    h.listeners.pagehide();
+    const restored=freshBrief(tab);await settle();
+    assert.equal(restored.ids["active-group"].open,false);
+    restored.ids["active-group"].open=true;
+    await restored.tick();assert.equal(restored.ids["active-group"].open,true);
+});
+
+test("briefing inspection is read-only, explicit conversation exits Details, and Reply keeps drafts",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[running];
+    const plan={task:"one",todos:[todo(7,"[needs-user] Choose","blocked")],blocks:[]};
+    h.dispatch=async()=>response(plan);
+    h.topics=async()=>response({task:"one",messages:[],more:false});
+    await h.tick();await settle();
+    const buttons=()=>ids["brief-active"].querySelectorAll("button");
+    buttons()[0].onclick();await settle();
+    assert.equal(ids.inspector.open,true);
+    assert.deepEqual(h.endpoints,["/api/preview/one"]);
+    ids["brief-link"].onclick();await settle();buttons()[1].onclick();await settle();
+    assert.equal(ids.inspector.open,false);
+    assert.equal(h.endpoints.at(-1),"/api/messages/one");
+    ids["brief-link"].onclick();await settle();
+    const reply=()=>ids["decision-list"].querySelectorAll("button")[0].onclick();
+    reply();await settle();assert.equal(ids.draft.value,"[topic:todo-7] ");
+    assert.equal(h.document.activeElement,ids.draft);
+    ids.draft.value="existing draft";ids.draft.oninput();ids.priority.value="urgent";
+    ids["brief-link"].onclick();await settle();reply();await settle();
+    assert.equal(ids.draft.value,"existing draft");assert.equal(ids.priority.value,"urgent");
+    assert.deepEqual(h.sent,[]);
+});
+
+test("time left needs an explicit future UTC estimate, stale and open-ended work remain distinct",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.tasks=[running];
+    const future=new Date(Date.now()+91*60000).toISOString().slice(0,16)+"Z";
+    h.dispatch=async()=>response({task:"one",blocks:[],todos:[
+        todo(1,"[progress:2/3] [eta:"+future+"] Build"),
+        todo(2,"[eta:2020-01-01T07:00Z] Old"),todo(3,"[eta:2032-02-31T02:00Z] Invalid"),
+        todo(4,"[wait-ci] Check","blocked"),todo(5,"[ongoing] Watch"),todo(6,"Waiting","pending")]});
+    await h.tick();await settle();
+    const list=ids["brief-active"];
+    assert.match(list.text(),/2\/3.*~1h \d+m left/);
+    assert.match(list.text(),/Old.*Estimate expired/);
+    assert.match(list.text(),/Invalid.*No estimate/);
+    assert.match(list.text(),/Waiting for CI/);
+    assert.equal(list.querySelectorAll("details").length,1);
+    assert.doesNotMatch(list.text(),/eta:|progress:/);
+});
+
+test("cross-task retrospective and task-local exposure do not invent verified savings",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    const retro={sample:10,closed:25,needed:true,at:20,avoided:2,hits:13,repeated:1};
+    h.tasks=()=>({tasks:[running],retro});
+    h.dispatch=async()=>response({task:"one",blocks:[],todos:[],compounding:{started:2,applied:1,
+        scripts:3,pending:0,avoided:0,last:10,recent:[{round:1,entries:3,scripts:3,hits:1,avoided:0},
+            {round:2,entries:0,scripts:0,hits:0,avoided:0}]}});
+    await h.tick();await settle();
+    assert.match(ids["review-window"].text(),/Last 10 of 25/);
+    assert.equal(ids["review-status"].textContent,"New evidence awaits analysis");
+    assert.match(ids["review-results"].text(),/2 avoided.*13 obstacle reports.*1 recurring issue/);
+    assert.match(ids["brief-active"].text(),/No lessons in latest prompt.*1 \/ 2.*Scripts in prompts 3.*Confirmed avoidances 0/);
+    retro.needed=false;retro.current=true;retro.pending=true;
+    await h.tick();assert.equal(ids["review-status"].textContent,"Refresh pending");
+    retro.pending=false;retro.incomplete=true;
+    await h.tick();assert.equal(ids["review-status"].textContent,"Incomplete snapshot");
+    retro.incomplete=false;
+    await h.tick();assert.equal(ids["review-status"].textContent,"Analysis up to date");
+    h.tasks=[];await h.tick();await settle();
+    assert.equal(ids["review-status"].textContent,"No snapshot available");
+    assert.doesNotMatch(ids["brief-active"].text(),/Scripts in prompts/);
+});
+
+test("a late plan cannot restore a removed task, failed decision history stays visibly incomplete",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    let finish;
+    h.dispatch=async url=>url.endsWith("one")?new Promise(resolve=>finish=resolve):
+        response({task:"two",todos:[todo(1,"External block","blocked",["#4"])],blocks:[]});
+    h.topics=async()=>({ok:false});
+    h.tasks=[running];await h.tick();
+    h.tasks=[{...two,status:"open"}];await h.tick();await settle();
+    finish(response({task:"one",blocks:[],todos:[todo(1,"[needs-user] Old","blocked")]}));await settle();
+    assert.match(ids["brief-notice"].text(),/unavailable/);
+    assert.match(ids["decision-list"].text(),/incomplete/);
+    assert.match(ids["brief-active"].text(),/Second.*External block/);
+    assert.doesNotMatch(ids["decision-list"].text(),/Old/);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("a slow legacy decision lookup never holds up progress or explicit decisions",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.tasks=[running];
+    const plan={task:"one",todos:[todo(1,"[needs-user] Choose size","blocked"),
+        todo(2,"Format #42","blocked",["#42"]),todo(3,"Publish","done")],blocks:[]};
+    h.dispatch=async()=>response(plan);
+    let finish;
+    h.topics=async()=>new Promise(resolve=>finish=resolve);
+    await h.tick();await settle();
+    assert.match(ids["brief-active"].text(),/1\/3 done.*Format #42/);
+    assert.match(ids["decision-list"].text(),/Choose size/);
+    const note=(id,text)=>({id,text,sender:"supervisor",receiver:"user",topics:["#42"]});
+    finish(response({task:"one",messages:[note(1,"Do you approve the format for #42?"),
+        note(2,"#42 still awaiting your decision.")]}));
+    await settle();
+    assert.match(ids["decision-list"].text(),/Choose size.*Do you approve/);
+    assert.equal(ids["decision-list"].children.length,2);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+const channelNote=(id,text,sender="inner")=>({id,text,sender,at:100+id});
+const roomTasks=[{...running,worker_messages:240},{...two,status:"open",liveness:"ended",worker_messages:1}];
+const channelPage=(task,messages=[],more=false)=>response({task,messages,more});
+
+test("a graph edge shows the full agent count and opens only its read-only paged channel",async()=>{
+    const h=freshBrief(),{ids}=h,paths=[];await settle();
+    h.tasks=[...roomTasks,{...running,id:"closed",status:"closed",worker_messages:55}];
+    h.channel=async(url,options)=>{
+        assert.equal(options.headers["X-Autopilot-Console"],"1");
+        paths.push(url);
+        if(url.includes("two")) return channelPage("two",[channelNote(9,"Second only")]);
+        if(url.includes("?before=3")) return channelPage("one",[channelNote(1,"Earlier")]);
+        if(url.includes("?after=4")) return channelPage("one",[channelNote(5,"Newest")]);
+        return channelPage("one",[channelNote(4,"Latest"),channelNote(3,"Request","supervisor")],true);
+    };
+    await h.tick();await ids["open-map"].onclick();await settle();
+    const map=ids["channel-map"],log=ids["channel-log"];
+    assert.equal(map.children.length,2);assert.equal(map.children[0].children[0].textContent,"240");
+    assert.equal(map.children[1].dataset.live,"false");
+    assert.match(ids["worker-count"].text(),/1 active.*2 channels/);
+    assert.match(log.text(),/Supervisor.*Request.*Worker.*Latest/);
+    assert.equal(ids["channel-older"].hidden,false);
+    await ids["channel-older"].onclick();await h.tick();await settle();
+    assert.match(log.text(),/Earlier.*Request.*Latest.*Newest/);
+    assert.equal(ids["channel-older"].hidden,true);
+    assert.deepEqual(paths,["/api/channel/one","/api/channel/one?before=3","/api/channel/one?after=4"]);
+    await map.children[1].onclick();await settle();
+    assert.match(log.text(),/Second only/);assert.doesNotMatch(log.text(),/Earlier/);
+    assert.deepEqual(h.endpoints,[]);
+    h.tasks=[];await h.tick();assert.equal(ids["channel-thread"].hidden,true);
+    assert.equal(map.children.length,0);
+});
+
+test("joining a channel uses an isolated draft and never posts into private conversations",async()=>{
+    const tab=new Map(),h=freshBrief(tab),{ids}=h,posts=[];await settle();
+    h.tasks=roomTasks;
+    h.channel=async(url,options)=>{
+        if(options.method==="POST"){
+            posts.push([url,JSON.parse(options.body)]);
+            return response(channelNote(7,"[shared with worker] Share this","user"));
+        }
+        return channelPage(url.includes("two")?"two":"one");
+    };
+    await h.tick();await ids["channels-link"].onclick();
+    const submit=()=>ids["channel-compose"].onsubmit({preventDefault(){}});
+    const draft=ids["channel-draft"];
+    ids["channel-join"].onclick();draft.value="Share this";draft.oninput();
+    ids["channel-cancel"].onclick();await submit();assert.deepEqual(posts,[]);
+    const edges=ids["channel-map"].children;
+    await edges[1].onclick();assert.equal(draft.value,"");
+    await edges[0].onclick();assert.equal(draft.value,"Share this");
+    ids["channel-join"].onclick();await submit();
+    assert.deepEqual(posts,[["/api/channel/one",{content:"Share this"}]]);
+    assert.match(ids["channel-log"].text(),/You.*Share this/);
+    assert.equal(draft.value,"");assert.deepEqual(h.sent,[]);assert.deepEqual(h.endpoints,[]);
+    await edges[1].onclick();h.listeners.pagehide();
+    const again=freshBrief(tab);await settle();again.tasks=roomTasks;again.channel=h.channel;
+    await again.tick();await settle();assert.equal(again.ids["channels"].hidden,false);
+    assert.equal(again.ids["channel-map"].children[1]["aria-pressed"],"true");
+});
+
+test("a late channel response and failed send cannot leak into a different worker",async()=>{
+    const h=freshBrief(new Map()),{ids}=h;await settle();h.tasks=roomTasks;
+    let finish,fail;
+    h.channel=async(url,options)=>{
+        if(options.method==="POST")return new Promise(resolve=>fail=resolve);
+        if(url.endsWith("one"))return new Promise(resolve=>finish=resolve);
+        return channelPage("two",[channelNote(1,"Beta only")]);
+    };
+    await h.tick();ids["channels-link"].onclick();await settle();
+    ids["channel-join"].onclick();
+    ids["channel-draft"].value="Alpha draft";ids["channel-draft"].oninput();
+    const pending=ids["channel-compose"].onsubmit({preventDefault(){}});
+    await ids["channel-map"].children[1].onclick();
+    finish(channelPage("one",[channelNote(2,"Alpha secret")]));
+    fail({ok:false});await pending;await settle();
+    assert.match(ids["channel-log"].text(),/Beta only/);
+    assert.doesNotMatch(ids["channel-log"].text(),/Alpha/);
+    assert.equal(ids["channel-send-error"].textContent,"");
+    h.channel=async()=>channelPage("one");
+    await ids["channel-map"].children[0].onclick();
+    assert.equal(ids["channel-draft"].value,"Alpha draft");
+    assert.match(ids["channel-send-error"].text(),/unconfirmed/);
+    ids["brief-link"].onclick();assert.equal(ids["channels"].hidden,true);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("a channels link overrides a saved private conversation without reading it",async()=>{
+    const tab=new Map([["autopilot.selection",JSON.stringify({id:"one"})]]);
+    const h=harness(null,false,tab,false,"#channels");await settle();
+    h.tasks=roomTasks;
+    h.channel=async()=>channelPage("one",[channelNote(19,"Shared note")]);
+    await h.tick();await settle();
+    assert.equal(h.ids.channels.hidden,false);
+    assert.match(h.ids["channel-log"].text(),/Shared note/);
+    assert.deepEqual(h.endpoints,[]);
+    h.ids["brief-link"].onclick();assert.equal(h.ids.channels.hidden,true);
+});
+
+test("adjacent private replies fold by exact source, sender and priority with independent receipts",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const msg=(id,content="still checking",sender="supervisor",priority=1)=>({id,sender,priority,content,created_at:id,status:"read"});
+    h.chat.one=[msg(1),msg(2),msg(3,"still checking","user"),msg(4),msg(5,"still checking","supervisor",3),
+        msg(6,"**still checking**"),msg(7,"token=[REDACTED]"),msg(8,"token=[REDACTED]"),
+        msg(9,"[shared with worker] same","user"),msg(10,"[shared with worker] same","user")];
+    await h.tick();await settle();
+    const rows=ids.messages.children,first=rows[0].querySelector(".repeat-toggle");
+    assert.equal(rows.length,10);
+    assert.equal(rows.filter(r=>r.hidden).length,1);
+    assert.equal(rows[1].hidden,true);
+    assert.match(first.textContent,/×2.*–/);
+    assert.equal(first["aria-expanded"],"false");
+    first.onclick();assert.equal(first["aria-expanded"],"true");
+    assert.equal(rows[1].hidden,false);
+    assert.equal(rows[1].querySelector(".receipt").dataset.state,"read");
+    await h.tick();assert.equal(rows[1].hidden,false);
+    first.onclick();assert.equal(rows[1].hidden,true);
+    h.chat.one[1].status="unread";await h.tick();
+    assert.match(first.textContent,/1\/2 read/);
+    assert.equal(rows[0].querySelector(".receipt").hidden,true);
+    first.onclick();
+    assert.equal(rows[0].querySelector(".receipt").hidden,false);
+    assert.equal(rows[1].querySelector(".receipt").dataset.state,"unread");
+});
+
+test("channel folds span pages and live appends while preserving expansion and original rows",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.tasks=roomTasks;
+    const repeat=id=>channelNote(id,"poll result");
+    const pages=[channelPage("one",[repeat(4),repeat(3)],true),channelPage("one",[repeat(2),repeat(1)]),
+        channelPage("one",[repeat(5)]),channelPage("one",[repeat(6),channelNote(7,"response","supervisor"),repeat(8)])];
+    h.channel=async()=>pages.shift();await h.tick();await ids["channels-link"].onclick();
+    const rows=ids["channel-log"].children, button=()=>rows[0].querySelector(".repeat-toggle");
+    assert.equal(rows[1].hidden,true);
+    button().onclick();
+    await ids["channel-older"].onclick();
+    assert.equal(rows.length,4);assert.equal(rows[2].querySelector(".repeat-toggle"),null);
+    assert.match(button().textContent,/Collapse 4/);
+    await h.tick();await settle();assert.equal(rows[4].hidden,false);
+    button().onclick();
+    await h.tick();await settle();
+    assert.equal(rows.length,8);assert.match(button().textContent,/×6/);
+    assert.equal(rows.filter(r=>r.hidden).length,5);
+    assert.equal(rows[7].hidden,false);
+    assert.equal(ids["channel-map"].children[0].children[0].textContent,"240");
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("withheld runs are labelled as placeholders and respect owner and urgency boundaries",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.tasks=roomTasks;
+    const hidden=(id,sender="inner",priority=1)=>({...channelNote(id,"Content withheld",sender),priority});
+    h.channel=async()=>channelPage("one",[hidden(5,"supervisor"),hidden(4,"inner",3),hidden(3),hidden(2),hidden(1)]);
+    await h.tick();await ids["channels-link"].onclick();
+    const rows=ids["channel-log"].children;
+    const button=rows[0].querySelector(".repeat-toggle");
+    assert.match(button.textContent,/3 hidden/);assert.doesNotMatch(button["aria-label"],/identical/);
+    assert.equal(rows.filter(r=>r.hidden).length,2);
+    assert.match(rows[3].text(),/Urgent/);
+    button.onclick();
+    assert.equal(rows.filter(r=>r.hidden).length,0);
+    assert.ok(rows.every(item=>item.text().includes("Content withheld")));
+    assert.deepEqual(h.endpoints,[]);
 });

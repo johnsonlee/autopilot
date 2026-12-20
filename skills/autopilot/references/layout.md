@@ -1,6 +1,6 @@
 # Where things live, and who owns them
 
-Contents: [The roots](#the-roots) · [Paths a prompt names](#paths-a-prompt-names) · [Storage maintenance](#storage-maintenance)
+Contents: [The roots](#the-roots) · [Paths a prompt names](#paths-a-prompt-names) · [Deleting an inactive task](#deleting-an-inactive-task) · [Storage maintenance](#storage-maintenance)
 
 Three kinds of file. Which kind a file is decides where it is read from and who may write it.
 
@@ -78,6 +78,23 @@ and no prompt names a path in them.
 
 For a CLI whose reads are not confined (Devin's bypass mode) no option is needed; a recipe
 says which case its CLI is ([agent-clis.md](agent-clis.md#deriving-a-launch-command)).
+
+## Deleting an inactive task
+
+In the console, open **Other** and select the trash icon. Check the worker
+directory and worktrees before typing the exact task ID. Copy out any worker
+scripts or other files you want to reuse first. Deleting a task permanently
+removes its local files, both message channels, todos, reports and archive.
+The ID stays reserved to prevent stale writers from recreating the task.
+Shared history, other tasks and the supervisor session remain intact.
+
+Worktrees stay on disk by default. **Also remove worktrees** requests immediate
+cleanup of the task's managed checkouts. Git branches remain. Confirmation
+checks worker liveness again and refuses a running, retained or uncertain
+session. Cleanup also checks ownership, active use, ignored and untracked
+files, and remote publication of local history. A failed preflight preserves
+the task and all checkouts. If a checkout changes during removal, earlier
+removals can stand. Review the listed paths before retrying.
 
 ## Storage maintenance
 

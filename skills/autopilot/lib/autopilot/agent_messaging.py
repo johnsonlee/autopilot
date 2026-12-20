@@ -15,26 +15,40 @@ STATE = "XDG_STATE_HOME"
 AGENTS = ("codex", "claude", "devin")
 ALLOW = "mcp__autopilot_messaging__*"
 WAKE = "Autopilot inbox has new messages. Read them with the autopilot_messaging inbox tool."
+TOPIC_GUIDANCE = (
+    "Keep each decision, update and result on its topic. Reuse [topic:slug] or [topic:owner/repo#123] "
+    "in messages and todos, including replies. Repeat tags for multiple topics. Do not infer missing links."
+)
 WORKER_GUIDANCE = (
     "Use the autopilot_messaging MCP server for communication with your supervisor. "
     "Call inbox at startup, before choosing or changing your next action, and between tool steps. "
     "Handle urgent and high priority messages before lower priorities. When waiting for other work, "
     "long-poll inbox. Use send to report progress, questions, blockers and outcomes to the supervisor. "
-    "Use task and todo to keep your work plan current."
+    "Your messages and todos can appear in Agent Activity. Keep them concise and safe for users. "
+    "Use task and todo to keep your work plan current. " + TOPIC_GUIDANCE
+)
+USER_NOTIFICATIONS = (
+    "Reply to user messages in their task conversation and honor the user's requested reporting cadence. "
+    "Otherwise notify the user only for a required user decision, a new blocker, a key milestone "
+    "or task completion. A key milestone changes what the user can review or use. "
+    "Check task history across polls and resumes. Send each change once, combining related events. "
+    "Send the final result before closing the task."
+)
+TODO_UPDATES = (
+    "Keep routine progress in todos. Read them with task and update status by item ID with todo. "
+    "Add only distinct work. For each decision the user must make, create one blocked todo with "
+    "[needs-user] and the question. Mark it done or cancelled once resolved."
 )
 SUPERVISOR_GUIDANCE = (
     "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
-    "Read urgent messages first and change task plans when warranted. Use task for context, todo "
-    "for planning and send for worker guidance. Reply to user messages in their task conversation. "
-    "Users see only their conversation with you. For proactive updates, use "
-    "autopilot_messaging send with task set to the current task ID and receiver=user. "
-    "Send concise progress updates without being asked at meaningful milestones, blockers, "
-    "plan changes and verification results. Send the final result before closing the task. "
-    "During long active work, send a brief status every five minutes even without "
-    "a new event. Count from the last user update. Say what is running and what you will check "
-    "next. Check task history to avoid "
-    "duplicate updates on repeated polls or resume. Keep monitoring the inbox while idle without "
-    "sending status messages."
+    "Read urgent messages first and change task plans when warranted. Use send for worker guidance. "
+    "Users can see worker messages and todos in Agent Activity. Keep them safe for users. "
+    f"{TODO_UPDATES} On creation, mark the owner when known with [owner:supervisor] or "
+    "[owner:worker]. Use [progress:2/3] for measured progress or [ongoing] for continuous work. "
+    "Only give an estimated UTC finish time like [eta:2026-12-20T16:30Z] when supported by evidence. "
+    "Never guess. Use autopilot_messaging send with task set to the current task ID and receiver=user "
+    f"for user messages. {USER_NOTIFICATIONS} Keep routine PR checks, plan changes and verification "
+    "details in task state. Keep monitoring the inbox while idle. " + TOPIC_GUIDANCE
 )
 
 

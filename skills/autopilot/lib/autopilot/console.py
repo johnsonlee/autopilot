@@ -2,8 +2,8 @@
 
 Whether a task's session is alive is asked of tmux for every frame, and a task
 whose session has ended is listed as that, apart from the ones that run.  The
-one thing it writes is a rendering: an open task's report is rendered again
-when its header no longer says what the session is now (``Console.agree``).
+console refreshes stale reports, delivers messages and allows explicit deletion
+of an inactive task after a separate preview and confirmation.
 """
 from __future__ import annotations
 
@@ -11,31 +11,37 @@ import json
 import math
 import os
 import re
+import sqlite3
 import stat
 import tarfile
 import time
 import threading
 import zlib
 import webbrowser
-from collections import deque
+from collections import Counter, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+from .console_compounding import retro_summary
+from .console_context import dispatch, snapshot, summary, topics
+from .shared_supervisor import session_name
 from .console_stats import SystemStatus
-from .archive import Archive, LEDGER, REPORT
+from .archive import Archive, ArchiveError, LEDGER, REPORT
 from .liveness import ORDER, Standing
-from .messaging import Messaging, Principal, SUPERVISOR, USER
+from .messaging import Messaging, Principal, SUPERVISOR, TODO_STATES, USER
 from .redact import Redactor
 from .report import Report
 from .storage import Preserve, open_directory, read_regular
-from .task import Task, check_task_id
+from .task import REOPENED, RESOLVED, STATUSES, Task, check_task_id
+from .task_deletion import TaskDeletion
 from .tmux import RUNNING, census
 
 INVALID = (OSError, Preserve, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError, EOFError, tarfile.TarError, zlib.error)
 LIMIT = 64 * 1024 * 1024
 CLOSED_PAGE, CLOSED_LIMIT = 20, 10000  # closed conversations listed at first, and at most
 ASSETS = {"/": ("index.html", "text/html"), "/console.css": ("console.css", "text/css"),
-          "/console.js": ("console.js", "text/javascript")}
+          "/console.js": ("console.js", "text/javascript"), "/channels.js": ("channels.js", "text/javascript"),
+          "/deletion.js": ("deletion.js", "text/javascript")}
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
           "frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 REPORT_POLICY = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors {origin}"
@@ -45,6 +51,17 @@ def timestamp(value):
     if type(value) not in (float, int) or not math.isfinite(value):
         raise ValueError("invalid timestamp")
     return value
+
+
+def feed_cursor(query):
+    """Activity and shared channels page by message ID, independent of read receipts."""
+    params = parse_qs(query, keep_blank_values=True, strict_parsing=True) if query else {}
+    if set(params) - {"before", "after"} or sum(map(len, params.values())) > 1:
+        raise ValueError("invalid activity query")
+    cursor = {name: int(values[0]) for name, values in params.items()}
+    if any(not 0 < value < 2**63 for value in cursor.values()):
+        raise ValueError("invalid activity cursor")
+    return cursor
 
 
 def report_version(path):
@@ -69,7 +86,9 @@ class Console:
         self.clean = Redactor().redact
         self.stats = SystemStatus(home.data, runner)
         self.page_lock = threading.Lock()
+        self._retro = (None, None)  # versions of state and facts, aggregate only
         self.messages = Messaging(home)
+        self.deletion = TaskDeletion(home, runner, time.time)
 
     def task(self, name):
         check_task_id(name)
@@ -110,6 +129,8 @@ class Console:
         """Where the task stands at this request, as `status` says it, redacted for a
         browser: liveness from tmux now, the last observed state as history with its time."""
         facts = Standing.of(task, live, time.time()).to_dict()
+        if task.data.get("shared_supervisor") and facts["status"] == "open":
+            facts["supervisor"] = live.state(session_name(self.home.root.resolve() / "shared-supervisor"))[0]
         seen = facts.get("last_seen")
         if seen:
             seen["state"] = self.clean(str(seen["state"]))
@@ -141,6 +162,26 @@ class Console:
         with self.page_lock:
             self.stated[name] = known
 
+    def retrospective(self):
+        """Reuse unchanged snapshots across polls. Never run a refresh from the console."""
+        paths = self.home.retro / "state.json", self.home.retro / "all" / "facts.json"
+        with self.page_lock:
+            versions = tuple(map(report_version, paths))
+            if not all(versions):
+                return None
+            if versions == self._retro[0]:
+                return self._retro[1]
+            try:
+                state, _ = snapshot(paths[0])
+                facts, at = snapshot(paths[1])
+                summary = retro_summary(json.loads(state), json.loads(facts), at)
+            except INVALID:
+                summary = None
+            if versions != tuple(map(report_version, paths)):
+                return None
+            self._retro = versions, summary
+            return summary
+
     def overview(self, closed=CLOSED_PAGE):
         """Every open task, then closed conversations: all with an unread reply and the
         ``closed`` most recent others (``older`` says whether there are more)."""
@@ -149,6 +190,16 @@ class Console:
         live = census(self.runner)
         archives, warning = self.archives()
         unread = self.messages.unread(USER)
+        with self.messages.connect() as db:
+            # Count explicit, outstanding requests, never replies, CI waits or ordinary blockers.
+            decisions = Counter(task_id for task_id, text in db.execute(
+                """SELECT task_id, content FROM todos WHERE status='blocked'
+                   AND instr(lower(content), '[needs-user]') > 0
+                   AND task_id IN (SELECT id FROM tasks WHERE status='open')""")
+                if "[needs-user]" in self.activity_text(text).lower())
+            workers = dict(db.execute("""SELECT task_id, count(*) FROM messages
+                                         WHERE channel='inner' AND task_id IN
+                                         (SELECT id FROM tasks WHERE status='open') GROUP BY task_id"""))
         rows, skipped = [], 0
         for name in self.home.task_ids():
             try:
@@ -162,7 +213,8 @@ class Console:
                     # A prompt reported while the session ran says nothing once it is gone.
                     rows.append(dict(standing, id=name, title=self.clean(d["title"]), created=timestamp(d["created"]),
                                      session=d["session"] if running and self.target(task, live) else "",
-                                     unread=unread.get(name, (0, 0))[0],
+                                     unread=unread.get(name, (0, 0))[0], worker_messages=workers.get(name, 0),
+                                     decisions=decisions[name],
                                      attention=running and bool(d.get("reported")), report=bool(version), report_version=version))
             except INVALID:
                 skipped += 1
@@ -175,7 +227,7 @@ class Console:
                              created=timestamp(data["created"]), session="", attention=False,
                              unread=unread.get(task.id, (0, 0))[0], report=bool(version), report_version=version))
         return {"tasks": rows, "skipped": skipped, "warning": warning, "older": older,
-                "system": self.stats.snapshot()}
+                "system": self.stats.snapshot(), "retro": self.retrospective()}
 
     def ledger(self, task, archive):
         events, warnings = deque(maxlen=40), []
@@ -214,19 +266,126 @@ class Console:
             observed = None  # a closed task shows its outcome and no execution state
         return dict(standing, journal_offset=len(lines) - len(journal) if journal else 0, events=events, observed=observed, journal=journal, warnings=warnings)
 
+    def summary(self, task_id, query):
+        if query:
+            raise ValueError("unexpected summary query")
+        task = self.task(task_id)
+        with self.messages.connect() as db:
+            return summary(task, db, time.time())
+
+    def dispatch(self, task_id, query):
+        if query:
+            raise ValueError("unexpected dispatch query")
+        task = self.task(task_id)
+        with self.messages.connect() as db:
+            return dispatch(task, db, self.home.root / "shared-supervisor", self.activity_text)
+
+    def preview(self, task_id, query):
+        """Rebuild a transcript behind restored details without sending receipts."""
+        task = self.task(task_id)
+        params = parse_qs(query, strict_parsing=True) if query else {}
+        if set(params) - {"before"} or len(params.get("before", [])) > 1:
+            raise ValueError("invalid preview cursor")
+        before = int(params["before"][0]) if params else 2**63 - 1
+        with self.messages.connect() as db:
+            rows = list(db.execute("""SELECT id, sender, content, priority, status, created_at
+                                      FROM messages WHERE task_id=? AND channel='user' AND id < ?
+                                      ORDER BY id DESC LIMIT 50""", (task.id, before)))
+        messages = []
+        for row in reversed(rows):
+            item = dict(row)
+            item["content"] = self.clean(item["content"])
+            item["topics"] = topics(task, item["content"])
+            messages.append(item)
+        return dict(messages=messages)
+
     def conversation(self, task_id, query):
-        self.messages.save_task(self.task(task_id).data, import_only=True)
+        task = self.task(task_id)
+        self.messages.save_task(task.data, import_only=True)
         cursor = parse_qs(query, strict_parsing=True) if query else {}
         if set(cursor) - {"before", "after"} or any(len(values) != 1 for values in cursor.values()):
             raise ValueError("invalid conversation query")
-        return self.messages.conversation(Principal(USER), task_id,
-                                          **{name: int(values[0]) for name, values in cursor.items()})
+        frame = self.messages.conversation(Principal(USER), task_id,
+                                           **{name: int(values[0]) for name, values in cursor.items()})
+        for row in frame["messages"]:
+            row["topics"] = topics(task, self.clean(row["content"]))
+        return frame
 
-    def post(self, task_id, body):
+    def activity_text(self, content):
+        # Only short coordination notes. Never fall back to terminal captures,
+        # transcripts or journal entries when a note is absent or unsafe.
+        if len(content) > 1200 or re.search(
+                r"[\x00-\x1f\x7f\u2028-\u202e\u2066-\u2069]|\x60\x60\x60|^\s*[$>%#] |"
+                r"^\s*(?:\[?(?:DEBUG|TRACE|INFO|WARN|ERROR)\b|\d{4}-\d\d-\d\d[T ]\d\d:)|"
+                r"(?:[\w.-]+@\S+[$#]|[?&](?:key|sig|auth)=|<think|<analysis|<reasoning)|"
+                r"\b(?:private|internal only|analysis|chain.of.thought|"
+                r"reasoning|terminal (?:output|log)|traceback|stdout|stderr|bearer|password|passwd|"
+                r"secret|token|api.key|credential|authorization|cookie|private.key)\b|"
+                r"私有|推理过程|思维链|终端日志|密钥|[A-Za-z0-9_/-]{40,}", content, re.I):
+            return "Content withheld"
+        return self.clean(content)
+
+    def channel_message(self, row):
+        clean = self.clean if row["sender"] == USER else self.activity_text
+        return dict(id=row["id"], sender=row["sender"], at=timestamp(row["created_at"]),
+                    priority=row["priority"], text=clean(row["content"]))
+
+    def channel(self, task_id, query):
+        """Only the agent exchange and what the user explicitly shared. No read receipts."""
+        task = self.task(task_id)
+        rows = self.messages.channel(Principal(USER), task.id, limit=31, **feed_cursor(query))
+        return dict(task=task.id, more=len(rows) > 30,
+                    messages=[self.channel_message(row) for row in rows[:30]])
+
+    def topic_history(self, task_id, query):
+        return self.activity(task_id, query, combined=True)
+
+    def activity(self, task_id, query, combined=False):
+        task = self.task(task_id)
+        params = feed_cursor(query)
+        cursor = next(iter(params.values()), 2**63 - 1)
+        order = "id > ? ORDER BY id ASC" if "after" in params else "id < ? ORDER BY id DESC"
+        channel = "" if combined else "AND channel='inner'"
+        with self.messages.connect() as db:
+            rows = list(db.execute(f"""SELECT id, sender, receiver, channel, created_at, content FROM messages
+                                      WHERE task_id=? {channel} AND {order} LIMIT 31""",
+                                   (task_id, cursor)))
+            todos = list(db.execute("""SELECT id, status, updated_at, content FROM todos
+                                       WHERE task_id=? ORDER BY updated_at DESC, id DESC LIMIT ?""",
+                                    (task_id, -1 if combined else 20)))
+        obstacles = []
+        for item in task.data.get("obstacles", []):
+            title = self.activity_text(item["title"])
+            for event in item["sightings"] + item.get("history", []):
+                status = event.get("event") or event["status"]
+                if status in (*STATUSES, RESOLVED, REOPENED):
+                    obstacles.append(dict(at=timestamp(event["at"]), status=status, text=title))
+        obstacles.sort(key=lambda event: event["at"], reverse=True)
+        messages = []
+        for row in rows[:30]:
+            clean = self.clean if row["channel"] == USER else self.activity_text
+            messages.append(dict(id=row["id"], sender=row["sender"], receiver=row["receiver"],
+                                 at=timestamp(row["created_at"]), text=clean(row["content"])))
+        items = [dict(id=r["id"], status=r["status"], at=timestamp(r["updated_at"]),
+                      text=self.activity_text(r["content"])) for r in todos if r["status"] in TODO_STATES]
+        for entry in messages + items + obstacles[:20]:
+            entry["topics"] = topics(task, entry["text"])
+        for item in items:
+            item["topics"] = list(dict.fromkeys(["todo-" + str(item["id"]), *item["topics"]]))
+        return dict(task=task_id, more=len(rows) > 30, obstacles=obstacles[:20], messages=messages, todos=items)
+
+    def post(self, task_id, body, *, channel=False):
         if not isinstance(body, dict) or set(body) - {"content", "priority"}:
             raise ValueError("only content and priority can be submitted")
-        self.messages.save_task(self.task(task_id).data, import_only=True)
-        return self.messages.send(Principal(USER), task_id, SUPERVISOR, **body)
+        task = self.task(task_id)
+        if task.data["status"] != "open":
+            raise ValueError("task is closed")
+        self.messages.save_task(task.data, import_only=True)
+        if channel:
+            return self.channel_message(self.messages.share(Principal(USER), task.id, **body))
+        message = self.messages.send(Principal(USER), task_id, SUPERVISOR, **body)
+        message["topics"] = topics(task, self.clean(message["content"]))
+        return message
 
     def route(self, path):
         if path in ASSETS:
@@ -273,11 +432,27 @@ def handler(console):
                 self.send_error(403)
             return valid
 
+        def deletion(self, origin, task_id, body=None):
+            try:
+                if self.command == "GET":
+                    result = console.deletion.preview(task_id)
+                else:
+                    if not isinstance(body, dict) or set(body) != {"confirmation", "remove_worktrees"}:
+                        raise ValueError("Confirm the task ID and worktree choice.")
+                    result = console.deletion.confirm(task_id, **body)
+                    console.stated.pop(task_id, None)
+                code = 200
+            except (ValueError, Preserve) as error:
+                result, code = {"error": console.clean(str(error))}, 409
+            except INVALID + (ArchiveError, sqlite3.Error):
+                result, code = {"error": "Cannot verify task data. Refresh and check the task before retrying."}, 409
+            self.respond("application/json", json.dumps(result).encode(), POLICY, origin, code)
+
         def do_POST(self):
             origin = self.local()
             if not origin or not self.conversation_request(origin):
                 return
-            match = re.fullmatch(r"/api/messages/([a-z0-9][a-z0-9-]{0,63})", self.path)
+            match = re.fullmatch(r"/api/(messages|channel|deletion)/([a-z0-9][a-z0-9-]{0,63})", self.path)
             if not match:
                 self.send_error(404)
                 return
@@ -288,7 +463,10 @@ def handler(console):
                 if len(sizes) != 1 or self.headers.get("Transfer-Encoding") or not 0 < int(sizes[0]) <= 100000:
                     raise ValueError("invalid message size")
                 self.connection.settimeout(5)
-                body = console.post(match[1], json.loads(self.rfile.read(int(sizes[0]))))
+                data = json.loads(self.rfile.read(int(sizes[0])))
+                if match[1] == "deletion":
+                    return self.deletion(origin, match[2], data)
+                body = console.post(match[2], data, channel=match[1] == "channel")
             except INVALID:
                 self.send_error(400)
                 return
@@ -306,15 +484,22 @@ def handler(console):
                 return
             try:
                 target = urlsplit(self.path)
-                match = re.fullmatch(r"/api/messages/([a-z0-9][a-z0-9-]{0,63})", target.path)
+                match = re.fullmatch(r"/api/(messages|channel|activity|summary|topics|dispatch|preview|deletion)/([a-z0-9][a-z0-9-]{0,63})", target.path)
                 if match:
                     if not self.conversation_request(origin):
                         return
-                    value = console.conversation(match[1], target.query)
+                    if match[1] == "deletion":
+                        if target.query:
+                            raise ValueError("unexpected deletion query")
+                        return self.deletion(origin, match[2])
+                    read = {"messages": console.conversation, "channel": console.channel, "activity": console.activity,
+                            "summary": console.summary, "topics": console.topic_history,
+                            "dispatch": console.dispatch, "preview": console.preview}[match[1]]
+                    value = read(match[2], target.query)
                     mime, body, policy = "application/json", json.dumps(value).encode(), POLICY
                 else:
                     mime, body, policy = console.route(self.path)
-            except INVALID:
+            except INVALID + (sqlite3.Error,):
                 self.send_error(404)
                 return
             self.respond(mime, body, policy, origin)

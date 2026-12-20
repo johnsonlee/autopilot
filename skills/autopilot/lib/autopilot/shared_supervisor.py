@@ -25,12 +25,54 @@ from .task import Task
 from .tmux import ENDED, RUNNING, TmuxSession, census
 
 INTERVAL = 2
-# Previous objective.json suffix, replaced only at the end of a saved goal.
+# Frozen objective.json suffixes. Replace only an exact match at the end of a saved goal.
 LEGACY_SUPERVISOR_GUIDANCE = (
     "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
     "Read urgent messages first and change task plans when warranted. Use autopilot_messaging send "
     "to communicate with the user or inner agent, the task tool for context, and todo for planning. "
     "Reply to user messages in their task conversation. While idle keep monitoring supervisor inbox."
+)
+_TIMED_INTRO = (
+    "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
+    "Read urgent messages first and change task plans when warranted. Use task for context, todo "
+    "for planning and send for worker guidance. Reply to user messages in their task conversation. "
+)
+_TIMED_UPDATES = (
+    "For proactive updates, use "
+    "autopilot_messaging send with task set to the current task ID and receiver=user. "
+    "Send concise progress updates without being asked at meaningful milestones, blockers, "
+    "plan changes and verification results. Send the final result before closing the task. "
+    "During long active work, send a brief status every five minutes even without "
+    "a new event. Count from the last user update. Say what is running and what you will check "
+    "next. Check task history to avoid "
+    "duplicate updates on repeated polls or resume. Keep monitoring the inbox while idle without "
+    "sending status messages."
+)
+RELEASED_SUPERVISOR_GUIDANCE = _TIMED_INTRO + "Users see only their conversation with you. " + _TIMED_UPDATES
+_TOPICS = (
+    "Keep each decision, update and result on its topic. Reuse [topic:slug] or [topic:owner/repo#123] "
+    "in messages and todos, including replies. Repeat tags for multiple topics. Do not infer missing links."
+)
+TIMED_SUPERVISOR_GUIDANCE = (
+    _TIMED_INTRO + "Users can see worker messages and todos in Agent Activity. Keep them safe for users. "
+    + _TIMED_UPDATES + " " + _TOPICS
+)
+PROGRESS_SUPERVISOR_GUIDANCE = (
+    "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
+    "Read urgent messages first and change task plans when warranted. Use send for worker guidance. "
+    "Reply to user messages in their task conversation. Users can see worker messages and todos in "
+    "Agent Activity. Keep them safe for users. "
+    "The brief uses todos. Read them with task and update status by item ID with todo as work changes. "
+    "Add only distinct work. On creation, mark the owner when known with [owner:supervisor] or "
+    "[owner:worker]. Include [needs-user] and the question for a blocked user decision, "
+    "[progress:2/3] for measured progress or [ongoing] for continuous work. Only give an "
+    "estimated UTC finish time like [eta:2026-12-20T16:30Z] when supported by evidence. Never guess. "
+    "For proactive updates, use autopilot_messaging send with task set to the current task ID and receiver=user. "
+    "Report meaningful progress without being asked. Combine related milestones, plan changes and "
+    "verification results in one brief update with the next step. Report blockers and decisions needed "
+    "promptly. Send the final result before closing the task. Check task history to avoid duplicate updates "
+    "on repeated polls or resume. Honor the user's requested reporting cadence. Otherwise skip unchanged "
+    "status. Keep monitoring the inbox while idle. " + _TOPICS
 )
 SUPERVISOR_AGENTS = ("codex", "claude", "devin")
 ENVIRONMENT = ("HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
@@ -86,6 +128,10 @@ class Protocol:
         raise RuntimeError(f"{self.agent} disconnected during {method}")
 
 
+def session_name(root):
+    return "ap-supervisor-" + hashlib.sha256(os.fsencode(root)).hexdigest()[:24]
+
+
 class SharedSupervisor:
     def __init__(self, home: Home, runner: Runner, launcher: Path,
                  env: Mapping[str, str], clock: Callable[[], float],
@@ -93,8 +139,7 @@ class SharedSupervisor:
         self.home, self.runner, self.launcher = home, runner, launcher
         self.env, self.clock, self.sleep = env, clock, sleep
         self.root = home.root.resolve() / "shared-supervisor"
-        digest = hashlib.sha256(os.fsencode(self.root)).hexdigest()[:24]
-        self.session = "ap-supervisor-" + digest
+        self.session = session_name(self.root)
         self.state = self.root / "thread.json"
         self.config = self.root / "config.json"
         self.paused = self.root / "paused"
@@ -269,7 +314,12 @@ class SharedSupervisor:
             saved = {"goal": GOAL + " " + self.instruction()}
             durable_json(path, saved)
         elif SUPERVISOR_GUIDANCE not in saved["goal"]:
-            objective = saved["goal"].removesuffix(" " + LEGACY_SUPERVISOR_GUIDANCE)
+            objective = saved["goal"]
+            for old in (LEGACY_SUPERVISOR_GUIDANCE, RELEASED_SUPERVISOR_GUIDANCE,
+                        TIMED_SUPERVISOR_GUIDANCE, PROGRESS_SUPERVISOR_GUIDANCE):
+                if objective.endswith(" " + old):
+                    objective = objective.removesuffix(" " + old)
+                    break
             saved["goal"] = objective + " " + SUPERVISOR_GUIDANCE
             durable_json(path, saved)
         return "/goal " + saved["goal"]

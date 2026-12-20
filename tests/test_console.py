@@ -94,6 +94,22 @@ class ConsoleTest(Case):
         task.save()
         self.assertEqual((len(self.snapshot()["tasks"]), self.snapshot()["skipped"]), (3, 1))
 
+    def test_sidebar_decisions_follow_open_questions_independently_of_unread_messages(self):
+        from autopilot.messaging import Principal, SUPERVISOR, USER
+        Task.create(self.home, "Review", 10, "review").save()
+        store, boss = self.console.messages, Principal(SUPERVISOR)
+        store.send(boss, "review", USER, "A result")
+        item = store.todo(boss, "review", "[NEEDS-USER] Publish?", status="blocked")
+        store.todo(boss, "review", "[needs-user] Resolved", status="done")
+        store.todo(boss, "review", "[needs-user] " + "X" * 1300, status="blocked")
+        store.todo(boss, "review", "[wait-ci] Running", status="blocked")
+        store.todo(boss, "review", "External dependency", status="blocked")
+        row = self.snapshot()["tasks"][0]
+        self.assertEqual((row["decisions"], row["unread"]), (1, 1))
+        store.todo(boss, "review", item=item["id"], status="done")
+        row = self.snapshot()["tasks"][0]
+        self.assertEqual((row["decisions"], row["unread"]), (0, 1))
+
     def test_a_report_is_rendered_again_once_when_it_no_longer_says_what_the_session_is(self):
         task = Task.create(self.home, "Left", 10, "left")
         task.data.update(session="autopilot-left", state="active")
@@ -214,6 +230,249 @@ class ConsoleTest(Case):
         self.assertTrue(self.snapshot()["warning"])
         self.request("/reports/history", 404)
 
+    def test_only_frozen_criteria_and_task_round_supervisor_reports_are_displayable(self):
+        from autopilot.acceptance import frozen_bar
+        from autopilot.console_context import acceptance
+        from autopilot.messaging import Principal, INNER, SUPERVISOR
+        task = Task.create(self.home, "Work", 10, "work")
+        Task.create(self.home, "Other", 10, "other")
+        task.data["rounds"] = [{"n": 1}]
+        plan = dict(minimum="Check", comparison="Verify", deliverable="Output",
+                    sources=[dict(kind="brief", reference="Brief", observation="secret=bad")],
+                    criteria=["First", "Second", "secret=bad"])
+        task.data["local_quality_plans"] = {"1": plan}
+        task.data["quality_bars"] = {"1": frozen_bar({"contract": plan})[1]}
+        store = self.console.messages
+        boss = Principal(SUPERVISOR)
+        for text in ("[acceptance:1:1] old", "[acceptance:1:1] latest", "[acceptance:1:2] secret=bad",
+                     "[acceptance:2:1] future", "[acceptance:1:99] foreign", "[acceptance:1:x] malformed"):
+            store.send(boss, "work", INNER, text)
+        store.send(boss, "other", INNER, "[acceptance:1:1] unrelated")
+        store.send(Principal(INNER, "work"), "work", SUPERVISOR, "[acceptance:1:1] untrusted")
+        with store.connect() as db:
+            items = acceptance(task, db, self.console.activity_text)["items"]
+            self.assertEqual(items[0]["report"], "latest")
+            self.assertEqual(items[1]["report"], "Content withheld")
+            self.assertEqual(items[2], {"criterion": "Content withheld"})
+            plan["criteria"] = ["new"]
+            self.assertIsNone(acceptance(task, db, self.console.activity_text))
+            for criteria in (None, [], [None]):
+                plan["criteria"] = criteria
+                task.data["quality_bars"]["1"] = frozen_bar({"contract": plan})[1]
+                self.assertIsNone(acceptance(task, db, self.console.activity_text))
+
+    def test_dispatch_is_scoped_read_only_and_uses_only_valid_snapshots(self):
+        from autopilot.messaging import Principal, INNER, SUPERVISOR, USER
+        task = Task.create(self.home, "Queue", 10, "work")
+        Task.create(self.home, "Other", 10, "other")
+        path = "/api/dispatch/work"
+        headers = {"X-Autopilot-Console": "1"}
+        self.request(path, 403)
+        self.request(path, 403, headers=dict(headers, Origin="https://elsewhere.invalid"))
+        self.request(path + "?task=other", 404, headers=headers)
+        self.request("/api/dispatch/missing", 404, headers=headers)
+
+        def read():
+            return json.loads(self.request(path, headers=headers)[0])
+        self.assertIsNone(read()["phase"])
+        task.data["repos"] = [{"slug": "owner/project"}]
+        task.timeline.mark("wait-ci", 11, 1)
+        task.data["obstacles"] = [
+            dict(title="Blocked #55", cause="Waiting for review", resolved_at=None, sightings=[dict(status="blocked")]),
+            dict(title="Old", cause="Done", resolved_at=3, sightings=[dict(status="blocked")])]
+        task.save()
+        self.assertIsNone(read()["queue"])
+        store = self.console.messages
+        boss, worker = Principal(SUPERVISOR), Principal(INNER, "work")
+        store.todo(boss, "other", "unrelated #55")
+        for i in range(24):
+            store.todo(worker, "work", "Check #55")
+        store.todo(worker, "work", "secret=bad")
+        extra = store.todo(worker, "work", "Future")
+        with store.connect(write=True) as db:
+            db.execute("UPDATE todos SET status='future' WHERE id=?", (extra["id"],))
+        store.send(boss, "work", USER, "Unread")
+        store.send(boss, "work", INNER, "Assignment")
+        before = store.history(boss, "work")
+        self.request("/api/preview/work", 403)
+        self.request("/api/preview/work?after=1", 404, headers=headers)
+        self.assertEqual(json.loads(self.request("/api/preview/work?before=1", headers=headers)[0])["messages"], [])
+        preview = json.loads(self.request("/api/preview/work", headers=headers)[0])
+        self.assertEqual([m["content"] for m in preview["messages"]], ["Unread"])
+        export = task.dir / "open.tsv"
+        export.write_text("55\tReview\n56\tsecret=bad\n")
+        root = self.home.root / "shared-supervisor"
+        tracked, event = root / "tracked-prs/work", root / "pr-events/work"
+        for file in (tracked, event):
+            file.parent.mkdir(parents=True, exist_ok=True)
+        url = "https://github.com/owner/project/pull/57"
+        tracked.write_text(json.dumps({"url": url}))
+        pr = dict(url=url, state="OPEN", merge_state="DRAFT", unresolved=1,
+                  checks=dict(passing=2, pending=1, failing=0), error="secret=bad")
+
+        def observe(name):
+            event.write_text(json.dumps(dict(task=name, event="pr", pr=pr)))
+            return read()["pr"]
+        self.assertIsNone(observe("other"))
+        self.assertEqual(observe("work")["topic"], "#57")
+        facts = read()
+        self.assertEqual(facts["phase"]["name"], "wait-ci")
+        self.assertEqual(len(facts["todos"]), 25)
+        self.assertEqual(facts["todos"][-1]["topics"], ["#55"])
+        self.assertEqual(len(facts["blocks"]), 1)
+        self.assertEqual(facts["blocks"][0]["reason"], "Waiting for review")
+        self.assertEqual(facts["queue"]["issues"], {"55": "Review", "56": "Content withheld"})
+        self.assertEqual(facts["pr"]["checks"]["pending"], 1)
+        self.assertNotIn("unrelated", str(facts))
+        self.assertNotIn("secret=bad", str(facts))
+        self.assertNotIn("Future", str(facts))
+        pr["blockers"] = ["changes requested by a reviewer", "is a draft"]
+        pr["merge_state"] = "BLOCKED"
+        self.assertTrue(observe("work")["changes"])
+        self.assertTrue(observe("work")["draft"])
+        pr["state"] = "BAD"
+        self.assertIsNone(observe("work"))
+        export.write_text("1\tone\n1\ttwo")
+        self.assertIsNone(read()["queue"])
+        export.unlink()
+        export.symlink_to(tracked)
+        self.assertIsNone(read()["queue"])
+        self.assertEqual(before, store.history(boss, "work"))
+        def replace(file, limit):
+            file.unlink()
+            file.write_text("changed size")
+            return b"payload"
+        with mock.patch("autopilot.console_context.read_regular", side_effect=replace):
+            from autopilot.console_context import snapshot
+            with self.assertRaises(ValueError):
+                snapshot(event)
+
+    def test_summary_and_topic_history_do_not_acknowledge_either_channel(self):
+        from autopilot.messaging import Principal, INNER, SUPERVISOR, USER
+        from autopilot.shared_supervisor import session_name
+        task = Task.create(self.home, "Queue", 10, "work")
+        Task.create(self.home, "Other", 10, "other")
+        task.data.update(shared_supervisor=True, repos=[{"slug": "owner/project"}])
+        for at, phase in enumerate(("working", "quiet", "wait-ci", "blocked", "idle", "verify"), 11):
+            task.timeline.mark(phase, at, 1, overlay=phase == "quiet")
+        task.save()
+        session = session_name(self.home.root.resolve() / "shared-supervisor")
+        self.runner.on(["tmux"], Result(0, f"0 {session} $7\t/server"))
+        self.assertEqual(next(row for row in self.snapshot()["tasks"] if row["id"] == "work")["supervisor"], "running")
+        headers = {"X-Autopilot-Console": "1"}
+        for path in ("/api/summary/work", "/api/topics/work"):
+            self.request(path, 403)
+            self.request(path, 403, headers=dict(headers, Origin="http://elsewhere.invalid"))
+            self.request(path.replace("work", "missing"), 404, headers=headers)
+        self.request("/api/summary/work?task=other", 404, headers=headers)
+        store = self.console.messages
+        boss, worker = Principal(SUPERVISOR), Principal(INNER, "work")
+        store.send(boss, "other", USER, "#55 unrelated")
+        store.todo(boss, "other", "#55 unrelated", status="done")
+        extra = store.todo(worker, "work", "Unknown status")
+        with store.connect(write=True) as db:
+            db.execute("UPDATE todos SET status='future' WHERE id=?", (extra["id"],))
+        todo = store.todo(worker, "work", "Review #55", status="blocked")
+        store.send(boss, "work", INNER, "Review https://github.com/OWNER/project/issues/55 and #60")
+        store.send(worker, "work", SUPERVISOR, f"todo #{todo['id']} verified #55")
+        store.send(worker, "work", SUPERVISOR, "Private analysis #123")
+        store.send(boss, "work", USER, "[topic:#55] [topic:release] Decision refers also to #999")
+        store.send(Principal(USER), "work", SUPERVISOR, "Unrelated feedback")
+        before = store.history(boss, "work")
+        facts = json.loads(self.request("/api/summary/work", headers=headers)[0])
+        self.assertEqual(facts["counts"]["blocked"], 1)
+        self.assertEqual(facts["counts"]["done"], 0)
+        self.assertNotIn("future", facts["counts"])
+        self.assertEqual(set(facts["last"]), {"supervisor", "inner"})
+        for key in ("execution", "ci", "blocked", "idle"):
+            self.assertEqual(facts["time"][key], 1)
+        self.assertEqual(facts["time"]["unknown"], facts["time"]["elapsed"] - 4)
+        frame = json.loads(self.request("/api/topics/work", headers=headers)[0])
+        self.assertEqual([row["topics"] for row in frame["messages"]],
+                         [[], ["#55", "release"], [], [f"todo-{todo['id']}", "#55"], ["#55", "#60"]])
+        self.assertEqual(frame["todos"][0]["topics"], [f"todo-{todo['id']}", "#55"])
+        self.assertNotIn("Private", json.dumps(frame))
+        self.assertEqual(before, store.history(boss, "work"))
+        self.assertEqual(store.unread(USER)["work"][0], 1)
+        self.assertEqual(json.loads(self.request("/api/messages/work", headers=headers)[0])["messages"][0]["topics"],
+                         ["#55", "release"])
+        origin = f"http://127.0.0.1:{self.server.server_port}"
+        post = self.request("/api/messages/work", 201, "POST", {**headers, "Origin": origin,
+                            "Content-Type": "application/json"}, '{"content":"[topic:release] OK"}')
+        self.assertEqual(json.loads(post[0])["topics"], ["release"])
+
+    def test_evidence_limits_and_ambiguous_references(self):
+        from autopilot.console_context import timing, topics
+        task = Task.create(self.home, "Queue", 10, "work")
+        self.assertEqual(timing(task, 20), {"elapsed": 10, "unknown": 10})
+        task.timeline.mark("working", 11, 1)
+        task.timeline.mark("idle", 13, 2)
+        task.close("partial", 15)
+        self.assertEqual(timing(task, 30), {"elapsed": 5, "unknown": 5})
+        task.data["marks"][0]["at"] = 99
+        self.assertEqual(timing(task, 30)["unknown"], 5)
+        self.assertEqual(topics(task, "See #12, #12 or todo #9"), ["#12", "todo-9"])
+        task.data["repos"] = [{"slug": "a/b"}, {"slug": "x/y"}]
+        self.assertEqual(topics(task, "#12 a/b#12 https://github.com/X/y/pull/12 https://other.org/#44"),
+                         ["a/b#12", "x/y#12"])
+        self.assertEqual(topics(task, "No identifier"), [])
+        self.assertEqual(topics(task, "[topic:Build] [topic:a/b#12] #13"), ["build", "a/b#12"])
+
+    def test_activity_is_scoped_read_only_and_independent_of_receipts(self):
+        from autopilot.messaging import Principal, INNER, SUPERVISOR, USER
+        task = Task.create(self.home, "Activity", 10, "work")
+        Task.create(self.home, "Other", 10, "other")
+        path = "/api/activity/work"
+        headers = {"X-Autopilot-Console": "1"}
+        self.request(path, 403)
+        self.request(path, 403, headers=dict(headers, Origin="http://evil.invalid"))
+        self.request(path, 403, headers=dict(headers, Host="elsewhere"))
+        origin = f"http://127.0.0.1:{self.server.server_port}"
+        self.request(path, 404, "POST", dict(headers, Origin=origin))
+        for suffix in ("?before=0", "?after=-1", "?after=1&after=2", "?after=1&before=2", "?task=other"):
+            self.request(path + suffix, 404, headers=headers)
+        self.request("/api/activity/missing", 404, headers=headers)
+
+        def read(query=""):
+            return json.loads(self.request(path + query, headers=headers)[0])
+
+        self.assertEqual(read()["messages"], [])
+        store = self.console.messages
+        supervisor, worker = Principal(SUPERVISOR), Principal(INNER, task.id)
+        store.send(supervisor, "other", INNER, "Unrelated")
+        store.send(supervisor, task.id, USER, "User reply")
+        store.send(supervisor, task.id, INNER, "Check build")
+        for i in range(30):
+            store.send(worker, task.id, SUPERVISOR, f"Step {i}")
+        store.todo(worker, task.id, "Investigate token=hidden", status="blocked")
+        task.obstacles.sight("build", "blocked", 1, 11, title="Missing dependency")
+        task.obstacles.resolve("build", 12)
+        task.obstacles.items[0]["history"].append({"at": 13, "event": "unknown"})
+        task.save()
+        before = store.history(supervisor, task.id, limit=100)
+        page = read()
+        self.assertTrue(page["more"])
+        self.assertEqual([item["status"] for item in page["obstacles"]], ["resolved", "blocked"])
+        self.assertEqual(page["todos"][0]["text"], "Content withheld")
+        self.assertEqual(len(page["messages"]), 30)
+        latest, oldest = page["messages"][0], page["messages"][-1]
+        self.assertEqual(latest["sender"], INNER)
+        self.assertEqual(latest["text"], "Step 29")
+        self.assertEqual(set(latest), {"sender", "receiver", "id", "text", "at", "topics"})
+        older = read(f'?before={oldest["id"]}')
+        self.assertFalse(older["more"])
+        self.assertEqual([item["text"] for item in older["messages"]], ["Check build"])
+        self.assertEqual(store.history(supervisor, task.id, limit=100), before)
+        self.assertEqual(store.unread(USER)[task.id][0], 1)
+        self.assertEqual(store.receive(worker)[0]["content"], "Check build")
+        for text in ("Private reasoning", "$ cat log\noutput", "ghp_" + "a" * 30, "INFO raw log", "Fixed <build>"):
+            store.send(supervisor, task.id, INNER, text)
+        task.close("partial", 20)
+        task.save()
+        updates = read(f'?after={latest["id"]}')["messages"]
+        self.assertEqual([item["text"] for item in updates],
+                         ["Content withheld"] * 2 + ["[REDACTED:github-token]", "Content withheld", "Fixed <build>"])
+
     def test_localhost_console_and_conversation(self):
         Task.create(self.home, "Chat", 10, "chat")
         port = self.server.server_port
@@ -249,7 +508,7 @@ class ConsoleTest(Case):
             finally:
                 conn.close()
 
-    def test_messaging_is_the_only_browser_interaction(self):
+    def test_messages_are_scoped_and_reject_unrecognized_routes(self):
         from autopilot.messaging import Principal, INNER, SUPERVISOR
         task = Task.create(self.home, "Chat", 10, "chat")
         path = "/api/messages/chat"
@@ -287,6 +546,39 @@ class ConsoleTest(Case):
         self.assertEqual(self.snapshot()["tasks"][0]["status"], "closed")
         self.assertIn(b"Visible reply", self.request(path, headers=headers)[0])
         self.request(path, 400, method="POST", headers=headers, body='{"content":"late"}')
+
+    def test_deletion_preview_and_confirmation_are_separate_origin_checked_operations(self):
+        from autopilot.messaging import Principal, SUPERVISOR, USER
+        task = Task.create(self.home, "Finished", 10, "finished")
+        task.data["session"] = "autopilot-finished"
+        task.save()
+        store = self.console.messages
+        store.send(Principal(SUPERVISOR), task.id, USER, "Preserve unread until confirmation")
+        self.runner.on(["tmux"], Result(0, "0 autopilot-live $2\t/server"))
+        path = "/api/deletion/finished"
+        origin = f"http://127.0.0.1:{self.server.server_port}"
+        headers = {"X-Autopilot-Console": "1", "Origin": origin, "Content-Type": "application/json"}
+        body = json.dumps({"confirmation": task.id, "remove_worktrees": False})
+        self.request(path, 403)
+        self.request(path + "?yes=1", 404, headers=headers)
+        self.request(path, 403, "POST", dict(headers, Origin="https://example.com"), body)
+        self.request(path, 403, "POST", {"Origin": origin}, body)
+        self.request(path, 400, "POST", headers, "{")
+        result = json.loads(self.request(path, headers=headers)[0])
+        self.assertEqual((result["task"], result["worktrees"]), (task.id, []))
+        for invalid in [None, {}, {"confirmation": "other", "remove_worktrees": True},
+                        {"confirmation": task.id, "remove_worktrees": "false"},
+                        {"confirmation": task.id, "remove_worktrees": False, "force": True}]:
+            self.request(path, 409, "POST", headers, json.dumps(invalid))
+        self.runner.on(["tmux"], Result(0, "0 autopilot-finished $2\t/server"))
+        self.request(path, 409, "POST", headers, body)
+        self.assertEqual(store.unread(USER)[task.id][0], 1)
+        self.runner.on(["tmux"], Result(0, "0 autopilot-live $2\t/server"))
+        result = json.loads(self.request(path, 200, "POST", headers, body)[0])
+        self.assertTrue(result["deleted"])
+        self.assertFalse(task.dir.exists())
+        self.assertEqual(self.snapshot()["tasks"], [])
+        self.request(path, 409, headers=headers)
 
     def test_serve_lifecycle(self):
         self.assertEqual(self.run_cli("serve", "--port", "-1")[0], 2)
