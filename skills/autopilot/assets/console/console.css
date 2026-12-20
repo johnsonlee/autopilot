@@ -112,6 +112,7 @@ body[data-collapsed=true] #conversation-list nav button {height:44px;display:gri
 body[data-collapsed=true] #conversation-list nav svg {display:block}
 body[data-collapsed=true] .app-brand > :is(svg,span) {display:none}
 body[data-collapsed=true] .app-brand {padding:0;justify-content:center}
+body[data-collapsed=true] #toggle {margin:0}
 main {container-type:inline-size;min-width:0;min-height:0;display:flex;flex-direction:column}
 #workspace {display:grid;flex:1;min-height:0;grid-template-columns:var(--sidebar-width,268px) var(--left-divider,6px) minmax(0,1fr)}
 .thread,.workspace-panel {flex:1;min-height:0;min-width:0;display:flex;flex-direction:column}
@@ -122,7 +123,7 @@ main {container-type:inline-size;min-width:0;min-height:0;display:flex;flex-dire
 svg:not(.icons) {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .app-brand {width:var(--sidebar-width,268px)}
 .app-brand > svg {width:23px;height:27px;color:#2c6c5e;stroke:none}
-#toggle {flex:none;width:44px;min-height:44px}
+#toggle {margin-left:auto;flex:none;width:44px;min-height:44px}
 .task-heading,.workspace-tabs,#details,.inspector-head,.sections,.actions,.icon-button,.action,.compose-actions {display:flex;align-items:center}
 .task-heading {container:heading / inline-size;min-width:0;gap:12px;padding-left:14px}
 #task-name {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:650;font-size:22px;letter-spacing:-.25px}

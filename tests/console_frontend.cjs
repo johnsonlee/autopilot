@@ -604,12 +604,15 @@ test("only default details width is capped, manual sizing reserves a readable th
     assert.equal(style["--details-width"],"328px");
 });
 
-test("sidebar toggle follows the logo and name, details follows the workspace tabs",()=>{
+test("sidebar toggle sits on the divider side, clear of the brand, and details follows the tabs",()=>{
     const toolbar=html.slice(html.indexOf('<header class="toolbar">'),html.indexOf('</header>'));
     assert.deepEqual([...toolbar.matchAll(/<button id="([^"]+)"/g)].map(match=>match[1]),
         ["toggle","task-picker-toggle","open-map","conversation-tab","report-tab","details"]);
     assert.match(toolbar,/<div class="app-brand">\s*<svg[^>]*>.*<\/svg><span>Autopilot<\/span>\s*<button id="toggle"/);
     assert.equal([...html.matchAll(/id="toggle"/g)].length,1);
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    assert.match(css,/\n#toggle\s*\{[^}]*margin-left:auto/);
+    assert.match(css,/body\[data-collapsed=true\] #toggle\s*\{[^}]*margin:0/);
 });
 
 test("dispatch separates the selected plan, issue snapshot and multi-topic evidence",async()=>{
