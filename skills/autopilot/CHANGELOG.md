@@ -39,6 +39,9 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Changed
 
+- Conversations and worker channels fold adjacent identical messages from the
+  same sender at the same priority. Expand a run to inspect each timestamp and
+  receipt. Consecutive withheld entries have a separate count.
 - The supervisor groups related updates and skips unchanged status unless the user
   requests a reporting interval. Decisions and blockers still get prompt updates.
 

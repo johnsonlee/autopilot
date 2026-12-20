@@ -318,7 +318,7 @@ class Console:
     def channel_message(self, row):
         clean = self.clean if row["sender"] == USER else self.activity_text
         return dict(id=row["id"], sender=row["sender"], at=timestamp(row["created_at"]),
-                    text=clean(row["content"]))
+                    priority=row["priority"], text=clean(row["content"]))
 
     def channel(self, task_id, query):
         """Only the agent exchange and what the user explicitly shared. No read receipts."""

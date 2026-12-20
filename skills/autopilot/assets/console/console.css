@@ -190,6 +190,12 @@ body[data-collapsed=true] #conversation-list #settings-toggle {justify-content:c
 .message .topic-tag {margin:9px 6px 0 0;background:var(--selection);max-width:100%}
 .message[data-related=true] strong {color:var(--accent)}
 .receipt {display:inline-flex}
+.repeat-toggle {display:inline-flex;gap:6px;align-items:center;border-radius:6px;background:var(--selection);
+    color:var(--accent);padding:3px 7px;min-height:26px;font-weight:550;font-size:12px;line-height:1.4;
+    text-align:left;font-variant-numeric:tabular-nums}
+.repeat-toggle::after {content:"▾"}
+.repeat-toggle[aria-expanded=true]::after {content:"▴"}
+.repeat-toggle:hover {text-decoration:underline;text-underline-offset:3px}
 .receipt svg {width:15px;height:15px}
 .receipt[data-state=read] {color:var(--accent)}
 .urgency,.receipt[data-state=unread] {color:var(--amber)}

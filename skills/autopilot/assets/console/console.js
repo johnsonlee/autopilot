@@ -450,6 +450,72 @@ function copyAction(source) {
     return action;
 }
 
+// Keep a DOM row for every original message, with its own timestamp, copy
+// action, topics and receipt. Never infer equality from rendered Markdown.
+function repeatSource(row, text, priority, at, header, time, receipt) {
+    // Withheld rows are a run of placeholders, never proof of equal source text.
+    const withheld = !receipt && row.dataset.sender !== "user" && text === "Content withheld";
+    const opaque = !text || /\[REDACTED(?:\]|:)/i.test(text) ||
+        (receipt && row.dataset.sender === "user" && text.startsWith("[shared with worker] "));
+    row.repeat = {text:opaque ? null : text, withheld, priority, at, header, time, receipt};
+    time.title = stamp(at);
+}
+function foldMessages(list) {
+    const groups = [];
+    for (const row of list.children) {
+        const prev = groups.at(-1)?.[0];
+        const {text, priority} = row.repeat;
+        if (text && prev && row.dataset.sender === prev.dataset.sender &&
+                priority === prev.repeat.priority && text === prev.repeat.text) groups.at(-1).push(row);
+        else groups.push([row]);
+    }
+    for (const group of groups) {
+        const first = group[0].repeat;
+        const count = group.length;
+        for (const row of group) {
+            // Prepending an older page may move the start of a run. An insert
+            // between previously adjacent posts may also split the run.
+            const item = row.repeat;
+            if (item.button && (item !== first || count === 1)) {
+                item.button.remove();
+                item.button = null;
+                item.time.hidden = false;
+                if (item.receipt) item.receipt.hidden = false;
+            }
+        }
+        group[0].hidden = false;
+        if (count === 1) continue;
+        if (!first.button) {
+            first.button = node("button","","repeat-toggle");
+            first.button.type = "button";
+            first.header.append(first.button);
+        }
+        const last = group.at(-1).repeat;
+        const sameDay = new Date(first.at*1000).toDateString() === new Date(last.at*1000).toDateString();
+        const clock = at => sameDay ? new Date(at*1000).toLocaleTimeString([], {hour12:false}) : stamp(at);
+        const range = clock(first.at) + " – " + clock(last.at);
+        const countLabel = first.withheld ? count + " hidden" : "×" + count;
+        const description = first.withheld ? " withheld entries" : " identical messages";
+        const read = group.filter(row => row.repeat.receipt?.dataset.state === "read").length;
+        const mixed = read > 0 && read < count;
+        const toggle = open => {
+            for (const row of group) {
+                row.repeat.expanded = open;
+                row.hidden = !open && row !== group[0];
+            }
+            first.time.hidden = !open;
+            if (first.receipt) first.receipt.hidden = !open && mixed;
+            const label = open ? "Collapse " + count + " messages" : countLabel + " · " + range +
+                (mixed ? " · " + read + "/" + count + " read" : "");
+            first.button.setAttribute("aria-expanded",String(open));
+            first.button.setAttribute("aria-label",open ? label : "Show " + count + description + " · " + range);
+            first.button.textContent = label;
+        };
+        first.button.onclick = () => toggle(!first.expanded);
+        toggle(group.some(row => row.repeat.expanded));
+    }
+}
+
 function renderMessage(item, thread) {
     const existing = thread.rows.get(item.id);
     if (existing) {
@@ -481,6 +547,7 @@ function renderMessage(item, thread) {
     }
     meta.prepend(author, time);
     meta.append(receipt);
+    repeatSource(article,item.content,item.priority,item.created_at,meta,time,receipt);
     const content = markdown(item.content);
     article.tags = topicNames(item);
     article.dataset.related = String(section === "activity" && article.tags.includes(thread.filter));
@@ -1198,6 +1265,7 @@ async function refreshMessages(older = false) {
         for (const item of frame.messages) {
             if (older || item.id >= first || thread.rows.has(item.id)) renderMessage(item, thread);
         }
+        if (frame.messages.length) foldMessages(messages);
         if (older || thread.cursor === null) el("older").hidden = frame.messages.length < 50;
         if (preview) thread.previewed = true;
         else if (!older) thread.cursor = frame.cursor;
@@ -1247,6 +1315,7 @@ el("compose").onsubmit = async event => {
         if (conversation === thread) {
             if (draft.value === content) draft.value = "";
             renderMessage(message, thread);
+            foldMessages(messages);
             status("Conversation connected", "attached");
             if (activeTab === "conversation") viewport.scrollTop = viewport.scrollHeight;
             else thread.followLatest = true;

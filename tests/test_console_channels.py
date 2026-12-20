@@ -56,7 +56,7 @@ class ChannelTest(Case):
         store.send(self.boss, "work", INNER, "Check tests")
         store.send(self.worker, "work", SUPERVISOR, "Private analysis")
         posted = self.request(201, data={"content": "Check token=hidden", "priority": "high"})
-        self.assertEqual(set(posted), {"id", "sender", "at", "text"})
+        self.assertEqual(set(posted), {"id", "sender", "at", "priority", "text"})
         self.assertEqual(posted["sender"], USER)
         self.assertIn("Check token=[REDACTED]", posted["text"])
         self.assertNotIn("hidden", posted["text"])
@@ -73,6 +73,12 @@ class ChannelTest(Case):
         self.task.save()
         self.request(400, data={"content": "Too late"})
         self.assertEqual(self.request(), frame)
+
+    def test_equal_channel_messages_keep_their_priorities(self):
+        normal = self.request(201, data={"content": "Check tests"})
+        urgent = self.request(201, data={"content": "Check tests", "priority": "urgent"})
+        self.assertEqual((normal["priority"], urgent["priority"]), (1, 3))
+        self.assertEqual(self.request()["messages"], [urgent, normal])
 
     def test_overview_counts_all_agent_messages_and_paging_has_no_gaps(self):
         def counts():

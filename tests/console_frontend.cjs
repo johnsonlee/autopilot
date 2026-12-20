@@ -1237,3 +1237,67 @@ test("a channels link overrides a saved private conversation without reading it"
     assert.deepEqual(h.endpoints,[]);
     h.ids["brief-link"].onclick();assert.equal(h.ids.channels.hidden,true);
 });
+
+test("adjacent private replies fold by exact source, sender and priority with independent receipts",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const msg=(id,content="still checking",sender="supervisor",priority=1)=>({id,sender,priority,content,created_at:id,status:"read"});
+    h.chat.one=[msg(1),msg(2),msg(3,"still checking","user"),msg(4),msg(5,"still checking","supervisor",3),
+        msg(6,"**still checking**"),msg(7,"token=[REDACTED]"),msg(8,"token=[REDACTED]"),
+        msg(9,"[shared with worker] same","user"),msg(10,"[shared with worker] same","user")];
+    await h.tick();await settle();
+    const rows=ids.messages.children,first=rows[0].querySelector(".repeat-toggle");
+    assert.equal(rows.length,10);
+    assert.equal(rows.filter(r=>r.hidden).length,1);
+    assert.equal(rows[1].hidden,true);
+    assert.match(first.textContent,/×2.*–/);
+    assert.equal(first["aria-expanded"],"false");
+    first.onclick();assert.equal(first["aria-expanded"],"true");
+    assert.equal(rows[1].hidden,false);
+    assert.equal(rows[1].querySelector(".receipt").dataset.state,"read");
+    await h.tick();assert.equal(rows[1].hidden,false);
+    first.onclick();assert.equal(rows[1].hidden,true);
+    h.chat.one[1].status="unread";await h.tick();
+    assert.match(first.textContent,/1\/2 read/);
+    assert.equal(rows[0].querySelector(".receipt").hidden,true);
+    first.onclick();
+    assert.equal(rows[0].querySelector(".receipt").hidden,false);
+    assert.equal(rows[1].querySelector(".receipt").dataset.state,"unread");
+});
+
+test("channel folds span pages and live appends while preserving expansion and original rows",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.tasks=roomTasks;
+    const repeat=id=>channelNote(id,"poll result");
+    const pages=[channelPage("one",[repeat(4),repeat(3)],true),channelPage("one",[repeat(2),repeat(1)]),
+        channelPage("one",[repeat(5)]),channelPage("one",[repeat(6),channelNote(7,"response","supervisor"),repeat(8)])];
+    h.channel=async()=>pages.shift();await h.tick();await ids["channels-link"].onclick();
+    const rows=ids["channel-log"].children, button=()=>rows[0].querySelector(".repeat-toggle");
+    assert.equal(rows[1].hidden,true);
+    button().onclick();
+    await ids["channel-older"].onclick();
+    assert.equal(rows.length,4);assert.equal(rows[2].querySelector(".repeat-toggle"),null);
+    assert.match(button().textContent,/Collapse 4/);
+    await h.tick();await settle();assert.equal(rows[4].hidden,false);
+    button().onclick();
+    await h.tick();await settle();
+    assert.equal(rows.length,8);assert.match(button().textContent,/×6/);
+    assert.equal(rows.filter(r=>r.hidden).length,5);
+    assert.equal(rows[7].hidden,false);
+    assert.equal(ids["channel-map"].children[0].children[0].textContent,"240");
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("withheld runs are labelled as placeholders and respect owner and urgency boundaries",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.tasks=roomTasks;
+    const hidden=(id,sender="inner",priority=1)=>({...channelNote(id,"Content withheld",sender),priority});
+    h.channel=async()=>channelPage("one",[hidden(5,"supervisor"),hidden(4,"inner",3),hidden(3),hidden(2),hidden(1)]);
+    await h.tick();await ids["channels-link"].onclick();
+    const rows=ids["channel-log"].children;
+    const button=rows[0].querySelector(".repeat-toggle");
+    assert.match(button.textContent,/3 hidden/);assert.doesNotMatch(button["aria-label"],/identical/);
+    assert.equal(rows.filter(r=>r.hidden).length,2);
+    assert.match(rows[3].text(),/Urgent/);
+    button.onclick();
+    assert.equal(rows.filter(r=>r.hidden).length,0);
+    assert.ok(rows.every(item=>item.text().includes("Content withheld")));
+    assert.deepEqual(h.endpoints,[]);
+});

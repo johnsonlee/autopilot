@@ -40,8 +40,9 @@ function workerChannels() {
             row.dataset.sender = note.sender;
             const head = node("header");
             const time = node("time", shortStamp(note.at));
-            time.title = stamp(note.at);
             head.append(node("strong", roles[note.sender]), time);
+            if (note.priority >= 2) head.append(node("span", note.priority === 3 ? "Urgent" : "High", "urgency"));
+            repeatSource(row, note.text, note.priority, note.at, head, time);
             const text = note.sender === "user" ? note.text.replace(/^\[shared with worker\] /, "") : note.text;
             row.append(roleIcon(note.sender), head, markdown(text), copyAction(text));
             // A successful post can precede an in-flight poll for earlier replies.
@@ -49,6 +50,7 @@ function workerChannels() {
             log.insertBefore(row, thread.rows.get(next) || null);
             thread.rows.set(note.id, row);
         }
+        if (messages.length) foldMessages(log);
         el("channel-empty").textContent = thread.rows.size ? "" : "No messages in this channel yet.";
         if (older) view.scrollTop = offset + view.scrollHeight - height;
         else if (follow || !thread.loaded) view.scrollTop = view.scrollHeight;
