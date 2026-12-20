@@ -12,12 +12,10 @@ release workflow turns that section into a version when it is merged, and sets
   the full agent message count and opens a conversation with earlier messages.
   A user can join under their own name. Only explicitly shared posts reach both
   inboxes. Each agent reads them independently.
-- Briefing opens with decisions across open conversations, the latest work on each
-  task and time left when an estimate was recorded. Inspect a plan without marking
-  messages read. Reply opens the right conversation and preserves an unsent draft.
-- The briefing shows the latest cross-task review, recurring obstacles and pending
-  analysis. Each task distinguishes lessons in prompts from confirmed avoidances.
-
+- Briefing puts two pending decisions and cross-task review status above one row
+  per open task. Each row shows progress, status and time left when known. Expand
+  for the plan, blockers and evidence of lessons applied without marking messages
+  read. Reply opens the right conversation and preserves an unsent draft.
 - Details shows progress and acceptance checklists for the selected conversation, optional
   issue and PR snapshots, and read-only evidence from both channels. The supervisor
   has an owl avatar. Reloading restores the inspector and draft in the same tab.

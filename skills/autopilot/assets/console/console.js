@@ -300,7 +300,7 @@ function roleIcon(role) {
     icon.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(svgNamespace, "use");
     if (role === "supervisor") icon.setAttribute("class", "owl");
-    const names = {inner:"code", user:"user", supervisor:"owl", Todo:"report", Obstacle:"alert"};
+    const names = {inner:"code", user:"user", supervisor:"owl", Todo:"report", Obstacle:"alert", Conversation:"chat"};
     use.setAttribute("href", "#i-" + names[role]);
     icon.append(use);
     return icon;
@@ -1632,6 +1632,11 @@ function drawRetrospective(retro) {
     status.textContent = text;
     status.dataset.key = key;
     status.dataset.tone = !retro ? "" : retro.needed || retro.pending || retro.incomplete ? "warn" : retro.current ? "good" : "";
+    const signal = el("review-signal");
+    signal.dataset.tone = status.dataset.tone;
+    signal.textContent = !retro ? "Unknown" : retro.needed ? "Review due" : retro.pending ? "Pending" :
+        retro.incomplete ? "Incomplete" : retro.current ? "Up to date" : "Unverified";
+    if (retro?.incomplete && (retro.needed || retro.pending)) signal.textContent += " · Partial";
     el("review-window").textContent = value;
     el("review-results").textContent = !retro ? "" : [
         retro.avoided + " avoided", retro.hits + " obstacle reports",
@@ -1674,21 +1679,64 @@ function learningLedger(facts) {
     return box;
 }
 
-function taskBrief(task, plan, work, now) {
-    const row = node("article", "", "brief-task");
-    const header = node("header");
+// Only a single outstanding item can supply a finish estimate for the whole task.
+function taskSignal(task, plan, work, needsUser, now) {
+    const blocks = plan?.blocks.length || 0;
+    const state = work.length ? workState(work[0]) : "";
     const live = task.liveness === "running";
-    header.append(node("h3", task.title), briefAction(task,"Details","inspect"), briefAction(task,"Conversation","read"));
-    row.append(header);
-    if (!plan) {
-        row.append(node("p", "Plan unavailable. Retrying…", "brief-warning"));
-        return row;
+    const blocked = blocks || state === "Blocked";
+    const priority = needsUser ? 0 : blocked ? 1 : !plan ? 2 : 3;
+    let label = live ? "Running" : standings[task.liveness] || "Worker exited";
+    if (needsUser) label = "Needs you";
+    else if (blocks) {
+        const count = blocks + (blocks === 1 ? " block" : " blocks");
+        label = live ? count : task.liveness === "ended" ? "Exited · " + count : label;
+    } else if (!plan) label = "Unavailable";
+    else if (live && ["Blocked","Waiting for CI","Queued"].includes(state)) label = state;
+    const estimate = !live || !plan || needsUser || blocked || !work.length ? "—" :
+        work.length === 1 ? remaining(work[0], now) : "No estimate";
+    return {label, estimate, priority, tone:priority < 3 ? "warn" : live ? "live" : "idle"};
+}
+
+function taskBrief(task, plan, work, needsUser, now) {
+    const order = t => /\[next\]/i.test(t.text) && t.status === "pending" ? 3.5 : workOrder.indexOf(workState(t));
+    work.sort((a,b) => order(a) - order(b) || b.at - a.at);
+    const signal = taskSignal(task, plan, work, needsUser, now);
+    const row = node("article", "", "brief-task");
+    row.dataset.priority = signal.priority;
+    const panel = node("details");
+    panel.dataset.key = "task:" + task.id;
+    const summary = node("summary");
+    const title = node("span", task.title, "brief-name");
+    title.title = task.title;
+    const done = (plan?.todos || []).filter(t => t.status === "done").sort((a,b) => b.at - a.at);
+    const total = plan?.todos.length;
+    const progress = node("span", total ? "" : "—", "brief-progress");
+    if (total) {
+        const meter = node("progress");
+        meter.max = total;
+        meter.value = done.length;
+        meter.setAttribute("aria-label","Local tasks completed");
+        progress.append(meter, node("span", done.length + "/" + total + " done"));
     }
-    const done = plan.todos.filter(t => t.status === "done").sort((a,b) => b.at - a.at);
-    const cancelled = plan.todos.filter(t => t.status === "cancelled").length;
-    const total = plan.todos.length;
-    const status = node("div", "", "brief-progress");
-    status.append(node("span", live ? "Worker running" : standings[task.liveness] || "Worker exited", live ? "live" : ""));
+    const state = node("span", signal.label, "brief-state");
+    state.dataset.tone = signal.tone;
+    const estimate = node("span", signal.estimate, "brief-eta");
+    if (signal.estimate === "Estimate expired") estimate.dataset.tone = "warn";
+    if (["—", "No estimate"].includes(signal.estimate)) estimate.dataset.empty = "true";
+    summary.append(title, progress, state, estimate);
+    const header = node("header");
+    header.append(node("h3", task.title), briefAction(task, "Details", "inspect"));
+    const chat = briefAction(task, "Conversation", "read");
+    chat.className = "brief-chat icon-button";
+    chat.title = "Open conversation";
+    chat.textContent = "";
+    chat.append(roleIcon("Conversation"));
+    panel.append(summary, header);
+    row.append(panel, chat);
+    const status = node("div", "", "brief-meta");
+    status.append(node("span", task.liveness === "running" ? "Worker running" :
+        standings[task.liveness] || "Worker exited"));
     if (task.supervisor) status.append(node("span", "Supervisor " + task.supervisor));
     if (Number.isInteger(task.worker_messages)) {
         const link = node("button", agentCount(task.worker_messages), "brief-channel");
@@ -1696,33 +1744,21 @@ function taskBrief(task, plan, work, now) {
         link.onclick = () => openHome(true, task.id);
         status.append(link);
     }
-    if (total) {
-        const meter = node("progress");
-        meter.max = total;
-        meter.value = done.length;
-        meter.setAttribute("aria-label","Local tasks completed");
-        status.append(meter, node("span", done.length + "/" + total + " done"));
-        if (cancelled) status.append(node("span", cancelled + " cancelled"));
+    panel.append(status);
+    if (!plan) {
+        panel.append(node("p", "Plan unavailable. Retrying…", "brief-warning"));
+        return row;
     }
+    const cancelled = plan.todos.filter(t => t.status === "cancelled").length;
+    if (cancelled) status.append(node("span", cancelled + " cancelled"));
     if (plan.blocks.length) status.append(node("span", plan.blocks.length + " unresolved " +
         (plan.blocks.length === 1 ? "block" : "blocks"), "brief-warning"));
-    row.append(status);
     const content = node("div", "", "brief-content");
     const main = node("div", "", "brief-work");
-    const order = t => /\[next\]/i.test(t.text) && t.status === "pending" ? 3.5 : workOrder.indexOf(workState(t));
-    work.sort((a,b) => order(a) - order(b) || b.at - a.at);
     if (work.length) {
         const list = node("ul");
-        for (const todo of work.slice(0,4)) list.append(briefTodo(todo, now));
+        for (const todo of work) list.append(briefTodo(todo, now));
         main.append(list);
-        if (work.length > 4) {
-            const more = node("details");
-            more.dataset.key = task.id;
-            const rest = node("ul");
-            for (const todo of work.slice(4)) rest.append(briefTodo(todo, now));
-            more.append(node("summary", "Show " + (work.length - 4) + " more"), rest);
-            main.append(more);
-        }
     } else if (!plan.blocks.length) main.append(node("p", total ? "No other work in the local plan" : "No local plan recorded"));
     if (plan.blocks.length) main.append(node("p", plan.blocks.map(b => b.title).join(" · "), "brief-warning"));
     if (done.length) {
@@ -1733,7 +1769,7 @@ function taskBrief(task, plan, work, now) {
     if (plan.queue) main.append(node("small", Object.keys(plan.queue.issues).length +
         " open issues · " + plan.queue.repo + " snapshot · " + shortStamp(plan.queue.at)));
     content.append(main, learningLedger(plan.compounding));
-    row.append(content);
+    panel.append(content);
     return row;
 }
 
@@ -1744,13 +1780,19 @@ function renderBriefing(frames) {
     if (snapshot === briefSnapshot) return;
     briefSnapshot = snapshot;
     const active = [], inactive = [], decisions = [];
-    const expanded = new Set(Array.from(el("briefing").querySelectorAll("details")).filter(r => r.open).map(r => r.dataset.key));
+    let withheld = false;
+    const panels = Array.from(el("briefing").querySelectorAll("details"));
+    const expanded = new Set(panels.filter(r => r.open).map(r => r.dataset.key));
     const focus = document.activeElement;
     const focusKey = el("briefing").contains(focus) && focus.getAttribute("aria-label");
+    const focusedSummary = panels.find(panel => panel.firstElementChild === focus)?.dataset.key;
     for (const {task, plan, notes} of frames) {
+        const before = decisions.length;
         const work = [];
         for (const todo of plan?.todos || []) {
             if (["done","cancelled"].includes(todo.status)) continue;
+            // Filtering a blocked note can also remove its decision tag.
+            if (todo.status === "blocked" && todo.text === "Content withheld") withheld = true;
             const request = pendingDecision(todo, notes);
             if (!request && workState(todo) !== "Needs you") {
                 work.push(todo);
@@ -1758,23 +1800,48 @@ function renderBriefing(frames) {
             }
             const box = node("div", "", "decision-item");
             const prompt = node("div");
-            prompt.append(node("strong", request?.question || brief(todo.text)), node("small", task.title + " · " + shortStamp(todo.at)));
+            const question = request?.question || brief(todo.text);
+            const text = node("strong", question);
+            if (question.length > 60) {
+                const disclosure = node("details", "", "decision-question");
+                disclosure.dataset.key = "question:" + task.id + ":" + todo.id;
+                const summary = node("summary");
+                summary.append(text);
+                disclosure.append(summary);
+                prompt.append(disclosure);
+            } else prompt.append(text);
+            prompt.append(node("small", task.title + " · " + shortStamp(todo.at)));
             box.append(prompt, briefAction(task, "Reply", "reply", todo));
             decisions.push(box);
         }
         const target = task.liveness === "running" ? active : inactive;
-        target.push(taskBrief(task, plan, work, now));
+        target.push(taskBrief(task, plan, work, decisions.length > before, now));
     }
-    el("decisions").dataset.empty = String(!decisions.length);
-    el("decision-label").textContent = decisions.length ? "Needs you · " + decisions.length : "Needs you";
+    const decisionCount = decisions.length;
+    if (decisionCount > 2) {
+        const more = node("details");
+        more.dataset.key = "decisions";
+        more.append(node("summary", "Show " + (decisions.length - 2) + " more"), ...decisions.splice(2));
+        decisions.push(more);
+    }
+    const partial = withheld || frames.some(f => f.incomplete);
+    el("decisions").dataset.empty = String(!decisionCount);
+    el("decision-label").textContent = decisionCount ?
+        "Needs you · " + decisionCount + (partial ? " (partial)" : "") : "Needs you";
     el("decision-list").replaceChildren(...(decisions.length ? decisions : [node("p",
         frames.some(f => f.checking) ? "Checking recent decisions…" :
-        frames.some(f => f.incomplete) ? "Decision status incomplete" : "No decisions flagged")]));
-    el("following").textContent = "Active tasks · " + active.length;
-    el("brief-active").replaceChildren(...(active.length ? active : [node("p", "No workers currently running.")]));
+        partial ? "Decision status incomplete" : "No decisions flagged")]));
+    el("following").textContent = "Tasks · " + frames.length;
+    const priority = (a,b) => a.dataset.priority - b.dataset.priority;
+    active.sort(priority);
+    inactive.sort(priority);
+    el("brief-active").replaceChildren(...(frames.length ? active : [node("p", "No open tasks.")]));
     el("inactive").hidden = !inactive.length;
     el("brief-inactive").replaceChildren(...inactive);
-    for (const item of el("briefing").querySelectorAll("details")) item.open = expanded.has(item.dataset.key);
+    for (const item of el("briefing").querySelectorAll("details")) {
+        item.open = expanded.has(item.dataset.key);
+        if (focusedSummary && focusedSummary === item.dataset.key) item.firstElementChild.focus({preventScroll:true});
+    }
     if (focusKey) Array.from(el("briefing").querySelectorAll("button")).find(b =>
         b.getAttribute("aria-label") === focusKey)?.focus({preventScroll:true});
 }

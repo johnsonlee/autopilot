@@ -144,22 +144,28 @@
       <section id="briefing" class="workspace-panel" aria-label="Supervisor briefing" tabindex="0" hidden>
         <div class="brief-page">
           <p id="brief-notice" role="status"></p>
-          <section id="decisions" aria-labelledby="decision-label">
-            <h2 id="decision-label">Needs you</h2>
-            <div id="decision-list"></div>
-          </section>
-          <section id="learning-summary" aria-labelledby="learning-title">
-            <h2 id="learning-title">Compounding</h2>
-            <div><strong id="review-status"></strong><span id="review-window"></span></div>
-            <p id="review-results"></p>
-          </section>
-          <section aria-labelledby="following">
-            <h2 id="following">In progress</h2>
+          <div class="brief-signals">
+            <section id="decisions" aria-labelledby="decision-label">
+              <h2 id="decision-label">Needs you</h2>
+              <div id="decision-list"></div>
+            </section>
+            <details id="learning-summary" data-key="retro">
+              <summary>Compounding <strong id="review-signal"></strong></summary>
+              <div class="review-evidence">
+                <strong id="review-status"></strong>
+                <span id="review-window"></span>
+                <p id="review-results"></p>
+              </div>
+            </details>
+          </div>
+          <section class="brief-list" aria-labelledby="following">
+            <div class="brief-columns">
+              <h2 id="following">Tasks</h2><span>Progress</span><span>Status</span><span>Time left</span>
+            </div>
             <div id="brief-active"></div>
-          </section>
-          <section id="inactive" aria-labelledby="inactive-label" hidden>
-            <h2 id="inactive-label">Other open tasks</h2>
-            <div id="brief-inactive"></div>
+            <div id="inactive" hidden>
+              <div id="brief-inactive"></div>
+            </div>
           </section>
         </div>
       </section>

@@ -1015,6 +1015,97 @@ const running = {...one,status:"open",supervisor:"running"};
 const todo = (id,text,status="in_progress",topics=[]) => ({id,at:id,text,status,topics});
 const response = json => ({ok:true,json:async()=>json});
 
+test("briefing rows keep work and evidence behind a stable, keyboard-accessible summary",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    const active=ids["brief-active"];
+    ids.briefing.append(active,ids["brief-inactive"],ids["decision-list"]);
+    h.tasks=[running,{...two,status:"open",liveness:"ended"}];
+    h.dispatch=async url=>url.endsWith("one") ? response({task:"one",blocks:[],todos:[
+        todo(1,"[ongoing] Monitor feed"),todo(2,"Latest result","done")],
+        queue:{issues:{},at:1,repo:"sample/repo"}}) :
+        response({task:"two",blocks:[{title:"External dependency"}],todos:[]});
+    await h.tick();await settle();
+    const panel=()=>active.querySelectorAll("details")[0];
+    const summary=()=>panel().firstElementChild;
+    assert.equal(ids.following.textContent,"Tasks · 2");
+    assert.equal(panel().open,false);
+    assert.match(summary().text(),/<sample>.*1\/2 done.*Running.*Ongoing/);
+    assert.doesNotMatch(summary().text(),/Monitor feed|Latest result|sample\/repo|lessons/i);
+    assert.match(panel().text(),/Monitor feed.*Latest result.*sample\/repo/);
+    assert.match(ids["brief-inactive"].querySelectorAll("summary")[0].text(),/Exited · 1 block/);
+    const previous=panel();
+    previous.open=true;summary().focus();
+    h.tasks=[{...running,worker_messages:3}];
+    await h.tick();await settle();
+    assert.notEqual(panel(),previous);
+    assert.equal(panel().open,true);
+    assert.equal(h.document.activeElement,summary());
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("briefing prioritizes decisions, previews just two and retains full questions and replies",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[running,{...two,status:"open"}];
+    ids.briefing.append(ids["decision-list"],ids["brief-active"]);
+    const question="Approve "+"this change ".repeat(30)+"today?";
+    h.dispatch=async url=>url.endsWith("two") ? response({task:"two",blocks:[],
+        todos:[question,"Which branch?","Proceed?","When?"].map((q,i)=>todo(i+1,"[needs-user] "+q,"blocked"))}) :
+        response({task:"one",blocks:[],todos:[todo(1,"Other work")]});
+    await h.tick();await settle();
+    const list=ids["decision-list"];
+    assert.equal(ids["decision-label"].textContent,"Needs you · 4");
+    assert.equal(list.children.length,3);
+    const [long,more]=list.querySelectorAll("details");
+    assert.equal(long.open,false);
+    assert.ok(long.text().includes(question));
+    assert.equal(more.firstElementChild.text(),"Show 2 more");
+    assert.equal(more.open,false);
+    assert.match(more.text(),/Proceed.*When/);
+    assert.equal(more.querySelectorAll("button").length,2);
+    const top=ids["brief-active"].querySelectorAll("summary")[0].text();
+    assert.match(top,/Second.*Needs you/);
+    assert.doesNotMatch(top,/Approve|Proceed|Which branch/);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("a withheld blocker leaves decision coverage uncertain without inventing a question",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[running];
+    h.dispatch=async url=>url.endsWith("one") ?
+        response({task:"one",blocks:[],todos:[todo(1,"Content withheld","blocked")]}) :
+        response({task:"two",blocks:[],todos:[todo(2,"[needs-user] Ship?","blocked")]});
+    await h.tick();await settle();
+    assert.match(ids["decision-list"].text(),/Decision status incomplete/);
+    assert.equal(ids["decision-list"].querySelectorAll("button").length,0);
+    h.tasks=[running,{...two,status:"open"}];
+    await h.tick();await settle();
+    assert.equal(ids["decision-label"].textContent,"Needs you · 1 (partial)");
+    assert.equal(ids["decision-list"].querySelectorAll("button").length,1);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("only a sole outstanding item can supply the task estimate",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    const future=new Date(Date.now()+91*60000).toISOString().slice(0,16)+"Z";
+    h.tasks=[running,{...two,status:"open"},{...running,id:"three"},{...running,id:"four"}];
+    const plans={
+        one:[todo(1,"[eta:"+future+"] Publish"),todo(2,"Build","done")],
+        two:[todo(1,"[eta:"+future+"] Test"),todo(2,"Deploy","pending")],
+        three:[todo(1,"[eta:2020-01-01T07:00Z] Late")],
+        four:[todo(1,"[wait-ci] Build","blocked")]
+    };
+    h.dispatch=async url=>{
+        const task=url.split("/").at(-1);
+        return response({task,blocks:[],todos:plans[task]});
+    };
+    await h.tick();await settle();
+    const rows=ids["brief-active"].querySelectorAll("summary").map(row=>row.text());
+    assert.match(rows[0],/~1h \d+m left/);
+    assert.match(rows[1],/No estimate/);
+    assert.match(rows[2],/Estimate expired/);
+    assert.match(rows[3],/Waiting for CI/);
+});
+
 test("a fresh briefing lists open work, separates decisions, and never acknowledges unread replies",async()=>{
     const tab=new Map(),h=freshBrief(tab),{ids}=h;await settle();
     const queries=[];

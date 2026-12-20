@@ -530,7 +530,7 @@ body[data-docked=true] #activity-task {display:none}
 .markdown tr + tr {border-top:1px solid var(--edge)}
 .markdown th {background:var(--rail)}
 
-/* Read-only supervisor briefing. Keep the reading column and evidence together. */
+/* Supervisor briefing. Keep the task columns aligned while rows expand independently. */
 #brief-link {display:flex;align-items:center;gap:10px;flex:none;margin:16px 0 6px;border-radius:9px;
     padding:10px 12px;font-size:15px;font-weight:600;text-align:left}
 #brief-link:hover {background:var(--hover)}
@@ -542,38 +542,68 @@ body[data-collapsed=true] #conversation-list #brief-link span {display:none}
 #brief-heading svg {width:32px;height:32px;stroke:none}
 #brief-time {font-size:13px;margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
 #briefing {container:briefing / inline-size;overflow:auto;overscroll-behavior:contain;background:var(--base)}
-.brief-page {width:100%;max-width:1220px;margin:0 auto;padding:clamp(16px,3cqi,40px);overflow-wrap:anywhere}
-.brief-page h2 {color:var(--text);font-size:16px;letter-spacing:-.01em;font-weight:650}
-.brief-page section+section {margin-top:28px}
+.brief-page {width:100%;max-width:1220px;margin:0 auto;padding:clamp(12px,2.6cqi,32px);overflow-wrap:anywhere}
+.brief-page h2 {color:var(--text);font-size:14px;letter-spacing:0;font-weight:620}
 .brief-page small,#brief-active>p,.brief-work>p {display:block;color:var(--muted);font-size:13px;line-height:1.45}
 #brief-notice:empty {display:none}
 #brief-notice:not(:empty) {color:var(--amber);margin-bottom:12px}
-#decisions {padding:16px 20px;border-radius:12px;background:color-mix(in srgb,var(--amber) 7%,var(--terminal));
-    border:1px solid color-mix(in srgb,var(--amber) 30%,var(--edge))}
-#decisions h2 {color:var(--amber)}
-#decisions[data-empty=true] {background:var(--terminal);border-color:var(--edge);display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-#decisions[data-empty=true] h2 {font-size:14px;color:var(--text)}
-#decisions[data-empty=true] p {color:var(--muted)}
+.brief-signals {display:flex;align-items:baseline;justify-content:space-between;gap:6px 16px;flex-wrap:wrap;margin-bottom:14px}
+#decisions[data-empty=true] {font-size:14px;color:var(--muted)}
+#decisions[data-empty=true] h2 {display:none}
+#decisions[data-empty=false] {flex-basis:100%;border-left:3px solid var(--amber);padding:10px 14px;
+    background:color-mix(in srgb,var(--amber) 6%,var(--terminal));border-radius:0 8px 8px 0}
+#decisions h2,.brief-page [data-tone=warn],.brief-warning {color:var(--amber)}
 .decision-item,.brief-task header {display:flex;align-items:center;gap:12px}
-.decision-item {padding-top:12px}
-.decision-item+.decision-item {border-top:1px solid var(--edge);margin-top:12px}
-.decision-item small {margin-top:4px}
+.decision-item {padding-top:6px}
+.decision-item+.decision-item {border-top:1px solid var(--edge);margin-top:6px}
+.decision-item small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .decision-item>div,.brief-task h3 {flex:1;min-width:0}
 .brief-action {color:var(--accent);font-weight:550;padding:6px 10px;border-radius:7px;font-size:14px}
 .brief-action:hover {background:var(--hover)}
 .decision-item .brief-action {background:var(--selection)}
-.brief-task {margin-top:12px;border:1px solid var(--edge);background:var(--terminal);border-radius:14px;
-    padding:clamp(15px,2.2cqi,26px)}
-.brief-task header {gap:6px}
-.brief-task h3 {font-size:18px;line-height:1.35;letter-spacing:-.015em;font-weight:630}
-.brief-progress {display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;color:var(--muted);margin:7px 0 18px;font-size:13px}
-.brief-progress .live,.learning [data-tone=good] {color:var(--accent)}
-.brief-progress .live::before,.brief-todo::before {content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green)}
-.brief-progress .live::before {margin-right:7px}
-.brief-progress progress {width:110px;height:6px;accent-color:var(--green);appearance:none}
+#decision-list>details>summary {cursor:pointer;padding-top:6px;font-weight:600;color:var(--accent)}
+.decision-question summary {display:flex;align-items:baseline;gap:8px;cursor:pointer;list-style:none}
+.decision-question:not([open]) strong {display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+#learning-summary {font-size:13px;color:var(--muted)}
+#learning-summary[open] {flex-basis:100%}
+#learning-summary summary,.brief-task summary {list-style:none;cursor:pointer}
+.brief-page summary::-webkit-details-marker {display:none}
+#learning-summary summary {display:flex;align-items:center;gap:9px;padding-block:6px}
+#review-signal {font-weight:600}
+.brief-page [data-tone=good],.brief-page [data-tone=live] {color:var(--accent)}
+.review-evidence {padding:6px 0;display:flex;flex-wrap:wrap;gap:4px 12px}
+#review-status {color:var(--text)}
+#review-results {flex-basis:100%;font-variant-numeric:tabular-nums}
+#review-results:empty,#review-window:empty {display:none}
+.brief-list {--inset:16px;--gutter:18px;--actions:52px;--columns:minmax(0,1fr) minmax(132px,18%) 124px 114px;
+    background:var(--terminal);border:1px solid var(--edge);border-radius:12px}
+.brief-columns,.brief-task summary {display:grid;grid-template-columns:var(--columns);align-items:center;column-gap:var(--gutter);
+    padding-left:var(--inset);padding-right:var(--actions)}
+.brief-columns {min-height:40px;font-size:12px;color:var(--muted)}
+.brief-columns h2 {padding-left:22px}
+#brief-active>p {padding:14px var(--inset);border-top:1px solid var(--edge)}
+.brief-task {position:relative;border-top:1px solid var(--edge);min-width:0}
+.brief-task summary {min-height:56px;font-variant-numeric:tabular-nums;padding-block:9px;
+    padding-right:0;margin-right:var(--actions);border-radius:8px}
+.brief-task summary:hover,.brief-task details[open] summary {background:var(--hover)}
+.brief-name {position:relative;display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    padding-left:22px;font-size:15px;line-height:1.45;font-weight:600}
+.brief-name::before,#learning-summary summary::after,.decision-question summary::after {content:"";display:inline-block;width:6px;height:6px;
+    transform:rotate(-45deg);border:solid var(--muted);border-width:0 1.5px 1.5px 0;flex:none}
+.brief-name::before {position:absolute;left:2px;top:calc(50% - 4px)}
+.brief-task details[open] .brief-name::before,#learning-summary[open] summary::after,.decision-question[open] summary::after {transform:rotate(45deg)}
+.brief-chat {position:absolute;right:6px;top:6px;width:44px;min-height:44px}
+.brief-progress,.brief-state {display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.brief-progress progress {width:0;min-width:32px;flex:1;max-width:95px;height:6px;accent-color:var(--green);appearance:none;border:0}
 .brief-progress progress::-webkit-progress-bar {background:var(--hover);border-radius:6px}
 .brief-progress progress::-webkit-progress-value {background:var(--green);border-radius:6px}
-.brief-content {display:grid;grid-template-columns:minmax(0,1fr) minmax(255px,30%);gap:24px;border-top:1px solid var(--edge);padding-top:18px}
+.brief-state::before,.brief-todo::before {content:"";display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;background:currentColor}
+.brief-task header {margin:12px var(--inset) 0}
+.brief-task h3 {font-size:15px;line-height:1.4}
+.brief-meta {display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;color:var(--muted);margin:4px var(--inset) 14px;font-size:13px}
+.brief-content {display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,30%);gap:20px;
+    margin:0 var(--inset);border-top:1px solid var(--edge);padding:16px 0}
+.brief-task details>p {padding:0 var(--inset) 14px}
 .brief-work ul {margin:0;padding:0;list-style:none}
 .brief-todo {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:baseline;gap:10px;font-size:15px;line-height:1.55}
 .brief-todo::before {background:var(--off);align-self:start;margin-top:8px}
@@ -582,14 +612,12 @@ body[data-collapsed=true] #conversation-list #brief-link span {display:none}
 .brief-todo+.brief-todo {margin-top:14px}
 .brief-todo small {margin-top:4px}
 .brief-eta {font-size:13px;white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}
-.brief-work summary {cursor:pointer;color:var(--accent);padding:10px 0;font-weight:550}
 .brief-recent {margin:18px 0 8px;padding-left:17px}
 .brief-recent p {margin:4px 0;line-height:1.55}
 .brief-work>small {padding-left:17px}
 .learning {padding-left:22px;border-left:1px solid var(--edge);font-variant-numeric:tabular-nums}
 .learning h3 {font-size:15px;margin-bottom:6px}
 .learning strong,.learning p {font-weight:500;font-size:14px;color:var(--muted)}
-.learning [data-tone=warn],.brief-warning {color:var(--amber)}
 .learning dl {display:grid;grid-template-columns:1fr auto;gap:4px 8px;margin:12px 0;font-size:13px}
 .learning dt {color:var(--muted)}
 .learning dd {font-weight:600;text-align:right}
@@ -598,16 +626,41 @@ body[data-collapsed=true] #conversation-list #brief-link span {display:none}
 .rounds [data-signal=hit] {background:var(--amber)}
 .rounds [data-signal=applied] {background:var(--off)}
 .rounds [data-signal=avoided] {background:var(--green)}
+@container briefing (max-width:900px) {
+    .brief-list {--inset:12px;--gutter:12px;--columns:minmax(0,1fr) 115px 108px 104px}
+    .brief-progress,.brief-state,.brief-eta {font-size:12px}
+}
 @container briefing (max-width:760px) {
+    .decision-question:not([open]) strong {-webkit-line-clamp:2}
+    .brief-list {--columns:minmax(0,1fr) auto auto;--actions:44px}
+    .brief-columns {min-height:34px;display:flex}
+    .brief-columns h2 {padding:0;font-size:13px}
+    .brief-columns span,.brief-eta[data-empty=true] {display:none}
+    .brief-task summary {min-height:68px;row-gap:4px}
+    .brief-name {grid-column:1/-1;font-size:14px}
+    .brief-chat {right:0;top:12px}
+    .brief-state,.brief-progress {gap:5px}
+    .brief-progress progress {max-width:66px}
     .brief-content {grid-template-columns:1fr;gap:16px}
     .learning {padding:15px 0 0;border-left:0;border-top:1px solid var(--edge)}
-    .brief-task header {flex-wrap:wrap}
-    .brief-task header h3 {flex-basis:100%}
-    .brief-action {padding:5px 6px}
-    .brief-task header .brief-action:first-of-type {margin-left:-6px}
     .brief-todo {grid-template-columns:auto minmax(0,1fr);row-gap:2px}
-    .brief-eta {grid-column:2}
-    .brief-progress {margin-top:2px}
+    .brief-todo .brief-eta {grid-column:2}
+}
+@container briefing (max-width:520px) {
+    .brief-signals {display:block;margin-bottom:6px}
+    #learning-summary summary,#decision-list>details>summary,.decision-item .brief-action {min-height:40px}
+    #decisions[data-empty=true],#learning-summary {font-size:13px}
+    #decisions[data-empty=false] {padding:8px 10px}
+    .brief-list {--gutter:8px}
+    .brief-state,.brief-progress,.brief-task summary .brief-eta {font-size:12px}
+    .brief-task summary {display:flex;align-items:center;flex-wrap:wrap}
+    .brief-name {flex:1 0 100%;max-width:100%}
+    .brief-progress {flex:auto}
+    .brief-task summary .brief-eta {white-space:normal}
+}
+@container briefing (max-width:380px) {
+    .brief-progress progress {display:none}
+    .brief-state::before {display:none}
 }
 @media(max-width:700px) {
     #brief-time {display:none}
@@ -615,23 +668,6 @@ body[data-collapsed=true] #conversation-list #brief-link span {display:none}
     #brief-heading h1 {font-size:17px}
     #brief-heading svg {width:27px;height:27px}
 }
-#learning-summary {margin-top:12px;display:flex;align-items:center;gap:6px 20px;flex-wrap:wrap;
-    padding:14px 20px;background:var(--terminal);border:1px solid var(--edge);border-radius:12px}
-#learning-summary h2,#review-status {font-size:14px}
-#review-status {font-weight:600}
-#review-status[data-tone=warn] {color:var(--amber)}
-#review-status[data-tone=good] {color:var(--accent)}
-#review-window {display:block;color:var(--muted);font-size:13px}
-#review-results {margin-left:auto;line-height:1.6;font-variant-numeric:tabular-nums}
-#review-results:empty,#review-window:empty {display:none}
-@container briefing (max-width:920px) {
-    #review-results {margin:0;width:100%}
-}
-@container briefing (max-width:480px) {
-    #learning-summary,#decisions {padding:12px 14px;gap:6px 10px}
-    #review-results {font-size:13px}
-}
-
 /* The count and the worker are one continuous, keyboard-accessible link. */
 #channels-link,#open-map {display:flex;align-items:center;gap:10px;padding:10px 12px;color:var(--text);
     border-radius:9px;flex:none;font-size:15px;font-weight:600;text-align:left}
