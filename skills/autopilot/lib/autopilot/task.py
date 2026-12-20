@@ -248,6 +248,8 @@ class Task:
             raise ValueError("task id %r is reserved: the supervisor keeps a directory of its own by that name" % task_id)
         if (home.supervision(task_id) / "task.json").exists():
             raise ValueError("task %s already exists" % task_id)
+        if Messaging(home).deleted(task_id):
+            raise ValueError("task was permanently deleted, use a new task ID")
         data: Dict[str, Any] = {
             "id": task_id, "title": title, "created": round(now, 3), "status": "open",
             "agent": "", "model": "", "effort": "", "allow_subagents": False, "goal_command": "", "goal_limit": 0, "attention": "", "reported": "", "session": "", "cwd": "", "state": "",
@@ -268,13 +270,13 @@ class Task:
         return cls(home, json.loads(path.read_text(encoding="utf-8")))
 
     def save(self) -> None:
-        self.dir.mkdir(parents=True, exist_ok=True)
         path = self.dir / "task.json"
         scratch = path.with_suffix(".json.tmp")
         store = Messaging(self.home)
         with store.connect(write=True) as db:  # one writer at a time, from the read to the rename
             self._merge(path)
             store.put_task(db, self.data)
+            self.dir.mkdir(parents=True, exist_ok=True)
             scratch.write_text(json.dumps(self.data, indent=2, ensure_ascii=False) + "\n",
                                encoding="utf-8")
             os.replace(scratch, path)

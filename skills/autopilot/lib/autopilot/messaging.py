@@ -148,12 +148,50 @@ class Messaging:
                   "DO UPDATE SET goal=excluded.goal, cwd=excluded.cwd, worktrees=excluded.worktrees,"
                   " outcomes=excluded.outcomes, status=excluded.status, updated_at=excluded.updated_at,"
                   " record=excluded.record")
-        db.execute("""INSERT INTO tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                      ON CONFLICT(id) """ + update,
-                   (record["id"], record.get("goal", ""), record.get("cwd", ""),
-                    json.dumps(record["repos"]), json.dumps({"task": record["outcome"],
-                                                             "rounds": record["rounds"]}),
-                    record["status"], record["created"], self.clock(), json.dumps(record)))
+        try:
+            db.execute("""INSERT INTO tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                          ON CONFLICT(id) """ + update,
+                       (record["id"], record.get("goal", ""), record.get("cwd", ""),
+                        json.dumps(record["repos"]), json.dumps({"task": record["outcome"],
+                                                                 "rounds": record["rounds"]}),
+                        record["status"], record["created"], self.clock(), json.dumps(record)))
+        except sqlite3.IntegrityError as error:
+            if str(error) != "task was permanently deleted":
+                raise
+            if not import_only:
+                raise ValueError(str(error)) from error
+
+    def deleted(self, task_id):
+        if not self.path.exists():
+            return False
+        with self.connect() as db:
+            table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='deleted_tasks'").fetchone()
+            return bool(table and db.execute("SELECT 1 FROM deleted_tasks WHERE id=?", (task_id,)).fetchone())
+
+    @staticmethod
+    def check_deletion(db, record):
+        current = db.execute("SELECT record FROM tasks WHERE id=?", (record["id"],)).fetchone()
+        if current and json.loads(current[0]) != record:
+            raise ValueError("task changed, refresh before deleting")
+
+    @contextmanager
+    def deleting(self, record):
+        """Serialize deletion with task saves, including writes by an older running process."""
+        task = record["id"]
+        with self.connect(write=True) as db:
+            self.check_deletion(db, record)
+            # Keep only the retired ID. A SQLite trigger also protects the old writer
+            # that has already loaded task.json and could otherwise recreate it.
+            db.execute("CREATE TABLE IF NOT EXISTS deleted_tasks (id TEXT PRIMARY KEY)")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS refuse_deleted_task BEFORE INSERT ON tasks
+                          WHEN EXISTS (SELECT 1 FROM deleted_tasks WHERE id=NEW.id)
+                          BEGIN SELECT RAISE(ABORT, 'task was permanently deleted'); END""")
+            db.execute("INSERT INTO deleted_tasks VALUES (?)", (task,))
+            # channel_posts is optional and cascades from messages on its foreign key.
+            for table in ("messages", "todos", "principals"):
+                db.execute("DELETE FROM " + table + " WHERE task_id=?", (task,))
+            db.execute("DELETE FROM tasks WHERE id=?", (task,))
+            yield
 
     def task(self, db, actor, task_id):
         actor.require(task_id)
