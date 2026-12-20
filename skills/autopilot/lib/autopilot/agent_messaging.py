@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from .messaging import INNER, Messaging
+from .prompt import DECISION_POLICY
 from .runner import Runner
 from .storage import durable_json, durable_write, lease, read_regular
 
@@ -22,7 +23,7 @@ WORKER_GUIDANCE = (
     "long-poll inbox. Use send to report progress, questions, blockers and outcomes to the supervisor. "
     "Use task and todo to keep your work plan current."
 )
-SUPERVISOR_GUIDANCE = (
+SUPERVISOR_UPDATES = (
     "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
     "Read urgent messages first and change task plans when warranted. Use task for context, todo "
     "for planning and send for worker guidance. Reply to user messages in their task conversation. "
@@ -36,6 +37,7 @@ SUPERVISOR_GUIDANCE = (
     "duplicate updates on repeated polls or resume. Keep monitoring the inbox while idle without "
     "sending status messages."
 )
+SUPERVISOR_GUIDANCE = SUPERVISOR_UPDATES + " " + DECISION_POLICY
 
 
 LOCAL_FILES = (".devin/mcp_config.local.json", ".devin/config.local.json")

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, Mapping, TextIO
 from uuid import UUID, uuid4
 
-from .agent_messaging import STATE, SUPERVISOR_GUIDANCE, TOKEN, WAKE, configure
+from .agent_messaging import STATE, SUPERVISOR_GUIDANCE, SUPERVISOR_UPDATES, TOKEN, WAKE, configure
 from .checkpoint import Checkpoints, ENTERED
 from .home import Home
 from .lock import locked
@@ -270,6 +270,7 @@ class SharedSupervisor:
             durable_json(path, saved)
         elif SUPERVISOR_GUIDANCE not in saved["goal"]:
             objective = saved["goal"].removesuffix(" " + LEGACY_SUPERVISOR_GUIDANCE)
+            objective = objective.removesuffix(" " + SUPERVISOR_UPDATES)
             saved["goal"] = objective + " " + SUPERVISOR_GUIDANCE
             durable_json(path, saved)
         return "/goal " + saved["goal"]
