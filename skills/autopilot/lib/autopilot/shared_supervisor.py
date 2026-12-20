@@ -49,11 +49,30 @@ _TIMED_UPDATES = (
     "sending status messages."
 )
 RELEASED_SUPERVISOR_GUIDANCE = _TIMED_INTRO + "Users see only their conversation with you. " + _TIMED_UPDATES
-TIMED_SUPERVISOR_GUIDANCE = (
-    _TIMED_INTRO + "Users can see worker messages and todos in Agent Activity. Keep them safe for users. "
-    + _TIMED_UPDATES + " "
+_TOPICS = (
     "Keep each decision, update and result on its topic. Reuse [topic:slug] or [topic:owner/repo#123] "
     "in messages and todos, including replies. Repeat tags for multiple topics. Do not infer missing links."
+)
+TIMED_SUPERVISOR_GUIDANCE = (
+    _TIMED_INTRO + "Users can see worker messages and todos in Agent Activity. Keep them safe for users. "
+    + _TIMED_UPDATES + " " + _TOPICS
+)
+PROGRESS_SUPERVISOR_GUIDANCE = (
+    "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
+    "Read urgent messages first and change task plans when warranted. Use send for worker guidance. "
+    "Reply to user messages in their task conversation. Users can see worker messages and todos in "
+    "Agent Activity. Keep them safe for users. "
+    "The brief uses todos. Read them with task and update status by item ID with todo as work changes. "
+    "Add only distinct work. On creation, mark the owner when known with [owner:supervisor] or "
+    "[owner:worker]. Include [needs-user] and the question for a blocked user decision, "
+    "[progress:2/3] for measured progress or [ongoing] for continuous work. Only give an "
+    "estimated UTC finish time like [eta:2026-12-20T16:30Z] when supported by evidence. Never guess. "
+    "For proactive updates, use autopilot_messaging send with task set to the current task ID and receiver=user. "
+    "Report meaningful progress without being asked. Combine related milestones, plan changes and "
+    "verification results in one brief update with the next step. Report blockers and decisions needed "
+    "promptly. Send the final result before closing the task. Check task history to avoid duplicate updates "
+    "on repeated polls or resume. Honor the user's requested reporting cadence. Otherwise skip unchanged "
+    "status. Keep monitoring the inbox while idle. " + _TOPICS
 )
 SUPERVISOR_AGENTS = ("codex", "claude", "devin")
 ENVIRONMENT = ("HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
@@ -296,7 +315,8 @@ class SharedSupervisor:
             durable_json(path, saved)
         elif SUPERVISOR_GUIDANCE not in saved["goal"]:
             objective = saved["goal"]
-            for old in (LEGACY_SUPERVISOR_GUIDANCE, RELEASED_SUPERVISOR_GUIDANCE, TIMED_SUPERVISOR_GUIDANCE):
+            for old in (LEGACY_SUPERVISOR_GUIDANCE, RELEASED_SUPERVISOR_GUIDANCE,
+                        TIMED_SUPERVISOR_GUIDANCE, PROGRESS_SUPERVISOR_GUIDANCE):
                 if objective.endswith(" " + old):
                     objective = objective.removesuffix(" " + old)
                     break

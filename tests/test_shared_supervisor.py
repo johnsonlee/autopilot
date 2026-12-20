@@ -166,13 +166,15 @@ class SharedSupervisorTest(Case):
         self.assertEqual(prompt.count("Reply to user messages in their task conversation"), 1)
         for phrase in ("Read urgent messages first",
                        "autopilot_messaging send with task", "receiver=user",
-                       "without being asked", "progress", "milestones", "blockers",
-                       "plan changes", "verification results", "final result before closing",
-                       "one brief update", "decisions needed promptly", "skip unchanged status",
-                       "requested reporting cadence", "duplicate updates", "while idle",
+                       "Keep routine progress in todos", "create one blocked todo with [needs-user]",
+                       "Mark it done or cancelled", "requested reporting cadence",
+                       "only for a required user decision, a new blocker, a key milestone or task completion",
+                       "Check task history across polls and resumes", "Send each change once",
+                       "final result before closing", "while idle",
                        "update status by item ID", "[needs-user]", "[progress:2/3]", "[ongoing]",
                        "UTC finish time", "[eta:2026-12-20T16:30Z]", "supported by evidence"):
             self.assertIn(phrase, SUPERVISOR_GUIDANCE)
+        self.assertNotIn("Report meaningful progress without being asked", SUPERVISOR_GUIDANCE)
         self.assertNotIn("every five minutes", SUPERVISOR_GUIDANCE)
         self.assertNotIn("even without a new event", SUPERVISOR_GUIDANCE)
 
@@ -191,13 +193,14 @@ class SharedSupervisorTest(Case):
         self.assertEqual("/goal " + json.loads(path.read_text())["goal"], upgraded)
         self.assertEqual(self.shared.cli_goal(), upgraded)
 
-    def test_replaces_only_the_generated_timed_suffix_and_keeps_user_cadence(self):
+    def test_replaces_only_generated_notification_suffixes_and_keeps_user_cadence(self):
         from autopilot.agent_messaging import SUPERVISOR_GUIDANCE
-        from autopilot.shared_supervisor import RELEASED_SUPERVISOR_GUIDANCE, TIMED_SUPERVISOR_GUIDANCE
+        from autopilot.shared_supervisor import (PROGRESS_SUPERVISOR_GUIDANCE, RELEASED_SUPERVISOR_GUIDANCE,
+                                                 TIMED_SUPERVISOR_GUIDANCE)
         path = self.shared.root / "objective.json"
         cadence = "Report every five minutes while reviewing."
         expected = "/goal " + cadence + " " + SUPERVISOR_GUIDANCE
-        for suffix in (RELEASED_SUPERVISOR_GUIDANCE, TIMED_SUPERVISOR_GUIDANCE):
+        for suffix in (RELEASED_SUPERVISOR_GUIDANCE, TIMED_SUPERVISOR_GUIDANCE, PROGRESS_SUPERVISOR_GUIDANCE):
             old = cadence + " " + suffix
             durable_json(path, {"goal": old})
             self.assertEqual(self.shared.cli_goal(), expected)

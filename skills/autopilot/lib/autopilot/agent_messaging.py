@@ -27,22 +27,28 @@ WORKER_GUIDANCE = (
     "Your messages and todos can appear in Agent Activity. Keep them concise and safe for users. "
     "Use task and todo to keep your work plan current. " + TOPIC_GUIDANCE
 )
+USER_NOTIFICATIONS = (
+    "Reply to user messages in their task conversation and honor the user's requested reporting cadence. "
+    "Otherwise notify the user only for a required user decision, a new blocker, a key milestone "
+    "or task completion. A key milestone changes what the user can review or use. "
+    "Check task history across polls and resumes. Send each change once, combining related events. "
+    "Send the final result before closing the task."
+)
+TODO_UPDATES = (
+    "Keep routine progress in todos. Read them with task and update status by item ID with todo. "
+    "Add only distinct work. For each decision the user must make, create one blocked todo with "
+    "[needs-user] and the question. Mark it done or cancelled once resolved."
+)
 SUPERVISOR_GUIDANCE = (
     "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
     "Read urgent messages first and change task plans when warranted. Use send for worker guidance. "
-    "Reply to user messages in their task conversation. Users can see worker messages and todos in "
-    "Agent Activity. Keep them safe for users. "
-    "The brief uses todos. Read them with task and update status by item ID with todo as work changes. "
-    "Add only distinct work. On creation, mark the owner when known with [owner:supervisor] or "
-    "[owner:worker]. Include [needs-user] and the question for a blocked user decision, "
-    "[progress:2/3] for measured progress or [ongoing] for continuous work. Only give an "
-    "estimated UTC finish time like [eta:2026-12-20T16:30Z] when supported by evidence. Never guess. "
-    "For proactive updates, use autopilot_messaging send with task set to the current task ID and receiver=user. "
-    "Report meaningful progress without being asked. Combine related milestones, plan changes and "
-    "verification results in one brief update with the next step. Report blockers and decisions needed "
-    "promptly. Send the final result before closing the task. Check task history to avoid duplicate updates "
-    "on repeated polls or resume. Honor the user's requested reporting cadence. Otherwise skip unchanged "
-    "status. Keep monitoring the inbox while idle. " + TOPIC_GUIDANCE
+    "Users can see worker messages and todos in Agent Activity. Keep them safe for users. "
+    f"{TODO_UPDATES} On creation, mark the owner when known with [owner:supervisor] or "
+    "[owner:worker]. Use [progress:2/3] for measured progress or [ongoing] for continuous work. "
+    "Only give an estimated UTC finish time like [eta:2026-12-20T16:30Z] when supported by evidence. "
+    "Never guess. Use autopilot_messaging send with task set to the current task ID and receiver=user "
+    f"for user messages. {USER_NOTIFICATIONS} Keep routine PR checks, plan changes and verification "
+    "details in task state. Keep monitoring the inbox while idle. " + TOPIC_GUIDANCE
 )
 
 

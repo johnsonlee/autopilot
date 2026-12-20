@@ -168,12 +168,44 @@ class MessagingTest(Case):
         supervisor_out = io.StringIO()
         serve_messaging(self.store, self.store.issue(SUPERVISOR),
                         io.StringIO(invoke("tools/list")), supervisor_out)
-        self.assertEqual(len(json.loads(supervisor_out.getvalue())["result"]["tools"]), 5)
+        supervisor = {spec["name"]: spec for spec in json.loads(supervisor_out.getvalue())["result"]["tools"]}
+        worker = {spec["name"]: spec for spec in replies[4]["result"]["tools"]}
+        self.assertEqual(len(supervisor), 5)
+        self.assertEqual(supervisor["send"]["inputSchema"]["properties"]["receiver"]["enum"], [USER, INNER])
+        self.assertEqual(supervisor["todo"]["inputSchema"], worker["todo"]["inputSchema"])
+        self.assertIn("notify the user only", supervisor["send"]["description"])
+        self.assertIn("Use todo for routine progress", supervisor["send"]["description"])
+        self.assertIn("blocked todo with [needs-user]", supervisor["todo"]["description"])
+        self.assertNotIn("notify the user", worker["send"]["description"])
+        self.assertNotIn("[needs-user]", worker["todo"]["description"])
         self.out.seek(0)
         from autopilot.cli import main
         app = self.app(stdin=io.StringIO(invoke("initialize")))
         self.assertEqual(main(["messaging", "mcp"], app), 0)
         self.assertIn("capability is required", self.out.getvalue())
+
+    def test_supervisor_can_record_progress_and_resolve_a_decision_without_more_user_messages(self):
+        token = self.store.issue(SUPERVISOR)
+
+        def call(name, **arguments):
+            request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                       "params": {"name": name, "arguments": dict(arguments, task="first")}}
+            output = io.StringIO()
+            serve_messaging(self.store, token, io.StringIO(json.dumps(request)), output)
+            result = json.loads(output.getvalue())["result"]
+            self.assertNotIn("isError", result)
+            return json.loads(result["content"][0]["text"])
+
+        work = call("todo", content="Review release", status="in_progress")
+        call("todo", item=work["id"], status="done")
+        self.assertEqual(self.store.unread(USER), {})
+        decision = call("todo", content="[needs-user] Ship today?", status="blocked")
+        notice = call("send", receiver=USER, content="Ship today?")
+        self.assertEqual(self.store.unread(USER), {"first": (1, notice["id"])})
+        self.store.send(self.user, "first", SUPERVISOR, "Yes")
+        call("todo", item=decision["id"], status="done")
+        self.assertEqual([item["status"] for item in call("task")["todos"]], ["done", "done"])
+        self.assertEqual(self.store.unread(USER), {"first": (1, notice["id"])})
 
     def test_agent_configuration_keeps_capability_out_of_arguments(self):
         launcher = SKILL / "bin/autopilot"

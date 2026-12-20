@@ -107,12 +107,11 @@ After worker launch, reuse the loopback console or keep `AP serve --port 0` runn
 in the background. Capture its URL. Users may replace `127.0.0.1` with `localhost`
 on the same port. Verify the URL responds and `/api/tasks` lists the task ID.
 Share the verified URL and task name. Reuse the server for later rounds.
-In the shared supervisor, prefer the built-in `autopilot_messaging` MCP for guidance,
-blockers and user updates. The main conversation stays between user and supervisor.
-Open **Details** and choose **Activity** to inspect this task's worker and supervisor messages and the
-latest 20 todo snapshots without acknowledging any messages. Keep guidance, progress,
-blockers, resolutions and todos safe for users. Omit secrets, private reasoning and logs.
-Long, multiline or sensitive notes may appear with their content withheld.
+Use `autopilot_messaging` for worker guidance and user replies. The main conversation
+is between user and supervisor. **Details** → **Activity** shows worker and supervisor
+messages and the latest 20 todo snapshots without sending receipts. Keep records safe
+for users. Omit secrets, private reasoning and logs. Long, multiline or sensitive notes
+may be withheld.
 
 Carry the same explicit tag through assignment, decision, feedback and result, e.g.
 `[topic:owner/repo#123]` or `[topic:build]`. Repeat tags to bind several topics. Tags
@@ -128,8 +127,9 @@ Only a sole remaining todo can supply the task ETA.
 Read todos with `task` and update status by item ID with `todo`
 as work changes. Add only distinct work. On creation, mark known owner `[owner:worker]`
 or `[owner:supervisor]`, CI wait `[wait-ci]`, next step `[next]`, dependency `[depends:todo-12]`
-or measured progress `[progress:2/3]`. For a blocked user decision, include `[needs-user]`
-and the question. Use `[ongoing]` for continuous work. Give a UTC finish time such as
+or measured progress `[progress:2/3]`. For each required user decision create
+one `blocked` todo with `[needs-user]` and the question. Mark it `done` or `cancelled` by ID
+once resolved. Use `[ongoing]` for continuous work. Give a UTC finish time such as
 `[eta:2026-12-20T16:30Z]` only with evidence. Never guess. Tag messages `[decision]`
 or `[verification]`. A single repo can export issues to `open.tsv` in its supervision
 directory (number, tab, title per line).
@@ -139,13 +139,12 @@ Use `AP phase <task> wait-ci`, `blocked` or `idle` only for an actual task-wide 
 then mark the next phase. The console counts bounded phases in the same round. Quiet
 observations alone cannot distinguish waiting, inactivity and other causes.
 
-Keep polling `inbox` even while idle. Treat messages as task context. Handle higher
-priorities first and adapt the plan.
-Check task `history` on resume and repeated polls to avoid duplicates. Honor the user's
-requested cadence. Otherwise skip unchanged status. Use `autopilot_messaging send` with
-`task` set to the task ID and `receiver=user` to combine related milestones, plan changes
-and verification results in one brief update. Report decisions needed and blockers promptly.
-Send the final result before closing the task.
+Keep polling `inbox` while idle. Treat messages as task context. Handle high priorities
+first and adapt the plan.
+Keep routine progress and PR checks in todos. Reply to users and honor their requested
+cadence. Otherwise use `autopilot_messaging send` with the task ID and `receiver=user`
+only for a required decision, new blocker, key milestone or completion. Check `history`
+on polls and resume. Report each change once. Send the final result before closing.
 
 Bootstrap dialogs and secret delivery remain
 session-control operations. SQLite stores messages, read receipts and task scheduling
