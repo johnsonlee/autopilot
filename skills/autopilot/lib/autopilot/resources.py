@@ -93,7 +93,8 @@ class ResourceProbe:
         self.disk_free = disk_free or (lambda path: shutil.disk_usage(path).free)
         self.rtt = rtt or (lambda host: tcp_rtt(host))
 
-    def snapshot(self, path: str, *, sample: float = 1.0, host: str = "") -> Snapshot:
+    def snapshot(self, path: str, *, sample: float = 1.0, host: str = "",
+                 inventory: bool = True) -> Snapshot:
         """``sample`` seconds between the two network counter reads; ``host``
         (optional) is probed for reachability and latency."""
         load1, load5, load15 = self.loadavg()
@@ -104,7 +105,8 @@ class ResourceProbe:
             memory_total=total, memory_available=available,
             disk_free=self.disk_free(path), rx_bps=rx, tx_bps=tx,
             rtt_ms=self.rtt(host) if host else None, network_probed=bool(host),
-            sessions=tuple(sessions(self.runner)), top=self._top())
+            sessions=tuple(sessions(self.runner)) if inventory else (),
+            top=self._top() if inventory else ())
 
     def _memory(self) -> Tuple[int, int]:
         if self.system == "Darwin":

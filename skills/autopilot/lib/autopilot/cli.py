@@ -25,6 +25,7 @@ from .acceptance import authority, check_receipt, frozen_bar, required
 from .agent_messaging import AGENTS, STATE, WORKER_GUIDANCE, run_worker
 from .archive import (Archive, ArchiveCorrupt, ArchiveExpired, ArchiveMissing, MAX_EXPIRY_PACKED,
                       revive, sha256, write_atomic)
+from .assistants import Assistants
 from .checkpoint import ACKNOWLEDGED, ENTERED, POLL, RELEASE, REVISE, WAIT, WAITING, Checkpoints
 from .console import Console, serve
 from .crossreport import CrossAnalysis, CrossReport
@@ -50,6 +51,7 @@ from .repo import SharedRepository, split_branch
 from .resources import Capacity, ResourceProbe
 from .retro import DEFAULT_SCOPE, ORIGINS, Retro
 from .runner import CommandError, Runner
+from .monitoring import Health
 from .shared_supervisor import SUPERVISOR_AGENTS, SharedSupervisor
 from .skill import LOCAL, PUSHED, SETTLED, Contribution, Contributions, Origin, Skill
 from .supervisor import SEND_WAIT, Refused, Supervisor
@@ -149,12 +151,28 @@ class App:
                    "tasks": [task.id for task in shared.tasks()],
                    "watchdog_log": str(shared.root / "watchdog.log")}
 
+    def cmd_shared_health(self, args: argparse.Namespace) -> Outcome:
+        tasks = [task.id for task in self.shared_supervisor.tasks() if task.data.get("shared_dispatched")]
+        return 0, Health(self.home, self.clock()).snapshot(tasks)
+
     def cmd_shared_inbox(self, args: argparse.Namespace) -> Outcome:
         return 0, self.shared_supervisor.inbox(args.timeout)
 
     def cmd_shared_ack(self, args: argparse.Namespace) -> Outcome:
         self.shared_supervisor.ack(args.task, args.token)
         return 0, {"task": args.task, "acknowledged": args.token}
+
+    def cmd_assistant(self, args: argparse.Namespace) -> Outcome:
+        assistants = Assistants(self.shared_supervisor)
+        if args.operation == "run":
+            assistants.run(args.task)
+            return 0, {}
+        assistants.authorize()
+        if args.operation == "status":
+            return 0, assistants.status(args.task)
+        if args.operation == "stop":
+            return 0, assistants.stop(args.task)
+        return 0, assistants.submit(args.task, self._read(args.file), self.probe, args.operation == "start")
 
     def cmd_shared_track(self, args: argparse.Namespace) -> Outcome:
         task = Task.load(self.home, args.task)
@@ -1046,6 +1064,7 @@ class App:
                 if args.outcome == "achieved" and supervisor.task.data["status"] != "closed":
                     delivery = self._verify_delivery(supervisor, args.pr or "")
                     self._quality_review(supervisor, args.quality_review, delivery)
+                Assistants(self.shared_supervisor).stop(args.task)
                 result = supervisor.stop(args.outcome)
         if args.remove_worktrees:
             result["worktrees"] = [self.maintenance.stop_worktree(args.task, repo)
@@ -1543,6 +1562,16 @@ def build_parser() -> argparse.ArgumentParser:
     sub = add("worker", "cmd_message_worker", "launch an inner agent with a task-scoped MCP", messaging)
     sub.add_argument("task")
     shared = group("supervisor", "inspect and control the shared supervisor")
+    assistant = shared.add_parser("assistant", help="delegate read-only work to an independent session")
+    operations = assistant.add_subparsers(dest="operation", required=True)
+    for name, summary in (("start", "launch a task assistant"), ("send", "submit a follow-up"),
+                          ("status", "inspect the latest result"), ("stop", "retire the assistant"),
+                          ("run", "serve assistant briefs inside its detached session")):
+        sub = add(name, "cmd_assistant", summary, operations)
+        sub.add_argument("task")
+        if name in ("start", "send"):
+            sub.add_argument("--file", required=True, help="task brief file, or - for stdin")
+    add("health", "cmd_shared_health", "read system, progress and compounding signals", shared)
     add("status", "cmd_shared_status", "show the shared supervisor and assigned tasks", shared)
     add("pause", "cmd_shared_pause", "pause shared supervision without closing tasks", shared)
     add("resume", "cmd_shared_resume", "enable the watchdog and resume shared supervision", shared)
