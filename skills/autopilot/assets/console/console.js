@@ -119,7 +119,7 @@ el("system-toggle").onclick = () => {
     systemDialog.showModal();
 };
 systemDialog.onclose = () => {
-    if (phoneLayout) el("options-toggle").focus();
+    if (phoneLayout && document.activeElement !== el("conversation-panel")) el("options-toggle").focus();
 };
 el("task-picker-toggle").onclick = () => taskPicker.showModal();
 el("task-picker-close").onclick = () => taskPicker.close();
@@ -529,6 +529,74 @@ function processors(cpu) {
     el("cpu-detail").textContent = cores.length ? "Sampling…" : "Unavailable";
 }
 
+// Keep native disclosures and keyboard focus stable through polling.
+const healthLabels = {ok:"Normal", warning:"Watch", critical:"Critical", unknown:"Unknown"};
+const healthRank = {ok:0, unknown:1, warning:2, critical:3};
+function showHealth(snapshot) {
+    const missing = {level:"unknown", summary:"Monitor unavailable"};
+    const progress = [...(snapshot?.progress || [])].sort((a,b) => healthRank[b.level] - healthRank[a.level]);
+    const alerts = progress.filter(item => healthRank[item.level] >= 2).length;
+    const headline = progress.length < 2 ? progress[0]?.summary :
+        alerts ? alerts + " of " + progress.length + " need attention" :
+        progress.filter(item => item.level === "ok").length + " of " + progress.length + " reporting normally";
+    const groups = [
+        ["system",[snapshot?.system || missing]],
+        ["progress",progress,headline || (snapshot ? "No supervised tasks" : missing.summary)],
+        ["compounding",[snapshot?.compounding || missing]]
+    ];
+    let count = 0;
+    for (const [name,items,summary] of groups) {
+        const first = items[0] || missing;
+        if (healthRank[first.level] >= 2) count++;
+        const row = el("health-" + name);
+        row.dataset.level = first.level;
+        el(name + "-level").textContent = healthLabels[first.level];
+        el(name + "-summary").textContent = summary || first.summary;
+        const facts = el(name + "-facts");
+        const entries = items.map(item => [item,tasks.find(t => t.id === item.task)?.title]);
+        const signature = JSON.stringify(entries);
+        if (facts.signature === signature) continue;
+        facts.signature = signature;
+        const focused = name === "progress" && document.activeElement?.dataset.healthTask;
+        const lines = [];
+        const add = (text,tag = "p") => {
+            const line = document.createElement(tag);
+            line.textContent = text;
+            lines.push(line);
+            return line;
+        };
+        if (!items.length) add("Progress tracking begins after dispatch.");
+        for (const [item,title] of entries) {
+            if (item.task) {
+                const link = add(title || item.task,"button");
+                link.type = "button";
+                link.dataset.healthTask = item.task;
+                link.onclick = () => {
+                    if (systemDialog.open) systemDialog.close();
+                    select(item.task);
+                    activateTab("conversation");
+                    el("conversation-panel").focus();
+                };
+                add(healthLabels[item.level] + " · " + item.summary);
+            }
+            for (const detail of item.details || []) add(detail);
+            add(Number.isFinite(item.at) ? "Checked " + new Date(item.at * 1000).toLocaleTimeString() :
+                "No current sample").className = "sample-time";
+        }
+        facts.replaceChildren(...lines);
+        if (focused) {
+            const link = lines.find(line => line.dataset.healthTask === focused);
+            (link || el("progress-heading")).focus({preventScroll:true});
+        }
+    }
+    const text = count ? count + (count === 1 ? " alert" : " alerts") : "";
+    if (el("health-alerts").textContent !== text) el("health-alerts").textContent = text;
+    for (const id of ["system-toggle","options-toggle","system-rail-toggle"]) {
+        el(id).dataset.alert = String(count > 0);
+        el(id).setAttribute("aria-description",text ? "Supervisor health · " + text : "");
+    }
+}
+
 function meters(system = {}) {
     const {cpu, memory, disk, network} = system;
     processors(cpu);
@@ -570,10 +638,12 @@ async function poll() {
         const frame = await refreshTasks();
         if (!frame) return;
         meters(frame.system);
+        showHealth(frame.health);
         await refreshMessages();
         el("warning").textContent = [frame.warning, frame.skipped ? "Some task records are unavailable." : ""].filter(Boolean).join(" ");
     } catch {
         meters();
+        showHealth();
         if (!stopped) {
             el("warning").textContent = "Conversation list unavailable. Retrying…";
             await refreshMessages();

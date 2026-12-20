@@ -4,6 +4,16 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- The shared supervisor and console show system health, evidence of task progress and
+  recent compounding outcomes. The inbox reports changes and recoveries. Slow PR
+  checks run in the watchdog so they cannot hold up new messages.
+- Supervisors can delegate substantial checks to native subagents or reuse a detached
+  task assistant. Results return through the inbox for independent review.
+
 ## [0.19.0] - 2026-12-20
 
 ### Added

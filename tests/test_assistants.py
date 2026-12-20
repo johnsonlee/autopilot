@@ -1,0 +1,215 @@
+"""The supervisor keeps handling messages while assistants do the slow work."""
+import io
+import json
+from unittest import mock
+
+from .support import Case, Result, TmuxSim
+
+from autopilot.agent_messaging import SUPERVISOR_GUIDANCE, TOKEN
+from autopilot.assistants import MARKER, PREFIX, Assistants
+from autopilot.messaging import INNER, SUPERVISOR, USER, Principal
+from autopilot.shared_supervisor import DELEGATION, LEGACY_SUPERVISOR_GUIDANCE
+from autopilot.storage import durable_json
+from autopilot.task import Task
+from autopilot.tmux import Census
+
+
+class AssistantTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.machine()
+        self.sim = TmuxSim(self.runner)
+        self.shared = self.app().shared_supervisor
+        self.shared.root.mkdir(parents=True)
+        self.helpers = Assistants(self.shared)
+        self.task = Task.create(self.home, "review", self.clock(), "review")
+        self.task.data.update(shared_supervisor=True, shared_dispatched=True, session="autopilot-review")
+        self.task.save()
+        self.sim.sessions["autopilot-review"] = "worker"
+
+    def command(self, operation, *, text=None, env=None, error="", **kwargs):
+        args = ["--json", "supervisor", "assistant", operation, self.task.id]
+        if text is not None:
+            args += ["--file", "-"]
+            kwargs["stdin"] = io.StringIO(text)
+        with mock.patch.object(self, "out", io.StringIO()):
+            code, output = self.run_cli(*args, env=env or self.env, **kwargs)
+        self.assertEqual(code, 2 if error else 0, output)
+        if error:
+            self.assertIn(error, output)
+        return json.loads(output)
+
+    def events(self):
+        return self.app().shared_supervisor.inbox(0)["events"]
+
+    def test_busy_assistant_does_not_block_user_or_worker_and_follow_up_reuses_session(self):
+        capability = self.shared.messages.issue(SUPERVISOR)
+        env = dict(self.env, **{TOKEN: capability})
+        brief = "Inspect fixture $(exit 1) token=do-not-pass"
+        started = self.command("start", text=brief, env=env)
+        session = started["session"]
+        self.assertEqual(started["state"], "busy")
+        self.assertTrue(session.startswith(PREFIX))
+        argv, = self.runner.argvs("tmux", "new-session")
+        self.assertNotIn(capability, str(argv))
+        self.assertNotIn(brief, str(argv))
+        self.assertIn("-u " + TOKEN, argv[-1])
+        self.assertNotIn("do-not-pass", self.helpers.path("review").read_text())
+        self.assertEqual(self.events(), [])
+        self.command("send", text="replace it", error="busy")
+        self.assertEqual(self.command("status")["turn"], 1)
+        self.shared.messages.send(Principal(USER), "review", SUPERVISOR, "Are you there?")
+        turn = []
+
+        def reply(argv, prompt):
+            self.assertNotIn("do-not-pass", prompt)
+            if not turn:
+                event, = self.events()
+                self.assertEqual(event["event"], "messages")
+                self.shared.messages.receive(Principal(SUPERVISOR), task="review")
+                turn.append(1)
+                return Result(0, "First finding secret=never-repeat")
+            self.assertIn("First finding", prompt)
+            self.assertNotIn("never-repeat", prompt)
+            self.assertIn("Inspect fixture", prompt)
+            if "Retry brief" in prompt:
+                self.assertNotIn("Next brief", prompt)
+                return Result(0, "Final answer")
+            self.assertIn("Next brief", prompt)
+            return Result(1, "do not expose stdout on failure", "do not expose stderr")
+
+        def inspect(_seconds):
+            event, = self.events()
+            self.assertEqual(event["event"], "assistant")
+            self.assertEqual(self.events(), [event])
+            self.assertNotIn("answer", event)
+            self.assertFalse(self.helpers.ack("review", "stale"))
+            self.command("send", text="early", error="acknowledgement")
+            self.shared.ack("review", event["token"])
+            self.assertEqual(self.events(), [])
+            if event["turn"] == 1:
+                self.assertEqual(event["state"], "ready")
+                self.command("start", text="duplicate", error="already started")
+                self.assertEqual(self.command("send", text="Next brief")["session"], session)
+            elif event["turn"] == 2:
+                self.assertEqual(event["state"], "failed")
+                self.assertIn("exit 1", self.command("status")["answer"])
+                self.assertNotIn("do not expose", self.helpers.path("review").read_text())
+                self.command("send", text="Retry brief " + "A" * 15980)
+            else:
+                self.assertEqual(event["state"], "ready")
+                status = self.command("status")
+                self.assertEqual(status["answer"], "Final answer")
+                self.assertNotIn("history", status)
+                saved = json.loads(self.helpers.path("review").read_text())
+                self.assertEqual(len(saved["history"]), 16000)
+                self.assertNotIn("First finding", saved["history"])
+                self.command("stop")
+
+        self.runner.on(["codex", "exec"], reply)
+        self.command("run", env=dict(self.env, **{MARKER: session}), sleep=inspect)
+        self.assertEqual(list(self.sim.sessions), ["autopilot-review"])
+        self.assertEqual(len(self.runner.argvs("tmux", "new-session")), 1)
+        self.assertEqual(self.command("status")["state"], "stopped")
+        self.assertFalse(self.task.data["allow_subagents"])
+
+    def test_exit_during_follow_up_does_not_report_the_previous_answer(self):
+        started = self.command("start", text="First")
+        self.runner.on(["codex", "exec"], Result(0, "First answer"))
+        def inspect(_seconds):
+            self.shared.ack("review", self.events()[0]["token"])
+            self.command("send", text="Follow-up")
+            self.assertFalse(self.command("status")["answer"])
+            self.sim.sessions.pop(started["session"])
+            status = self.command("status")
+            self.assertEqual((status["turn"], status["state"], status["answer"]), (2, "exited", ""))
+
+        self.command("run", env=dict(self.env, **{MARKER: started["session"]}), sleep=inspect)
+
+    def test_stop_while_working_fences_late_response(self):
+        started = self.command("start", text="Check")
+        def interrupted(argv, prompt):
+            self.command("stop")
+            return Result(0, "Late")
+        self.runner.on(["codex", "exec"], interrupted)
+        self.command("run", env=dict(self.env, **{MARKER: started["session"]}))
+        self.assertEqual(self.events(), [])
+        self.assertEqual(self.command("status")["state"], "stopped")
+
+    def test_unknown_session_and_unexpected_exit(self):
+        started = self.command("start", text="Check")
+        self.helpers.observe("review", Census(False, {}))
+        self.helpers.observe("review", Census(True, {}))  # census predates launch
+        self.shared.collect({})
+        self.assertFalse(self.events())
+        self.sim.sessions.pop(started["session"])
+        self.shared.collect({})
+        event, = self.events()
+        self.assertEqual(event["state"], "exited")
+        self.shared.ack("review", event["token"])
+        self.shared.collect({})
+        self.assertEqual(self.events(), [])
+        self.command("send", text="Missing", error="no running assistant")
+        new = self.command("start", text="Retry")
+        self.assertNotEqual(new["session"], started["session"])
+        code, output = self.run_cli("stop", "review", "--outcome", "partial")
+        self.assertEqual(code, 0, output)
+        self.assertFalse(self.sim.sessions)
+        self.command("start", text="Too late", error="dispatched task")
+
+    def test_defer_on_capacity_unavailability_or_wrong_scope(self):
+        worker = self.shared.messages.issue(INNER, "review")
+        for context in ({MARKER: "child"}, {TOKEN: worker}):
+            self.command("start", text="No", env={**self.env, **context}, error="only the supervisor")
+        self.command("start", text="  ", error="brief must contain")
+        self.shared.paused.touch()
+        self.command("start", text="No", error="dispatched task")
+        self.shared.paused.unlink()
+        self.runner.missing.add("codex")
+        self.command("start", text="Need Codex", error="unavailable")
+        self.runner.missing.clear()
+        self.sim.sessions.update({PREFIX + str(i): "other" for i in range(9)})
+        self.command("start", text="No room", error="resource pressure")
+        self.sim.sessions.clear()
+        self.machine(load=25)
+        self.command("start", text="Overloaded", error="resource pressure")
+        self.runner.on(["tmux", "list-panes"], Result(124, "", "timeout"))
+        self.command("start", text="Unclear", error="cannot confirm")
+        self.assertFalse(self.runner.argvs("tmux", "new-session"))
+
+    def test_stop_protects_worker_and_keeps_record_on_failure(self):
+        self.shared.configure("devin")
+        started = self.command("start", text="Review")
+        path = self.helpers.root / started["session"] / ".devin" / "config.local.json"
+        self.assertFalse(json.loads(path.read_text())["subagents_enabled"])
+        self.runner.on(["tmux", "kill-session"], Result(1))
+        self.command("stop", error="could not be stopped")
+        self.assertEqual(self.command("status")["state"], "busy")
+        durable_json(self.helpers.path("review"), dict(self.command("status"), session="autopilot-review"))
+        self.command("stop", error="invalid assistant record")
+        self.shared.messages.send(Principal(USER), "review", SUPERVISOR, "Still available?")
+        self.shared.collect({})
+        event, = self.events()
+        self.assertEqual(event["event"], "messages")
+        self.assertEqual(len(self.runner.argvs("tmux", "kill-session")), 1)
+
+    def test_supervisor_delegation_applies_to_new_and_resumed_goals(self):
+        self.assertIn(DELEGATION, self.shared.instruction())
+        for guidance in (LEGACY_SUPERVISOR_GUIDANCE, SUPERVISOR_GUIDANCE):
+            path = self.shared.root / "objective.json"
+            durable_json(path, {"goal": "Custom. CI never proves delivery. Do not start subagents. " + guidance})
+            current = self.shared.cli_goal()
+            self.assertTrue(current.startswith("/goal Custom. CI never proves delivery. "))
+            self.assertIn(DELEGATION, current)
+            self.assertNotIn("Do not start subagents.", current)
+            self.assertEqual(self.shared.cli_goal(), current)
+        durable_json(path, {"goal": "User policy. Do not start subagents. " + SUPERVISOR_GUIDANCE})
+        self.assertNotIn(DELEGATION, self.shared.cli_goal())
+        process = mock.MagicMock()
+        with mock.patch("autopilot.shared_supervisor.subprocess.Popen", return_value=process) as run:
+            with mock.patch.object(self.shared, "conversation"):
+                self.shared.run(lambda _: None)
+            self.assertEqual(run.call_args.args[0][-2:], ["--enable", "multi_agent"])
+            self.shared.claude_turn(self.env, "thread", False, lambda _: None)
+            self.assertIn("Agent", run.call_args.args[0])
+            self.assertNotIn("--disallowedTools", run.call_args.args[0])

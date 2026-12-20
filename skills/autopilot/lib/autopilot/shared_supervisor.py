@@ -7,15 +7,18 @@ import os
 import re
 import shlex
 import subprocess
+from contextlib import ExitStack, suppress
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, Mapping, TextIO
 from uuid import UUID, uuid4
 
 from .agent_messaging import STATE, SUPERVISOR_GUIDANCE, TOKEN, WAKE, configure
+from .assistants import Assistants
 from .checkpoint import Checkpoints, ENTERED
 from .home import Home
 from .lock import locked
 from .messaging import INNER, SUPERVISOR, Messaging
+from .monitoring import GLOBAL, Health, Monitors
 from .observe import Observation
 from .pr import PullRequest
 from .prompt import REVIEW_METHODS, SIMPLIFY
@@ -41,6 +44,16 @@ SESSION_ENVIRONMENT = ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_APP_TOOLS_P
                        "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_MESSAGING_SOCKET",
                        "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_ENTRYPOINT",
                        "CLAUDE_CODE_EXECPATH", "CLAUDE_PID", "CLAUDE_EFFORT", "AI_AGENT")
+DELEGATION = (
+    "Stay responsive across all tasks. Prioritize user messages and return to the inbox immediately "
+    "after delegating heavy work. Use a native subagent for a bounded check or supervisor assistant "
+    "start TASK --file BRIEF for ongoing help when capacity permits. Read references/assistants.md. "
+    "Inspect assistant results with supervisor assistant status TASK. Verify the evidence yourself. "
+    "Keep acceptance, user communication and cross-task decisions with the supervisor. "
+    "Review health events via supervisor health and references/monitoring.md. "
+    "For global alerts acknowledge the literal @system or @compounding in the task field. "
+    "Never treat signals as permission to intervene or accept work."
+)
 GOAL = SIMPLIFY + " " + (
     "Supervise the Autopilot tasks assigned to this shared supervisor. For each task, "
     "independently verify its own recorded goal and acceptance criteria, help its worker "
@@ -133,17 +146,27 @@ class SharedSupervisor:
                 continue
             self.messages.save_task(task.data, import_only=True)
 
-    def ensure(self) -> None:
-        """Spawn a detached contender; the lock admits exactly one watchdog."""
-        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        try:
-            with locked(self.root / "watchdog.lock", blocking=False):
-                pass
-        except BlockingIOError:
+    @staticmethod
+    def _held(path: Path) -> bool:
+        if path.exists():
+            try:
+                with locked(path, blocking=False):
+                    pass
+            except BlockingIOError:
+                return True
+        return False
+
+    def ensure(self, *, upgrade: bool = False) -> None:
+        """Launch on demand. The inbox only supplements an existing legacy watchdog."""
+        if self._held(self.root / "monitors.lock") or self._held(self.root / "watchdog.lock") != upgrade:
             return
+        if upgrade and (self.paused.exists() or not any(self.tasks())):
+            return
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        env = {k: v for k, v in self.env.items() if k not in (*SESSION_ENVIRONMENT, TOKEN)}
         with (self.root / "watchdog.log").open("a", encoding="utf-8") as log:
             subprocess.Popen([str(self.launcher), "supervisor", "watchdog"], cwd=self.root,
-                             env=dict(self.env), start_new_session=True, stdin=subprocess.DEVNULL,
+                             env=env, start_new_session=True, stdin=subprocess.DEVNULL,
                              stdout=log, stderr=log)
 
     def tick(self) -> str:
@@ -170,16 +193,33 @@ class SharedSupervisor:
         return "started"
 
     def watchdog(self, log: Callable[[str], None]) -> None:
-        with locked(self.root / "watchdog.lock", blocking=False):
-            self.import_legacy_tasks()
+        with locked(self.root / "monitors.lock", blocking=False), ExitStack() as owner:
             failures = 0
             previous: Dict[str, Any] = {}
+            monitors = Monitors(self, log)
+            supervising = False
             while True:
+                # A running pre-monitor watchdog still owns tmux. Only sample
+                # and poll PRs until it exits. Never replace a live session.
+                if not supervising:
+                    try:
+                        owner.enter_context(locked(self.root / "watchdog.lock", blocking=False))
+                    except BlockingIOError:
+                        if not any(self.tasks()):
+                            return
+                    else:
+                        self.import_legacy_tasks()
+                        supervising = True
                 try:
-                    status = self.tick()
+                    status = self.tick() if supervising else "monitoring"
                 except (OSError, RuntimeError, ValueError) as error:
                     log(str(error))
                     status = ENDED
+                if not self.paused.exists():
+                    try:
+                        monitors.tick()
+                    except (OSError, RuntimeError, ValueError) as error:
+                        log("Cannot schedule health checks: " + type(error).__name__)
                 if status == RUNNING:
                     try:
                         self.collect(previous)
@@ -253,8 +293,7 @@ class SharedSupervisor:
             "inbox continues checking GitHub even when the worker is idle. "
             "Pass the full PR URL to stop --outcome achieved --pr; a draft, ready PR, or green "
             "CI never proves delivery. "
-            "Do not start subagents."
-            " " + SUPERVISOR_GUIDANCE
+            + DELEGATION + " " + SUPERVISOR_GUIDANCE
         )
 
     def wait_for_dispatch(self) -> None:
@@ -268,10 +307,16 @@ class SharedSupervisor:
         if not saved:
             saved = {"goal": GOAL + " " + self.instruction()}
             durable_json(path, saved)
-        elif SUPERVISOR_GUIDANCE not in saved["goal"]:
+        else:
             objective = saved["goal"].removesuffix(" " + LEGACY_SUPERVISOR_GUIDANCE)
-            saved["goal"] = objective + " " + SUPERVISOR_GUIDANCE
-            durable_json(path, saved)
+            # Upgrade only the built-in ending. A custom delegation policy stays intact.
+            previous = "CI never proves delivery. Do not start subagents."
+            body = objective.removesuffix(" " + SUPERVISOR_GUIDANCE)
+            if body.endswith(previous):
+                objective = body.removesuffix("Do not start subagents.") + DELEGATION
+            if SUPERVISOR_GUIDANCE not in objective:
+                saved["goal"] = objective + " " + SUPERVISOR_GUIDANCE
+                durable_json(path, saved)
         return "/goal " + saved["goal"]
 
     def claude_turn(self, env: Mapping[str, str], thread: str, resume: bool,
@@ -281,7 +326,7 @@ class SharedSupervisor:
         allowed = f"Bash({shlex.quote(str(self.launcher))} *)"
         command = ["claude", "-p", "--output-format", "stream-json", "--verbose",
                    "--permission-mode", "acceptEdits", "--permission-prompts", "none",
-                   "--allowedTools", allowed, "--disallowedTools", "Agent",
+                   "--allowedTools", allowed, "Agent",
                    "--add-dir", str(self.home.root), str(self.home.data),
                    *identity, "--", self.cli_goal()]
         missing = False
@@ -339,7 +384,7 @@ class SharedSupervisor:
         config = cwd / ".devin"
         config.mkdir(exist_ok=True, mode=0o700)
         durable_json(config / "config.local.json", {
-            "permissions": {"allow": [f"Exec({self.launcher})"]}, "subagents_enabled": False,
+            "permissions": {"allow": [f"Exec({self.launcher})"]}, "subagents_enabled": True,
         })
         record = self.thread()
         session = record["id"] if record else self.devin_session(cwd, env, log)
@@ -370,7 +415,7 @@ class SharedSupervisor:
             if agent == "devin":
                 self.devin(env, log)
                 return
-            command = ["codex", "app-server", "--enable", "goals", "--disable", "multi_agent"]
+            command = ["codex", "app-server", "--enable", "goals", "--enable", "multi_agent"]
             with subprocess.Popen(configure(command, self.root, self.launcher, self.home),
                                   cwd=self.root, env=env, text=True,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE) as server:
@@ -390,6 +435,7 @@ class SharedSupervisor:
         for task in self.tasks():
             if not task.data.get("shared_dispatched"):
                 continue  # the launcher owns initial dialogs and dispatch
+            Assistants(self).observe(task.id, observed)
             state, _reason = observed.state(task.data["session"])
             session = TmuxSession(self.runner, task.data["session"])
             screen = session.capture() if state == RUNNING else ""
@@ -421,17 +467,17 @@ class SharedSupervisor:
     def inbox(self, timeout: float) -> Dict[str, Any]:
         """Replay pending events until the supervisor acknowledges handling them."""
         deadline = self.clock() + timeout
-        next_pr_check = self.clock()
+        # A failed upgrade attempt must not delay delivery of user messages.
+        with suppress(OSError):
+            self.ensure(upgrade=True)
         while True:
             tasks = [task.id for task in self.tasks()]
-            if self.clock() >= next_pr_check:
-                for task_id in tasks:
-                    self.observe_pr(task_id)
-                next_pr_check = self.clock() + 15
             events = [self.read_record(directory / task_id) for task_id in tasks
                       for directory in (self.root / "pr-events", self.pending)]
             events = [event for event in events if event and
                       self.read_record(self.ack_path(event)).get("token") != event["token"]]
+            events += Assistants(self).events(tasks)
+            events += Health(self.home, self.clock()).events(tasks)
             unread = self.messages.unread(SUPERVISOR)
             messages = [{"task": task, "event": "messages", "unread": unread[task][0]}
                         for task in tasks if task in unread]
@@ -497,7 +543,12 @@ class SharedSupervisor:
                 "brief": str(task.prompt_path(task.round))}
 
     def ack(self, task_id: str, token: str) -> None:
-        Task.load(self.home, task_id)
+        if task_id not in GLOBAL:
+            Task.load(self.home, task_id)
+        if Health(self.home, self.clock()).ack(task_id, token):
+            return
+        if task_id in GLOBAL:
+            raise ValueError("the health event has changed; read the inbox again")
         for directory in (self.root / "pr-events", self.pending):
             event = self.read_record(directory / task_id)
             if event and event["token"] == token:
@@ -505,4 +556,6 @@ class SharedSupervisor:
                 path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                 durable_json(path, {"token": token})
                 return
+        if Assistants(self).ack(task_id, token):
+            return
         raise ValueError("the supervision event has changed; read the inbox again")

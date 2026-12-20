@@ -26,8 +26,8 @@ and `--json` for structured output. For repeated approval prompts, see
 
 - **Always simplify first.** Test the premise against the user's goal. Drop false assumptions, irrelevant work and needless dependencies. Solve the remaining problem directly and verify the outcome. Never substitute infrastructure, paperwork or a handoff for a fix.
 
-- **No subagents** by default, for you and for the inner agent. Only `--allow-subagents`
-  on `task new`, at the user's request, lifts it for the inner agent.
+- **Stay responsive.** The shared supervisor should [delegate heavy work](references/assistants.md) to a subagent or persistent assistant, keep handling user messages and own final decisions.
+  Others work without subagents by default. Workers need user authorization and `task new --allow-subagents`.
 - **Worker preferences.** No `--agent`: [`AP agents` picks the CLI](references/agent-clis.md#choosing-the-inner-cli). No `--model`: your own model when the inner CLI is yours, else that CLI's default. Medium effort. When a worker cannot be used, tell the user and switch only to one they authorized or chose: read [the handoff](references/supervision.md#worker-availability-and-handoff) first.
 - **Changing this skill** means a [pull request to its repository](references/compounding.md#changing-the-skill-itself), never only a local edit.
 - **Any CLI.** Nothing here is tied to a particular agent CLI: you work out how to drive one
@@ -77,7 +77,7 @@ AP dispatch <task> [--label <round label>]
 
 Use the playbook recipe for the chosen CLI. At every launch, locate the user's
 [global instructions and skills](references/agent-clis.md#global-instructions-and-skills) and
-make them readable from the start. Disable subagents unless authorized. Use the CLI's
+make them readable from the start. Disable worker subagents unless authorized. Use the CLI's
 permission bypass by default or automatic review when the user requests caution or the task touches production systems.
 For a new CLI, [derive the command](references/agent-clis.md#deriving-a-launch-command) from its
 help and [record the recipe](references/agent-clis.md#recording-the-recipe) after the first task.
@@ -101,8 +101,9 @@ CLI's first screen. Answer its start-up dialogs with `AP choose` (`dispatch` typ
 
 ### 4. Supervise
 
-After dispatch, check the shared supervisor with `AP supervisor status`. Select the CLI with `--supervisor-agent` at first launch. Verify the task is listed and the supervisor is running.
-Loop until the intended outcome, quality bar and acceptance criteria are supported by evidence:
+Choose `--supervisor-agent` at first launch. After dispatch verify `AP supervisor status` lists the task and is running.
+The shared supervisor waits on `AP --json supervisor inbox --timeout 45`. Check [health signals](references/monitoring.md) with `AP supervisor health`. Handle urgent messages first.
+For direct supervision of one worker, watch until evidence supports the goal, quality and acceptance criteria.
 
 ```
 AP watch <task>                  # blocks until the inner agent needs you, then returns
@@ -118,7 +119,7 @@ For a dialog, interruption, handoff or checkpoint, use the
 Inspect blocking prompts before answering. Use `AP secret` for credentials.
 Record phase changes with `AP phase` and material findings with `AP note`.
 
-Tell the user what changed after every wake-up, in one or two lines. `AP status <task>` and `AP peek <task>` show the current picture.
+Consolidate meaningful changes for the user. Avoid duplicate alerts. `AP status <task>` and `AP peek <task>` show the current picture.
 Before the first `AP send` or `AP choose`, read [Reading and typing into the session](references/session.md). Use the [correction guidance](references/supervision.md#dispatch-and-correction) when reviewing progress or revising the brief.
 
 **Record obstacles.** Keep one-offs in the task. For repeatable work, reuse or improve a tool

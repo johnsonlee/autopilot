@@ -400,22 +400,27 @@ class SharedSupervisorTest(Case):
 
     def test_pr_inbox_watches_an_open_clean_pr_after_acknowledgement(self):
         self.task("worker")
+
+        def events():
+            self.shared.observe_pr("worker")  # PR polling now happens in the watchdog.
+            return self.cli("inbox", "--timeout", "0")["events"]
+
         url = self.pr_view(draft=True)
         self.cli("track", "worker", url)
-        draft = self.cli("inbox", "--timeout", "0")["events"][0]
+        draft = events()[0]
         self.assertIn("is a draft", draft["pr"]["blockers"])
         self.cli("ack", "worker", draft["token"])
         self.pr_view()
-        clean = self.cli("inbox", "--timeout", "0")["events"][0]
+        clean = events()[0]
         self.assertEqual(clean["pr"]["verdict"], "clean")
         self.cli("ack", "worker", clean["token"])
-        self.assertEqual(self.cli("inbox", "--timeout", "0")["events"], [])
+        self.assertEqual(events(), [])
         self.runner.on(["gh", "pr", "view"], Result(1, "", "temporarily unavailable"))
-        unknown = self.cli("inbox", "--timeout", "0")["events"][0]
+        unknown = events()[0]
         self.assertEqual(unknown["pr"]["verdict"], "unknown")
         self.cli("ack", "worker", unknown["token"])
         self.pr_view(state="MERGED")
-        merged = self.cli("inbox", "--timeout", "0")["events"][0]
+        merged = events()[0]
         self.assertEqual(merged["pr"]["verdict"], "merged")
 
     def test_pr_acceptance_requires_a_live_merge_for_round_and_stop(self):

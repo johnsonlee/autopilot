@@ -258,3 +258,29 @@ footer svg {width:12px;height:12px}
     .toolbar .workspace-tabs button,#task-picker nav button,#send {min-height:44px}
     .icon-button,.themes span {min-width:44px}
 }
+
+/* Compact health summaries stay in the same panel on desktop and mobile. */
+#health-alerts {font-size:12px;color:var(--amber)}
+.signal {border-bottom:1px solid var(--edge);overflow-wrap:anywhere;font-size:12px}
+.signal summary {list-style:none;cursor:pointer;padding:9px 0}
+.signal summary::-webkit-details-marker {display:none}
+.signal summary:hover .signal-label,.signal[open] .signal-label {color:var(--accent)}
+.signal-label,.signal-level {display:flex;align-items:center;gap:6px;font-weight:600}
+.signal-label::before {content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin:0 2px}
+.signal[open] .signal-label::before {transform:rotate(45deg)}
+.signal-level {margin-left:auto;color:var(--muted);font-size:11px}
+.signal-level::before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.signal[data-level=ok] .signal-level {color:var(--green)}
+.signal[data-level=warning] .signal-level {color:var(--amber)}
+.signal[data-level=critical] .signal-level {color:var(--red)}
+.signal-summary {display:block;color:var(--muted);margin:2px 0 0 15px}
+.signal-facts {padding:0 0 10px 15px;color:var(--muted);display:grid;gap:5px}
+.signal-facts button {color:var(--accent);font-weight:600;text-align:left;padding:0;overflow-wrap:anywhere}
+.signal-facts button:hover {text-decoration:underline}
+.signal-facts p + button {border-top:1px solid var(--edge);padding-top:8px;margin-top:4px}
+.signal-facts .sample-time {font-size:11px}
+:is(#system-toggle,#system-rail-toggle,#options-toggle)[data-alert=true] {position:relative}
+:is(#system-toggle,#system-rail-toggle,#options-toggle)[data-alert=true]::after {content:"";position:absolute;right:2px;top:2px;width:7px;height:7px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 2px var(--rail)}
+@media(pointer:coarse) {
+    .signal-facts button {min-height:44px}
+}
