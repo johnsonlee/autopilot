@@ -13,7 +13,9 @@ rather than as a command.
 from __future__ import annotations
 
 import re
+import shlex
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import List, Sequence, Tuple
 
 GOAL_SECTIONS = ("Policy", "Tips", "Acceptance criteria")
@@ -83,10 +85,10 @@ BASE_POLICIES = (
 )
 JOURNAL_POLICY = ("Keep a journal in {journal}: append one line per milestone, obstacle "
                   "(`OBSTACLE: ...`) and workaround as they happen.")
-SCRIPT_POLICY = ("Script what you repeat: keep reusable, general scripts in {scripts}/ and "
-                 "reuse what Tips lists before writing new ones. A file written with the file "
-                 "tools is not executable: run a script through its interpreter "
-                 "(`python3 {scripts}/<name>.py`), not as a command by its path.")
+SCRIPT_POLICY = ("Before writing a script, search for reusable tools with "
+                 "`{autopilot} playbook search --dir {work} <keywords>`. Review a match before use. "
+                 "Keep new reusable scripts in {scripts}/ with tests. Run them through "
+                 "`python3 {scripts}/<name>.py` and record the tool used and result in the journal.")
 WATCH_CRITERION = ("Keep watching the deliverable until every criterion above holds; "
                    "prove each one with evidence, and demonstrate how the result in actual use exceeds the user's minimum quality bar.")
 PR_CRITERION = ("The pull request is a deliverable: keep watching it until it is merged, and "
@@ -150,7 +152,8 @@ class GoalPrompt:
         all_policies.extend(BASE_POLICIES)
         if checkpoint:
             all_policies.append(CHECKPOINT_POLICY.format(autopilot=autopilot, directory=checkpoint))
-        all_policies.append(SCRIPT_POLICY.format(scripts=scripts))
+        all_policies.append(SCRIPT_POLICY.format(scripts=scripts, autopilot=autopilot,
+                                                 work=shlex.quote(str(Path(scripts).parent))))
         all_policies.append(JOURNAL_POLICY.format(journal=journal))
         all_tips = list(tips)
         all_acceptance = list(acceptance) + [WATCH_CRITERION]

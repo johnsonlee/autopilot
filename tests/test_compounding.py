@@ -254,7 +254,8 @@ class SkillTest(Case):
         self.assertEqual({key: (entry.script, entry.audience, entry.tags, entry.agents)
                           for key, entry in scripts.items()},
                          {"autopilot-sandbox": ("scripts/autopilot_sandbox.py", "inner", ["changes-autopilot"], []),
-                          "gh-fields": ("scripts/gh_fields.py", "inner", ["always"], [])})
+                          "gh-fields": ("scripts/gh_fields.py", "inner", ["always"], []),
+                          "lesson-audit": ("scripts/lesson_audit.py", "outer", ["retrospective"], [])})
         index = (SKILL / "playbook" / "INDEX.md").read_text(encoding="utf-8")
         for key, entry in scripts.items():
             source = (SKILL / "playbook" / entry.script).read_text(encoding="utf-8")

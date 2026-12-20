@@ -236,7 +236,8 @@ class Supervisor:
             for lesson, revision in self._watched():
                 item = self.task.obstacles.get(lesson.id)
                 clear = item is None or self.task.obstacles.cell(item, number) == CLEAR
-                if revision and clear and lesson.id in self.task.applicable(number):
+                # Finding a tool or seeing its situation says nothing about whether it ran.
+                if lesson.kind != "script" and revision and clear and lesson.id in self.task.applicable(number):
                     self._sight(lesson, revision, AVOIDED)
                     avoided.append(lesson.id)
         self.task.finish_round(outcome, self.clock())

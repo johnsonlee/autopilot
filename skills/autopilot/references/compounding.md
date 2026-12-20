@@ -2,37 +2,40 @@
 
 Contents: [The loop](#the-loop) · [Writing a lesson](#writing-a-lesson) · [Self-verifying lessons](#self-verifying-lessons) · [Across tasks](#across-tasks) · [A rule, not a list: the command forms on record](#a-rule-not-a-list-the-command-forms-on-record) · [Rules of the playbook](#rules-of-the-playbook) · [Changing the skill itself](#changing-the-skill-itself) · [Staying current](#staying-current)
 
-The aim: an obstacle costs time once. After that, every task starts with its remedy.
+Keep evidence of obstacles. Save remedies only when a later task can reuse them.
 
 ## The loop
 
-Use a brief After Action Review (AAR) after a material discrepancy, user correction or
-success worth repeating. Compare the intended outcome with what actually happened.
-Explain which decisions helped, which assumptions failed and what the evidence supports.
-Choose one practice to retain or change. Assign the next check to the agent that can
-perform it and record the result when the relevant situation recurs. The worker contributes
-firsthand observations; the supervisor checks them against the delivered result. Use the
-existing journal, analysis or obstacle record. A one-off observation can stay with the task;
-a recurring remedy enters the lesson loop below.
+After a discrepancy, user correction or repeatable success, compare expected and observed
+results. Use the worker's journal and check the outcome. Keep one-offs in the task.
+Decide which practice to keep or change, who should verify it and what to observe next.
 [After Action Review guidance](https://www.armyupress.army.mil/Journals/Journal-of-Military-Learning/Journal-of-Military-Learning-Archives/April-2022/Cates-Action-Review/).
 
 1. **Record** each obstacle sighting: `AP obstacle <task> <key> --status ...`
    - `blocked`: progress stopped until someone acted
    - `inefficient`: progress continued but wasted time
    - `avoided`: it would have happened, and a lesson applied up front prevented it
-   - no sighting in a round means not encountered
+   - no sighting leaves the effect unknown
    - `--scope common` when it will recur in other tasks, `transient` when it is particular to this run
    - `--origin supervisor|inner|environment` when you know where it came from: the cross-task
      report lists what originated with you and counts the rest as not recorded, never as "not yours"
-2. **Capture the remedy** as a candidate lesson with the same key: `AP lesson add <key> ...`
-   - generalized and desensitized first, never a description of the incident:
-     [Writing a lesson](#writing-a-lesson)
-   - `tip`: a method (goes under `## Tips`)
-   - `policy`: a constraint (goes under `## Policy`)
-   - `script`: a general, reusable Python script with its test (`--script`, `--test`)
-   - `--audience inner` (default) reaches the inner agent's prompt; `outer` is for supervisors
-   - `--tag` selects when it applies (`always` by default); `--only-agent` limits it to a CLI
-3. **Reuse**: `AP prompt` injects every matching entry, validated or on trial.
+2. **Search before writing.** `AP playbook search gh json` finds scripts by default.
+   All words must match the id, filename, title, tags or description. Exact names rank
+   first. Use `--agent`, `--audience`, `--tag` or `--limit` (default 5) to narrow results,
+   `--kind tip` or `--kind policy` for guidance and `AP --json playbook search ...` for data.
+   Search resolves local overrides, never runs code and earns no evidence.
+3. **Reuse or improve an existing tool.** For a new repeatable operation, extract the
+   inputs, expected output and failure cases. Test the general script on different inputs,
+   [remove incident details](#writing-a-lesson), then record it under the obstacle key.
+   `AP lesson add <key> --title "..." --body-file <usage> --script <tool.py> --test <test.py>`
+   stores both files without running or redacting them. Use tips for judgment and policies
+   for constraints. Fix a defect in its owner when possible.
+
+   `AP prompt` gives workers a [searchable catalog](layout.md#paths-a-prompt-names) for
+   their CLI and tags. Matching policies, built-in tips and tips scoped by CLI or tag
+   appear automatically. Choose scripts and general local tips with `--lesson <key>`
+   (repeatable). This respects `--only-agent`, `--tag` (default `always`) and `--audience`
+   (`inner` by default, `outer` for supervisors). Only selected entries enter the snapshot.
 4. **Validate** across tasks: the obstacle avoided in at least two tasks with the lesson's
    current revision applied, and no hit after the first avoidance. `AP lesson list` shows the evidence for each
    candidate.
@@ -45,9 +48,7 @@ a recurring remedy enters the lesson loop below.
    Without push access the write-back stays in the clone; there is no fork fallback. Nothing
    is pushed to the default branch, and nothing here sets a version: the release workflow
    does, after a merge.
-7. **Retire**: the clone is never used in place of the running skill's playbook, so it is the candidate that keeps the lesson
-   applying to your own tasks, with or without push access, until a version that ships it is
-   the one running. `AP lesson list` then shows it as `SHIPPED` (the built-in entry is in
+7. **Retire** the local candidate when the installed skill ships the same entry. `AP lesson list` then shows it as `SHIPPED` (the built-in entry is in
    force) and `AP lesson remove <key>` retires the local copy. If the shipped entry differs
    from yours (it was edited in review, or you revised yours since), yours stays in force in
    its place and both revisions are shown, until you remove it.
@@ -59,18 +60,9 @@ a recurring remedy enters the lesson loop below.
 
 ## Writing a lesson
 
-**A lesson must not be overfitted to the task it came from: generalize it, then desensitize
-it, before it is recorded.** A lesson is carried into the prompts of later tasks, of other
-repositories, CLIs and users, and a promoted one is published. One that describes a single
-incident does not help the next task and can fire where it does not apply; one that carries
-the incident's names, paths or ids leaks them into every later prompt and into a public
-repository.
-
-The rule covers the title, the body and both patterns (`--detect`, `--applies`), at every
-`AP lesson add` (a revision is a `lesson add` with the same key) and again before
-`AP playbook promote`. An inner agent does not record lessons: what its journal or its
-handoff proposes is material, and the supervisor who records it applies the rule. A nested
-supervisor is a supervisor.
+A lesson can reach other users and repositories. The supervisor checks the title, body,
+patterns, code and tests before recording or promoting it. Use the worker's journal and
+proposed scripts as input. Revise an entry with `AP lesson add` under the same key.
 
 1. **Generalize.** State the class of situation and the remedy so that they hold for another
    repository, tool, agent CLI and user. Name what makes the situation recognizable (the
@@ -141,7 +133,12 @@ out, with the test in step 3.
 
 ## Self-verifying lessons
 
-Give a lesson two screen patterns and its evidence becomes mechanical:
+Screen patterns can detect hits for all kinds of lessons. Automatic avoidance applies
+only to tips and policies. For a script, select it with `prompt --lesson`, verify that
+it ran and helped in an achieved round. After closing that round, use
+`AP obstacle <task> <key> --status avoided --title "..." --note-file <evidence>`.
+Identify the observed result and why it mattered. A hit in that round rules out credit.
+An unselected tool found mid-round can help but earns no revision credit that round.
 
 - `--detect "<regex>"`: what the inner agent's screen shows when the obstacle occurs
 - `--applies "<regex>"`: what it shows when the situation in which the obstacle can occur
@@ -182,6 +179,10 @@ report by hand needs `--note` saying what showed that the obstacle would have oc
 
 ## Across tasks
 
+For aggregate counts use `AP playbook search lesson-audit` and pass the supervisor
+directory to the script. Prompt entries count exposure. Missing sightings leave the
+effect unknown.
+
 Validation above is unchanged by the cross-task report and by archiving: it reads every
 task's `task.json`, which is never archived, over the whole history and not over a window.
 The report ([report.md](report.md#the-cross-task-report)) adds the view across tasks: which
@@ -219,17 +220,16 @@ be moved into a script, with the checker's reason: the table grows by those line
 are what a supervisor counts to see whether stops on forms nobody listed still occur. Nothing
 here shows that they become rarer; later tasks show it.
 
-Two wrappers were written again from scratch in several tasks and now ship as scripts, so a
-prompt names them under Tips before the stop is met: `gh_fields.py` (n15) in every prompt,
-and `autopilot_sandbox.py` (n12, n13, n16) in a prompt composed with
-`AP prompt --tag changes-autopilot`, for a task that changes autopilot's own code.
+Find the two wrappers with `AP playbook search gh json` or `AP playbook search sandbox`.
+The latter is available to workers on tasks tagged `changes-autopilot`.
 
 ## Rules of the playbook
 
 - One entry, one idea. Improve an existing entry (same key) rather than adding a near-duplicate.
 - An entry is generalized and desensitized ([Writing a lesson](#writing-a-lesson)): it is
   read by every user of the skill.
-- The first paragraph of the body is the line injected into prompts: make it an instruction.
+- Make the first paragraph a short instruction with the inputs and result. Search and
+  explicit selection both show it.
 - Scripts are stdlib Python at `playbook/scripts/<name>.py`, general rather than task-specific,
   and ship with `tests/playbook/test_<name>.py`; the coverage gate applies to them.
 - SKILL.md is the procedure and stays within 200 lines and 4,000 tokens

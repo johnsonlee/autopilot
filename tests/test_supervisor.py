@@ -746,6 +746,16 @@ class NestedSupervisorWatchTest(SupervisorCase):
 
 
 class SelfVerifyingLessonTest(SupervisorCase):
+    def test_a_script_needs_evidence_of_use_even_when_its_situation_was_seen(self):
+        tool = Entry(id="check", title="Check", tags=["always"], kind="script",
+                     script="scripts/check.py", body="Check it.", detect="error", applies="Ran")
+        supervisor = self.running([RAN], [tool])
+        supervisor.task.start_round("R1", self.clock())
+        self.carry(supervisor, 1, tool)
+        self.assertEqual(supervisor.finish_round("achieved"), [])
+        self.assertEqual(supervisor.task.applicable(1), ["check"])
+        self.assertIsNone(supervisor.task.obstacles.get("check"))
+
     def test_a_visible_obstacle_is_recorded_once_per_round(self):
         supervisor = self.running([ASK], [APPROVAL], state="active")
         self.assertEqual(supervisor.peek(5, 0, False)["detected"], [])

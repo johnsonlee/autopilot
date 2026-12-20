@@ -14,7 +14,6 @@ import json
 import os
 import platform
 import shlex
-import shutil
 import sys
 import subprocess
 import time
@@ -29,6 +28,7 @@ from .archive import (Archive, ArchiveCorrupt, ArchiveExpired, ArchiveMissing, M
 from .checkpoint import ACKNOWLEDGED, ENTERED, POLL, RELEASE, REVISE, WAIT, WAITING, Checkpoints
 from .console import Console, serve
 from .crossreport import CrossAnalysis, CrossReport
+from .discovery import automatic, give_catalog, search, task_catalog
 from .doctor import Check, Doctor
 from .home import Home
 from .ledger import RECOVERY, Ledger, iso
@@ -39,7 +39,7 @@ from .maintenance import Maintenance, catalog, register, repository_use
 from .message_mcp import serve_messaging
 from .messaging import Messaging
 from .playbook import (AUDIENCES, BUILT_IN, CANDIDATE, KINDS, PATTERNS, PROSE, Entry, LessonBook,
-                       exposure_line)
+                       exposure_line, script_avoidance)
 from .pr import PrStatus, PullRequest
 from .pr_template import PullRequestTemplate
 from .prompt import GoalPrompt, PR_CRITERION
@@ -380,24 +380,6 @@ class App:
         same = shipped.revision(self.installed.playbook.root) == local
         return " (the same revision, applied elsewhere: audience, tags or agents differ)" if same else ""
 
-    def _given(self, entry: Entry, root: Path, task: Task) -> Path:
-        """The playbook in which a prompt names a lesson's script: always one inside a
-        directory the inner session is given.
-
-        A launch gives the session two directories of autopilot's: the
-        running skill (the prompt's own commands are there) and the task
-        directory.  A built-in script is in the first.  The candidates are in
-        neither, so a candidate's script is copied into the task directory as
-        it is now, which is also the revision the round is recorded with, and
-        named there.
-        """
-        if not entry.script or root == self.installed.playbook.root:
-            return root
-        copy = task.work_dir / "playbook" / entry.script
-        copy.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(root / entry.script, copy)
-        return task.work_dir / "playbook"
-
     def _refresh(self, retro: Retro, rollover: bool, rebuild: bool = False) -> Dict[str, Any]:
         """Reconcile the retrospective and render every scope whose input changed."""
         locales = self._locales()
@@ -732,13 +714,23 @@ class App:
     def cmd_prompt(self, args: argparse.Namespace) -> Outcome:
         supervisor = self.supervisor(args.task)
         task = supervisor.task
+        number = str(task.round + 1)
+        if number in task.data.get("quality_bars", {}):
+            raise Refused("the next round already has a frozen brief; resume dispatch")
+        if task.round_open:
+            raise Refused("finish the open round before replacing its tool catalog")
         goal = Path(args.goal_file).read_text(encoding="utf-8") if args.goal_file else args.goal
-        chosen = [(entry, root, self._source(entry, root, source))
-                  for entry, root, source in self.known_lessons().values()
-                  if entry.audience == "inner" and entry.matches(args.tag, task.data["agent"])]
+        available = [(entry, root, source) for entry, root, source in self.known_lessons().values()
+                     if entry.audience == "inner" and entry.matches(args.tag, task.data["agent"])]
+        missing = set(args.lesson) - {entry.id for entry, _, _ in available}
+        if missing:
+            return 2, {"error": "unknown or out-of-scope lesson(s): " + ", ".join(sorted(missing))}
+        chosen = [(entry, task.work_dir / "playbook" if source == CANDIDATE else root,
+                   self._source(entry, root, source))
+                  for entry, root, source in available if entry.id in args.lesson or automatic(entry, source)]
         entries = [entry for entry, _root, _source in chosen]
         sources = ["%s: %s" % (entry.id, source) for entry, _root, source in chosen]
-        lines = {kind: [entry.line(self._given(entry, root, task)) for entry, root, _source in chosen
+        lines = {kind: [entry.line(root) for entry, root, _source in chosen
                         if (entry.kind == "policy") == (kind == "policy")]
                  for kind in ("policy", "tip")}
         _shot, capacity = supervisor.capacity()
@@ -752,19 +744,17 @@ class App:
             allow_subagents=bool(task.data.get("allow_subagents")),
             load_reasons=capacity.reasons, author=task.author,
             checkpoint=shlex.quote(str(task.work_dir)) if args.checkpoint else "")
-        number = str(task.round + 1)
         floor = {
             "minimum": "\n".join(requested),
             "comparison": "Check the delivered result against the dispatched brief",
             "deliverable": task.data["title"],
             "sources": [{"kind": "brief", "reference": "Task brief", "observation": goal or ""}]}
         floor["criteria"] = requested
-        if number in task.data.get("quality_bars", {}):
-            raise Refused("the next round already has a frozen brief; resume dispatch")
         if args.check or args.artifact:
             floor["check"] = prepare_check(args.check, args.artifact)
             floor["deliverable"] = floor["check"]["artifact"]
         task.data.setdefault("local_quality_plans", {})[number] = floor
+        give_catalog(task.work_dir, available, args.lesson)
         path = task.prompt_path(task.round + 1)
         self._write_record(task, path, prompt.render())
         task.data["goal"] = goal or ""
@@ -974,13 +964,18 @@ class App:
         round_no = args.round or max(task.round, 1)
         cause = self._text(args.cause, args.cause_file, "--cause-file")
         note = self._text(args.note, args.note_file, "--note-file")
-        if args.status == "avoided" and not note:
+        snapshot = task.applied(round_no).get(args.key, {})
+        if args.status == "avoided" and not note.strip():
             return 2, {"error": "an avoidance you report by hand needs --note: what showed that the "
                                 "obstacle would have occurred, and that the lesson prevented it"}
+        if args.status == "avoided" and snapshot and Entry.parse(snapshot["entry"]).kind == "script":
+            previous = task.obstacles.get(args.key)
+            if not script_avoidance(task.data["rounds"], previous["sightings"] if previous else [], round_no):
+                return 2, {"error": "a script avoidance needs an achieved round without a hit"}
         item = task.obstacles.sight(args.key, args.status, round_no, self.clock(),
                                     title=args.title or "", scope=args.scope or "",
                                     cause=cause, cost=args.cost, note=note,
-                                    revision=task.applied(round_no).get(args.key, {}).get("revision", ""))
+                                    revision=snapshot.get("revision", ""))
         if args.origin:
             item["origin"] = args.origin
         task.save()
@@ -991,7 +986,7 @@ class App:
         lesson = self.known_lessons().get(args.key)
         return 0, {"obstacle": args.key, "status": args.status, "round": round_no,
                    "lesson": "%s (%s)" % (lesson[0].title, lesson[2]) if lesson else
-                   "(none yet: `lesson add %s` records the remedy)" % args.key}
+                   "(none yet: search with `playbook search` before writing a reusable script)"}
 
     def cmd_resolve(self, args: argparse.Namespace) -> Outcome:
         supervisor = self.supervisor(args.task)
@@ -1128,26 +1123,40 @@ class App:
     # -- compounding -------------------------------------------------------
 
     def cmd_lesson_add(self, args: argparse.Namespace) -> Outcome:
+        supplied = args.script is not None or args.test is not None
+        kind = args.kind or ("script" if supplied else "tip")
+        if supplied and kind != "script":
+            return 2, {"error": "--script and --test require a script lesson"}
         body = Path(args.body_file).read_text(encoding="utf-8") if args.body_file else args.body
-        entry = Entry(id=args.key, title=args.title, kind=args.kind, audience=args.audience,
+        entry = Entry(id=args.key, title=args.title, kind=kind, audience=args.audience,
                       tags=args.tag or ["always"], agents=args.only_agent,
                       applies=args.applies or "", detect=args.detect or "", body=body or "")
+        # A lesson reaches other tasks and may be published: what a rule can tell identifies a
+        # person, a machine or a task is masked in its prose before it is stored, and said.
+        masked = entry.desensitize()
+        supervisor = self.supervisor(args.task) if args.task else None
         candidates = self.lessons.candidates
-        if args.kind == "script":
+        if kind == "script":
             if not (args.script and args.test):
                 return 2, {"error": "a script lesson needs --script and --test"}
             name = Path(args.script).name
             entry.script = "scripts/" + name
-            for source, folder, target in ((args.script, "scripts", name),
-                                           (args.test, "tests", "test_" + name)):
-                (candidates.root / folder).mkdir(parents=True, exist_ok=True)
-                (candidates.root / folder / target).write_bytes(Path(source).read_bytes())
-        # A lesson reaches other tasks and may be published: what a rule can tell identifies a
-        # person, a machine or a task is masked in its prose before it is stored, and said.
-        masked = entry.desensitize()
+            # Check both files and the entry before replacing any part of a working revision.
+            problems = entry.problems()
+            if problems:
+                return 2, {"error": "; ".join(problems)}
+            for owner in candidates.entries() + self.installed.playbook.entries():
+                if owner.id != entry.id and owner.script == entry.script:
+                    return 2, {"error": "%s already belongs to lesson %s" % (name, owner.id)}
+            script = read_regular(Path(args.script), anchors=False)
+            test = read_regular(Path(args.test), anchors=False)
+            if not script.strip() or not test.strip():
+                return 2, {"error": "--script and --test must both be nonempty files"}
+            write_atomic(candidates.root / entry.script, script)
+            write_atomic(candidates.root / "tests" / ("test_" + name), test)
         path = candidates.put(entry)
         result = {"lesson": args.key, "file": str(path), "status": "on trial"}
-        record = {"key": args.key, "title": entry.title, "kind": args.kind}
+        record = {"key": args.key, "title": entry.title, "kind": kind}
         if masked:
             record["masked"] = masked
             result["masked"] = ("%s. The stored lesson differs from the text you passed, which is unchanged "
@@ -1156,8 +1165,8 @@ class App:
         patterns = entry.exposure(PATTERNS)
         if patterns:
             result["check"] = self._PATTERNS_STAND % exposure_line(patterns)
-        if args.task:
-            self.supervisor(args.task).record("lesson", record)
+        if supervisor:
+            supervisor.record("lesson", record)
         return 0, result
 
     _LESSON_RULE = "references/compounding.md, \"Writing a lesson\""
@@ -1195,6 +1204,19 @@ class App:
             rows.append("%s  %s  %s (%s); %s" % (entry.id, "VALIDATED" if verdict.validated else "trial",
                                                   entry.title, verdict.reason, standing))
         return 0, {"candidates": rows or ["(none)"]}
+
+    def cmd_playbook_search(self, args: argparse.Namespace) -> Outcome:
+        items = (task_catalog(Path(args.dir), self.installed.playbook.root) if args.dir
+                 else self.known_lessons().values())
+        result = search(items, " ".join(args.words), kind=args.kind, audience=args.audience,
+                        agent=args.agent, tags=args.tag, limit=args.limit)
+        if not args.json:
+            result["matches"] = [
+                "[{source}] {id} ({audience}, {scope}) {title}\n    {call}{summary}".format(
+                    **row, scope=", ".join(row["tags"]),
+                    call=("`%s` " % row["command"]) if "command" in row else "")
+                for row in result["matches"]] or ["(no matches)"]
+        return 0, result
 
     def cmd_playbook_list(self, args: argparse.Namespace) -> Outcome:
         rows = []
@@ -1607,6 +1629,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="the deliverable waits for your review before it is released: adds the "
                           "checkpoint protocol (enter, wait, acknowledge) to the policies")
     sub.add_argument("--tag", action="append", default=[], help="select playbook entries")
+    sub.add_argument("--lesson", action="append", default=[], metavar="ID",
+                     help="include a matching tool or tip in this round (repeatable)")
     sub = add("launch", "cmd_launch",
               "start the inner agent in its own tmux session: launch <task> [options] -- <cli> [args]")
     sub.add_argument("task")
@@ -1793,7 +1817,7 @@ def build_parser() -> argparse.ArgumentParser:
     body = sub.add_mutually_exclusive_group(required=True)
     body.add_argument("--body")
     body.add_argument("--body-file")
-    sub.add_argument("--kind", default="tip", choices=KINDS)
+    sub.add_argument("--kind", choices=KINDS, help="defaults to tip, or script with --script and --test")
     sub.add_argument("--audience", default="inner", choices=AUDIENCES)
     sub.add_argument("--tag", action="append")
     sub.add_argument("--only-agent", action="append", default=[])
@@ -1801,8 +1825,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="screen pattern that proves the obstacle occurred (self-verification)")
     sub.add_argument("--applies", metavar="REGEX",
                      help="screen pattern that proves the situation arose; an avoidance needs it")
-    sub.add_argument("--script")
-    sub.add_argument("--test")
+    sub.add_argument("--script", help="reusable Python script to store with its test")
+    sub.add_argument("--test", help="test file for --script")
     sub.add_argument("--task")
     add("list", "cmd_lesson_list", "candidates, their validation state, and whether each is in force, "
                                     "stands in for a built-in entry or is shipped by the running version", lesson)
@@ -1810,6 +1834,14 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("key")
 
     playbook = group("playbook", "the compounding system")
+    sub = add("search", "cmd_playbook_search", "find reusable tools by keyword without running them", playbook)
+    sub.add_argument("words", nargs="+", help="words in the id, filename, title, tags or description")
+    sub.add_argument("--kind", choices=KINDS, default="script", help="defaults to script")
+    sub.add_argument("--audience", choices=AUDIENCES)
+    sub.add_argument("--tag", action="append", default=[])
+    sub.add_argument("--agent")
+    sub.add_argument("--limit", type=int, default=5, help="maximum results (default 5)")
+    sub.add_argument("--dir", help="search only the catalog prepared in this task's work_dir")
     sub = add("list", "cmd_playbook_list", "entries, optionally filtered", playbook)
     sub.add_argument("--audience", choices=AUDIENCES)
     sub.add_argument("--tag", action="append", default=[])

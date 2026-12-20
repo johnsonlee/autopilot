@@ -348,7 +348,7 @@ class TaskFlowTest(CliCase):
         goal.write_text("Write the docs")
         self.machine(load=15.0)
         out = self.ok("prompt", "t1", "--goal-file", str(goal), "--accept", "docs build", "--pr",
-                      "--policy", "Stay in docs/", "--tip", "Use make docs", "--tag", "docs")
+                         "--policy", "Stay in docs/", "--tip", "Use make docs", "--tag", "docs", "--lesson", "plain")
         self.assertIn("round: 1", out)
         self.assertIn("machine: yellow", out)
         text = Task.load(self.home, "t1").prompt_path(1).read_text()
@@ -370,18 +370,17 @@ class TaskFlowTest(CliCase):
         code, out = self.run_cli("prompt", "t1", "--goal", "x")
         self.assertIn("acceptance criterion", out)
 
-    def test_a_prompt_for_claude_names_the_shipped_scripts_under_tips(self):
-        """The playbook's own mechanism: an entry of kind script is a line under Tips that
-        names the script by its path, so the inner agent has it before it needs it.  The one
-        that only serves a task changing autopilot comes with that task's tag, not always."""
+    def test_a_prompt_for_claude_names_only_requested_scripts_under_tips(self):
+        """Even an explicit selection respects task scope."""
         self.new_task()
         scripts = SKILL / "playbook" / "scripts"
         lines = {name: "- `python3 %s`: %s" % (scripts / name, says) for name, says in (
             ("autopilot_sandbox.py", "runs a checkout's own `autopilot` in a throwaway"),
             ("gh_fields.py", "runs a `gh` command that prints JSON and prints the fields"))}
         for tags, named in (([], ["gh_fields.py"]),
-                            (["--tag", "changes-autopilot"], ["autopilot_sandbox.py", "gh_fields.py"])):
-            self.ok("prompt", "t1", "--goal", "Do it", "--accept", "done", *tags)
+                            (["--tag", "changes-autopilot", "--lesson", "autopilot-sandbox"],
+                             ["autopilot_sandbox.py", "gh_fields.py"])):
+            self.ok("prompt", "t1", "--goal", "Do it", "--accept", "done", "--lesson", "gh-fields", *tags)
             task = Task.load(self.home, "t1")
             text = task.prompt_path(1).read_text()
             tips = text.split("## Tips\n", 1)[1].split("\n## Acceptance criteria", 1)[0].splitlines()
@@ -1232,8 +1231,8 @@ class DevinRecipeTest(CliCase):
                 "--only-agent", "claude")
         out = self.ok("prompt", "d1", "--goal", "Write hello.txt", "--accept", "hello.txt holds hello",
                       "--pr", "--checkpoint")
-        # of the shipped inner entries only the one for every CLI applies; the tips are another CLI's
-        self.assertIn("playbook:\n  gh-fields: built-in %s\nmachine: green" % Skill(SKILL).version, out)
+        # Tools are discoverable, and the shipped tips are for another CLI.
+        self.assertIn("playbook:\nmachine: green", out)
         task = Task.load(self.home, "d1")
         text = task.prompt_path(1).read_text(encoding="utf-8")
         for policy in (NO_SUBAGENTS,) + BASE_POLICIES:

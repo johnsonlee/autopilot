@@ -48,7 +48,8 @@ and `--json` for structured output. For repeated approval prompts, see
 ```
 AP agents --current <your cli>   # when no --agent was given
 AP doctor --agent <cli>          # tools, auth, MCP, the four roots, unclosed tasks
-AP playbook list --audience outer --agent <cli>   # lessons and the launch recipe; read them now
+AP playbook list --audience outer --agent <cli> --tag launch
+AP playbook search <keywords>    # find a tool before writing one
 ```
 
 ### 2. Define the task
@@ -68,7 +69,7 @@ it again ([which, and what a failure looks like](references/report.md#kept-curre
 
 ```
 AP prompt <task> --goal-file <file> --accept-file <file> [--policy-file <file>] \
-          [--tip-file <file>] [--check COMMAND --artifact FILE] [--tag <tag>]... [--pr] [--checkpoint]
+          [--tip-file <file>] [--check COMMAND --artifact FILE] [--tag <tag>]... [--lesson <id>]... [--pr] [--checkpoint]
 AP launch <task> [--goal-command /goal] [--attention "<regex>"] [--working "<regex>"] \
           [--goal-limit <characters>] [--unset <VAR>]... -- <cli> <arguments>
 AP dispatch <task> [--label <round label>]
@@ -82,8 +83,8 @@ For a new CLI, [derive the command](references/agent-clis.md#deriving-a-launch-c
 help and [record the recipe](references/agent-clis.md#recording-the-recipe) after the first task.
 
 `prompt` writes `supervisor/<task>/prompts/round-N.md`: your goal, then `## Policy`, `## Tips`
-and `## Acceptance criteria`, already carrying the standing rules and every playbook entry
-matching the tags and the CLI. Apply the [dispatch guidance](references/supervision.md#dispatch-and-correction) before each round or follow-up.
+and `## Acceptance criteria`. Select relevant scripts and broad local tips with `--lesson`.
+Apply the [dispatch guidance](references/supervision.md#dispatch-and-correction) before each round or follow-up.
 Read the assembled prompt before dispatching. Check [goal delivery](references/agent-clis.md#inline-and-file-backed-goals). Pass `--pr`
 when a pull request is the deliverable: the inner agent must then keep watching it until it is
 merged (clean, up to date, no conflicts, no unresolved comments, mergeable). Pass `--checkpoint`
@@ -120,25 +121,24 @@ Record phase changes with `AP phase` and material findings with `AP note`.
 Tell the user what changed after every wake-up, in one or two lines. `AP status <task>` and `AP peek <task>` show the current picture.
 Before the first `AP send` or `AP choose`, read [Reading and typing into the session](references/session.md). Use the [correction guidance](references/supervision.md#dispatch-and-correction) when reviewing progress or revising the brief.
 
-**Every obstacle becomes a record**, and its key is the id of the lesson that addresses it:
+**Record obstacles.** Keep one-offs in the task. For repeatable work, reuse or improve a tool
+first. Generalize and test a new script before saving it. Reserve tips for judgment and policies for constraints.
 
 ```
 AP obstacle <task> <key> --status blocked|inefficient|avoided --title "..." \
             --scope common|transient --cause "..." --cost <seconds>
-AP lesson add <key> --title "..." --body "<the remedy, one paragraph>" [--task <task>] \
-          [--detect "<regex: the obstacle on screen>"] [--applies "<regex: its situation>"]
 AP resolve <task> <key>
+AP lesson add <key> --title "..." --body-file <usage> --script <file.py> --test <test.py> [--task <task>]
 ```
 
 **Never overfit a lesson.** Before `lesson add`, a revision or `promote`, generalize it (the
 class of situation and its remedy, for any repository, CLI and user) and desensitize it (no
 names, private paths, hosts, task or ticket ids, credentials or PII; placeholders instead)
-in title, body and patterns. The incident stays in the obstacle record. Opaque ids are
-passed to systems, never written into a lesson:
+in prose, patterns, scripts and tests. Keep incidents and opaque ids in the task.
 [Writing a lesson](references/compounding.md#writing-a-lesson).
 
-Give a lesson `--detect` and `--applies` patterns whenever they show on screen: such lessons
-verify themselves (hits, and avoidances backed by evidence, are recorded automatically):
+Use `--detect` and `--applies` for visible signals. For scripts verify actual use and
+record the avoided obstacle with `--note` describing the evidence. See
 [how to write the two patterns](references/compounding.md#self-verifying-lessons). More:
 [references/supervision.md](references/supervision.md), [references/compounding.md](references/compounding.md).
 
@@ -183,7 +183,7 @@ AP playbook promote <key>        # write a validated lesson back; opens a PR if 
 
 A lesson is validated when two tasks avoided its obstacle with its current revision applied, with no relapse.
 Promotion commits an indexed playbook entry and a CHANGELOG line on its own branch of the repository's clone (`AP origin sync` makes it); a merge sets the version.
-With push access it becomes a pull request. The candidate keeps applying until a release that ships it is installed; `AP lesson list` then says `SHIPPED` and `AP lesson remove <key>` retires it.
+After a release ships the same entry, `AP lesson list` says `SHIPPED` and `AP lesson remove <key>` retires the local copy.
 
 ## Finding task files
 

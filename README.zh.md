@@ -12,7 +12,7 @@
 
 autopilot 是一个通用的工具。用一句话说出你的意图，不限工作领域，它就会把这个意图一路推进到经过它自己验证的成果。它是专门为重复性的、多版本迭代的长程任务而设计的。
 
-autopilot 不只是在于单次的任务交付，而是在多次的执行进程中不断的进化自身，让重复性的长程任务执行更高效、交付质量更好，这受益于它自身的复利系统：每次执行遇到的障碍，都会连同它造成的损耗一起记录下来；它的解法会成为一条经验，后续的执行一开始就带着这条经验；经过验证的经验会被写回 autopilot，并随新版本发布。
+autopilot 会记录障碍及其造成的时间损耗。对于反复出现的工作，supervisor 可以把经过测试的脚本和相关指引存入 playbook，供后续任务复用。报告会显示哪些障碍再次出现，哪些得以规避。
 
 你在终端里通过 agent CLI 启动它。[快速开始](#快速开始)带你拿到第一个结果；之后，[工作原理](#工作原理)和[如何进化](#如何进化)会解释背后的机制。
 
@@ -272,15 +272,15 @@ flowchart LR
     outer -- "目标、指引、<br/>对话框的回答" --> inner
     inner -- "屏幕和日志" --> outer
     outer -- "进展，最后是报告" --> you
-    outer -- "障碍和解法" --> playbook
-    playbook -- "供下一次执行使用的经验" --> outer
+    outer -- "可复用的解法" --> playbook
+    playbook -- "选用的经验" --> outer
 ```
 
 外层 agent 通过 `autopilot` CLI 完成这一切，共六步：
 
 1. **预检**。`autopilot doctor` 检查工具、`gh` 的登录状态和 MCP 服务器；`autopilot playbook list` 把经验和该 CLI 的启动配方交给 supervisor。
 2. **定义**。`autopilot task new` 创建任务。指定了仓库的任务会在共享克隆上得到自己的 worktree。
-3. **启动**。`autopilot prompt` 组装目标：先是你的目标，然后是 Policy、Tips 和 Acceptance criteria，匹配的经验已经包含在内。`autopilot launch` 先用 `autopilot resources` 确认机器没有饱和，再在 tmux 里启动内层 CLI；`autopilot dispatch` 把目标交给它，一轮就此开始。
+3. **启动**。`autopilot prompt` 组装目标：先是你的目标，然后是 Policy、Tips 和 Acceptance criteria，其中包含为本轮选定的经验。`autopilot launch` 先用 `autopilot resources` 确认机器没有饱和，再在 tmux 里启动内层 CLI；`autopilot dispatch` 把目标交给它，一轮就此开始。
 4. **监督**。第一次启动任务时会启动共享 supervisor。派发后，它通过共享收件箱处理每个任务的事件。如需直接观察 worker，运行 `autopilot watch`。它会一直阻塞，直到内层 agent 需要关注：出现阻塞性的提示，或者屏幕有一段时间没有新的文字（计时器或转圈动画不算进展）。supervisor 读取屏幕并采取行动：对话框用 `autopilot choose`，指引用 `autopilot send`，需要机密时用 `autopilot secret`。
 5. **验证并报告**。supervisor 检查每一条标准，用 `autopilot round` 记录结果，用 `autopilot stop` 关闭任务。从任务创建到关闭，每条改变任务记录的命令执行后报告都会重新生成；`autopilot report` 则按需生成。关闭任务的同时还会刷新跨任务报告，并把已经离开其窗口的任务的原始记录归档。
 6. **复利**。障碍及其解法在发生时就被记录下来；下一节讲的是它们之后的去向。
@@ -289,16 +289,14 @@ flowchart LR
 
 ## 如何进化
 
-重复的工作会一再遇到同样的障碍：同样的提示，同样的死胡同，每一轮、每个版本都是如此。除非两次执行之间有所改变，否则每次执行都要为它们再付一次代价。autopilot 会在两次执行之间改变自身。它的设计目标是让一个障碍只耗费一次时间；此后的每次执行，一开始就带着它的解法。执行更高效、交付质量更好，正是由此而来，而且两者都会随着执行次数的增加不断累积。
+写工具前先查 playbook。`autopilot playbook search gh json` 默认按关键词搜索当前生效的脚本，可以找到从 GitHub CLI 输出中提取字段的内置工具。加上 `--kind tip` 可搜索技巧。搜索是只读操作，不计为应用经验或规避障碍。
 
-复利系统就是下面这个循环：
-
-1. **记录障碍及其代价**（`autopilot obstacle`）：它是阻塞了工作还是只浪费了时间，耗费了多少秒，以及它是否会在其他任务中重现。
-2. **把解法留作经验**（`autopilot lesson add`）：一条技巧、一项策略或一个经过测试的脚本。启动配方，也就是怎样启动某个 agent CLI，同样是一条经验，所以每个 CLI 只需要摸索一次。
-3. **复用**。`autopilot prompt` 会把每一条匹配的经验放进之后各轮、之后各任务的提示词里，让它们一开始就带着解法。
-4. **收集证据**。带有 `--detect` 和 `--applies` 屏幕匹配模式的经验能够自我验证：每一轮都会根据屏幕记录这个障碍是发生了还是被规避了。只有结果经过 supervisor 验证的那一轮，才算一次规避。
-5. **验证**。提示词里带着一条经验的当前修订版时，它所针对的障碍在两个任务中被规避，并且此后没有再次出现（没有复发），这条经验就算通过了验证。
-6. **写回**。`autopilot playbook promote` 把通过验证的经验写入 skill 的 [playbook](skills/autopilot/playbook/INDEX.md)，放在它自己的分支上；如果对本仓库有推送权限，还会发起一个 pull request。合并之后，它会随下一个带版本号的发布一起发出，并记录在[更新日志](skills/autopilot/CHANGELOG.md)里。没有推送权限时，它留在本地，仍然适用于你自己的任务。
+1. **记录障碍**。用 `autopilot obstacle` 记录耽误的时间和问题是否可能重现。一次性事件只记在任务里，不生成经验。
+2. **保存可复用的解法**。对于可重复的操作，优先编写 Python 脚本并配套测试。`autopilot lesson add <key> --title ... --body ... --script tool.py --test test_tool.py` 会自动识别脚本类型。需要判断的情形用 `tip` 给出指引，必须遵守的约束用 `policy`。
+3. **为本轮选择指引**。`autopilot prompt` 会保留匹配的策略、内置技巧和针对特定 CLI 或标签的技巧。脚本按需查找，不自动列出。未限定 CLI 或标签的本地候选技巧也按需选用。supervisor 可以用 `--lesson <key>` 将指定条目加入本轮提示词。脚本不会自动运行。
+4. **核查证据**。`--applies` 和 `--detect` 分别从屏幕内容识别适用场景和障碍。只有结果为 `achieved` 的轮次才能记为规避。对于脚本，还要确认它确实执行过，并帮助规避了障碍。
+5. **验证**。同一条经验的当前修订版必须在至少两个不同任务中帮助规避障碍，并且从首次规避起就没有复发。
+6. **写回**。`autopilot playbook promote` 把通过验证的经验写入 skill 的 [playbook](skills/autopilot/playbook/INDEX.md)，放在它自己的分支上；如果对本仓库有推送权限，还会发起一个 pull request。合并之后，它会随下一个带版本号的发布一起发出，并记录在[更新日志](skills/autopilot/CHANGELOG.md)里。没有推送权限时，经验保留在本地，仍可供自己的任务使用。
 
 你可以在报告里看到这个过程。一个任务可以运行很多轮，比如每章一轮、每张工单一轮或每个版本一轮；它的报告以“障碍 × 轮次”矩阵的形式展示障碍，并给出每一轮的耗时和障碍燃尽图，让你看出后面的轮次是否比前面的更顺利。
 
