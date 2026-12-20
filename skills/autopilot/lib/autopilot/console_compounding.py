@@ -64,17 +64,15 @@ def _facts(data):
             if sighting["status"] in HITS:
                 # A supervisor can record an obstacle even before the first dispatch.
                 hits += 1
+                last = max(last or 0, _time(sighting["at"]))
                 if number in rows:
                     rows[number]["hits"] += 1
             elif sighting["status"] == AVOIDED and number not in hit_rounds:
                 automatic = eligible.get((number, item["key"], sighting.get("revision")))
                 manual = sighting.get("by") == "supervisor" and sighting.get("note", "").strip()
-                if automatic is None or not (manual or automatic and sighting.get("by") == "detector"):
-                    continue
-                rows[number]["avoided"] += 1
-            else:
-                continue
-            last = max(last or 0, _time(sighting["at"]))
+                if automatic is not None and (manual or automatic and sighting.get("by") == "detector"):
+                    rows[number]["avoided"] += 1
+                    last = max(last or 0, _time(sighting["at"]))
 
     history = list(rows.values())
     return dict(started=len(history), applied=sum(bool(r["entries"]) for r in history),
