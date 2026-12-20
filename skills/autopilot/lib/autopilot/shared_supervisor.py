@@ -32,11 +32,13 @@ LEGACY_SUPERVISOR_GUIDANCE = (
     "to communicate with the user or inner agent, the task tool for context, and todo for planning. "
     "Reply to user messages in their task conversation. While idle keep monitoring supervisor inbox."
 )
-TIMED_SUPERVISOR_GUIDANCE = (
+_TIMED_INTRO = (
     "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
     "Read urgent messages first and change task plans when warranted. Use task for context, todo "
     "for planning and send for worker guidance. Reply to user messages in their task conversation. "
-    "Users can see worker messages and todos in Agent Activity. Keep them safe for users. For proactive updates, use "
+)
+_TIMED_UPDATES = (
+    "For proactive updates, use "
     "autopilot_messaging send with task set to the current task ID and receiver=user. "
     "Send concise progress updates without being asked at meaningful milestones, blockers, "
     "plan changes and verification results. Send the final result before closing the task. "
@@ -44,7 +46,12 @@ TIMED_SUPERVISOR_GUIDANCE = (
     "a new event. Count from the last user update. Say what is running and what you will check "
     "next. Check task history to avoid "
     "duplicate updates on repeated polls or resume. Keep monitoring the inbox while idle without "
-    "sending status messages. "
+    "sending status messages."
+)
+RELEASED_SUPERVISOR_GUIDANCE = _TIMED_INTRO + "Users see only their conversation with you. " + _TIMED_UPDATES
+TIMED_SUPERVISOR_GUIDANCE = (
+    _TIMED_INTRO + "Users can see worker messages and todos in Agent Activity. Keep them safe for users. "
+    + _TIMED_UPDATES + " "
     "Keep each decision, update and result on its topic. Reuse [topic:slug] or [topic:owner/repo#123] "
     "in messages and todos, including replies. Repeat tags for multiple topics. Do not infer missing links."
 )
@@ -289,7 +296,7 @@ class SharedSupervisor:
             durable_json(path, saved)
         elif SUPERVISOR_GUIDANCE not in saved["goal"]:
             objective = saved["goal"]
-            for old in (LEGACY_SUPERVISOR_GUIDANCE, TIMED_SUPERVISOR_GUIDANCE):
+            for old in (LEGACY_SUPERVISOR_GUIDANCE, RELEASED_SUPERVISOR_GUIDANCE, TIMED_SUPERVISOR_GUIDANCE):
                 if objective.endswith(" " + old):
                     objective = objective.removesuffix(" " + old)
                     break

@@ -193,17 +193,18 @@ class SharedSupervisorTest(Case):
 
     def test_replaces_only_the_generated_timed_suffix_and_keeps_user_cadence(self):
         from autopilot.agent_messaging import SUPERVISOR_GUIDANCE
-        from autopilot.shared_supervisor import TIMED_SUPERVISOR_GUIDANCE
+        from autopilot.shared_supervisor import RELEASED_SUPERVISOR_GUIDANCE, TIMED_SUPERVISOR_GUIDANCE
         path = self.shared.root / "objective.json"
         cadence = "Report every five minutes while reviewing."
-        old = cadence + " " + TIMED_SUPERVISOR_GUIDANCE
-        durable_json(path, {"goal": old})
         expected = "/goal " + cadence + " " + SUPERVISOR_GUIDANCE
-        self.assertEqual(self.shared.cli_goal(), expected)
-        self.assertEqual(self.shared.cli_goal(), expected)
-        custom = old + " Keep the original cadence."
-        durable_json(path, {"goal": custom})
-        self.assertEqual(self.shared.cli_goal(), "/goal " + custom + " " + SUPERVISOR_GUIDANCE)
+        for suffix in (RELEASED_SUPERVISOR_GUIDANCE, TIMED_SUPERVISOR_GUIDANCE):
+            old = cadence + " " + suffix
+            durable_json(path, {"goal": old})
+            self.assertEqual(self.shared.cli_goal(), expected)
+            self.assertEqual(self.shared.cli_goal(), expected)
+            custom = old + " Keep the original cadence."
+            durable_json(path, {"goal": custom})
+            self.assertEqual(self.shared.cli_goal(), "/goal " + custom + " " + SUPERVISOR_GUIDANCE)
 
     def test_reports_startup_and_recovers_original_thread_without_setting_new_goal(self):
         task = self.task("first", dispatched=False)
