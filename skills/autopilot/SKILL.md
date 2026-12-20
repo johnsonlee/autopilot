@@ -40,6 +40,7 @@ and `--json` for structured output. For repeated approval prompts, see
   are not PII: pass them complete. Before handling a secret or a screenshot, read [references/security.md](references/security.md).
 - **Merging, force-pushing and deleting are the user's decisions** unless the goal says otherwise.
 - **Evidence over claims.** Independently verify the outcome, quality bar and criteria. Never accept the inner agent's "done" or substitute passing tests for evidence of the user's experience.
+- **Every decision** needs the applicable criterion and source, observed evidence, gaps, impact and recommendation. Keep working to close gaps. Ask promptly only for choices or authority the user alone holds, with options and tradeoffs. Separate technical readiness from permission to act.
 
 ## Procedure
 

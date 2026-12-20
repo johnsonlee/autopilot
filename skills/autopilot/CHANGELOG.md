@@ -4,6 +4,14 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Changed
+
+- Workers and supervisors now receive the same instructions to give the criterion and
+  evidence for each decision, close gaps within scope and distinguish readiness from
+  permission. Resuming a saved supervisor also picks up this guidance.
+
 ## [0.19.0] - 2026-12-20
 
 ### Added

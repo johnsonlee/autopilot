@@ -164,6 +164,10 @@ class SharedSupervisorTest(Case):
         self.assertEqual(prompt.count(SUPERVISOR_GUIDANCE), 1)
         self.assertEqual(prompt.count("Check autopilot_messaging inbox"), 1)
         self.assertEqual(prompt.count("Reply to user messages in their task conversation"), 1)
+        self.assertEqual(prompt.count("For each decision"), 1)
+        for phrase in ("criterion", "observed evidence", "gaps", "recommendation",
+                       "Keep working", "only the user"):
+            self.assertIn(phrase, SUPERVISOR_GUIDANCE)
         for phrase in ("Read urgent messages first",
                        "autopilot_messaging send with task", "receiver=user",
                        "without being asked", "progress", "milestones", "blockers",
@@ -171,6 +175,15 @@ class SharedSupervisorTest(Case):
                        "every five minutes", "even without a new event",
                        "duplicate updates", "while idle"):
             self.assertIn(phrase, SUPERVISOR_GUIDANCE)
+
+    def test_adds_decision_guidance_to_existing_supervision_once(self):
+        from autopilot.agent_messaging import SUPERVISOR_GUIDANCE, SUPERVISOR_UPDATES
+        path = self.shared.root / "objective.json"
+        durable_json(path, {"goal": "Keep this objective. " + SUPERVISOR_UPDATES})
+        upgraded = self.shared.cli_goal()
+        self.assertEqual(upgraded, "/goal Keep this objective. " + SUPERVISOR_GUIDANCE)
+        self.assert_user_updates(upgraded)
+        self.assertEqual(self.shared.cli_goal(), upgraded)
 
     def test_upgrades_saved_messaging_guidance_once(self):
         old = (

@@ -56,20 +56,22 @@ def file_backed_goal(objective: str, sections: Sequence[str], path: str, limit: 
 NO_SUBAGENTS = "Do not start subagents; do all the work in this session."
 SIMPLIFY = ("Always simplify first. Test the premise against the user's goal. Prune false assumptions, "
             "irrelevant work and needless dependencies before tackling the remaining core problem.")
+DECISION_POLICY = (
+    "For each decision cite the criterion, its source and observed evidence. Show gaps, impact, "
+    "recommendation and next action. Keep working to close gaps. Separate readiness from permission. "
+    "Promptly raise choices only the user can make, with options and tradeoffs."
+)
 REVIEW_METHODS = (
-    "Solve problems directly. Diagnose and fix in-scope blockers, verify the repair, and escalate only "
-    "the specific decision or permission that requires the user. Never hide an unresolved problem behind "
-    "new infrastructure, paperwork or handoffs. Prefer the simplest fix that passes the real acceptance test. "
-    "Benchmark widely adopted comparable deliverables where the bar is unclear; turn observations "
-    "into acceptance criteria. Use a task-specific coverage model while framing, executing and "
-    "reviewing to identify missing cases. Critically review the integrated result: seek counterexamples "
-    "and narrow claims that the evidence cannot support. Use context and conventional reversible defaults; "
-    "raise only consequential ambiguities that available evidence cannot resolve. Give actionable feedback "
-    "using SBI (situation, behavior, impact). After a material event use AAR: compare expected and actual "
-    "results, explain what to keep or change, and name the next check."
+    "Solve problems directly. Diagnose and fix in-scope blockers, then verify. Never hide an unresolved problem "
+    "behind infrastructure, paperwork or handoffs. Prefer the simplest fix that meets the criteria. "
+    "Benchmark widely adopted alternatives when the bar is unclear and derive criteria from observations. "
+    "Use a task-specific coverage model throughout. Seek counterexamples in the integrated result and "
+    "narrow unsupported claims. Use context and reversible defaults for routine choices. Give actionable SBI feedback "
+    "(situation, behavior, impact). After material events use AAR to compare expected and actual results, "
+    "explain what to keep or change and name the next check."
 )
 BASE_POLICIES = (
-    SIMPLIFY, REVIEW_METHODS,
+    SIMPLIFY, REVIEW_METHODS, DECISION_POLICY,
     "Prefer an MCP tool when one fits; when MCP is unavailable fall back to scripts or "
     "direct API calls.",
     "Install missing tools with Homebrew first; ask before using any other installer.",
