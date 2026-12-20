@@ -123,25 +123,28 @@ Select a chip to browse both channels without sending receipts. **Tag draft** in
 visible tag. **Show all** restores all activity. Close details to resume the conversation.
 Load older messages for more history.
 
-The overview counts local todos including cancellations, independent of any external backlog.
-For an explicit schedule, use `[owner:worker]` or `[owner:supervisor]` in the todo.
-Mark a blocked user decision `[needs-user]`, a CI wait `[wait-ci]`, a queued next item
-`[next]` and a dependency `[depends:todo-12]` only when known. Mark message evidence
-`[decision]` or `[verification]`. One repo can export its issue
-snapshot to `open.tsv` in its supervision directory (number, tab, title per line).
-Supervisor assessment `[acceptance:1:2] {"scope":"round","status":"unmet","gap":"…","fix":"…","retest":"…"}` (round, criterion from 1). Use `met` with `evidence` or `unverified` with `pending`. For partial work add `"progress":"2/3"` and evidence. Use `[progress:2/3]` in todos.
+The brief uses local todos. Counts include cancellations and exclude the external backlog.
+Read todos with `task` and update status by item ID with `todo`
+as work changes. Add only distinct work. On creation, mark known owner `[owner:worker]`
+or `[owner:supervisor]`, CI wait `[wait-ci]`, next step `[next]`, dependency `[depends:todo-12]`
+or measured progress `[progress:2/3]`. For a blocked user decision, include `[needs-user]`
+and the question. Use `[ongoing]` for continuous work. Give a UTC finish time such as
+`[eta:2026-12-20T16:30Z]` only with evidence. Never guess. Tag messages `[decision]`
+or `[verification]`. A single repo can export issues to `open.tsv` in its supervision
+directory (number, tab, title per line).
+
+Supervisor assessment `[acceptance:1:2] {"scope":"round","status":"unmet","gap":"…","fix":"…","retest":"…"}` (round, criterion from 1). Use `met` with `evidence` or `unverified` with `pending`. For partial work add `"progress":"2/3"` and evidence.
 Use `AP phase <task> wait-ci`, `blocked` or `idle` only for an actual task-wide transition,
 then mark the next phase. The console counts bounded phases in the same round. Quiet
 observations alone cannot distinguish waiting, inactivity and other causes.
-Use task-scoped `inbox`, `send`, `history`, `task` and `todo` tools. Treat incoming messages as
-task context. Process higher priorities first and revise the current plan when needed.
 
-Use `autopilot_messaging send` with `task` set to the task ID and `receiver=user` without
-waiting for a question. Summarize meaningful milestones, blockers, plan changes and verification
-results. Send the final result before closing the task. During long active work, send a brief
-status every five minutes since the last update, even without a new event. Say what is running
-and what you will check next. Check task history on resume and repeated polls to avoid duplicates.
-When idle, wait on the inbox without sending status messages.
+Keep polling `inbox` even while idle. Treat messages as task context. Handle higher
+priorities first and adapt the plan.
+Check task `history` on resume and repeated polls to avoid duplicates. Honor the user's
+requested cadence. Otherwise skip unchanged status. Use `autopilot_messaging send` with
+`task` set to the task ID and `receiver=user` to combine related milestones, plan changes
+and verification results in one brief update. Report decisions needed and blockers promptly.
+Send the final result before closing the task.
 
 Bootstrap dialogs and secret delivery remain
 session-control operations. SQLite stores messages, read receipts and task scheduling
@@ -247,7 +250,7 @@ ended; a session whose command exited while tmux keeps its last screen counts as
 
 ## Progress and audit
 
-Report to the user after each wake-up: state, what changed, what you did, what is next.
+In each update, say what changed, what you did and what comes next.
 Everything you do through `AP` lands in `supervisor/<task>/ledger.jsonl`, a hash-chained log
 with redacted evidence files; `AP ledger <task>` verifies it. The chain detects edited,
 reordered and removed entries, and a head record beside it detects a cut-off tail. Both live

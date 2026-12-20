@@ -25,12 +25,28 @@ from .task import Task
 from .tmux import ENDED, RUNNING, TmuxSession, census
 
 INTERVAL = 2
-# Previous objective.json suffix, replaced only at the end of a saved goal.
+# Frozen objective.json suffixes. Replace only an exact match at the end of a saved goal.
 LEGACY_SUPERVISOR_GUIDANCE = (
     "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
     "Read urgent messages first and change task plans when warranted. Use autopilot_messaging send "
     "to communicate with the user or inner agent, the task tool for context, and todo for planning. "
     "Reply to user messages in their task conversation. While idle keep monitoring supervisor inbox."
+)
+TIMED_SUPERVISOR_GUIDANCE = (
+    "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
+    "Read urgent messages first and change task plans when warranted. Use task for context, todo "
+    "for planning and send for worker guidance. Reply to user messages in their task conversation. "
+    "Users can see worker messages and todos in Agent Activity. Keep them safe for users. For proactive updates, use "
+    "autopilot_messaging send with task set to the current task ID and receiver=user. "
+    "Send concise progress updates without being asked at meaningful milestones, blockers, "
+    "plan changes and verification results. Send the final result before closing the task. "
+    "During long active work, send a brief status every five minutes even without "
+    "a new event. Count from the last user update. Say what is running and what you will check "
+    "next. Check task history to avoid "
+    "duplicate updates on repeated polls or resume. Keep monitoring the inbox while idle without "
+    "sending status messages. "
+    "Keep each decision, update and result on its topic. Reuse [topic:slug] or [topic:owner/repo#123] "
+    "in messages and todos, including replies. Repeat tags for multiple topics. Do not infer missing links."
 )
 SUPERVISOR_AGENTS = ("codex", "claude", "devin")
 ENVIRONMENT = ("HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
@@ -272,7 +288,11 @@ class SharedSupervisor:
             saved = {"goal": GOAL + " " + self.instruction()}
             durable_json(path, saved)
         elif SUPERVISOR_GUIDANCE not in saved["goal"]:
-            objective = saved["goal"].removesuffix(" " + LEGACY_SUPERVISOR_GUIDANCE)
+            objective = saved["goal"]
+            for old in (LEGACY_SUPERVISOR_GUIDANCE, TIMED_SUPERVISOR_GUIDANCE):
+                if objective.endswith(" " + old):
+                    objective = objective.removesuffix(" " + old)
+                    break
             saved["goal"] = objective + " " + SUPERVISOR_GUIDANCE
             durable_json(path, saved)
         return "/goal " + saved["goal"]

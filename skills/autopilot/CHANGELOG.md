@@ -8,6 +8,12 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Added
 
+- Briefing opens with decisions across open conversations, the latest work on each
+  task and time left when an estimate was recorded. Inspect a plan without marking
+  messages read. Reply opens the right conversation and preserves an unsent draft.
+- The briefing shows the latest cross-task review, recurring obstacles and pending
+  analysis. Each task distinguishes lessons in prompts from confirmed avoidances.
+
 - Details shows progress and acceptance checklists for the selected conversation, optional
   issue and PR snapshots, and read-only evidence from both channels. The supervisor
   has an owl avatar. Reloading restores the inspector and draft in the same tab.
@@ -28,6 +34,9 @@ release workflow turns that section into a version when it is merged, and sets
   worker messages and recent todo states without changing anyone's read receipts.
 
 ### Changed
+
+- The supervisor groups related updates and skips unchanged status unless the user
+  requests a reporting interval. Decisions and blockers still get prompt updates.
 
 - Overview shows progress and acceptance without waiting for message history.
   Long local plans put decisions, blockers, CI waits, recent work and explicit next

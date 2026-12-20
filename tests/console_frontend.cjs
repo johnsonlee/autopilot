@@ -8,7 +8,7 @@ const assets = path.join(__dirname, "../skills/autopilot/assets/console");
 const source = fs.readFileSync(path.join(assets, "console.js"), "utf8");
 const html = fs.readFileSync(path.join(assets, "index.html"), "utf8");
 
-function harness(stored=null,denied=false,tab=null) {
+function harness(stored=null,denied=false,tab=null, fresh=false) {
     const document = {};
     class Element {
         constructor(tagName) {
@@ -89,7 +89,9 @@ function harness(stored=null,denied=false,tab=null) {
     h.lists = [];
     h.sent = [];
     h.endpoints=[];
-    const sessionStorage={getItem:key=>tab?.get(key),setItem:(key,value)=>tab?.set(key,value)};
+    // Existing conversation tests resume a conversation. A fresh tab opens the briefing.
+    const sessionStorage={getItem:key=>tab?.get(key) ?? (!fresh && key==="autopilot.selection" ? '{"briefing":false}' : null),
+        setItem:(key,value)=>tab?.set(key,value)};
     const fetch = async (url,options) => {
         if (url.startsWith("/api/messages/") || url.startsWith("/api/preview/")) h.endpoints.push(url);
         if (url.startsWith("/api/preview/")) return {ok:true,json:async()=>({messages:[]})};
@@ -998,4 +1000,138 @@ test("switching tasks drops the old paging control and ignores late history even
     assert.equal(ids["more-notes"].hidden,true);
     assert.doesNotMatch(ids.topic.text(),/#99|#21/);
     assert.match(ids["dispatch-error"].text(),/unavailable/i);
+});
+
+const freshBrief = (tab=new Map()) => harness(null,false,tab,true);
+const running = {...one,status:"open",supervisor:"running"};
+const todo = (id,text,status="in_progress",topics=[]) => ({id,at:id,text,status,topics});
+const response = json => ({ok:true,json:async()=>json});
+
+test("a fresh briefing lists open work, separates decisions, and never acknowledges unread replies",async()=>{
+    const tab=new Map(),h=freshBrief(tab),{ids}=h;await settle();
+    const queries=[];
+    h.tasks=[running,{...two,status:"open",liveness:"ended"},{...two,id:"three",status:"closed"}];
+    h.dispatch=async(url,options)=>{
+        queries.push(url); assert.equal(options.headers["X-Autopilot-Console"],"1");
+        if(url.endsWith("two")) return response({task:"two",todos:[],blocks:[{title:"External dependency"}]});
+        return response({task:"one",todos:[todo(1,"[needs-user] Ship #9?","blocked",["#9"]),
+            todo(2,"Unrelated blocker","blocked"),todo(3,"[ongoing] Monitor queue"),
+            todo(4,"Cancelled","cancelled"),todo(5,"<last done>","done")],blocks:[],
+            queue:{issues:{},repo:"org/repo",at:10}});
+    };
+    await h.tick();await settle();
+    assert.deepEqual(queries,["/api/dispatch/one","/api/dispatch/two"]);
+    assert.deepEqual(h.endpoints,[]);
+    assert.match(ids["decision-list"].text(),/Ship #9/);
+    assert.doesNotMatch(ids["decision-list"].text(),/Unrelated blocker|External dependency/);
+    assert.match(ids["brief-inactive"].text(),/1 unresolved block.*External dependency/);
+    const list=ids["brief-active"];
+    assert.match(list.text(),/1\/5 done.*1 cancelled.*Unrelated blocker.*Ongoing.*<last done>.*0 open issues/);
+    assert.doesNotMatch(list.text(),/\[ongoing\]|Ship #9/);
+    await h.tick();assert.equal(queries.length,2);
+    ids["active-group"].open=false;
+    h.listeners.pagehide();
+    const restored=freshBrief(tab);await settle();
+    assert.equal(restored.ids["active-group"].open,false);
+    restored.ids["active-group"].open=true;
+    await restored.tick();assert.equal(restored.ids["active-group"].open,true);
+});
+
+test("briefing inspection is read-only, explicit conversation exits Details, and Reply keeps drafts",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[running];
+    const plan={task:"one",todos:[todo(7,"[needs-user] Choose","blocked")],blocks:[]};
+    h.dispatch=async()=>response(plan);
+    h.topics=async()=>response({task:"one",messages:[],more:false});
+    await h.tick();await settle();
+    const buttons=()=>ids["brief-active"].querySelectorAll("button");
+    buttons()[0].onclick();await settle();
+    assert.equal(ids.inspector.open,true);
+    assert.deepEqual(h.endpoints,["/api/preview/one"]);
+    ids["brief-link"].onclick();await settle();buttons()[1].onclick();await settle();
+    assert.equal(ids.inspector.open,false);
+    assert.equal(h.endpoints.at(-1),"/api/messages/one");
+    ids["brief-link"].onclick();await settle();
+    const reply=()=>ids["decision-list"].querySelectorAll("button")[0].onclick();
+    reply();await settle();assert.equal(ids.draft.value,"[topic:todo-7] ");
+    assert.equal(h.document.activeElement,ids.draft);
+    ids.draft.value="existing draft";ids.draft.oninput();ids.priority.value="urgent";
+    ids["brief-link"].onclick();await settle();reply();await settle();
+    assert.equal(ids.draft.value,"existing draft");assert.equal(ids.priority.value,"urgent");
+    assert.deepEqual(h.sent,[]);
+});
+
+test("time left needs an explicit future UTC estimate, stale and open-ended work remain distinct",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.tasks=[running];
+    const future=new Date(Date.now()+91*60000).toISOString().slice(0,16)+"Z";
+    h.dispatch=async()=>response({task:"one",blocks:[],todos:[
+        todo(1,"[progress:2/3] [eta:"+future+"] Build"),
+        todo(2,"[eta:2020-01-01T07:00Z] Old"),todo(3,"[eta:2032-02-31T02:00Z] Invalid"),
+        todo(4,"[wait-ci] Check","blocked"),todo(5,"[ongoing] Watch"),todo(6,"Waiting","pending")]});
+    await h.tick();await settle();
+    const list=ids["brief-active"];
+    assert.match(list.text(),/2\/3.*~1h \d+m left/);
+    assert.match(list.text(),/Old.*Estimate expired/);
+    assert.match(list.text(),/Invalid.*No estimate/);
+    assert.match(list.text(),/Waiting for CI/);
+    assert.equal(list.querySelectorAll("details").length,1);
+    assert.doesNotMatch(list.text(),/eta:|progress:/);
+});
+
+test("cross-task retrospective and task-local exposure do not invent verified savings",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    const retro={sample:10,closed:25,needed:true,at:20,avoided:2,hits:13,repeated:1};
+    h.tasks=()=>({tasks:[running],retro});
+    h.dispatch=async()=>response({task:"one",blocks:[],todos:[],compounding:{started:2,applied:1,
+        scripts:3,pending:0,avoided:0,last:10,recent:[{round:1,entries:3,scripts:3,hits:1,avoided:0},
+            {round:2,entries:0,scripts:0,hits:0,avoided:0}]}});
+    await h.tick();await settle();
+    assert.match(ids["review-window"].text(),/Last 10 of 25/);
+    assert.equal(ids["review-status"].textContent,"New evidence awaits analysis");
+    assert.match(ids["review-results"].text(),/2 avoided.*13 obstacle reports.*1 recurring issue/);
+    assert.match(ids["brief-active"].text(),/No lessons in latest prompt.*1 \/ 2.*Scripts in prompts 3.*Confirmed avoidances 0/);
+    retro.needed=false;retro.current=true;retro.pending=true;
+    await h.tick();assert.equal(ids["review-status"].textContent,"Refresh pending");
+    retro.pending=false;retro.incomplete=true;
+    await h.tick();assert.equal(ids["review-status"].textContent,"Incomplete snapshot");
+    retro.incomplete=false;
+    await h.tick();assert.equal(ids["review-status"].textContent,"Analysis up to date");
+    h.tasks=[];await h.tick();await settle();
+    assert.equal(ids["review-status"].textContent,"No snapshot available");
+    assert.doesNotMatch(ids["brief-active"].text(),/Scripts in prompts/);
+});
+
+test("a late plan cannot restore a removed task, failed decision history stays visibly incomplete",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    let finish;
+    h.dispatch=async url=>url.endsWith("one")?new Promise(resolve=>finish=resolve):
+        response({task:"two",todos:[todo(1,"External block","blocked",["#4"])],blocks:[]});
+    h.topics=async()=>({ok:false});
+    h.tasks=[running];await h.tick();
+    h.tasks=[{...two,status:"open"}];await h.tick();await settle();
+    finish(response({task:"one",blocks:[],todos:[todo(1,"[needs-user] Old","blocked")]}));await settle();
+    assert.match(ids["brief-notice"].text(),/unavailable/);
+    assert.match(ids["decision-list"].text(),/incomplete/);
+    assert.match(ids["brief-active"].text(),/Second.*External block/);
+    assert.doesNotMatch(ids["decision-list"].text(),/Old/);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("a slow legacy decision lookup never holds up progress or explicit decisions",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.tasks=[running];
+    const plan={task:"one",todos:[todo(1,"[needs-user] Choose size","blocked"),
+        todo(2,"Format #42","blocked",["#42"]),todo(3,"Publish","done")],blocks:[]};
+    h.dispatch=async()=>response(plan);
+    let finish;
+    h.topics=async()=>new Promise(resolve=>finish=resolve);
+    await h.tick();await settle();
+    assert.match(ids["brief-active"].text(),/1\/3 done.*Format #42/);
+    assert.match(ids["decision-list"].text(),/Choose size/);
+    const note=(id,text)=>({id,text,sender:"supervisor",receiver:"user",topics:["#42"]});
+    finish(response({task:"one",messages:[note(1,"Do you approve the format for #42?"),
+        note(2,"#42 still awaiting your decision.")]}));
+    await settle();
+    assert.match(ids["decision-list"].text(),/Choose size.*Do you approve/);
+    assert.equal(ids["decision-list"].children.length,2);
+    assert.deepEqual(h.endpoints,[]);
 });

@@ -600,7 +600,7 @@ function captureGroups() {
         for (const item of el(id).querySelectorAll("details")) item.capture();
 }
 function brief(text) {
-    return text.replace(/\[(?:owner:(?:worker|supervisor)|progress:\d+\/\d+|needs-user|wait-ci|next|depends:todo-\d+|decision|verification)\]\s*/gi, "").trim() || text;
+    return text.replace(/\[(?:owner:(?:worker|supervisor)|progress:\d+\/\d+|needs-user|wait-ci|next|ongoing|eta:[\dT:Z-]+|depends:todo-\d+|decision|verification)\]\s*/gi, "").trim() || text;
 }
 // A block alone says nothing about who can unblock it. For older untagged
 // records require an unanswered approval request AND a later, still-pending
@@ -1289,6 +1289,9 @@ function writeTab(key, value) {
     try { sessionStorage.setItem("autopilot." + key, JSON.stringify(value)); } catch {}
 }
 const initial = readTab("selection");
+let briefing = initial.briefing ?? !initial.id;
+if (typeof initial.active === "boolean") el("active-group").open = initial.active;
+if (typeof initial.other === "boolean") el("other-group").open = initial.other;
 const paneKey = (id, wide) => (wide ? "desk." : "drawer.") + id;
 function remember(thread = conversation) {
     if (!thread) return;
@@ -1303,17 +1306,19 @@ function remember(thread = conversation) {
     writeTab("reading."+thread.id, {draft:el("draft").value, priority:el("priority").value,
         offset:viewport.scrollTop, bottom:nearBottom(), messages:thread.rows.size});
 }
-function recover(thread) {
+function recover(thread, mode) {
     const state = readTab(paneKey(thread.id, window.innerWidth >= 1100));
     const reading = readTab("reading."+thread.id);
     if (typeof reading.draft === "string" && !drafts.has(thread.id)) drafts.set(thread.id, reading.draft);
     el("draft").value = drafts.get(thread.id) || "";
     el("priority").value = ["low","normal","high","urgent"].includes(reading.priority) ? reading.priority : "normal";
     thread.reading = reading;
+    if (mode === "reply" || mode === "read") return;
     if (!["overview","activity"].includes(state.section)) return;
     thread.scope = state.scope === "issues" ? state.scope : "plan";
     thread.expanded = new Set(Array.isArray(state.expanded) ? state.expanded : []);
     thread.restore = state;
+    if (mode === "inspect") return;
     if (typeof state.filter === "string" && state.filter && state.filter.length < 230 && state.section === "activity") {
         chooseTopic(state.filter);
         return;
@@ -1321,7 +1326,7 @@ function recover(thread) {
     showPanel(state.section);
 }
 
-function select(id, force = false) {
+function select(id, force = false, mode = "") {
     const task = tasks.find(t => t.id === id);
     const changed = selected !== id;
     if (changed) remember();
@@ -1376,7 +1381,10 @@ function select(id, force = false) {
             rows:new Map(), controller:new AbortController(), scrollOffset:0, followLatest:true} : null;
         messages.replaceChildren();
         el("older").hidden = true;
-        if (conversation) recover(conversation);
+        if (conversation) {
+            recover(conversation, mode);
+            if (mode === "inspect") showPanel("overview");
+        }
         else el("draft").value = "";
         el("send-error").textContent = "";
         el("send").disabled = false;
@@ -1418,7 +1426,8 @@ function reconcile(list) {
             button.append(icon);
             button.onclick = () => {
                 if (taskPicker.open) taskPicker.close();
-                select(task.id);
+                if (briefing) openConversation(task.id);
+                else select(task.id);
             };
             rows.set(task.id, button);
         }
@@ -1438,15 +1447,296 @@ function reconcile(list) {
     }));
     filterList();
     const preferredId = selected || initial.id;
-    if (!selected && initial.id) {
-        if (typeof initial.active === "boolean") el("active-group").open = initial.active;
-        if (typeof initial.other === "boolean") el("other-group").open = initial.other;
-    }
-    select(tasks.some(t => t.id === preferredId) ? preferredId : tasks[0]?.id || "");
+    if (briefing) refreshBriefing();
+    else select(tasks.some(t => t.id === preferredId) ? preferredId : tasks[0]?.id || "");
     if (hadNavFocus) {
         const target = navs.some(nav => nav.contains(focused)) ? focused : rows.get(selected) || el("toggle");
         if (target !== document.activeElement) target.focus({preventScroll:true});
     }
+}
+
+// The supervisor view reads plans, not inboxes. Only opening a conversation
+// should acknowledge replies, including when restoring a tab after a reload.
+let briefRequest, briefKey, briefRefresh = 0, briefSnapshot = "";
+function displayBriefing(open) {
+    briefing = open;
+    el("brief-link").setAttribute("aria-current", String(open));
+    el("brief-heading").hidden = el("briefing").hidden = !open;
+    for (const id of ["task-heading", "workspace-tabs", "details"]) el(id).hidden = open;
+    for (const tab of workspaceTabs) el(tab + "-panel").hidden = open || tab !== activeTab;
+    if (open) document.title = "Supervisor briefing · Autopilot";
+    else {
+        briefRequest?.abort();
+        briefRequest = null;
+        briefRefresh = 0;
+    }
+}
+function saveBriefing() {
+    writeTab("selection", {briefing:true, active:el("active-group").open, other:el("other-group").open});
+}
+el("brief-link").onclick = () => {
+    if (taskPicker.open) taskPicker.close();
+    if (!briefing) {
+        select("");
+        displayBriefing(true);
+        saveBriefing();
+    }
+    el("briefing").focus();
+    refreshBriefing();
+};
+function openConversation(id, mode, todo) {
+    if (!tasks.some(t => t.id === id)) return;
+    displayBriefing(false);
+    activateTab("conversation");
+    select(id, false, mode);
+    if (mode === "reply") {
+        closePanel();
+        const draft = el("draft");
+        // Never attach a new decision to an existing unsent message.
+        if (!draft.value) {
+            const topic = todo.topics.length === 1 ? todo.topics[0] : "todo-" + todo.id;
+            draft.value = "[topic:" + topic + "] ";
+            draft.oninput();
+        }
+        draft.focus();
+    } else if (!section) viewport.focus();
+}
+function briefAction(task, label, mode, todo) {
+    const button = node("button", label, "brief-action");
+    button.setAttribute("aria-label", label + " · " + task.title + (todo ? " · " + brief(todo.text) : ""));
+    button.onclick = () => openConversation(task.id, mode, todo);
+    return button;
+}
+
+function remaining(todo, now) {
+    if (todo.status === "blocked" && workState(todo) !== "Waiting for CI") return "On hold";
+    if (/\[ongoing\]/i.test(todo.text)) return "Ongoing";
+    const match = /\[eta:(\d{4}-\d\d-\d\dT\d\d:\d\d)Z\]/i.exec(todo.text);
+    if (match) {
+        const date = new Date(match[1].toUpperCase() + "Z");
+        if (Number.isFinite(+date) && date.toISOString().slice(0,16) === match[1].toUpperCase()) {
+            const seconds = +date / 1000 - now;
+            return seconds <= 0 ? "Estimate expired" : (seconds < 60 ? "<1m" : "~" + age(seconds)) + " left";
+        }
+    }
+    return todo.status === "in_progress" && /(?:^|[。；，]并?)持续(?:跟进|核对|监控|轮询)|^continuous monitoring\b/i.test(todo.text)
+        ? "Ongoing" : "No estimate";
+}
+function briefTodo(todo, now) {
+    const item = node("li", "", "brief-todo");
+    const state = workState(todo);
+    const progress = fraction(todo.text.match(/\[progress:([^\]]+)\]/i)?.[1]);
+    const label = /\[next\]/i.test(todo.text) && state === "Queued" ? "Next" : state;
+    const text = node("div");
+    const owner = todo.text.match(/\[owner:(worker|supervisor)\]/i)?.[1];
+    text.append(node("span", brief(todo.text)));
+    const meta = node("small", [label, owner, progress?.value, "Updated " + shortStamp(todo.at)].filter(Boolean).join(" · "));
+    meta.title = stamp(todo.at);
+    text.append(meta);
+    item.dataset.state = state;
+    const estimate = node("span", remaining(todo, now), "brief-eta");
+    estimate.title = todo.text.match(/\[eta:([^\]]+)\]/i)?.[1] || estimate.textContent;
+    item.append(text, estimate);
+    return item;
+}
+function drawRetrospective(retro) {
+    const status = el("review-status");
+    const text = !retro ? "No snapshot available" : retro.needed ? "New evidence awaits analysis" :
+        retro.pending ? "Refresh pending" : retro.incomplete ? "Incomplete snapshot" :
+        retro.current ? "Analysis up to date" : "Analysis unverified";
+    const value = !retro ? "" : "Last " + retro.sample + " of " + retro.closed + " closed tasks · " + stamp(retro.at);
+    const key = JSON.stringify(retro || null);
+    if (status.dataset.key === key) return;
+    status.textContent = text;
+    status.dataset.key = key;
+    status.dataset.tone = !retro ? "" : retro.needed || retro.pending || retro.incomplete ? "warn" : retro.current ? "good" : "";
+    el("review-window").textContent = value;
+    el("review-results").textContent = !retro ? "" : [
+        retro.avoided + " avoided", retro.hits + " obstacle reports",
+        retro.repeated + " recurring " + (retro.repeated === 1 ? "issue" : "issues"),
+        retro.needed && retro.pending && "Refresh pending",
+        retro.incomplete && text !== "Incomplete snapshot" && "Incomplete snapshot"
+    ].filter(Boolean).join(" · ");
+}
+function learningLedger(facts) {
+    const box = node("section", "", "learning");
+    box.append(node("h3", "Lessons in this task"));
+    if (!facts || !facts.started) {
+        box.append(node("p", facts ? "No started rounds" : "Evidence unavailable"));
+        return box;
+    }
+    const last = facts.recent.at(-1);
+    const signal = facts.pending ? facts.pending + " unresolved obstacle" + (facts.pending === 1 ? "" : "s") :
+        last.avoided ? "Avoidance confirmed" : last.entries ? last.entries + " in latest prompt" : "No lessons in latest prompt";
+    const status = node("strong", signal);
+    status.dataset.tone = facts.pending ? "warn" : last.avoided ? "good" : "";
+    box.append(status);
+    const trend = node("div", "", "rounds");
+    for (const r of facts.recent) {
+        const tick = node("span");
+        tick.dataset.signal = r.hits ? "hit" : r.avoided ? "avoided" : r.entries ? "applied" : "none";
+        tick.title = "Round " + r.round + " · " + r.entries + " entries · " + r.scripts + " scripts · " +
+            r.avoided + " avoided · " + r.hits + " obstacle reports";
+        tick.setAttribute("role","img");
+        tick.setAttribute("aria-label",tick.title);
+        trend.append(tick);
+    }
+    if (facts.recent.length > 1)
+        box.append(trend, node("small", "Rounds " + facts.recent[0].round + "–" + last.round + " · latest on right"));
+    const stats = node("dl");
+    for (const [key, value] of [["Rounds with lessons",facts.applied + " / " + facts.started],
+            ["Scripts in prompts",facts.scripts],["Confirmed avoidances",facts.avoided]]) {
+        stats.append(node("dt", key), node("dd", String(value)));
+    }
+    box.append(stats, node("small", facts.last ? "Last evidence · " + stamp(facts.last) : "No evidence recorded"));
+    return box;
+}
+
+function taskBrief(task, plan, work, now) {
+    const row = node("article", "", "brief-task");
+    const header = node("header");
+    const live = task.liveness === "running";
+    header.append(node("h3", task.title), briefAction(task,"Details","inspect"), briefAction(task,"Conversation","read"));
+    row.append(header);
+    if (!plan) {
+        row.append(node("p", "Plan unavailable. Retrying…", "brief-warning"));
+        return row;
+    }
+    const done = plan.todos.filter(t => t.status === "done").sort((a,b) => b.at - a.at);
+    const cancelled = plan.todos.filter(t => t.status === "cancelled").length;
+    const total = plan.todos.length;
+    const status = node("div", "", "brief-progress");
+    status.append(node("span", live ? "Worker running" : standings[task.liveness] || "Worker exited", live ? "live" : ""));
+    if (task.supervisor) status.append(node("span", "Supervisor " + task.supervisor));
+    if (total) {
+        const meter = node("progress");
+        meter.max = total;
+        meter.value = done.length;
+        meter.setAttribute("aria-label","Local tasks completed");
+        status.append(meter, node("span", done.length + "/" + total + " done"));
+        if (cancelled) status.append(node("span", cancelled + " cancelled"));
+    }
+    if (plan.blocks.length) status.append(node("span", plan.blocks.length + " unresolved " +
+        (plan.blocks.length === 1 ? "block" : "blocks"), "brief-warning"));
+    row.append(status);
+    const content = node("div", "", "brief-content");
+    const main = node("div", "", "brief-work");
+    const order = t => /\[next\]/i.test(t.text) && t.status === "pending" ? 3.5 : workOrder.indexOf(workState(t));
+    work.sort((a,b) => order(a) - order(b) || b.at - a.at);
+    if (work.length) {
+        const list = node("ul");
+        for (const todo of work.slice(0,4)) list.append(briefTodo(todo, now));
+        main.append(list);
+        if (work.length > 4) {
+            const more = node("details");
+            more.dataset.key = task.id;
+            const rest = node("ul");
+            for (const todo of work.slice(4)) rest.append(briefTodo(todo, now));
+            more.append(node("summary", "Show " + (work.length - 4) + " more"), rest);
+            main.append(more);
+        }
+    } else if (!plan.blocks.length) main.append(node("p", total ? "No other work in the local plan" : "No local plan recorded"));
+    if (plan.blocks.length) main.append(node("p", plan.blocks.map(b => b.title).join(" · "), "brief-warning"));
+    if (done.length) {
+        const recent = node("div", "", "brief-recent");
+        recent.append(node("small", "Last completed · " + shortStamp(done[0].at)), node("p",brief(done[0].text)));
+        main.append(recent);
+    }
+    if (plan.queue) main.append(node("small", Object.keys(plan.queue.issues).length +
+        " open issues · " + plan.queue.repo + " snapshot · " + shortStamp(plan.queue.at)));
+    content.append(main, learningLedger(plan.compounding));
+    row.append(content);
+    return row;
+}
+
+function renderBriefing(frames) {
+    const now = Date.now() / 1000;
+    el("brief-time").textContent = "Checked " + new Date().toLocaleTimeString();
+    const snapshot = JSON.stringify([Math.floor(now / 60),frames]);
+    if (snapshot === briefSnapshot) return;
+    briefSnapshot = snapshot;
+    const active = [], inactive = [], decisions = [];
+    const expanded = new Set(Array.from(el("briefing").querySelectorAll("details")).filter(r => r.open).map(r => r.dataset.key));
+    const focus = document.activeElement;
+    const focusKey = el("briefing").contains(focus) && focus.getAttribute("aria-label");
+    for (const {task, plan, notes} of frames) {
+        const work = [];
+        for (const todo of plan?.todos || []) {
+            if (["done","cancelled"].includes(todo.status)) continue;
+            const request = pendingDecision(todo, notes);
+            if (!request && workState(todo) !== "Needs you") {
+                work.push(todo);
+                continue;
+            }
+            const box = node("div", "", "decision-item");
+            const prompt = node("div");
+            prompt.append(node("strong", request?.question || brief(todo.text)), node("small", task.title + " · " + shortStamp(todo.at)));
+            box.append(prompt, briefAction(task, "Reply", "reply", todo));
+            decisions.push(box);
+        }
+        const target = task.liveness === "running" ? active : inactive;
+        target.push(taskBrief(task, plan, work, now));
+    }
+    el("decisions").dataset.empty = String(!decisions.length);
+    el("decision-label").textContent = decisions.length ? "Needs you · " + decisions.length : "Needs you";
+    el("decision-list").replaceChildren(...(decisions.length ? decisions : [node("p",
+        frames.some(f => f.checking) ? "Checking recent decisions…" :
+        frames.some(f => f.incomplete) ? "Decision status incomplete" : "No decisions flagged")]));
+    el("following").textContent = "Active tasks · " + active.length;
+    el("brief-active").replaceChildren(...(active.length ? active : [node("p", "No workers currently running.")]));
+    el("inactive").hidden = !inactive.length;
+    el("brief-inactive").replaceChildren(...inactive);
+    for (const item of el("briefing").querySelectorAll("details")) item.open = expanded.has(item.dataset.key);
+    if (focusKey) Array.from(el("briefing").querySelectorAll("button")).find(b =>
+        b.getAttribute("aria-label") === focusKey)?.focus({preventScroll:true});
+}
+
+// Fetch at most three open plans at a time. No histories for ordinary plans.
+// For legacy blocks check the latest read-only evidence, never the inbox.
+async function refreshBriefing() {
+    const open = tasks.filter(t => t.status === "open").map(({id,title,liveness,supervisor}) => ({id,title,liveness,supervisor}));
+    const key = JSON.stringify(open);
+    const changed = key !== briefKey;
+    if (!changed && (briefRequest || Date.now() < briefRefresh)) return;
+    briefKey = key;
+    briefRequest?.abort();
+    const controller = briefRequest = new AbortController();
+    const frames = open.map(task => ({task, notes:[]}));
+    const queue = frames.slice();
+    if (changed) el("brief-notice").textContent = "Checking open tasks…";
+    async function readBatch(history) {
+        while (queue.length && !controller.signal.aborted) {
+            const frame = queue.shift(), id = frame.task.id;
+            const reader = {id, controller};
+            try {
+                if (history) {
+                    const page = await readOverview(reader, "topics/" + encodeURIComponent(id));
+                    frame.notes = page.messages.sort((a,b) => b.id - a.id);
+                } else frame.plan = await readOverview(reader, "dispatch/" + encodeURIComponent(id));
+            } catch { frame.incomplete = true; }
+            frame.checking = false;
+        }
+    }
+    const drain = history => Promise.all(Array.from({length:3}, () => readBatch(history)));
+    await drain(false);
+    if (controller.signal.aborted) return;
+    for (const frame of frames) {
+        if (frame.plan?.todos.some(t => workState(t) === "Blocked" && t.topics.length === 1 && /^#\d+$/.test(t.topics[0]))) {
+            frame.checking = true;
+            queue.push(frame);
+        }
+    }
+    if (queue.length) {
+        // The first paint must not wait for history. Keep the previous answers
+        // during routine refreshes so a decision never flickers out of view.
+        if (changed) renderBriefing(frames);
+        await drain(true);
+    }
+    if (controller.signal.aborted) return;
+    briefRequest = null;
+    briefRefresh = Date.now() + 10000;
+    el("brief-notice").textContent = frames.some(f => f.incomplete) ? "Some plans or decision history are unavailable. Retrying…" : "";
+    renderBriefing(frames);
 }
 
 function bytes(value) {
@@ -1557,6 +1847,7 @@ async function refreshTasks() {
     if (!response.ok) throw Error();
     const frame = await response.json();
     if (stopped) return null;
+    drawRetrospective(frame.retro);
     reconcile(frame.tasks);
     el("older-conversations").hidden = !frame.older;
     return frame;
@@ -1574,6 +1865,7 @@ async function poll() {
     } catch {
         meters();
         if (!stopped) {
+            if (briefing) el("brief-notice").textContent = "Task list unavailable. These results may be out of date.";
             el("warning").textContent = "Conversation list unavailable. Retrying…";
             await refreshMessages();
         }
@@ -1582,7 +1874,14 @@ async function poll() {
     }
 }
 el("retry").onclick = () => select(selected, true);
-window.addEventListener("pagehide", () => { remember(); stopped = true; conversation?.controller.abort(); });
+window.addEventListener("pagehide", () => {
+    if (briefing) saveBriefing();
+    else remember();
+    stopped = true;
+    briefRequest?.abort();
+    conversation?.controller.abort();
+});
+displayBriefing(briefing);
 layout();
 window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 poll();

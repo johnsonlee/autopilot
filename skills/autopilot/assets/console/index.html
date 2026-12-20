@@ -45,7 +45,12 @@
   <header class="toolbar">
     <div class="app-brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M3 23 15 5h7L10 23zM16 23l7-11 6 11z"/></svg><span>Autopilot</span></div>
     <button id="task-picker-toggle" class="icon-button" aria-label="Switch conversation" aria-haspopup="dialog" aria-controls="task-picker" hidden><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
-    <div class="task-heading">
+    <div id="brief-heading" hidden>
+      <svg aria-hidden="true" viewBox="0 0 64 64"><use href="#i-owl"/></svg>
+      <h1>Supervisor briefing</h1>
+      <span id="brief-time"></span>
+    </div>
+    <div class="task-heading" id="task-heading">
       <strong id="task-name">Conversations</strong><span id="state-dot"></span>
       <span id="quick-status"></span>
       <div id="progress" title="Local tasks completed, including cancelled tasks in the total" hidden>
@@ -53,7 +58,7 @@
         <div id="task-meter" class="meter" role="progressbar" aria-label="Local tasks completed"><i></i><span id="done-count" class="meter-value"></span></div>
       </div>
     </div>
-    <div class="workspace-tabs" role="tablist" aria-label="Task workspace">
+    <div class="workspace-tabs" id="workspace-tabs" role="tablist" aria-label="Task workspace">
       <button id="conversation-tab" aria-label="Conversation" title="Conversation" role="tab" aria-selected="true" aria-controls="conversation-panel" type="button"><svg aria-hidden="true"><use href="#i-chat"/></svg><span>Conversation</span></button>
       <button id="report-tab" aria-label="Report" title="Report" role="tab" aria-selected="false" aria-controls="report-panel" tabindex="-1" type="button"><svg aria-hidden="true"><use href="#i-report"/></svg><span>Report</span></button>
     </div>
@@ -62,6 +67,10 @@
   <div id="workspace">
     <div id="conversation-list">
       <aside id="sidebar" class="sidebar">
+        <button id="brief-link" aria-label="Supervisor briefing" title="Supervisor briefing" aria-controls="briefing">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="8" rx="1.5"/><rect x="14" y="3" width="7" height="4" rx="1.5"/><rect x="3" y="15" width="7" height="6" rx="1.5"/><rect x="14" y="11" width="7" height="10" rx="1.5"/></svg>
+          <span>Briefing</span>
+        </button>
         <label class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="Search…" aria-label="Search loaded conversations"></label>
         <header class="sidebar-header brand">
           <h2 class="sidebar-title"><svg aria-hidden="true"><use href="#i-chat"/></svg><span>Conversations</span></h2>
@@ -123,6 +132,28 @@
     </div>
     <div id="divider" role="separator" aria-label="Conversation sidebar width" aria-controls="sidebar" aria-orientation="vertical" tabindex="0"></div>
     <div class="thread">
+      <section id="briefing" class="workspace-panel" aria-label="Supervisor briefing" tabindex="0" hidden>
+        <div class="brief-page">
+          <p id="brief-notice" role="status"></p>
+          <section id="decisions" aria-labelledby="decision-label">
+            <h2 id="decision-label">Needs you</h2>
+            <div id="decision-list"></div>
+          </section>
+          <section id="learning-summary" aria-labelledby="learning-title">
+            <h2 id="learning-title">Compounding</h2>
+            <div><strong id="review-status"></strong><span id="review-window"></span></div>
+            <p id="review-results"></p>
+          </section>
+          <section aria-labelledby="following">
+            <h2 id="following">In progress</h2>
+            <div id="brief-active"></div>
+          </section>
+          <section id="inactive" aria-labelledby="inactive-label" hidden>
+            <h2 id="inactive-label">Other open tasks</h2>
+            <div id="brief-inactive"></div>
+          </section>
+        </div>
+      </section>
       <section id="conversation-panel" class="workspace-panel" role="tabpanel" aria-labelledby="conversation-tab" tabindex="0">
         <section id="viewport" class="surface" tabindex="0" aria-label="Conversation with supervisor">
           <button id="older" class="action" hidden>Load older messages</button>

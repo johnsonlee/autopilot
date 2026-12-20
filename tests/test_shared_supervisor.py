@@ -168,9 +168,13 @@ class SharedSupervisorTest(Case):
                        "autopilot_messaging send with task", "receiver=user",
                        "without being asked", "progress", "milestones", "blockers",
                        "plan changes", "verification results", "final result before closing",
-                       "every five minutes", "even without a new event",
-                       "duplicate updates", "while idle"):
+                       "one brief update", "decisions needed promptly", "skip unchanged status",
+                       "requested reporting cadence", "duplicate updates", "while idle",
+                       "update status by item ID", "[needs-user]", "[progress:2/3]", "[ongoing]",
+                       "UTC finish time", "[eta:2026-12-20T16:30Z]", "supported by evidence"):
             self.assertIn(phrase, SUPERVISOR_GUIDANCE)
+        self.assertNotIn("every five minutes", SUPERVISOR_GUIDANCE)
+        self.assertNotIn("even without a new event", SUPERVISOR_GUIDANCE)
 
     def test_upgrades_saved_messaging_guidance_once(self):
         old = (
@@ -186,6 +190,20 @@ class SharedSupervisorTest(Case):
         self.assert_user_updates(upgraded)
         self.assertEqual("/goal " + json.loads(path.read_text())["goal"], upgraded)
         self.assertEqual(self.shared.cli_goal(), upgraded)
+
+    def test_replaces_only_the_generated_timed_suffix_and_keeps_user_cadence(self):
+        from autopilot.agent_messaging import SUPERVISOR_GUIDANCE
+        from autopilot.shared_supervisor import TIMED_SUPERVISOR_GUIDANCE
+        path = self.shared.root / "objective.json"
+        cadence = "Report every five minutes while reviewing."
+        old = cadence + " " + TIMED_SUPERVISOR_GUIDANCE
+        durable_json(path, {"goal": old})
+        expected = "/goal " + cadence + " " + SUPERVISOR_GUIDANCE
+        self.assertEqual(self.shared.cli_goal(), expected)
+        self.assertEqual(self.shared.cli_goal(), expected)
+        custom = old + " Keep the original cadence."
+        durable_json(path, {"goal": custom})
+        self.assertEqual(self.shared.cli_goal(), "/goal " + custom + " " + SUPERVISOR_GUIDANCE)
 
     def test_reports_startup_and_recovers_original_thread_without_setting_new_goal(self):
         task = self.task("first", dispatched=False)

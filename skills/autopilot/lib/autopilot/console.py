@@ -22,7 +22,8 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from .console_context import dispatch, summary, topics
+from .console_compounding import retro_summary
+from .console_context import dispatch, snapshot, summary, topics
 from .shared_supervisor import session_name
 from .console_stats import SystemStatus
 from .archive import Archive, LEDGER, REPORT
@@ -72,6 +73,7 @@ class Console:
         self.clean = Redactor().redact
         self.stats = SystemStatus(home.data, runner)
         self.page_lock = threading.Lock()
+        self._retro = (None, None)  # versions of state and facts, aggregate only
         self.messages = Messaging(home)
 
     def task(self, name):
@@ -146,6 +148,26 @@ class Console:
         with self.page_lock:
             self.stated[name] = known
 
+    def retrospective(self):
+        """Reuse unchanged snapshots across polls. Never run a refresh from the console."""
+        paths = self.home.retro / "state.json", self.home.retro / "all" / "facts.json"
+        with self.page_lock:
+            versions = tuple(map(report_version, paths))
+            if not all(versions):
+                return None
+            if versions == self._retro[0]:
+                return self._retro[1]
+            try:
+                state, _ = snapshot(paths[0])
+                facts, at = snapshot(paths[1])
+                summary = retro_summary(json.loads(state), json.loads(facts), at)
+            except INVALID:
+                summary = None
+            if versions != tuple(map(report_version, paths)):
+                return None
+            self._retro = versions, summary
+            return summary
+
     def overview(self, closed=CLOSED_PAGE):
         """Every open task, then closed conversations: all with an unread reply and the
         ``closed`` most recent others (``older`` says whether there are more)."""
@@ -180,7 +202,7 @@ class Console:
                              created=timestamp(data["created"]), session="", attention=False,
                              unread=unread.get(task.id, (0, 0))[0], report=bool(version), report_version=version))
         return {"tasks": rows, "skipped": skipped, "warning": warning, "older": older,
-                "system": self.stats.snapshot()}
+                "system": self.stats.snapshot(), "retro": self.retrospective()}
 
     def ledger(self, task, archive):
         events, warnings = deque(maxlen=40), []

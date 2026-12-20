@@ -4,6 +4,7 @@ import math
 import re
 
 from .acceptance import frozen_bar
+from .console_compounding import compounding
 from .messaging import TODO_STATES
 from .pr import PullRequest
 from .storage import Preserve, read_regular
@@ -126,8 +127,8 @@ def pr_snapshot(task, root):
 
 def acceptance(task, db, clean):
     """Only the current dispatched contract. Never surface a prompt, command or draft plan."""
-    number = str(task.round)
     try:
+        number = str(task.round)
         plan = task.data["local_quality_plans"][number]
         floor, fingerprint = frozen_bar({"contract": plan})
         criteria = floor.get("criteria")
@@ -158,13 +159,17 @@ def dispatch(task, db, root, clean):
             plan.append(dict(id=row["id"], at=row["updated_at"], status=row["status"],
                              text=text, topics=topics(task, text)))
     blocks = []
-    for item in task.data["obstacles"]:
-        if item["resolved_at"] is None and any(s["status"] == "blocked" for s in item["sightings"]):
-            title = clean(item["title"])
-            blocks.append(dict(title=title, reason=clean(item["cause"]), topics=topics(task, title)))
+    obstacles = task.data["obstacles"]
+    for item in obstacles if isinstance(obstacles, list) else []:
+        try:
+            if item["resolved_at"] is None and any(s["status"] == "blocked" for s in item["sightings"]):
+                title = clean(item["title"])
+                blocks.append(dict(title=title, reason=clean(item["cause"]), topics=topics(task, title)))
+        except (KeyError, TypeError):
+            continue
     phase = None
     if task.data["marks"]:
         mark = task.data["marks"][-1]
         phase = dict(at=mark["at"], name=clean(mark["phase"]), overlay=mark["overlay"])
-    return dict(task=task.id, todos=plan, blocks=blocks, phase=phase,
+    return dict(task=task.id, todos=plan, blocks=blocks, phase=phase, compounding=compounding(task),
                 queue=issue_snapshot(task, clean), pr=pr_snapshot(task, root), acceptance=acceptance(task, db, clean))
