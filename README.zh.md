@@ -289,6 +289,11 @@ flowchart LR
 
 ## 如何进化
 
+[任务评测](skills/autopilot/references/evaluation.md)保留用户目标、验收标准、失败条件，以及交付质量、耗时和实测成本。
+用 `autopilot eval search` 查历史证据，加 `--golden` 取出经复核的样本。用 `autopilot eval record` 补充实际用量、用过的工具等信息。
+创建重复任务时用 `--cohort FAMILY DIFFICULTY RUBRIC` 标明任务类型、难度和验收标准版本。
+`autopilot eval compare` 对比前后两个窗口内同类任务的首次检查通过率、耗时、美元费用和 Token 用量中位数，并列出样本数。
+
 写工具前先查 playbook。`autopilot playbook search gh json` 默认按关键词搜索当前生效的脚本，可以找到从 GitHub CLI 输出中提取字段的内置工具。加上 `--kind tip` 可搜索技巧。搜索是只读操作，不计为应用经验或规避障碍。
 
 1. **记录障碍**。用 `autopilot obstacle` 记录耽误的时间和问题是否可能重现。一次性事件只记在任务里，不生成经验。

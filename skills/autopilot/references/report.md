@@ -174,7 +174,7 @@ reads every task again.
 | 5 Repeated and relapsed obstacles | repeated in the window; relapses over the whole history |
 | 6 Remedy revisions | per lesson revision: exposed, avoided, not encountered, unknown |
 | 7 Errors that originated with the supervisor | obstacles recorded with `AP obstacle --origin supervisor`, and how many carry no origin |
-| 8 Comparison baseline | the preceding, non-overlapping window; "insufficient sample" when it is smaller; no conclusion drawn |
+| 8 Comparison baseline | preceding disjoint window and [matched evaluations](evaluation.md) by family, difficulty and rubric, with first decisions and median time, USD and tokens |
 | 9 Ranked actions | unresolved plans of the tasks' analyses over the whole history, with status, owner, next verification |
 | 10 Synthesis | yours, and only yours: absent, it says so and adds no narrative and no claim of improvement |
 | 11 Evidence and integrity | entries, chain state and tip per task, and every warning |

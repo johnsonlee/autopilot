@@ -289,6 +289,11 @@ flowchart LR
 
 ## 進化の仕組み
 
+[タスク評価](skills/autopilot/references/evaluation.md)には、目標、受け入れ基準、失敗の条件、成果物の品質、所要時間、実測コストが残ります。
+`autopilot eval search` で過去の根拠を検索し、`--golden` を付けるとレビュー済みの事例を取得できます。
+`autopilot eval record` で実測の使用量や使ったツールを補足します。繰り返す作業には作成時に `--cohort FAMILY DIFFICULTY RUBRIC` で種類、難易度、評価基準を指定します。
+`autopilot eval compare` は同種のタスクを直近とその前の期間に分け、初回検査の合格率、所要時間・米ドル費用・トークン数の中央値と標本数を示します。
+
 ツールを作る前にプレイブックを検索します。`autopilot playbook search gh json` は、デフォルトでは現在有効なスクリプトをキーワードで検索します。この例では、GitHub CLI の出力からフィールドを取り出す組み込みツールが見つかります。`--kind tip` を付けるとヒントを検索できます。検索は読み取り専用で、教訓の適用や障害の回避には数えません。
 
 1. **障害を記録する**。`autopilot obstacle` で遅延時間と再発の可能性を記録します。一度限りの出来事はタスクの記録にとどめ、教訓は作りません。

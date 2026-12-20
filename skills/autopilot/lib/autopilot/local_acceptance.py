@@ -17,6 +17,14 @@ FILE = re.compile(r"\{file:(.+)\}\Z", re.S)
 INTERPRETER = re.compile(r"(?:python|pypy)[\d.]*|node|nodejs|deno|bun|ruby|perl|php|sh|bash|zsh|dash|ksh")
 
 
+class RejectedArtifact(ValueError):
+    """Exit 1 on the specimen after the control passed. Other failures are unscored."""
+
+    def __init__(self, revision):
+        super().__init__("delivered artifact failed its pre-dispatch check")
+        self.revision = revision
+
+
 def prepare(command, artifact):
     """Freeze the check: its arguments, and the hash of every file it is made of.
 
@@ -94,5 +102,7 @@ def verify(task, floor, delivery):
             if control and result.returncode != 1:
                 raise ValueError("quality check must reject the empty control with exit 1")
             if not control and result.returncode != 0:
-                raise ValueError("delivered artifact failed its pre-dispatch check")
+                if result.returncode == 1:
+                    raise RejectedArtifact(revision)
+                raise ValueError("quality check failed to score the artifact (exit %d)" % result.returncode)
     return revision, result.stdout.decode("utf-8", errors="replace")

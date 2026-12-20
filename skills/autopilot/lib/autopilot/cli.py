@@ -30,10 +30,13 @@ from .console import Console, serve
 from .crossreport import CrossAnalysis, CrossReport
 from .discovery import automatic, give_catalog, search, task_catalog
 from .doctor import Check, Doctor
+from .evaluation import preview, search as search_evaluations
+from .evaluation_input import validate as validate_evaluation
+from .evaluation_metrics import COHORT, compare, summary as comparison_lines
 from .home import Home
-from .ledger import RECOVERY, Ledger, iso
+from .ledger import RECOVERY, Ledger, display_data, iso
 from .liveness import CLOSED, NOT_LAUNCHED, ORDER, OUTCOME, Standing
-from .local_acceptance import prepare as prepare_check, verify as verify_check
+from .local_acceptance import RejectedArtifact, prepare as prepare_check, verify as verify_check
 from .lock import task_lock
 from .maintenance import Maintenance, catalog, register, repository_use
 from .message_mcp import serve_messaging
@@ -607,6 +610,7 @@ class App:
         self.home.ensure()
         now = self.clock()
         task_id = args.id or new_task_id(args.title, now)
+        cohort = validate_evaluation(dict(zip(COHORT, args.cohort))) if args.cohort else {}
         with lease(self.home, "task-creation:" + task_id, exclusive=True):
             task = Task.create(self.home, args.title, now, task_id, persist=False)
             task.data.update(agent=agent, model=args.model or "", effort=args.effort,
@@ -623,6 +627,7 @@ class App:
                         with catalog(self.home) as db, db:
                             register(db, "worktree", task.id + "/" + path.name, path, self.clock(), touch=True)
                 Ledger(task.dir, self.clock).append("task", {
+                    "track_checks": True, "cohort": cohort,
                     "title": args.title, "agent": agent, "model": args.model or "(cli default)",
                     "effort": args.effort, "repos": [repo["slug"] for repo in task.data["repos"]]})
             except (Exception, KeyboardInterrupt):
@@ -1025,7 +1030,7 @@ class App:
             return 0, {"entries": 0, "records": "new", "chain": "new", "tip": "",
                        "problems": [], "recoveries": [], "tail": []}
         lines = ["#%05d %s %-11s %s" % (entry["seq"], entry["ts"], entry["kind"],
-                                        json.dumps(entry["data"], ensure_ascii=False)[:120])
+                                        json.dumps(display_data(entry), ensure_ascii=False)[:120])
                  for entry in entries[-args.tail:]] if args.tail else []
         recoveries = ["#%05d %s" % (entry["seq"], entry["data"]["reason"])
                       for entry in entries if entry["kind"] == RECOVERY]
@@ -1062,10 +1067,16 @@ class App:
         if "check" in floor:
             if filename:
                 raise Refused("this round uses its frozen check; omit --quality-review")
-            revision, observation = verify_check(task, floor, delivery)
+            try:
+                revision, observation = verify_check(task, floor, delivery)
+            except RejectedArtifact as error:
+                supervisor.record("quality_review", {"round": task.round, "revision": error.revision,
+                                                     "accepted": False, "check": floor["check"]["argv"]})
+                raise
             task.data.setdefault("reviewed_revisions", {})[str(task.round)] = revision
             supervisor.record("quality_review", {"round": task.round, "revision": revision,
-                                                 "check": floor["check"]["argv"]}, evidence=observation)
+                                                 "accepted": True, "check": floor["check"]["argv"]},
+                              evidence=observation)
             return
         if floor and not filename:
             raise Refused("no pre-dispatch check; prepare a follow-up round with --check and --artifact")
@@ -1119,6 +1130,49 @@ class App:
             raise Refused(f"{pr} is {status.state} ({blockers}); keep watching until MERGED")
         supervisor.record("delivery", {"pr": status.url, "state": status.state})
         return status
+
+    # -- task evaluation ---------------------------------------------------
+
+    def cmd_eval_record(self, args: argparse.Namespace) -> Outcome:
+        fields = validate_evaluation(json.loads(self._read(args.file)))
+        if set(COHORT) & fields.keys():
+            raise ValueError("set comparison labels with task new --cohort before work begins")
+        with lease(self.home, "retro-membership", exclusive=True):
+            task = Task.load(self.home, args.task)
+            ledger = self._ledger(task)
+            entries = ledger.entries()
+            if not entries or ledger.verify():
+                raise Refused("cannot record an evaluation on a missing or broken ledger")
+            previous = any(entry["kind"] == "evaluation" for entry in entries)
+            if previous and not args.replace:
+                raise Refused("evaluation exists. Use --replace with the full corrected record")
+            entry = ledger.append("evaluation", fields)
+        payload = {"task": task.id, "entry": entry["seq"]}
+        if task.data["status"] == "closed":
+            self.refresh_report(task.id)
+            payload["retro"] = self._retro_trigger("evaluation", task.id, False)
+        return 0, payload
+
+    def cmd_eval_search(self, args: argparse.Namespace) -> Outcome:
+        retro = self.retro
+        retro.reconcile()
+        matches = search_evaluations(self.home, self._ledger, retro.closed(args.repo),
+                                     args.terms, args.golden, args.limit)
+        if args.json:
+            return 0, {"matches": matches}
+        return 0, {"matches": [preview(item) for item in matches]}
+
+    def cmd_eval_compare(self, args: argparse.Namespace) -> Outcome:
+        retro = self.retro
+        scope = retro.scope(DEFAULT_SCOPE, args.window, args.repo)
+        size = scope["window"]
+        retro.reconcile()
+        tasks = retro.closed(scope["repo"])
+        report = compare(tasks[-size:], tasks[-2 * size:-size])
+        if not args.json:
+            report["previous -> current (medians)"] = comparison_lines(report)
+            del report["groups"]
+        return 0, report
 
     # -- compounding -------------------------------------------------------
 
@@ -1596,6 +1650,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = add("new", "cmd_task_new", "create a task, its directories and worktrees", task)
     sub.add_argument("--title", required=True)
     sub.add_argument("--id")
+    sub.add_argument("--cohort", nargs=3, metavar=("FAMILY", "DIFFICULTY", "RUBRIC"),
+                     help="classify comparable work before seeing the outcome")
     sub.add_argument("--agent", required=True,
                      help="CLI for the inner agent: without a request for one, what `autopilot agents` says")
     sub.add_argument("--model", help="model for the inner agent (default: the CLI's)")
@@ -1833,7 +1889,21 @@ def build_parser() -> argparse.ArgumentParser:
     sub = add("remove", "cmd_lesson_remove", "drop a candidate: one the running version ships, or one disproved", lesson)
     sub.add_argument("key")
 
-    playbook = group("playbook", "the compounding system")
+    evaluation = group("eval", "find task evidence and compare similar work")
+    sub = add("record", "cmd_eval_record", "record measured usage, failures or reviewed cases", evaluation)
+    sub.add_argument("task")
+    sub.add_argument("--file", required=True, help=FROM_FILE % "JSON evidence (references/evaluation.md)")
+    sub.add_argument("--replace", action="store_true", help="supersede the previous supplemental record")
+    sub = add("search", "cmd_eval_search", "search closed tasks for goals, failure conditions and outcomes", evaluation)
+    sub.add_argument("terms", nargs="*")
+    sub.add_argument("--golden", action="store_true", help="only tasks with reviewed input/expected pairs, include pairs")
+    sub.add_argument("--repo", default="", help="repository slug")
+    sub.add_argument("--limit", type=int, default=5)
+    sub = add("compare", "cmd_eval_compare", "compare adjacent windows by cohort (--json includes variants)", evaluation)
+    sub.add_argument("--window", type=int, help="closed tasks per window (default: all scope setting)")
+    sub.add_argument("--repo", help="repository slug")
+
+    playbook = group("playbook", "search and publish reusable tools and guidance")
     sub = add("search", "cmd_playbook_search", "find reusable tools by keyword without running them", playbook)
     sub.add_argument("words", nargs="+", help="words in the id, filename, title, tags or description")
     sub.add_argument("--kind", choices=KINDS, default="script", help="defaults to script")

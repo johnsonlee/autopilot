@@ -426,6 +426,14 @@ and how it decides to step in is in
 
 ## How it evolves
 
+[Task evaluation](skills/autopilot/references/evaluation.md) tracks the goal and criteria,
+failure conditions, and the quality, time and measured cost of delivery. Use
+`autopilot eval search` to find prior evidence. Add `--golden` to retrieve reviewed
+examples. Use `autopilot eval record` for details such as measured usage and actual
+tools. Classify recurring work at creation with `--cohort FAMILY DIFFICULTY RUBRIC`.
+`autopilot eval compare` compares first-check pass rates and median time, USD and tokens
+across two windows of similar tasks, with sample counts.
+
 Before writing a tool, search the playbook. By default, it searches active scripts by
 keyword. For example, `autopilot playbook search gh json` finds the built-in tool for
 extracting fields from GitHub CLI output. Add `--kind tip` to search tips. A search is

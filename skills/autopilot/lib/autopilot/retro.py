@@ -34,6 +34,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set
 
 from .archive import STALE_SCRATCH, Archive, ArchiveError, Reader, sha256, sweep_scratch, write_atomic
+from .evaluation import evidence
+from .evaluation_metrics import compare
 from .home import Home
 from .ledger import RECOVERY, Ledger, iso
 from .playbook import LessonBook
@@ -313,10 +315,13 @@ class Retro:
         found["id"] = task_id
         found["report"] = cursor["reports/index.html"] is not None
         found["ledger"] = None
+        found["evaluation"] = {}
         ledger = Ledger(root, self.clock, cold=cold)
         try:
             entries = ledger.entries()
             chain = ledger.verify() if entries else ["ledger.jsonl is missing or empty"]
+            if cursor.get("archive"):
+                chain.extend(self.archive.conflict_problems(task_id, self.archive.entry(task_id)))
             problems.extend("%s: %s" % (task_id, problem) for problem in chain)
             if entries:
                 found["ledger"] = {
@@ -324,6 +329,8 @@ class Retro:
                     "tip": entries[-1]["hash"][:16],
                     "interventions": sum(1 for entry in entries if entry["kind"] in INTERVENTIONS),
                     "recoveries": sum(1 for entry in entries if entry["kind"] == RECOVERY)}
+                if not chain:
+                    found["evaluation"] = evidence(entries)
         except (ValueError, KeyError, TypeError, ArchiveError) as error:
             problems.append("%s: the ledger cannot be read (%s)" % (task_id, error))
         analysis = load("analysis.json")
@@ -347,8 +354,9 @@ class Retro:
             cursor = self.cursor(task_id, entries)
             before = cursors.get(task_id, {})
             known = facts.get(task_id, {})
-            # facts indexed before lessons were kept per round are read once more
-            outdated = known.get("readable") and "lessons" not in known and "expiry" not in cursor
+            # Read older indexes once. Expiry receipts are immutable.
+            outdated = (known.get("readable") and "expiry" not in cursor
+                        and not {"lessons", "evaluation"} <= known.keys())
             if rebuild or outdated or cursor != before:
                 facts[task_id] = self.facts(task_id, cursor)
                 cursors[task_id] = cursor
@@ -425,6 +433,7 @@ class Retro:
                             else archived.get(task["id"], {"archive": ""})["archive"])}
                 for task in window],
             "totals": _totals(window),
+            "evaluation": compare(window, baseline),
             "matrix": [{"key": key, "title": titles[key],
                         "cells": [task["obstacles"].get(key, {}).get("status", CLEAR)
                                   for task in window]} for key in order],
