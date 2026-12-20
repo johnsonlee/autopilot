@@ -111,13 +111,14 @@ body[data-collapsed=true] #conversation-list .sidebar-header {display:none}
 body[data-collapsed=true] #conversation-list nav button {height:44px;display:grid;place-items:center;padding:0}
 body[data-collapsed=true] #conversation-list nav svg {display:block}
 body[data-collapsed=true] .app-brand > :is(svg,span) {display:none}
+body[data-collapsed=true] .app-brand {padding:0;justify-content:center}
 main {container-type:inline-size;min-width:0;min-height:0;display:flex;flex-direction:column}
 #workspace {display:grid;flex:1;min-height:0;grid-template-columns:var(--sidebar-width,268px) var(--left-divider,6px) minmax(0,1fr)}
 .thread,.workspace-panel {flex:1;min-height:0;min-width:0;display:flex;flex-direction:column}
 .toolbar {height:var(--toolbar-height);flex:none;display:grid;align-items:center;gap:10px;padding-right:16px;
     grid-template-columns:calc(var(--sidebar-width,268px) + var(--left-divider,6px)) minmax(0,1fr) auto auto;
     border-bottom:1px solid var(--edge)}
-.app-brand {height:100%;display:flex;align-items:center;gap:var(--space-2);padding-left:4px;font-weight:650;background:var(--rail)}
+.app-brand {height:100%;display:flex;align-items:center;gap:var(--space-2);padding-left:16px;font-weight:650;background:var(--rail)}
 svg:not(.icons) {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .app-brand {width:var(--sidebar-width,268px)}
 .app-brand > svg {width:23px;height:27px;color:#2c6c5e;stroke:none}

@@ -604,11 +604,11 @@ test("only default details width is capped, manual sizing reserves a readable th
     assert.equal(style["--details-width"],"328px");
 });
 
-test("sidebar toggle stays first in the toolbar and details follows the workspace tabs",()=>{
+test("sidebar toggle follows the logo and name, details follows the workspace tabs",()=>{
     const toolbar=html.slice(html.indexOf('<header class="toolbar">'),html.indexOf('</header>'));
     assert.deepEqual([...toolbar.matchAll(/<button id="([^"]+)"/g)].map(match=>match[1]),
         ["toggle","task-picker-toggle","open-map","conversation-tab","report-tab","details"]);
-    assert.match(toolbar,/<div class="app-brand">\s*<button id="toggle"/);
+    assert.match(toolbar,/<div class="app-brand">\s*<svg[^>]*>.*<\/svg><span>Autopilot<\/span>\s*<button id="toggle"/);
     assert.equal([...html.matchAll(/id="toggle"/g)].length,1);
 });
 

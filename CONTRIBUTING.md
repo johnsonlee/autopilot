@@ -57,6 +57,10 @@ The console frontend has a separate CI job using Node.js 22. Run its conversatio
 and sidebar checks locally with `node --test tests/console_frontend.cjs`. Use a real browser
 for an end-to-end check of composing, receiving and acknowledging messages.
 
+For console layout changes, keep the logo and application name together at the leading
+edge of the toolbar. Exclude designs that place the sidebar toggle before the brand.
+Check this order at the minimum and maximum sidebar widths.
+
 ## Pull requests
 
 A pull request has to argue for itself. Its description follows
