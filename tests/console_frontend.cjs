@@ -296,7 +296,7 @@ test("conversation sends through the supervisor only and renders live messages a
     await h.tick(); await settle();
     assert.equal(ids.messages.children[0].children[2].text().trim(),"<b>safe text</b>");
     assert.equal(ids.messages.children[0].querySelector(".receipt")["aria-label"],"Read");
-    assert.match(ids.sessions.children[1].text(),/1 unread/);
+    assert.match(ids.sessions.children[1].title,/1 unread/);
     ids.draft.value="priority update";
     ids.priority.value="urgent";
     await ids.compose.onsubmit({preventDefault() {}});
@@ -339,7 +339,7 @@ test("older closed conversations are asked for a page at a time and can be selec
     await settle();await h.tick();await settle();
     assert.equal(h.lists.at(-1),"/api/tasks");
     assert.equal(ids.other.children.length,21);
-    assert.match(ids.other.children[0].text(),/Old reply.*1 unread/);
+    assert.match(ids.other.children[0].title,/Old reply.*1 unread/);
     assert.equal(more.hidden,false);
     await more.onclick();
     assert.equal(h.lists.at(-1),"/api/tasks?closed=40");
@@ -458,15 +458,15 @@ test("activity is opt-in, read-only, paged and discarded on task changes", async
     assert.equal(ids["activity-task"].textContent,"");
 });
 
-test("only Active starts open and polling retains group choices and unread totals",async()=>{
+test("only Active starts open and polling retains group choices and decision totals",async()=>{
     assert.match(html,/<details [^>]*id="active-group" open hidden>/);
     assert.match(html,/<details [^>]*id="other-group" hidden>/);
     assert.match(html,/id="other-group"[^>]*>[^]*?id="older-conversations"[^]*?<\/details>/);
     const h=harness(),{ids}=h;await settle();
     const active=ids["active-group"],other=ids["other-group"];
-    h.tasks=[one,{...two,liveness:"ended",unread:3}];await h.tick();
+    h.tasks=[one,{...two,liveness:"ended",unread:3,decisions:1}];await h.tick();
     assert.equal(ids["other-count"].textContent,"1");
-    assert.equal(ids["other-unread"].textContent,"3 unread");
+    assert.equal(ids["other-needs"].textContent,"Needs you · 1");
     other.open=true;active.open=false;
     ids.other.children[0].onclick();await settle();
     await h.tick();
@@ -474,7 +474,7 @@ test("only Active starts open and polling retains group choices and unread total
     other.open=false;
     h.tasks=[{...two,liveness:"ended",unread:0}];await h.tick();
     assert.equal(active.hidden,true);assert.equal(other.hidden,false);
-    assert.equal(other.open,false);assert.equal(ids["other-unread"].textContent,"");
+    assert.equal(other.open,false);assert.equal(ids["other-needs"].textContent,"");
     assert.equal(ids.other.children[0]["aria-current"],"true");
 });
 
@@ -1014,6 +1014,24 @@ const freshBrief = (tab=new Map()) => harness(null,false,tab,true);
 const running = {...one,status:"open",supervisor:"running"};
 const todo = (id,text,status="in_progress",topics=[]) => ({id,at:id,text,status,topics});
 const response = json => ({ok:true,json:async()=>json});
+
+test("pending decisions outrank historical unread activity without reading the inbox",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    const routine={...running,unread:311};
+    h.tasks=[routine,{...two,status:"open",decisions:2},{...two,id:"closed",liveness:"closed",status:"closed",decisions:4}];
+    h.dispatch=async url=>response({task:url.split("/").at(-1),blocks:[],todos:[]});
+    await h.tick();await settle();
+    assert.equal(ids["active-needs"].textContent,"Needs you · 2");
+    assert.equal(ids["other-needs"].textContent,"");
+    assert.match(ids.sessions.firstElementChild.text(),/Second.*Needs you · 2/);
+    assert.doesNotMatch(ids.sessions.text(),/unread|311/);
+    assert.match(ids.sessions.children[1].title,/311 unread/);
+    h.tasks=[routine,{...two,status:"open",decisions:0}];
+    await h.tick();await settle();
+    assert.equal(ids["active-needs"].textContent,"");
+    assert.match(ids.sessions.firstElementChild.text(),/<sample>/);
+    assert.deepEqual(h.endpoints,[]);
+});
 
 test("briefing rows keep work and evidence behind a stable, keyboard-accessible summary",async()=>{
     const h=freshBrief(),{ids}=h;await settle();

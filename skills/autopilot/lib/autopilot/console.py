@@ -18,7 +18,7 @@ import time
 import threading
 import zlib
 import webbrowser
-from collections import deque
+from collections import Counter, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -188,6 +188,12 @@ class Console:
         archives, warning = self.archives()
         unread = self.messages.unread(USER)
         with self.messages.connect() as db:
+            # Count explicit, outstanding requests, never replies, CI waits or ordinary blockers.
+            decisions = Counter(task_id for task_id, text in db.execute(
+                """SELECT task_id, content FROM todos WHERE status='blocked'
+                   AND instr(lower(content), '[needs-user]') > 0
+                   AND task_id IN (SELECT id FROM tasks WHERE status='open')""")
+                if "[needs-user]" in self.activity_text(text).lower())
             workers = dict(db.execute("""SELECT task_id, count(*) FROM messages
                                          WHERE channel='inner' AND task_id IN
                                          (SELECT id FROM tasks WHERE status='open') GROUP BY task_id"""))
@@ -205,6 +211,7 @@ class Console:
                     rows.append(dict(standing, id=name, title=self.clean(d["title"]), created=timestamp(d["created"]),
                                      session=d["session"] if running and self.target(task, live) else "",
                                      unread=unread.get(name, (0, 0))[0], worker_messages=workers.get(name, 0),
+                                     decisions=decisions[name],
                                      attention=running and bool(d.get("reported")), report=bool(version), report_version=version))
             except INVALID:
                 skipped += 1

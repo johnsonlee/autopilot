@@ -94,6 +94,22 @@ class ConsoleTest(Case):
         task.save()
         self.assertEqual((len(self.snapshot()["tasks"]), self.snapshot()["skipped"]), (3, 1))
 
+    def test_sidebar_decisions_follow_open_questions_independently_of_unread_messages(self):
+        from autopilot.messaging import Principal, SUPERVISOR, USER
+        Task.create(self.home, "Review", 10, "review").save()
+        store, boss = self.console.messages, Principal(SUPERVISOR)
+        store.send(boss, "review", USER, "A result")
+        item = store.todo(boss, "review", "[NEEDS-USER] Publish?", status="blocked")
+        store.todo(boss, "review", "[needs-user] Resolved", status="done")
+        store.todo(boss, "review", "[needs-user] " + "X" * 1300, status="blocked")
+        store.todo(boss, "review", "[wait-ci] Running", status="blocked")
+        store.todo(boss, "review", "External dependency", status="blocked")
+        row = self.snapshot()["tasks"][0]
+        self.assertEqual((row["decisions"], row["unread"]), (1, 1))
+        store.todo(boss, "review", item=item["id"], status="done")
+        row = self.snapshot()["tasks"][0]
+        self.assertEqual((row["decisions"], row["unread"]), (0, 1))
+
     def test_a_report_is_rendered_again_once_when_it_no_longer_says_what_the_session_is(self):
         task = Task.create(self.home, "Left", 10, "left")
         task.data.update(session="autopilot-left", state="active")

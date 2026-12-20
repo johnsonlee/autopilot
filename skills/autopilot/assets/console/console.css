@@ -45,6 +45,9 @@ nav {flex:none}
 nav button {width:100%;position:relative;display:block;text-align:left;border-radius:10px;padding:12px;margin-bottom:2px}
 nav button strong {font-size:14px;line-height:1.5;font-weight:550;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 nav button small {display:block;font-size:12px;color:var(--muted);margin-top:6px}
+nav button[data-needs=true] small {color:var(--amber);font-weight:600}
+nav button[data-unread=true] strong::before {content:"";display:inline-block;width:6px;height:6px;
+    margin:0 6px 2px 0;border-radius:50%;background:var(--muted)}
 nav button:hover,.action:hover,.icon-button:hover {background:var(--hover)}
 nav button[aria-current=true] {background:var(--selection)}
 nav button[aria-current=true] strong {color:var(--accent)}

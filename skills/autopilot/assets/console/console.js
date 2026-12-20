@@ -1463,6 +1463,9 @@ function select(id, force = false, mode = "") {
     else if (changed || force) refreshMessages();
 }
 
+function pendingCount(task) {
+    return task.status === "closed" ? 0 : task.decisions || 0;
+}
 function reconcile(list) {
     tasks = list;
     // Keep unlaunched tasks and uncertain sessions accessible while tmux state is unresolved.
@@ -1476,10 +1479,12 @@ function reconcile(list) {
     }
     groups.forEach((group, which) => {
         const name = which ? "other" : "active";
-        const unread = group.reduce((sum, task) => sum + (task.unread || 0), 0);
+        // Prioritize open decisions without changing the conversation selected on refresh.
+        group.sort((a,b) => pendingCount(b) - pendingCount(a));
+        const needs = group.reduce((sum, task) => sum + pendingCount(task), 0);
         el(name + "-group").hidden = !group.length;
         el(which ? "other-count" : "count").textContent = String(group.length);
-        el(name + "-unread").textContent = unread ? unread + " unread" : "";
+        el(name + "-needs").textContent = needs ? "Needs you · " + needs : "";
     });
     groups.forEach((group, which) => group.forEach((task, index) => {
         const nav = navs[which];
@@ -1509,8 +1514,11 @@ function reconcile(list) {
         const unread = task.unread ? task.unread + " unread" : "";
         // An open time says nothing about a session that is gone: its last sighting does.
         const detail = which && task.liveness !== "not launched" ? lastSeen(task) : opened;
-        button.children[1].textContent = [unread, live, detail].filter(Boolean).join(" · ");
-        button.title = [task.title, unread].filter(Boolean).join(" · ");
+        const needs = pendingCount(task);
+        button.dataset.needs = String(needs > 0);
+        button.dataset.unread = String(!!unread);
+        button.children[1].textContent = needs ? "Needs you · " + needs : live;
+        button.title = [task.title, needs ? "Needs you · " + needs : "", live, detail, unread].filter(Boolean).join(" · ");
         button.setAttribute("aria-label",button.title);
         if (nav.children[index] !== button) nav.insertBefore(button, nav.children[index] || null);
     }));
@@ -1849,8 +1857,8 @@ function renderBriefing(frames) {
 // Fetch at most three open plans at a time. No histories for ordinary plans.
 // For legacy blocks check the latest read-only evidence, never the inbox.
 async function refreshBriefing() {
-    const open = tasks.filter(t => t.status === "open").map(({id,title,liveness,supervisor,worker_messages}) =>
-        ({id,title,liveness,supervisor,worker_messages}));
+    const open = tasks.filter(t => t.status === "open").map(({id,title,liveness,supervisor,worker_messages,decisions}) =>
+        ({id,title,liveness,supervisor,worker_messages,decisions}));
     const key = JSON.stringify(open);
     const changed = key !== briefKey;
     if (!changed && (briefRequest || Date.now() < briefRefresh)) return;
