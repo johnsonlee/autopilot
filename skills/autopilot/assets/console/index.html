@@ -44,7 +44,9 @@
 </svg>
 <main>
   <header class="toolbar">
-    <div class="app-brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M3 23 15 5h7L10 23zM16 23l7-11 6 11z"/></svg><span>Autopilot</span></div>
+    <div class="app-brand">
+      <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse conversation sidebar" aria-label="Collapse conversation sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M3 23 15 5h7L10 23zM16 23l7-11 6 11z"/></svg><span>Autopilot</span></div>
     <button id="task-picker-toggle" class="icon-button" aria-label="Switch conversation" aria-haspopup="dialog" aria-controls="task-picker" hidden><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
     <div id="brief-heading" hidden>
       <svg aria-hidden="true" viewBox="0 0 64 64"><use href="#i-owl"/></svg>
@@ -81,7 +83,6 @@
         <label class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="Search…" aria-label="Search loaded conversations"></label>
         <header class="sidebar-header brand">
           <h2 class="sidebar-title"><svg aria-hidden="true"><use href="#i-chat"/></svg><span>Conversations</span></h2>
-          <button id="toggle" class="icon-button sidebar-toggle" aria-controls="sidebar" aria-expanded="true" title="Collapse conversation sidebar" aria-label="Collapse conversation sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
         </header>
         <div class="groups">
           <details class="conversation-group" id="active-group" open hidden>
