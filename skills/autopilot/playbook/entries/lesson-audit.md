@@ -4,6 +4,7 @@ title: Audit lesson reuse across tasks
 kind: script
 audience: outer
 tags: [retrospective]
+since: 0.19.0
 script: scripts/lesson_audit.py
 ---
 Counts prompt entries and recorded obstacle avoidances by lesson kind and source. Use `--supervisor <dir>` for a read-only retrospective of the available task history. The JSON contains counts only.
