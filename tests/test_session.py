@@ -532,9 +532,9 @@ class GoalPromptTest(Case):
         self.assertNotIn("nested", text)
         self.assertIn("/j/JOURNAL.md", text)
         # task n1-run-cli-directly: scripts/prompt_names_cli.py, run by its path, gave "Permission denied"
-        self.assertIn("scripts in /j/scripts/ and reuse what Tips lists before writing new ones. A file "
-                      "written with the file tools is not executable: run a script through its "
-                      "interpreter (`python3 /j/scripts/<name>.py`), not as a command by its path.", text)
+        self.assertIn("`ap playbook search --dir /j <keywords>`", text)
+        self.assertIn("scripts in /j/scripts/ with tests.", text)
+        self.assertIn("`python3 /j/scripts/<name>.py`", text)
         self.assertIn("member, account, user", text)
         self.assertIn("## Tips\n- Use make\n", text)
         self.assertIn("## Acceptance criteria\n- tests pass\n- Keep watching the deliverable", text)

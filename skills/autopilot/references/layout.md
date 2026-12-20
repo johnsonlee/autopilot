@@ -71,8 +71,10 @@ and no prompt names a path in them.
   directory as an extra directory (Claude Code: `--add-dir <work_dir>`).
 - **The running skill** (`skill` of `AP version`): the `AP` commands of the prompt and the
   built-in scripts (Claude Code: `--add-dir <skill>`).
-- A candidate's script is copied by `AP prompt` to `<work_dir>/playbook/scripts/<name>.py`
-  and named there, so it needs no directory of its own.
+- `AP prompt` prepares `<work_dir>/playbook/catalog.json` for the current CLI and tags and
+  copies each eligible candidate script to `<work_dir>/playbook/scripts/<name>.py`.
+  `AP playbook search --dir <work_dir> <keywords>` reads that catalog. The worker can
+  inspect a candidate copy without access to the supervisor's files.
 
 For a CLI whose reads are not confined (Devin's bypass mode) no option is needed; a recipe
 says which case its CLI is ([agent-clis.md](agent-clis.md#deriving-a-launch-command)).

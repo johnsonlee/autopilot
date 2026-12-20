@@ -298,7 +298,7 @@ class BuiltInsTest(LayoutCase):
         self.assertNotIn("clone-only", listing)
         self.assertIn("[built-in] exit-status (inner tip): When an acceptance criterion", listing)
         self.new_task("t2")
-        out = self.ok("prompt", "t2", "--goal", "Do it", "--accept", "done")
+        out = self.ok("prompt", "t2", "--goal", "Do it", "--accept", "done", "--lesson", "gh-fields")
         text = Task.load(self.home, "t2").prompt_path(1).read_text()
         self.assertIn("  exit-status: built-in %s\n" % VERSION, out)
         self.assertNotIn("CLONE", text)
@@ -371,7 +371,7 @@ class OverlayTest(LayoutCase):
         self.assertIn("[candidate] plain (inner tip): Run plain commands.", listing)
         self.assertIn("[built-in] gh-fields (inner script): ", listing)
         self.assertNotIn("NOT IN FORCE", listing)
-        out, text = self.prompt()
+        out, text = self.prompt("--lesson", "plain", "--lesson", "gh-fields")
         local = self.revision(None, "plain")
         self.assertIn("playbook:\n  exit-status: built-in %s\n  gh-fields: built-in %s\n  plain-commands: built-in %s\n"
                       "  plain: candidate %s\nmachine" % (VERSION, VERSION, VERSION, local), out)
@@ -409,10 +409,12 @@ class OverlayTest(LayoutCase):
                                   "--repo", str(upstream), runner=git))
         script, test = self.root / "probe_tool.py", self.root / "test_probe_tool.py"
         script.write_text("print('probe')\n")
-        test.write_text("")
+        test.write_text("assert 1 == 1\n")
         self.ok("lesson", "add", "probe-tool", "--title", "Probe", "--kind", "script", "--body", "probes it.",
                 "--script", str(script), "--test", str(test))
-        _out, text = self.prompt("--pr", "--checkpoint", "--tag", "changes-autopilot")
+        _out, text = self.prompt("--pr", "--checkpoint", "--tag", "changes-autopilot",
+                                 "--lesson", "autopilot-sandbox", "--lesson", "gh-fields",
+                                 "--lesson", "probe-tool")
         # the two directories the shipped recipe and the references tell a supervisor to pass
         recipe = (SKILL / "playbook" / "entries" / "launch-claude.md").read_text(encoding="utf-8")
         self.assertIn("add `--add-dir <work_dir>` (printed by `task new` and `status`)", recipe)
@@ -494,7 +496,7 @@ class LifecycleTest(LayoutCase):
         self.assertIn("[built-in] exit-status (inner tip) (NOT IN FORCE: a candidate stands in for it): ", listing)
         self.assertIn("[candidate] exit-status (inner tip): LOCAL WORDING.", listing)
         self.new_task()
-        out, text = self.prompt()
+        out, text = self.prompt("--lesson", "exit-status")
         self.assertIn("  exit-status: candidate %s in place of built-in %s\n" % (local, revision), out)
         self.assertIn("- LOCAL WORDING.\n", text)
         self.assertNotIn("When an acceptance criterion names an exit status", text)
@@ -547,7 +549,7 @@ class LifecycleTest(LayoutCase):
         self.new_task()
 
         def in_force():
-            out, text = self.prompt()
+            out, text = self.prompt("--lesson", "plain")
             self.assertIn("  plain: candidate %s\n" % local, out)
             self.assertIn("- Run plain commands.\n", text)
             self.assertEqual(self.app().lessons.revision("plain"), local)

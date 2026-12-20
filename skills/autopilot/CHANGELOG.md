@@ -36,6 +36,21 @@ release workflow turns that section into a version when it is merged, and sets
 - Only Active conversations start expanded. Each group keeps its expansion state during
   refreshes and shows the number of unread replies even when folded.
 
+## [0.19.0] - 2026-12-20
+
+### Added
+
+- Find scripts with `playbook search` and select an entry with `prompt --lesson`.
+  The new `lesson-audit` script counts prompt entries and recorded avoidances across tasks.
+- `lesson add` infers a script from `--script` and `--test` and checks both before
+  replacing a candidate. Different lessons cannot claim the same script filename.
+
+### Changed
+
+- Workers search a task catalog for tools and general candidate tips. Matching policies,
+  built-in tips and scoped tips still appear up front. Script avoidances require evidence
+  from the supervisor. Screen patterns alone cannot establish use.
+
 ## [0.18.1] - 2026-12-17
 
 ### Fixed
