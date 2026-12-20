@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Autopilot · Conversations</title>
 <link rel="stylesheet" href="/console.css">
+<script defer src="/channels.js"></script>
 <script defer src="/console.js"></script>
 </head>
 <body>
@@ -47,8 +48,11 @@
     <button id="task-picker-toggle" class="icon-button" aria-label="Switch conversation" aria-haspopup="dialog" aria-controls="task-picker" hidden><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
     <div id="brief-heading" hidden>
       <svg aria-hidden="true" viewBox="0 0 64 64"><use href="#i-owl"/></svg>
-      <h1>Supervisor briefing</h1>
+      <h1 id="workspace-title">Supervisor briefing</h1>
       <span id="brief-time"></span>
+      <button id="open-map" aria-label="View worker channels" title="View worker channels" aria-controls="channels">
+        <svg aria-hidden="true"><use href="#i-agents"/></svg><span>Channels</span>
+      </button>
     </div>
     <div class="task-heading" id="task-heading">
       <strong id="task-name">Conversations</strong><span id="state-dot"></span>
@@ -70,6 +74,9 @@
         <button id="brief-link" aria-label="Supervisor briefing" title="Supervisor briefing" aria-controls="briefing">
           <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="8" rx="1.5"/><rect x="14" y="3" width="7" height="4" rx="1.5"/><rect x="3" y="15" width="7" height="6" rx="1.5"/><rect x="14" y="11" width="7" height="10" rx="1.5"/></svg>
           <span>Briefing</span>
+        </button>
+        <button id="channels-link" aria-label="Worker channels" title="Worker channels" aria-controls="channels">
+          <svg aria-hidden="true"><use href="#i-agents"/></svg><span>Channels</span>
         </button>
         <label class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="Search…" aria-label="Search loaded conversations"></label>
         <header class="sidebar-header brand">
@@ -153,6 +160,44 @@
             <div id="brief-inactive"></div>
           </section>
         </div>
+      </section>
+      <section id="channels" class="workspace-panel" aria-label="Worker channels" hidden>
+        <div id="channel-graph">
+          <div id="channel-hub">
+            <svg aria-hidden="true" viewBox="0 0 64 64"><use href="#i-owl"/></svg>
+            <div><h2>Supervisor</h2><small id="worker-count"></small></div>
+          </div>
+          <div id="channel-map" role="group" aria-label="Supervisor to worker channels"></div>
+          <p id="channel-none" hidden>No open worker channels.</p>
+        </div>
+        <section id="channel-thread" aria-labelledby="channel-title" hidden>
+          <header>
+            <h2 id="channel-title" tabindex="-1"></h2>
+            <p id="channel-detail"></p>
+          </header>
+          <div id="channel-view" tabindex="0" aria-label="Shared conversation">
+            <button id="channel-older" class="action" hidden>Load earlier messages</button>
+            <div id="channel-log" role="log" aria-label="Channel messages"></div>
+            <p id="channel-empty" role="status"></p>
+          </div>
+          <p id="channel-error" role="status"></p>
+          <div class="channel-foot">
+            <div id="channel-passive">
+              <small>Reading here leaves both inboxes unchanged.</small>
+              <button id="channel-join" type="button">Join conversation</button>
+            </div>
+            <form id="channel-compose" hidden>
+              <label for="channel-draft">Share as yourself with the supervisor and this worker</label>
+              <small>Workers on older versions can read shared posts after updating.</small>
+              <textarea id="channel-draft" placeholder="Write to both…" maxlength="15970" required rows="2"></textarea>
+              <div>
+                <button type="button" id="channel-cancel">Cancel</button>
+                <button type="submit" id="channel-send">Send to both</button>
+              </div>
+            </form>
+            <p id="channel-send-error" role="alert"></p>
+          </div>
+        </section>
       </section>
       <section id="conversation-panel" class="workspace-panel" role="tabpanel" aria-labelledby="conversation-tab" tabindex="0">
         <section id="viewport" class="surface" tabindex="0" aria-label="Conversation with supervisor">

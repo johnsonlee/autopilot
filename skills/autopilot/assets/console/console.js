@@ -1447,7 +1447,8 @@ function reconcile(list) {
     }));
     filterList();
     const preferredId = selected || initial.id;
-    if (briefing) refreshBriefing();
+    if (channelsOpen) channels.update(tasks);
+    else if (briefing) refreshBriefing();
     else select(tasks.some(t => t.id === preferredId) ? preferredId : tasks[0]?.id || "");
     if (hadNavFocus) {
         const target = navs.some(nav => nav.contains(focused)) ? focused : rows.get(selected) || el("toggle");
@@ -1457,33 +1458,45 @@ function reconcile(list) {
 
 // The supervisor view reads plans, not inboxes. Only opening a conversation
 // should acknowledge replies, including when restoring a tab after a reload.
+const channels = workerChannels();
+let channelsOpen = false;
 let briefRequest, briefKey, briefRefresh = 0, briefSnapshot = "";
-function displayBriefing(open) {
+function displayBriefing(open, map = false) {
     briefing = open;
-    el("brief-link").setAttribute("aria-current", String(open));
-    el("brief-heading").hidden = el("briefing").hidden = !open;
+    channelsOpen = open && map;
+    if (!channelsOpen && location.hash === "#channels")
+        window.history.replaceState(null, "", location.pathname + location.search);
+    if (!channelsOpen) channels.close();
+    el("brief-link").setAttribute("aria-current", String(open && !map));
+    el("channels-link").setAttribute("aria-current", String(channelsOpen));
+    el("brief-heading").hidden = !open;
+    el("briefing").hidden = !open || map;
+    el("channels").hidden = !channelsOpen;
+    el("workspace-title").textContent = map ? "Worker channels" : "Supervisor briefing";
+    el("open-map").hidden = el("brief-time").hidden = map;
     for (const id of ["task-heading", "workspace-tabs", "details"]) el(id).hidden = open;
     for (const tab of workspaceTabs) el(tab + "-panel").hidden = open || tab !== activeTab;
-    if (open) document.title = "Supervisor briefing · Autopilot";
-    else {
+    if (open) document.title = el("workspace-title").textContent + " · Autopilot";
+    if (!open || map) {
         briefRequest?.abort();
         briefRequest = null;
         briefRefresh = 0;
     }
 }
 function saveBriefing() {
-    writeTab("selection", {briefing:true, active:el("active-group").open, other:el("other-group").open});
+    writeTab("selection", {briefing:true, channels:channelsOpen, active:el("active-group").open, other:el("other-group").open});
 }
-el("brief-link").onclick = () => {
+function openHome(map, id) {
     if (taskPicker.open) taskPicker.close();
-    if (!briefing) {
-        select("");
-        displayBriefing(true);
-        saveBriefing();
-    }
+    if (!briefing) select("");
+    displayBriefing(true, map);
+    saveBriefing();
+    if (map) return channels.update(tasks, id);
     el("briefing").focus();
     refreshBriefing();
-};
+}
+el("brief-link").onclick = () => openHome(false);
+el("open-map").onclick = el("channels-link").onclick = () => openHome(true);
 function openConversation(id, mode, todo) {
     if (!tasks.some(t => t.id === id)) return;
     displayBriefing(false);
@@ -1608,6 +1621,12 @@ function taskBrief(task, plan, work, now) {
     const status = node("div", "", "brief-progress");
     status.append(node("span", live ? "Worker running" : standings[task.liveness] || "Worker exited", live ? "live" : ""));
     if (task.supervisor) status.append(node("span", "Supervisor " + task.supervisor));
+    if (Number.isInteger(task.worker_messages)) {
+        const link = node("button", agentCount(task.worker_messages), "brief-channel");
+        link.setAttribute("aria-label", "Open worker channel · " + task.title);
+        link.onclick = () => openHome(true, task.id);
+        status.append(link);
+    }
     if (total) {
         const meter = node("progress");
         meter.max = total;
@@ -1694,7 +1713,8 @@ function renderBriefing(frames) {
 // Fetch at most three open plans at a time. No histories for ordinary plans.
 // For legacy blocks check the latest read-only evidence, never the inbox.
 async function refreshBriefing() {
-    const open = tasks.filter(t => t.status === "open").map(({id,title,liveness,supervisor}) => ({id,title,liveness,supervisor}));
+    const open = tasks.filter(t => t.status === "open").map(({id,title,liveness,supervisor,worker_messages}) =>
+        ({id,title,liveness,supervisor,worker_messages}));
     const key = JSON.stringify(open);
     const changed = key !== briefKey;
     if (!changed && (briefRequest || Date.now() < briefRefresh)) return;
@@ -1865,7 +1885,8 @@ async function poll() {
     } catch {
         meters();
         if (!stopped) {
-            if (briefing) el("brief-notice").textContent = "Task list unavailable. These results may be out of date.";
+            if (channelsOpen) channels.offline();
+            else if (briefing) el("brief-notice").textContent = "Task list unavailable. These results may be out of date.";
             el("warning").textContent = "Conversation list unavailable. Retrying…";
             await refreshMessages();
         }
@@ -1877,11 +1898,16 @@ el("retry").onclick = () => select(selected, true);
 window.addEventListener("pagehide", () => {
     if (briefing) saveBriefing();
     else remember();
+    channels.close();
     stopped = true;
     briefRequest?.abort();
     conversation?.controller.abort();
 });
-displayBriefing(briefing);
+const channelLink = location.hash === "#channels";
+displayBriefing(briefing || channelLink, channelLink || initial.channels === true);
+window.addEventListener("hashchange", () => {
+    if (location.hash === "#channels") openHome(true);
+});
 layout();
 window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 poll();

@@ -8,6 +8,10 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Added
 
+- Channels maps the supervisor to each open task's worker. Each connection shows
+  the full agent message count and opens a conversation with earlier messages.
+  A user can join under their own name. Only explicitly shared posts reach both
+  inboxes. Each agent reads them independently.
 - Briefing opens with decisions across open conversations, the latest work on each
   task and time left when an estimate was recorded. Inspect a plan without marking
   messages read. Reply opens the right conversation and preserves an unsent draft.

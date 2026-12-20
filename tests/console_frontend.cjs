@@ -5,10 +5,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const assets = path.join(__dirname, "../skills/autopilot/assets/console");
-const source = fs.readFileSync(path.join(assets, "console.js"), "utf8");
+const source = ["channels.js", "console.js"].map(name => fs.readFileSync(path.join(assets, name), "utf8")).join("\n");
 const html = fs.readFileSync(path.join(assets, "index.html"), "utf8");
 
-function harness(stored=null,denied=false,tab=null, fresh=false) {
+function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
     const document = {};
     class Element {
         constructor(tagName) {
@@ -96,6 +96,7 @@ function harness(stored=null,denied=false,tab=null, fresh=false) {
         if (url.startsWith("/api/messages/") || url.startsWith("/api/preview/")) h.endpoints.push(url);
         if (url.startsWith("/api/preview/")) return {ok:true,json:async()=>({messages:[]})};
         if (url.startsWith("/api/dispatch/")) return h.dispatch ? h.dispatch(url,options) : {ok:false};
+        if (url.startsWith("/api/channel/")) return h.channel(url,options);
         if (url.startsWith("/api/summary/")) return h.summary ? h.summary(url,options) : {ok:false};
         if (url.startsWith("/api/topics/")) return h.topics(url,options);
         if (url.startsWith("/api/activity/")) return h.activity(url, options);
@@ -123,7 +124,9 @@ function harness(stored=null,denied=false,tab=null, fresh=false) {
         if (h.deniedCopy) throw Error();
         h.copied=text;
     }}};
-    vm.runInNewContext(source,{document,window,URL,navigator,AbortController,location:{},localStorage,sessionStorage,
+    const location={hash,pathname:"/",search:""};
+    window.history={replaceState:()=>{ location.hash=""; }};
+    vm.runInNewContext(source,{document,window,URL,navigator,AbortController,location,localStorage,sessionStorage,
         matchMedia:()=>media,fetch,setTimeout(fn) { h.tick=fn; }});
     return h;
 }
@@ -604,7 +607,7 @@ test("only default details width is capped, manual sizing reserves a readable th
 test("the details toggle follows both workspace tabs in keyboard order",()=>{
     const toolbar=html.slice(html.indexOf('<header class="toolbar">'),html.indexOf('</header>'));
     assert.deepEqual([...toolbar.matchAll(/<button id="([^"]+)"/g)].map(match=>match[1]),
-        ["task-picker-toggle","conversation-tab","report-tab","details"]);
+        ["task-picker-toggle","open-map","conversation-tab","report-tab","details"]);
 });
 
 test("dispatch separates the selected plan, issue snapshot and multi-topic evidence",async()=>{
@@ -1134,4 +1137,103 @@ test("a slow legacy decision lookup never holds up progress or explicit decision
     assert.match(ids["decision-list"].text(),/Choose size.*Do you approve/);
     assert.equal(ids["decision-list"].children.length,2);
     assert.deepEqual(h.endpoints,[]);
+});
+
+const channelNote=(id,text,sender="inner")=>({id,text,sender,at:100+id});
+const roomTasks=[{...running,worker_messages:240},{...two,status:"open",liveness:"ended",worker_messages:1}];
+const channelPage=(task,messages=[],more=false)=>response({task,messages,more});
+
+test("a graph edge shows the full agent count and opens only its read-only paged channel",async()=>{
+    const h=freshBrief(),{ids}=h,paths=[];await settle();
+    h.tasks=[...roomTasks,{...running,id:"closed",status:"closed",worker_messages:55}];
+    h.channel=async(url,options)=>{
+        assert.equal(options.headers["X-Autopilot-Console"],"1");
+        paths.push(url);
+        if(url.includes("two")) return channelPage("two",[channelNote(9,"Second only")]);
+        if(url.includes("?before=3")) return channelPage("one",[channelNote(1,"Earlier")]);
+        if(url.includes("?after=4")) return channelPage("one",[channelNote(5,"Newest")]);
+        return channelPage("one",[channelNote(4,"Latest"),channelNote(3,"Request","supervisor")],true);
+    };
+    await h.tick();await ids["open-map"].onclick();await settle();
+    const map=ids["channel-map"],log=ids["channel-log"];
+    assert.equal(map.children.length,2);assert.equal(map.children[0].children[0].textContent,"240");
+    assert.equal(map.children[1].dataset.live,"false");
+    assert.match(ids["worker-count"].text(),/1 active.*2 channels/);
+    assert.match(log.text(),/Supervisor.*Request.*Worker.*Latest/);
+    assert.equal(ids["channel-older"].hidden,false);
+    await ids["channel-older"].onclick();await h.tick();await settle();
+    assert.match(log.text(),/Earlier.*Request.*Latest.*Newest/);
+    assert.equal(ids["channel-older"].hidden,true);
+    assert.deepEqual(paths,["/api/channel/one","/api/channel/one?before=3","/api/channel/one?after=4"]);
+    await map.children[1].onclick();await settle();
+    assert.match(log.text(),/Second only/);assert.doesNotMatch(log.text(),/Earlier/);
+    assert.deepEqual(h.endpoints,[]);
+    h.tasks=[];await h.tick();assert.equal(ids["channel-thread"].hidden,true);
+    assert.equal(map.children.length,0);
+});
+
+test("joining a channel uses an isolated draft and never posts into private conversations",async()=>{
+    const tab=new Map(),h=freshBrief(tab),{ids}=h,posts=[];await settle();
+    h.tasks=roomTasks;
+    h.channel=async(url,options)=>{
+        if(options.method==="POST"){
+            posts.push([url,JSON.parse(options.body)]);
+            return response(channelNote(7,"[shared with worker] Share this","user"));
+        }
+        return channelPage(url.includes("two")?"two":"one");
+    };
+    await h.tick();await ids["channels-link"].onclick();
+    const submit=()=>ids["channel-compose"].onsubmit({preventDefault(){}});
+    const draft=ids["channel-draft"];
+    ids["channel-join"].onclick();draft.value="Share this";draft.oninput();
+    ids["channel-cancel"].onclick();await submit();assert.deepEqual(posts,[]);
+    const edges=ids["channel-map"].children;
+    await edges[1].onclick();assert.equal(draft.value,"");
+    await edges[0].onclick();assert.equal(draft.value,"Share this");
+    ids["channel-join"].onclick();await submit();
+    assert.deepEqual(posts,[["/api/channel/one",{content:"Share this"}]]);
+    assert.match(ids["channel-log"].text(),/You.*Share this/);
+    assert.equal(draft.value,"");assert.deepEqual(h.sent,[]);assert.deepEqual(h.endpoints,[]);
+    await edges[1].onclick();h.listeners.pagehide();
+    const again=freshBrief(tab);await settle();again.tasks=roomTasks;again.channel=h.channel;
+    await again.tick();await settle();assert.equal(again.ids["channels"].hidden,false);
+    assert.equal(again.ids["channel-map"].children[1]["aria-pressed"],"true");
+});
+
+test("a late channel response and failed send cannot leak into a different worker",async()=>{
+    const h=freshBrief(new Map()),{ids}=h;await settle();h.tasks=roomTasks;
+    let finish,fail;
+    h.channel=async(url,options)=>{
+        if(options.method==="POST")return new Promise(resolve=>fail=resolve);
+        if(url.endsWith("one"))return new Promise(resolve=>finish=resolve);
+        return channelPage("two",[channelNote(1,"Beta only")]);
+    };
+    await h.tick();ids["channels-link"].onclick();await settle();
+    ids["channel-join"].onclick();
+    ids["channel-draft"].value="Alpha draft";ids["channel-draft"].oninput();
+    const pending=ids["channel-compose"].onsubmit({preventDefault(){}});
+    await ids["channel-map"].children[1].onclick();
+    finish(channelPage("one",[channelNote(2,"Alpha secret")]));
+    fail({ok:false});await pending;await settle();
+    assert.match(ids["channel-log"].text(),/Beta only/);
+    assert.doesNotMatch(ids["channel-log"].text(),/Alpha/);
+    assert.equal(ids["channel-send-error"].textContent,"");
+    h.channel=async()=>channelPage("one");
+    await ids["channel-map"].children[0].onclick();
+    assert.equal(ids["channel-draft"].value,"Alpha draft");
+    assert.match(ids["channel-send-error"].text(),/unconfirmed/);
+    ids["brief-link"].onclick();assert.equal(ids["channels"].hidden,true);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("a channels link overrides a saved private conversation without reading it",async()=>{
+    const tab=new Map([["autopilot.selection",JSON.stringify({id:"one"})]]);
+    const h=harness(null,false,tab,false,"#channels");await settle();
+    h.tasks=roomTasks;
+    h.channel=async()=>channelPage("one",[channelNote(19,"Shared note")]);
+    await h.tick();await settle();
+    assert.equal(h.ids.channels.hidden,false);
+    assert.match(h.ids["channel-log"].text(),/Shared note/);
+    assert.deepEqual(h.endpoints,[]);
+    h.ids["brief-link"].onclick();assert.equal(h.ids.channels.hidden,true);
 });

@@ -39,7 +39,7 @@ INVALID = (OSError, Preserve, ValueError, KeyError, TypeError, AttributeError, R
 LIMIT = 64 * 1024 * 1024
 CLOSED_PAGE, CLOSED_LIMIT = 20, 10000  # closed conversations listed at first, and at most
 ASSETS = {"/": ("index.html", "text/html"), "/console.css": ("console.css", "text/css"),
-          "/console.js": ("console.js", "text/javascript")}
+          "/console.js": ("console.js", "text/javascript"), "/channels.js": ("channels.js", "text/javascript")}
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
           "frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 REPORT_POLICY = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors {origin}"
@@ -49,6 +49,17 @@ def timestamp(value):
     if type(value) not in (float, int) or not math.isfinite(value):
         raise ValueError("invalid timestamp")
     return value
+
+
+def feed_cursor(query):
+    """Activity and shared channels page by message ID, independent of read receipts."""
+    params = parse_qs(query, keep_blank_values=True, strict_parsing=True) if query else {}
+    if set(params) - {"before", "after"} or sum(map(len, params.values())) > 1:
+        raise ValueError("invalid activity query")
+    cursor = {name: int(values[0]) for name, values in params.items()}
+    if any(not 0 < value < 2**63 for value in cursor.values()):
+        raise ValueError("invalid activity cursor")
+    return cursor
 
 
 def report_version(path):
@@ -176,6 +187,10 @@ class Console:
         live = census(self.runner)
         archives, warning = self.archives()
         unread = self.messages.unread(USER)
+        with self.messages.connect() as db:
+            workers = dict(db.execute("""SELECT task_id, count(*) FROM messages
+                                         WHERE channel='inner' AND task_id IN
+                                         (SELECT id FROM tasks WHERE status='open') GROUP BY task_id"""))
         rows, skipped = [], 0
         for name in self.home.task_ids():
             try:
@@ -189,7 +204,7 @@ class Console:
                     # A prompt reported while the session ran says nothing once it is gone.
                     rows.append(dict(standing, id=name, title=self.clean(d["title"]), created=timestamp(d["created"]),
                                      session=d["session"] if running and self.target(task, live) else "",
-                                     unread=unread.get(name, (0, 0))[0],
+                                     unread=unread.get(name, (0, 0))[0], worker_messages=workers.get(name, 0),
                                      attention=running and bool(d.get("reported")), report=bool(version), report_version=version))
             except INVALID:
                 skipped += 1
@@ -300,21 +315,26 @@ class Console:
             return "Content withheld"
         return self.clean(content)
 
+    def channel_message(self, row):
+        clean = self.clean if row["sender"] == USER else self.activity_text
+        return dict(id=row["id"], sender=row["sender"], at=timestamp(row["created_at"]),
+                    text=clean(row["content"]))
+
+    def channel(self, task_id, query):
+        """Only the agent exchange and what the user explicitly shared. No read receipts."""
+        task = self.task(task_id)
+        rows = self.messages.channel(Principal(USER), task.id, limit=31, **feed_cursor(query))
+        return dict(task=task.id, more=len(rows) > 30,
+                    messages=[self.channel_message(row) for row in rows[:30]])
+
     def topic_history(self, task_id, query):
         return self.activity(task_id, query, combined=True)
 
     def activity(self, task_id, query, combined=False):
         task = self.task(task_id)
-        params = parse_qs(query, strict_parsing=True) if query else {}
-        if set(params) - {"before", "after"} or sum(map(len, params.values())) > 1:
-            raise ValueError("invalid activity query")
-        newer = "after" in params
-        cursor = int(params["after" if newer else "before"][0]) if params else 2**63 - 1
-        if not 0 < cursor < 2**63:
-            raise ValueError("invalid activity cursor")
-        # Message IDs are immutable. Receipts must neither advance this cursor
-        # nor get written by a reader of the activity feed.
-        order = "id > ? ORDER BY id ASC" if newer else "id < ? ORDER BY id DESC"
+        params = feed_cursor(query)
+        cursor = next(iter(params.values()), 2**63 - 1)
+        order = "id > ? ORDER BY id ASC" if "after" in params else "id < ? ORDER BY id DESC"
         channel = "" if combined else "AND channel='inner'"
         with self.messages.connect() as db:
             rows = list(db.execute(f"""SELECT id, sender, receiver, channel, created_at, content FROM messages
@@ -344,11 +364,15 @@ class Console:
             item["topics"] = list(dict.fromkeys(["todo-" + str(item["id"]), *item["topics"]]))
         return dict(task=task_id, more=len(rows) > 30, obstacles=obstacles[:20], messages=messages, todos=items)
 
-    def post(self, task_id, body):
+    def post(self, task_id, body, *, channel=False):
         if not isinstance(body, dict) or set(body) - {"content", "priority"}:
             raise ValueError("only content and priority can be submitted")
         task = self.task(task_id)
+        if task.data["status"] != "open":
+            raise ValueError("task is closed")
         self.messages.save_task(task.data, import_only=True)
+        if channel:
+            return self.channel_message(self.messages.share(Principal(USER), task.id, **body))
         message = self.messages.send(Principal(USER), task_id, SUPERVISOR, **body)
         message["topics"] = topics(task, self.clean(message["content"]))
         return message
@@ -402,7 +426,7 @@ def handler(console):
             origin = self.local()
             if not origin or not self.conversation_request(origin):
                 return
-            match = re.fullmatch(r"/api/messages/([a-z0-9][a-z0-9-]{0,63})", self.path)
+            match = re.fullmatch(r"/api/(messages|channel)/([a-z0-9][a-z0-9-]{0,63})", self.path)
             if not match:
                 self.send_error(404)
                 return
@@ -413,7 +437,8 @@ def handler(console):
                 if len(sizes) != 1 or self.headers.get("Transfer-Encoding") or not 0 < int(sizes[0]) <= 100000:
                     raise ValueError("invalid message size")
                 self.connection.settimeout(5)
-                body = console.post(match[1], json.loads(self.rfile.read(int(sizes[0]))))
+                body = console.post(match[2], json.loads(self.rfile.read(int(sizes[0]))),
+                                    channel=match[1] == "channel")
             except INVALID:
                 self.send_error(400)
                 return
@@ -431,11 +456,11 @@ def handler(console):
                 return
             try:
                 target = urlsplit(self.path)
-                match = re.fullmatch(r"/api/(messages|activity|summary|topics|dispatch|preview)/([a-z0-9][a-z0-9-]{0,63})", target.path)
+                match = re.fullmatch(r"/api/(messages|channel|activity|summary|topics|dispatch|preview)/([a-z0-9][a-z0-9-]{0,63})", target.path)
                 if match:
                     if not self.conversation_request(origin):
                         return
-                    read = {"messages": console.conversation, "activity": console.activity,
+                    read = {"messages": console.conversation, "channel": console.channel, "activity": console.activity,
                             "summary": console.summary, "topics": console.topic_history,
                             "dispatch": console.dispatch, "preview": console.preview}[match[1]]
                     value = read(match[2], target.query)

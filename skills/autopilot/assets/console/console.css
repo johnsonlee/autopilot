@@ -620,3 +620,86 @@ body[data-collapsed=true] #conversation-list #brief-link span {display:none}
     #learning-summary,#decisions {padding:12px 14px;gap:6px 10px}
     #review-results {font-size:13px}
 }
+
+/* The count and the worker are one continuous, keyboard-accessible link. */
+#channels-link,#open-map {display:flex;align-items:center;gap:10px;padding:10px 12px;color:var(--text);
+    border-radius:9px;flex:none;font-size:15px;font-weight:600;text-align:left}
+#channels-link:hover,#open-map:hover {background:var(--hover)}
+#channels-link[aria-current=true] {background:var(--selection);color:var(--accent)}
+body[data-collapsed=true] #conversation-list #channels-link {justify-content:center;padding-inline:0}
+body[data-collapsed=true] #conversation-list #channels-link span {display:none}
+#open-map {font-size:14px;padding:6px 10px;border:1px solid var(--edge);font-weight:500;gap:6px}
+#open-map svg {width:18px;height:18px;stroke:currentColor}
+.brief-channel {color:var(--accent);font-weight:550;padding:0;text-decoration:underline;text-underline-offset:3px}
+#channels {container:channels / inline-size;display:grid;grid-template-columns:minmax(300px,32%) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+#channel-graph {padding:24px 16px;background:var(--base);border-right:1px solid var(--edge);overflow:auto}
+#channel-hub {display:flex;gap:12px;align-items:center}
+#channel-hub svg {width:42px;height:42px;stroke:none}
+#channel-hub h2,#channel-title {font-size:17px;color:var(--text);letter-spacing:-.01em}
+#channels small,#channel-detail,#channel-empty,#channel-none {color:var(--muted);font-size:13px}
+#channel-empty:empty,#channel-error:empty,#channel-send-error:empty {display:none}
+#channel-none {margin-top:18px}
+.channel-node {position:relative;display:grid;grid-template-columns:90px minmax(0,1fr);width:100%;padding:7px 0;
+    margin:0;align-items:center;text-align:left;--wire:var(--off)}
+.channel-node::before {content:"";position:absolute;inset:0 auto 0 20px;border-left:2px solid var(--off)}
+.channel-node:last-child::before {bottom:50%}
+.channel-edge {position:relative;min-width:32px;padding:3px 6px;font-weight:650;line-height:18px;justify-self:center;
+    color:var(--muted);font-size:12px;background:var(--terminal);border:1px solid var(--edge);border-radius:18px;
+    text-align:center;transform:translateX(10px);font-variant-numeric:tabular-nums}
+.channel-node::after {content:"";position:absolute;top:calc(50% - 1px);left:20px;width:70px;border-top:2px solid var(--wire)}
+.channel-node[data-live=false]::after {border-top-style:dashed}
+.channel-edge {z-index:1}
+.worker-node {display:grid;gap:4px;padding:11px 12px;min-width:0;border-radius:10px;background:var(--terminal);border:1px solid var(--edge)}
+.worker-node small::before {content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;background:var(--muted)}
+.channel-node[data-live=true] small::before {background:var(--green)}
+.worker-node strong {font-size:14px;line-height:1.4;overflow-wrap:anywhere;font-weight:550;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.channel-node:is(:hover,[aria-pressed=true]) {--wire:var(--green)}
+.channel-node:is(:hover,[aria-pressed=true]) .worker-node {border-color:var(--accent)}
+.channel-node[aria-pressed=true] .worker-node {background:var(--selection)}
+.channel-node[aria-pressed=true] .channel-edge {background:var(--accent);color:var(--terminal);border-color:var(--accent)}
+#channel-thread {display:flex;flex-direction:column;min-width:0;min-height:0}
+#channel-thread>header {padding:20px var(--thread-gutter) 16px;border-bottom:1px solid var(--edge)}
+#channel-title {overflow-wrap:anywhere;line-height:1.35}
+#channel-detail {margin-top:5px}
+#channel-view {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;padding:20px var(--thread-gutter)}
+#channel-older {display:block;margin:0 auto 16px}
+#channel-log {display:flex;flex-direction:column;gap:22px}
+#channel-log .message {font-size:15px;line-height:1.6;overflow-wrap:anywhere}
+#channel-log .message strong {font-size:15px}
+#channel-log .message[data-sender=user] header strong {color:var(--accent)}
+#channel-error,#channel-send-error {color:var(--red);padding:8px var(--thread-gutter);font-size:13px}
+.channel-foot {border-top:1px solid var(--edge);padding:14px var(--thread-gutter)}
+#channel-passive,#channel-compose>div {display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+#channel-passive small {margin-right:auto}
+.channel-foot button {padding:8px 12px;font-size:14px;font-weight:550;border-radius:8px}
+#channel-send,#channel-join {background:var(--accent);color:var(--terminal)}
+#channel-send:disabled {opacity:.5}
+#channel-compose label {display:block;font-size:14px;font-weight:550}
+#channel-draft {width:100%;resize:vertical;max-height:20dvh;font:16px/1.5 var(--sans);padding:8px 12px;
+    color:var(--text);background:var(--base);border:1px solid var(--edge);border-radius:10px;margin:8px 0}
+@container channels (max-width:800px) {
+    #channel-graph {grid-area:1/1/2/-1;max-height:30dvh;padding-block:12px;border:0;border-bottom:1px solid var(--edge)}
+    #channel-thread {grid-area:2/1/3/-1}
+    #channel-thread>header {padding-block:12px}
+    #channel-title {font-size:15px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    #channel-hub h2 {font-size:15px}
+    .worker-node {gap:0;padding:6px 10px}
+    .worker-node strong {-webkit-line-clamp:1}
+    #channel-view {padding-block:12px}
+    .channel-foot {padding-block:10px}
+    #channel-passive {gap:6px}
+    #channel-passive small {flex:1;min-width:90px;font-size:12px}
+    #channel-log .message {padding-left:0}
+    #channel-log .message > svg {width:30px;height:30px;padding:6px}
+    #channel-log .message > svg.owl {padding:0}
+    #channel-log .message header {padding-left:38px;min-height:30px}
+}
+.thread {container:thread / inline-size}
+@container thread (max-width:800px) {
+    #channels {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+    #channels:has(#channel-compose:not([hidden])) #channel-graph {display:none}
+}
+@media (max-width:700px) {
+    #open-map {margin-left:auto;padding:5px 8px}
+    #open-map span {display:none}
+}
