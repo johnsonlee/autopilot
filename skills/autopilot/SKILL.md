@@ -49,7 +49,8 @@ and `--json` for structured output. For repeated approval prompts, see
 AP agents --current <your cli>   # when no --agent was given
 AP doctor --agent <cli>          # tools, auth, MCP, the four roots, unclosed tasks
 AP playbook list --audience outer --agent <cli> --tag launch
-AP playbook search <keywords>    # find a tool before writing one
+AP eval search <keywords>        # prior goals, failures and results
+AP playbook search <keywords>    # reusable tools
 ```
 
 ### 2. Define the task
@@ -58,7 +59,7 @@ Both agents use [benchmarking, a coverage model and critical review](references/
 
 ```
 AP task new --title "<title>" --agent <cli> [--model <model>] [--effort <level>] \
-            [--repo <owner/repo>[@branch]]...
+            [--repo <owner/repo>[@branch]]... [--cohort FAMILY DIFFICULTY RUBRIC]
 ```
 
 The task has a report from this command on: `supervisor/<task>/reports/index.html`, printed as
@@ -176,13 +177,15 @@ closed tasks) and archives the raw records of tasks that left every window. When
 
 ### 7. Compound
 
+Use `AP eval compare` to [compare first-pass rates, time and cost on similar tasks](references/evaluation.md).
+Use `AP eval record` for actual tools, measured usage, failure conditions and reviewed cases. Withhold test answers.
 ```
 AP lesson list                   # candidates and their cross-task evidence
 AP playbook promote <key>        # write a validated lesson back; opens a PR if you may push
 ```
 
-A lesson is validated when two tasks avoided its obstacle with its current revision applied, with no relapse.
-Promotion commits an indexed playbook entry and a CHANGELOG line on its own branch of the repository's clone (`AP origin sync` makes it); a merge sets the version.
+Validation requires two tasks avoiding the obstacle with the current revision and no relapse.
+Promotion commits the entry, index and CHANGELOG on a branch of the clone from `AP origin sync`. A merge sets the version.
 After a release ships the same entry, `AP lesson list` says `SHIPPED` and `AP lesson remove <key>` retires the local copy.
 
 ## Finding task files

@@ -289,6 +289,11 @@ flowchart LR
 
 ## 진화 방식
 
+[작업 평가](skills/autopilot/references/evaluation.md)는 목표와 인수 기준, 실패 조건, 결과물의 품질, 소요 시간과 실측 비용을 기록합니다.
+`autopilot eval search`로 과거 근거를 찾고 `--golden`을 추가해 검토한 사례를 가져옵니다. 실제 사용량이나 사용한 도구는 `autopilot eval record`로 보충합니다.
+반복 작업은 생성할 때 `--cohort FAMILY DIFFICULTY RUBRIC`으로 유형, 난이도와 평가 기준을 지정합니다.
+`autopilot eval compare`는 비슷한 작업을 최근 구간과 직전 구간으로 나누어 첫 검사 통과율, 소요 시간·달러 비용·토큰 사용량의 중앙값과 표본 수를 보여 줍니다.
+
 도구를 만들기 전에 플레이북부터 검색하세요. `autopilot playbook search gh json`은 기본적으로 현재 활성화된 스크립트를 키워드로 검색합니다. 이 예에서는 GitHub CLI 출력에서 필드를 추출하는 내장 도구를 찾습니다. `--kind tip`을 추가하면 팁을 검색합니다. 검색은 읽기 전용이며 교훈을 적용하거나 장애물을 피한 것으로 집계되지 않습니다.
 
 1. **장애물을 기록합니다.** `autopilot obstacle`로 지연 시간과 재발 가능성을 기록합니다. 일회성 사건은 작업 기록에만 남기고 교훈으로 만들지 않습니다.

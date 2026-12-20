@@ -47,6 +47,8 @@ GOAL = SIMPLIFY + " " + (
     "through blockers within its policy, and record and close it only on verified evidence. "
     "Supply --check and --artifact at prompt time. Verify how "
     "the delivered result exceeds the user's minimum; see Independent review in references/supervision.md. "
+    "Use eval search for relevant prior failures. Preserve reviewed examples and measured usage "
+    "with eval record before closure when available (references/evaluation.md). "
     "Continue supervising newly assigned tasks in this workspace while the service runs. " + REVIEW_METHODS
 )
 

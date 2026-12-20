@@ -4,6 +4,15 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Search closed tasks for goals, acceptance criteria, failure conditions and reviewed examples
+  with `eval search`. Record measured costs and usage with `eval record`.
+- Set `task new --cohort FAMILY DIFFICULTY RUBRIC` to compare first delivery checks, time,
+  USD and tokens in `eval compare` and the cross-task report. Rejections survive retries.
+
 ## [0.19.0] - 2026-12-20
 
 ### Added
