@@ -8,6 +8,12 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Added
 
+- The sidebar prioritizes pending user decisions. The supervisor records routine
+  progress in todos and reserves proactive messages for decisions, new blockers,
+  key milestones and completion unless the user requests a reporting schedule.
+- Delete an inactive task from Other after reviewing its files and confirming
+  the task ID. Worktree cleanup is optional and preserves Git branches.
+
 - Channels maps the supervisor to each open task's worker. Each connection shows
   the full agent message count and opens a conversation with earlier messages.
   A user can join under their own name. Only explicitly shared posts reach both

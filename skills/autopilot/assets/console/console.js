@@ -31,6 +31,7 @@ function separatorRange(id, min, max, now) {
 }
 const settings = el("settings");
 const taskPicker = el("task-picker");
+const deleteDialog = el("delete-dialog");
 const taskList = el("sidebar");
 const inspector = el("inspector");
 const details = el("details");
@@ -143,7 +144,7 @@ for (const id of ["show-overview","show-activity"]) el(id).onkeydown = event => 
 };
 inspector.oncancel = event => { event.preventDefault(); closePanel(); };
 window.addEventListener("keydown", event => {
-    if (event.key === "Escape" && section && docked && !settings.open && !event.defaultPrevented) closePanel();
+    if (event.key === "Escape" && section && docked && !settings.open && !deleteDialog.open && !event.defaultPrevented) closePanel();
 });
 window.addEventListener("resize", layout);
 function preference(key, value) {
@@ -161,8 +162,8 @@ el("task-picker-toggle").onclick = () => taskPicker.showModal();
 el("task-picker-close").onclick = () => taskPicker.close();
 function filterList() {
     const query = el("search").value.trim().toLowerCase();
-    for (const [id, button] of rows)
-        button.hidden = !button.title.toLowerCase().includes(query) && !id.toLowerCase().includes(query);
+    for (const [id, row] of rows)
+        row.hidden = !row.firstElementChild.title.toLowerCase().includes(query) && !id.toLowerCase().includes(query);
 }
 el("search").oninput = filterList;
 function resizePanel(id, pref, direction) {
@@ -300,7 +301,7 @@ function roleIcon(role) {
     icon.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(svgNamespace, "use");
     if (role === "supervisor") icon.setAttribute("class", "owl");
-    const names = {inner:"code", user:"user", supervisor:"owl", Todo:"report", Obstacle:"alert", Conversation:"chat"};
+    const names = {inner:"code", user:"user", supervisor:"owl", Todo:"report", Obstacle:"alert", Conversation:"chat", Delete:"trash"};
     use.setAttribute("href", "#i-" + names[role]);
     icon.append(use);
     return icon;
@@ -1247,7 +1248,7 @@ async function refreshMessages(older = false) {
     const thread = conversation;
     // Reading the conversation endpoint acknowledges replies. Keep automatic
     // receipts paused while inspecting a topic or working in another surface.
-    if (!thread || thread.pending || activeTab !== "conversation" || settings.open || taskPicker.open) return;
+    if (!thread || thread.pending || activeTab !== "conversation" || settings.open || taskPicker.open || deleteDialog.open) return;
     const preview = Boolean(section);
     if (preview && !older && (thread.previewed || thread.cursor !== null)) return;
     const first = thread.rows.size ? Math.min(...thread.rows.keys()) : 0;
@@ -1400,7 +1401,7 @@ function select(id, force = false, mode = "") {
     const changed = selected !== id;
     if (changed) remember();
     selected = id;
-    for (const [key, button] of rows) button.setAttribute("aria-current", String(key === id));
+    for (const [key, row] of rows) row.firstElementChild.setAttribute("aria-current", String(key === id));
     document.title = (task?.title || "Conversations") + " · Autopilot";
     syncReport(task);
     const canSend = Boolean(task && task.status !== "closed");
@@ -1463,18 +1464,53 @@ function select(id, force = false, mode = "") {
     else if (changed || force) refreshMessages();
 }
 
+const deletedTasks = new Set();
+const showDeletion = deletionDialog(id => {
+    deletedTasks.add(id);
+    tasks = tasks.filter(t => t.id !== id);
+    if (selected === id) openHome(false);
+    drafts.delete(id);
+    for (const key of ["reading.", "shared.", "desk.", "drawer."]) {
+        try { sessionStorage.removeItem("autopilot." + key + id); } catch {}
+    }
+    reconcile(tasks);
+});
+
+function taskRow(id) {
+    const row = node("div", "", "task-row");
+    const button = node("button");
+    const icon = document.createElementNS(svgNamespace,"svg");
+    const use = document.createElementNS(svgNamespace,"use");
+    use.setAttribute("href","#i-terminal");
+    icon.setAttribute("aria-hidden","true");
+    icon.append(use);
+    button.append(node("strong"), node("small"), icon);
+    button.onclick = () => {
+        if (taskPicker.open) taskPicker.close();
+        if (briefing) openConversation(id);
+        else select(id);
+    };
+    const remove = node("button", "", "delete-task icon-button");
+    remove.append(roleIcon("Delete"));
+    remove.setAttribute("aria-haspopup","dialog");
+    remove.onclick = () => showDeletion(tasks.find(t => t.id === id));
+    row.append(button, remove);
+    rows.set(id, row);
+    return row;
+}
+
 function pendingCount(task) {
     return task.status === "closed" ? 0 : task.decisions || 0;
 }
 function reconcile(list) {
-    tasks = list;
+    tasks = list.filter(t => !deletedTasks.has(t.id));
     // Keep unlaunched tasks and uncertain sessions accessible while tmux state is unresolved.
     const navs = [el("sessions"), el("other")];
     const groups = [tasks.filter(t => t.liveness === "running"), tasks.filter(t => t.liveness !== "running")];
     const focused = document.activeElement;
     const hadNavFocus = navs.some(nav => nav.contains(focused));
-    for (const [id, button] of rows) if (!tasks.some(t => t.id === id)) {
-        button.remove();
+    for (const [id, row] of rows) if (!tasks.some(t => t.id === id)) {
+        row.remove();
         rows.delete(id);
     }
     groups.forEach((group, which) => {
@@ -1488,23 +1524,11 @@ function reconcile(list) {
     });
     groups.forEach((group, which) => group.forEach((task, index) => {
         const nav = navs[which];
-        let button = rows.get(task.id);
-        if (!button) {
-            button = document.createElement("button");
-            button.append(document.createElement("strong"), document.createElement("small"));
-            const icon = document.createElementNS(svgNamespace,"svg");
-            const use = document.createElementNS(icon.namespaceURI,"use");
-            use.setAttribute("href","#i-terminal");
-            icon.setAttribute("aria-hidden","true");
-            icon.append(use);
-            button.append(icon);
-            button.onclick = () => {
-                if (taskPicker.open) taskPicker.close();
-                if (briefing) openConversation(task.id);
-                else select(task.id);
-            };
-            rows.set(task.id, button);
-        }
+        const row = rows.get(task.id) || taskRow(task.id);
+        const [button, remove] = row.children;
+        remove.hidden = !["ended", "not launched", "closed"].includes(task.liveness);
+        remove.title = "Delete task · " + task.title;
+        remove.setAttribute("aria-label", remove.title);
         button.children[0].textContent = task.title;
         button.dataset.state = task.liveness;
         const opened = Number.isFinite(task.created) ? "Opened " +
@@ -1520,15 +1544,17 @@ function reconcile(list) {
         button.children[1].textContent = needs ? "Needs you · " + needs : live;
         button.title = [task.title, needs ? "Needs you · " + needs : "", live, detail, unread].filter(Boolean).join(" · ");
         button.setAttribute("aria-label",button.title);
-        if (nav.children[index] !== button) nav.insertBefore(button, nav.children[index] || null);
+        if (nav.children[index] !== row) nav.insertBefore(row, nav.children[index] || null);
     }));
     filterList();
     const preferredId = selected || initial.id;
     if (channelsOpen) channels.update(tasks);
     else if (briefing) refreshBriefing();
-    else select(tasks.some(t => t.id === preferredId) ? preferredId : tasks[0]?.id || "");
+    // A deletion in a different tab must never acknowledge a different inbox.
+    else if (preferredId && (selected || tasks.length) && !tasks.some(t => t.id === preferredId)) openHome(false);
+    else select(tasks.length ? preferredId || tasks[0].id : "");
     if (hadNavFocus) {
-        const target = navs.some(nav => nav.contains(focused)) ? focused : rows.get(selected) || el("toggle");
+        const target = navs.some(nav => nav.contains(focused)) ? focused : rows.get(selected)?.firstElementChild || el("toggle");
         if (target !== document.activeElement) target.focus({preventScroll:true});
     }
 }

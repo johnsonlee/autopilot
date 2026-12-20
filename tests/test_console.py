@@ -508,7 +508,7 @@ class ConsoleTest(Case):
             finally:
                 conn.close()
 
-    def test_messaging_is_the_only_browser_interaction(self):
+    def test_messages_are_scoped_and_reject_unrecognized_routes(self):
         from autopilot.messaging import Principal, INNER, SUPERVISOR
         task = Task.create(self.home, "Chat", 10, "chat")
         path = "/api/messages/chat"
@@ -546,6 +546,39 @@ class ConsoleTest(Case):
         self.assertEqual(self.snapshot()["tasks"][0]["status"], "closed")
         self.assertIn(b"Visible reply", self.request(path, headers=headers)[0])
         self.request(path, 400, method="POST", headers=headers, body='{"content":"late"}')
+
+    def test_deletion_preview_and_confirmation_are_separate_origin_checked_operations(self):
+        from autopilot.messaging import Principal, SUPERVISOR, USER
+        task = Task.create(self.home, "Finished", 10, "finished")
+        task.data["session"] = "autopilot-finished"
+        task.save()
+        store = self.console.messages
+        store.send(Principal(SUPERVISOR), task.id, USER, "Preserve unread until confirmation")
+        self.runner.on(["tmux"], Result(0, "0 autopilot-live $2\t/server"))
+        path = "/api/deletion/finished"
+        origin = f"http://127.0.0.1:{self.server.server_port}"
+        headers = {"X-Autopilot-Console": "1", "Origin": origin, "Content-Type": "application/json"}
+        body = json.dumps({"confirmation": task.id, "remove_worktrees": False})
+        self.request(path, 403)
+        self.request(path + "?yes=1", 404, headers=headers)
+        self.request(path, 403, "POST", dict(headers, Origin="https://example.com"), body)
+        self.request(path, 403, "POST", {"Origin": origin}, body)
+        self.request(path, 400, "POST", headers, "{")
+        result = json.loads(self.request(path, headers=headers)[0])
+        self.assertEqual((result["task"], result["worktrees"]), (task.id, []))
+        for invalid in [None, {}, {"confirmation": "other", "remove_worktrees": True},
+                        {"confirmation": task.id, "remove_worktrees": "false"},
+                        {"confirmation": task.id, "remove_worktrees": False, "force": True}]:
+            self.request(path, 409, "POST", headers, json.dumps(invalid))
+        self.runner.on(["tmux"], Result(0, "0 autopilot-finished $2\t/server"))
+        self.request(path, 409, "POST", headers, body)
+        self.assertEqual(store.unread(USER)[task.id][0], 1)
+        self.runner.on(["tmux"], Result(0, "0 autopilot-live $2\t/server"))
+        result = json.loads(self.request(path, 200, "POST", headers, body)[0])
+        self.assertTrue(result["deleted"])
+        self.assertFalse(task.dir.exists())
+        self.assertEqual(self.snapshot()["tasks"], [])
+        self.request(path, 409, headers=headers)
 
     def test_serve_lifecycle(self):
         self.assertEqual(self.run_cli("serve", "--port", "-1")[0], 2)

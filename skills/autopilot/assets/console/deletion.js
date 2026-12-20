@@ -1,0 +1,105 @@
+"use strict";
+
+// A preview never opens the task conversation. Bind the destructive request
+// to this dialog's task even if the sidebar reorders during a poll.
+function deletionDialog(onDeleted) {
+    const dialog = el("delete-dialog"), input = el("delete-input");
+    const confirm = el("delete-confirm"), cancel = el("delete-cancel");
+    const cleanup = el("delete-worktrees"), error = el("delete-error");
+    let current, busy = false;
+    function validate() {
+        confirm.disabled = busy || input.disabled || input.value !== current?.id;
+    }
+    input.oninput = validate;
+    function close() {
+        if (busy) return;
+        current?.controller.abort();
+        current = null;
+        dialog.close();
+    }
+    cancel.onclick = close;
+    dialog.oncancel = event => { event.preventDefault(); close(); };
+
+    async function request(item, options) {
+        const response = await fetch("/api/deletion/" + encodeURIComponent(item.id), {
+            headers:{...headers, "Content-Type":"application/json"}, cache:"no-store",
+            signal:item.controller.signal, ...options
+        });
+        const data = await response.json();
+        if (!response.ok || data.task !== item.id) throw Error(data.error || "Task unavailable. Refresh and try again.");
+        return data;
+    }
+    async function open(task) {
+        const item = current = {id:task.id, controller:new AbortController()};
+        cancel.textContent = "Cancel";
+        el("delete-title").textContent = "Delete task?";
+        el("delete-impact").hidden = confirm.hidden = false;
+        el("delete-name").textContent = task.title;
+        el("delete-id").textContent = task.id;
+        el("delete-preview").hidden = true;
+        error.textContent = "";
+        input.value = "";
+        input.disabled = confirm.disabled = true;
+        cleanup.checked = false;
+        el("delete-status").textContent = "Checking worker and worktrees…";
+        dialog.showModal();
+        try {
+            const data = await request(item);
+            if (item !== current) return;
+            const paths = el("delete-paths");
+            paths.replaceChildren();
+            if (data.worker_dir) {
+                const files = node("li", "Worker files and scripts will be deleted");
+                files.append(node("code", data.worker_dir));
+                paths.append(files);
+            }
+            for (const tree of data.worktrees) {
+                const line = node("li", tree.state === "ready" ? "Worktree" : tree.reason);
+                line.append(node("code", tree.path));
+                paths.append(line);
+            }
+            const available = data.worktrees.some(tree => tree.state === "ready");
+            el("delete-option").hidden = !available || data.worktrees.some(tree => tree.state === "blocked");
+            cleanup.disabled = el("delete-option").hidden;
+            el("delete-preview").hidden = false;
+            el("delete-status").textContent = "";
+            input.disabled = false;
+            input.focus();
+        } catch (e) {
+            if (current === item) {
+                el("delete-status").textContent = "";
+                error.textContent = e.message;
+            }
+        }
+    }
+    confirm.onclick = async () => {
+        validate();
+        if (confirm.disabled) return;
+        const item = current;
+        const body = JSON.stringify({confirmation:input.value, remove_worktrees:cleanup.checked && !cleanup.disabled});
+        let result;
+        busy = input.disabled = cleanup.disabled = cancel.disabled = confirm.disabled = true;
+        error.textContent = "";
+        el("delete-status").textContent = cleanup.checked ? "Checking and removing worktrees…" : "Deleting task…";
+        try {
+            result = await request(item, {method:"POST", body});
+            if (!result.deleted) throw Error("Deletion not confirmed. Check the task before retrying.");
+        } catch (e) {
+            error.textContent = e.message;
+            input.value = "";
+            return;
+        } finally {
+            busy = input.disabled = cleanup.disabled = cancel.disabled = false;
+            el("delete-status").textContent = "";
+        }
+        if (result.warning) {
+            el("delete-title").textContent = "Task deleted";
+            el("delete-impact").hidden = el("delete-preview").hidden = confirm.hidden = true;
+            error.textContent = result.warning;
+            cancel.textContent = "Close";
+            cancel.focus();
+        } else close();
+        onDeleted(item.id);
+    };
+    return open;
+}

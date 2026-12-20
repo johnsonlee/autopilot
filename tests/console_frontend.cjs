@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const assets = path.join(__dirname, "../skills/autopilot/assets/console");
-const source = ["channels.js", "console.js"].map(name => fs.readFileSync(path.join(assets, name), "utf8")).join("\n");
+const source = ["channels.js", "deletion.js", "console.js"].map(name => fs.readFileSync(path.join(assets, name), "utf8")).join("\n");
 const html = fs.readFileSync(path.join(assets, "index.html"), "utf8");
 
 function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
@@ -52,7 +52,7 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
     }
     document.createTextNode=text=>Object.assign(new Element("#text"),{textContent:text});
     const ids = Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(m => [m[1], new Element("div")]));
-    for (const dialog of [ids.inspector,ids.settings,ids["task-picker"]]) {
+    for (const dialog of [ids.inspector,ids.settings,ids["task-picker"],ids["delete-dialog"]]) {
         dialog.open=false;
         dialog.showModal=()=>{ dialog.open=true;dialog.modal=true; };
         dialog.show=()=>{ dialog.open=true;dialog.modal=false; };
@@ -91,9 +91,10 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
     h.endpoints=[];
     // Existing conversation tests resume a conversation. A fresh tab opens the briefing.
     const sessionStorage={getItem:key=>tab?.get(key) ?? (!fresh && key==="autopilot.selection" ? '{"briefing":false}' : null),
-        setItem:(key,value)=>tab?.set(key,value)};
+        setItem:(key,value)=>tab?.set(key,value),removeItem:key=>tab?.delete(key)};
     const fetch = async (url,options) => {
         if (url.startsWith("/api/messages/") || url.startsWith("/api/preview/")) h.endpoints.push(url);
+        if (url.startsWith("/api/deletion/")) return h.deletion(url,options);
         if (url.startsWith("/api/preview/")) return {ok:true,json:async()=>({messages:[]})};
         if (url.startsWith("/api/dispatch/")) return h.dispatch ? h.dispatch(url,options) : {ok:false};
         if (url.startsWith("/api/channel/")) return h.channel(url,options);
@@ -194,7 +195,7 @@ test("report iframe retains scroll across polls and reopening, handles changes, 
     ids["conversation-tab"].onclick();assert.ok(ids["report-panel"].hidden);
     ids["report-tab"].onclick();await h.tick();assert.equal(host.children[0],frame);assert.equal(requests.length,1);
     h.tasks=[{...one,report_version:"two"},two];await h.tick();assert.equal(host.children.length,0);
-    ids.sessions.children[1].onclick();assert.equal(requests[1].options.signal.aborted,true);
+    ids.sessions.children[1].firstElementChild.onclick();assert.equal(requests[1].options.signal.aborted,true);
     requests[1].finish();requests[2].finish(false);await settle();
     assert.equal(host.children.length,0);assert.match(ids["report-message"].textContent,/unavailable/);
     await h.tick();assert.equal(requests.length,3);
@@ -252,7 +253,7 @@ test("settings and rail controls share saved preferences independently of the ta
     ids.search.value="sec";ids.search.oninput();await h.tick();
     assert.equal(ids.sessions.children[0].hidden,true);
     assert.equal(ids.sessions.children[1].hidden,false);
-    assert.equal(ids.sessions.children[0]["aria-current"],"true");
+    assert.equal(ids.sessions.children[0].firstElementChild["aria-current"],"true");
 });
 
 test("independent keyboard resizing, responsive details, focus and draft recovery",async()=>{
@@ -275,7 +276,7 @@ test("independent keyboard resizing, responsive details, focus and draft recover
     assert.equal(ids.draft.value,"here");
     assert.equal(ids.sidebar.parent,ids["task-picker"]);
     ids["task-picker-toggle"].onclick();
-    ids.sessions.children[1].onclick();
+    ids.sessions.children[1].firstElementChild.onclick();
     assert.equal(ids["task-picker"].open,false);
     assert.equal(h.document.title,two.title + " · Autopilot");
     h.window.innerWidth=1440;h.listeners.resize();
@@ -296,7 +297,7 @@ test("conversation sends through the supervisor only and renders live messages a
     await h.tick(); await settle();
     assert.equal(ids.messages.children[0].children[2].text().trim(),"<b>safe text</b>");
     assert.equal(ids.messages.children[0].querySelector(".receipt")["aria-label"],"Read");
-    assert.match(ids.sessions.children[1].title,/1 unread/);
+    assert.match(ids.sessions.children[1].firstElementChild.title,/1 unread/);
     ids.draft.value="priority update";
     ids.priority.value="urgent";
     await ids.compose.onsubmit({preventDefault() {}});
@@ -310,7 +311,7 @@ test("conversation sends through the supervisor only and renders live messages a
     assert.equal(ids.messages.children.at(-1).querySelector(".receipt"),receipt);
     assert.equal(receipt["aria-label"],"Read by supervisor");
     assert.equal(receipt.firstElementChild.firstElementChild.href,"#i-read");
-    ids.sessions.children[1].onclick();
+    ids.sessions.children[1].firstElementChild.onclick();
     await settle();
     assert.equal(ids.messages.children.length,0);
     assert.equal(h.document.title,"Second · Autopilot");
@@ -339,7 +340,7 @@ test("older closed conversations are asked for a page at a time and can be selec
     await settle();await h.tick();await settle();
     assert.equal(h.lists.at(-1),"/api/tasks");
     assert.equal(ids.other.children.length,21);
-    assert.match(ids.other.children[0].title,/Old reply.*1 unread/);
+    assert.match(ids.other.children[0].firstElementChild.title,/Old reply.*1 unread/);
     assert.equal(more.hidden,false);
     await more.onclick();
     assert.equal(h.lists.at(-1),"/api/tasks?closed=40");
@@ -351,12 +352,12 @@ test("older closed conversations are asked for a page at a time and can be selec
     assert.equal(h.lists.at(-1),"/api/tasks?closed=60");
     assert.equal(ids.other.children.length,46);
     assert.equal(more.hidden,true);
-    const last=ids.other.children.at(-1);
+    const last=ids.other.children.at(-1).firstElementChild;
     last.onclick();await settle();
     assert.equal(h.document.title,"Closed 44 · Autopilot");
     assert.equal(last["aria-current"],"true");
     assert.equal(ids["compose-fields"].hidden,true);
-    ids.other.children[0].onclick();await settle();
+    ids.other.children[0].firstElementChild.onclick();await settle();
     assert.equal(h.document.title,"Old reply · Autopilot");
     assert.equal(ids.messages.children[0].children[2].text().trim(),"the reply");
     h.offline=true;
@@ -451,7 +452,7 @@ test("activity is opt-in, read-only, paged and discarded on task changes", async
     let finish;
     h.activity=()=>new Promise(resolve=>finish=resolve);
     const pending=ids["show-activity"].onclick();
-    ids.sessions.children[1].onclick();
+    ids.sessions.children[1].firstElementChild.onclick();
     assert.equal(panel.open,false);
     finish({ok:true,json:async()=>frame});await pending;
     assert.equal(list.children.length,0);
@@ -468,14 +469,14 @@ test("only Active starts open and polling retains group choices and decision tot
     assert.equal(ids["other-count"].textContent,"1");
     assert.equal(ids["other-needs"].textContent,"Needs you · 1");
     other.open=true;active.open=false;
-    ids.other.children[0].onclick();await settle();
+    ids.other.children[0].firstElementChild.onclick();await settle();
     await h.tick();
     assert.equal(other.open,true);assert.equal(active.open,false);
     other.open=false;
     h.tasks=[{...two,liveness:"ended",unread:0}];await h.tick();
     assert.equal(active.hidden,true);assert.equal(other.hidden,false);
     assert.equal(other.open,false);assert.equal(ids["other-needs"].textContent,"");
-    assert.equal(ids.other.children[0]["aria-current"],"true");
+    assert.equal(ids.other.children[0].firstElementChild["aria-current"],"true");
 });
 
 test("the overview and shared topic follow the selected task without reading hidden messages",async()=>{
@@ -532,12 +533,12 @@ test("the overview and shared topic follow the selected task without reading hid
     assert.equal(ids.topic.value,"Unassigned");
     assert.match(ids["topic-list"].text(),/No references/);
     assert.equal(ids["tag-draft"].hidden,true);
-    ids.sessions.children[1].onclick();await settle();
+    ids.sessions.children[1].firstElementChild.onclick();await settle();
     assert.equal(ids.topic.value,"");
     assert.equal(ids["topic-list"].children.length,0);
     assert.equal(ids["summary-data"].hidden,true);
     assert.equal(ids.draft.value,"");
-    ids.sessions.children[0].onclick();
+    ids.sessions.children[0].firstElementChild.onclick();
     assert.equal(ids.draft.value,"[topic:#44] follow up");
 });
 
@@ -658,7 +659,7 @@ test("dispatch separates the selected plan, issue snapshot and multi-topic evide
     assert.match(ids.topic.text(),/Filter by topic.*#42.*#99.*Unassigned/);
     assert.doesNotMatch(work.text(),/Other work|<img>|Last report/);
     ids.plan.onclick();assert.equal(work.children[0].open,true);
-    ids.sessions.children[1].onclick();await settle();
+    ids.sessions.children[1].firstElementChild.onclick();await settle();
     assert.equal(ids.dispatch.hidden,true);assert.equal(work.children.length,0);
 });
 
@@ -691,7 +692,7 @@ test("late dispatch, mismatched response and empty restored plan stay within the
     h.topics=async url=>({ok:true,json:async()=>({task:url.split("/").pop(),more:false,messages:[]})});
     await h.tick();
     const delayed=ids.details.onclick();
-    ids.sessions.children[1].onclick();
+    ids.sessions.children[1].firstElementChild.onclick();
     await ids.details.onclick();
     release({ok:true,json:async()=>({...plan("one"),phase:{name:"foreign phase",at:12}})});
     await delayed;
@@ -1000,7 +1001,7 @@ test("switching tasks drops the old paging control and ignores late history even
     };
     const retry=ids["more-notes"].onclick();await settle();
     assert.equal(retryURL,"/api/topics/one?before=5");
-    ids.sessions.children[1].onclick();await ids.details.onclick();await settle();
+    ids.sessions.children[1].firstElementChild.onclick();await ids.details.onclick();await settle();
     assert.equal(ids["more-notes"].hidden,true);
     assert.equal(ids["history-error"].text(),"");
     release({ok:true,json:async()=>({task:"one",messages:[{id:1,at:1,topics:["#99"],text:"Prior work"}],more:false})});
@@ -1025,12 +1026,106 @@ test("pending decisions outrank historical unread activity without reading the i
     assert.equal(ids["other-needs"].textContent,"");
     assert.match(ids.sessions.firstElementChild.text(),/Second.*Needs you · 2/);
     assert.doesNotMatch(ids.sessions.text(),/unread|311/);
-    assert.match(ids.sessions.children[1].title,/311 unread/);
+    assert.match(ids.sessions.children[1].firstElementChild.title,/311 unread/);
     h.tasks=[routine,{...two,status:"open",decisions:0}];
     await h.tick();await settle();
     assert.equal(ids["active-needs"].textContent,"");
     assert.match(ids.sessions.firstElementChild.text(),/<sample>/);
     assert.deepEqual(h.endpoints,[]);
+});
+
+test("inactive task deletion needs a fresh exact ID, keeps worktrees by default and never reads the conversation",async()=>{
+    const tab=new Map(),h=freshBrief(tab),{ids}=h;await settle();
+    const ended={...two,liveness:"ended",status:"open",unread:4};
+    h.tasks=[running,ended,{...running,id:"lost",liveness:"unknown"}];
+    h.dispatch=async url=>response({task:url.split("/").at(-1),blocks:[],todos:[]});
+    const writes=[];
+    h.deletion=async (url,options)=>{
+        assert.equal(url,"/api/deletion/two");
+        assert.equal(options.headers["X-Autopilot-Console"],"1");
+        if(!options.method)return response({task:"two",worker_dir:"<local>",worktrees:[{path:"<tree>",state:"ready"}]});
+        assert.equal(options.method,"POST");writes.push(JSON.parse(options.body));
+        return response({task:"two",deleted:true});
+    };
+    await h.tick();await settle();
+    assert.equal(ids.sessions.firstElementChild.children[1].hidden,true);
+    assert.equal(ids.other.children[1].children[1].hidden,true);
+    const button=ids.other.firstElementChild.children[1],dialog=ids["delete-dialog"],input=ids["delete-input"];
+    const confirm=ids["delete-confirm"],cleanup=ids["delete-worktrees"];
+    assert.equal(button.hidden,false);
+    await button.onclick();
+    assert.ok(dialog.open);assert.match(ids["delete-paths"].text(),/<local>.*<tree>/);
+    assert.equal(cleanup.checked,false);
+    input.value="two ";input.oninput();
+    assert.ok(confirm.disabled);await confirm.onclick();
+    cleanup.checked=true;ids["delete-cancel"].onclick();
+    assert.equal(dialog.open,false);assert.deepEqual(writes,[]);
+    await button.onclick();assert.equal(cleanup.checked,false);
+    input.value="two";input.oninput();assert.equal(confirm.disabled,false);
+    tab.set("autopilot.shared.two","old");tab.set("autopilot.reading.one","other");
+    await confirm.onclick();await h.tick();await settle();
+    assert.deepEqual(writes,[{confirmation:"two",remove_worktrees:false}]);
+    assert.equal(dialog.open,false);
+    assert.equal(tab.has("autopilot.shared.two"),false);
+    assert.equal(tab.get("autopilot.reading.one"),"other");
+    assert.equal(ids.other.children.length,1,"stale polling frame cannot restore the deleted row");
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("worktree refusal keeps task, prevents double submit and exposes a post-delete warning",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[{...two,status:"closed",liveness:"closed"}];
+    let finish,count=0;
+    h.deletion=async(url,options)=>{
+        if(!options.method)return response({task:"two",worktrees:[{path:"git",state:"ready"}]});
+        assert.equal(JSON.parse(options.body).remove_worktrees,true);
+        if(++count===1)return new Promise(resolve=>finish=resolve);
+        return response({task:"two",deleted:true,warning:"Check staging folder"});
+    };
+    await h.tick();await settle();
+    const button=ids.other.firstElementChild.children[1],input=ids["delete-input"],confirm=ids["delete-confirm"];
+    await button.onclick();ids["delete-worktrees"].checked=true;
+    input.value="two";input.oninput();
+    const pending=confirm.onclick();
+    await confirm.onclick();ids["delete-dialog"].oncancel({preventDefault(){}});
+    assert.equal(count,1);assert.equal(ids["delete-dialog"].open,true);
+    finish({ok:false,json:async()=>({error:"Unpublished history"})});await pending;
+    assert.equal(ids["delete-error"].textContent,"Unpublished history");
+    assert.equal(ids.other.children.length,1);assert.equal(input.value,"");
+    input.value="two";input.oninput();await confirm.onclick();
+    assert.equal(ids.other.children.length,0);
+    assert.equal(ids["delete-dialog"].open,true);
+    assert.match(ids["delete-error"].textContent,/staging/);
+    ids["delete-cancel"].onclick();assert.equal(ids["delete-dialog"].open,false);
+});
+
+test("deleting the selected task returns to Briefing without opening another inbox",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[running,{...two,liveness:"closed",status:"closed"}];
+    h.deletion=async(url,options)=>response({task:"two",deleted:!!options.method,worktrees:[]});
+    await h.tick();await settle();
+    const [button,remove]=ids.other.firstElementChild.children;
+    button.onclick();await settle();
+    assert.deepEqual(h.endpoints,["/api/messages/two"]);
+    await remove.onclick();
+    assert.equal(ids["delete-option"].hidden,true);
+    ids["delete-input"].value="two";ids["delete-input"].oninput();
+    await ids["delete-confirm"].onclick();await settle();await h.tick();
+    assert.equal(ids.briefing.hidden,false);
+    assert.deepEqual(h.endpoints,["/api/messages/two"]);
+});
+
+test("a removed task never falls through to a different inbox across tabs or reload",async()=>{
+    const tab=new Map(),h=freshBrief(tab);await settle();
+    h.tasks=[running,{...two,status:"closed",liveness:"closed"}];await h.tick();await settle();
+    h.ids.other.firstElementChild.firstElementChild.onclick();await settle();
+    const stale=new Map([["autopilot.selection", JSON.stringify({id:"two"})]]);
+    h.tasks=[running];await h.tick();await settle();
+    assert.equal(h.ids.briefing.hidden,false);
+    assert.deepEqual(h.endpoints,["/api/messages/two"]);
+    const other=freshBrief(stale);await settle();other.tasks=[running];await other.tick();await settle();
+    assert.equal(other.ids.briefing.hidden,false);
+    assert.deepEqual(other.endpoints,[]);
 });
 
 test("briefing rows keep work and evidence behind a stable, keyboard-accessible summary",async()=>{

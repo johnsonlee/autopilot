@@ -2,8 +2,8 @@
 
 Whether a task's session is alive is asked of tmux for every frame, and a task
 whose session has ended is listed as that, apart from the ones that run.  The
-one thing it writes is a rendering: an open task's report is rendered again
-when its header no longer says what the session is now (``Console.agree``).
+console refreshes stale reports, delivers messages and allows explicit deletion
+of an inactive task after a separate preview and confirmation.
 """
 from __future__ import annotations
 
@@ -26,20 +26,22 @@ from .console_compounding import retro_summary
 from .console_context import dispatch, snapshot, summary, topics
 from .shared_supervisor import session_name
 from .console_stats import SystemStatus
-from .archive import Archive, LEDGER, REPORT
+from .archive import Archive, ArchiveError, LEDGER, REPORT
 from .liveness import ORDER, Standing
 from .messaging import Messaging, Principal, SUPERVISOR, TODO_STATES, USER
 from .redact import Redactor
 from .report import Report
 from .storage import Preserve, open_directory, read_regular
 from .task import REOPENED, RESOLVED, STATUSES, Task, check_task_id
+from .task_deletion import TaskDeletion
 from .tmux import RUNNING, census
 
 INVALID = (OSError, Preserve, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError, EOFError, tarfile.TarError, zlib.error)
 LIMIT = 64 * 1024 * 1024
 CLOSED_PAGE, CLOSED_LIMIT = 20, 10000  # closed conversations listed at first, and at most
 ASSETS = {"/": ("index.html", "text/html"), "/console.css": ("console.css", "text/css"),
-          "/console.js": ("console.js", "text/javascript"), "/channels.js": ("channels.js", "text/javascript")}
+          "/console.js": ("console.js", "text/javascript"), "/channels.js": ("channels.js", "text/javascript"),
+          "/deletion.js": ("deletion.js", "text/javascript")}
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
           "frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 REPORT_POLICY = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors {origin}"
@@ -86,6 +88,7 @@ class Console:
         self.page_lock = threading.Lock()
         self._retro = (None, None)  # versions of state and facts, aggregate only
         self.messages = Messaging(home)
+        self.deletion = TaskDeletion(home, runner, time.time)
 
     def task(self, name):
         check_task_id(name)
@@ -429,11 +432,27 @@ def handler(console):
                 self.send_error(403)
             return valid
 
+        def deletion(self, origin, task_id, body=None):
+            try:
+                if self.command == "GET":
+                    result = console.deletion.preview(task_id)
+                else:
+                    if not isinstance(body, dict) or set(body) != {"confirmation", "remove_worktrees"}:
+                        raise ValueError("Confirm the task ID and worktree choice.")
+                    result = console.deletion.confirm(task_id, **body)
+                    console.stated.pop(task_id, None)
+                code = 200
+            except (ValueError, Preserve) as error:
+                result, code = {"error": console.clean(str(error))}, 409
+            except INVALID + (ArchiveError, sqlite3.Error):
+                result, code = {"error": "Cannot verify task data. Refresh and check the task before retrying."}, 409
+            self.respond("application/json", json.dumps(result).encode(), POLICY, origin, code)
+
         def do_POST(self):
             origin = self.local()
             if not origin or not self.conversation_request(origin):
                 return
-            match = re.fullmatch(r"/api/(messages|channel)/([a-z0-9][a-z0-9-]{0,63})", self.path)
+            match = re.fullmatch(r"/api/(messages|channel|deletion)/([a-z0-9][a-z0-9-]{0,63})", self.path)
             if not match:
                 self.send_error(404)
                 return
@@ -444,8 +463,10 @@ def handler(console):
                 if len(sizes) != 1 or self.headers.get("Transfer-Encoding") or not 0 < int(sizes[0]) <= 100000:
                     raise ValueError("invalid message size")
                 self.connection.settimeout(5)
-                body = console.post(match[2], json.loads(self.rfile.read(int(sizes[0]))),
-                                    channel=match[1] == "channel")
+                data = json.loads(self.rfile.read(int(sizes[0])))
+                if match[1] == "deletion":
+                    return self.deletion(origin, match[2], data)
+                body = console.post(match[2], data, channel=match[1] == "channel")
             except INVALID:
                 self.send_error(400)
                 return
@@ -463,10 +484,14 @@ def handler(console):
                 return
             try:
                 target = urlsplit(self.path)
-                match = re.fullmatch(r"/api/(messages|channel|activity|summary|topics|dispatch|preview)/([a-z0-9][a-z0-9-]{0,63})", target.path)
+                match = re.fullmatch(r"/api/(messages|channel|activity|summary|topics|dispatch|preview|deletion)/([a-z0-9][a-z0-9-]{0,63})", target.path)
                 if match:
                     if not self.conversation_request(origin):
                         return
+                    if match[1] == "deletion":
+                        if target.query:
+                            raise ValueError("unexpected deletion query")
+                        return self.deletion(origin, match[2])
                     read = {"messages": console.conversation, "channel": console.channel, "activity": console.activity,
                             "summary": console.summary, "topics": console.topic_history,
                             "dispatch": console.dispatch, "preview": console.preview}[match[1]]

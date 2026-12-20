@@ -5,6 +5,7 @@
 <title>Autopilot · Conversations</title>
 <link rel="stylesheet" href="/console.css">
 <script defer src="/channels.js"></script>
+<script defer src="/deletion.js"></script>
 <script defer src="/console.js"></script>
 </head>
 <body>
@@ -40,6 +41,7 @@
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></symbol>
   <symbol id="i-read" viewBox="0 0 24 24"><path d="m2 12 4 4L16 6m-5 10L21 6"/></symbol>
   <symbol id="i-unread" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
 </svg>
 <main>
@@ -319,6 +321,26 @@
     <ol id="topic-list" class="timeline"></ol>
     <button id="topic-older" class="action" hidden>Search older messages</button>
   </section>
+</dialog>
+<dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-name delete-impact">
+  <h2 id="delete-title">Delete task?</h2>
+  <strong id="delete-name"></strong>
+  <p id="delete-impact">This permanently deletes the task, messages, todos and reports. The task ID cannot be reused.</p>
+  <div id="delete-preview" hidden>
+    <ul id="delete-paths"></ul>
+    <label id="delete-option">
+      <input id="delete-worktrees" type="checkbox">
+      <span>Also remove worktrees<small>Keep Git branches. Cleanup stops if a worktree is in use, has local files or has unpublished history.</small></span>
+    </label>
+    <label for="delete-input">Type <code id="delete-id"></code> to confirm</label>
+    <input id="delete-input" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" disabled>
+  </div>
+  <p id="delete-status" role="status"></p>
+  <p id="delete-error" role="alert"></p>
+  <footer>
+    <button id="delete-cancel" class="action" type="button" autofocus>Cancel</button>
+    <button id="delete-confirm" class="action" type="button" disabled>Delete task</button>
+  </footer>
 </dialog>
 <dialog id="settings" aria-labelledby="settings-title">
   <header>
