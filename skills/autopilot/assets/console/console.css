@@ -394,6 +394,11 @@ body[data-docked=true] #inspector {position:static;width:100%;height:100%}
     .rail-title {padding-block:9px}
     nav button {padding-block:8px}
 }
+/* Let metrics scroll before they push the conversation list or Settings out of reach. */
+@media(min-height:561px) {
+    .system {flex-shrink:1}
+    .groups {min-height:110px}
+}
 @media(max-height:560px) {
     .system {max-height:26dvh}
     #sidebar {overflow:auto}
