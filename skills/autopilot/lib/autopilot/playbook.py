@@ -14,13 +14,14 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .home import Home
 from .redact import Redactor
-from .task import AVOIDED, HITS, check_task_id
+from .task import ACHIEVED, AVOIDED, HITS, check_task_id
 
 KINDS = ("tip", "policy", "script")
 # A lesson is carried into other tasks and may be published, so it names no
@@ -197,7 +198,7 @@ class Entry:
     def line(self, root: Path) -> str:
         """The one-liner injected into a prompt."""
         if self.kind == "script":
-            return "`python3 %s`: %s" % (root / self.script, self.summary)
+            return "`python3 %s`: %s" % (shlex.quote(str(root / self.script)), self.summary)
         return self.summary
 
     def problems(self) -> List[str]:
@@ -378,7 +379,10 @@ class Case:
                             "it meets the same situation and the lesson holds there." % each)
         leverage.append("- Not measured: net savings across tasks, and how often later tasks meet "
                         "the situation at all.")
-        if entry.detect:
+        if entry.kind == "script":
+            verification = ("Run the script's test and inspect the supervisor's evidence of use in each "
+                            "achieved round. Search matches and screen patterns alone earn no avoidance.")
+        elif entry.detect:
             verification = ("The lesson verifies itself on screen: the obstacle is recognised by `%s`%s. "
                             "`autopilot lesson list` reports the verdict those sightings add up to."
                             % (entry.detect, " and its situation by `%s`" % entry.applies if entry.applies else ""))
@@ -398,6 +402,13 @@ class Case:
             "## Compounding leverage", ""] + leverage + ["",
             "## Produced by", ""] + (produced or ["- No task has exercised this revision yet."]) + [
             "- Contributed by autopilot %s." % version, ""])
+
+
+def script_avoidance(rounds: Sequence[Dict[str, Any]], sightings: Sequence[Dict[str, Any]],
+                     number: int) -> bool:
+    """Only a verified round without a hit can support a claim about a tool."""
+    return (any(r["n"] == number and r["outcome"] == ACHIEVED for r in rounds)
+            and not any(s["round"] == number and s["status"] in HITS for s in sightings))
 
 
 class LessonBook:
@@ -435,12 +446,23 @@ class LessonBook:
 
     def sightings(self, key: str) -> List[Dict[str, Any]]:
         found: List[Dict[str, Any]] = []
+        candidate = self.candidates.get(key)
         for task_id in self.home.task_ids():
             data = json.loads((self.home.supervision(task_id) / "task.json")
                               .read_text(encoding="utf-8"))
             for obstacle in data.get("obstacles", []):
-                if obstacle["key"] == key:
-                    found += [dict(sighting, task=task_id) for sighting in obstacle["sightings"]]
+                if obstacle["key"] != key:
+                    continue
+                for sighting in obstacle["sightings"]:
+                    # Old detectors could award a script an avoidance without any evidence of use.
+                    if candidate and candidate.kind == "script" and sighting["status"] == AVOIDED:
+                        number = sighting["round"]
+                        snapshot = data["applied"].get(str(number), {}).get(key, {})
+                        if (sighting.get("by") != "supervisor" or not sighting.get("note", "").strip()
+                                or snapshot.get("revision") != sighting.get("revision")
+                                or not script_avoidance(data["rounds"], obstacle["sightings"], number)):
+                            continue
+                    found.append(dict(sighting, task=task_id))
         return sorted(found, key=lambda sighting: sighting["at"])
 
     def revision(self, key: str) -> str:

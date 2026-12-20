@@ -12,12 +12,9 @@ autopilot is general purpose. State an intent in one line, in any field of work,
 carries that intent to an outcome it has proven. It is designed specifically for repetitive,
 long-horizon tasks that iterate over many versions.
 
-autopilot is not only about delivering a single task. Across its executions it keeps evolving
-itself, so that repetitive, long-horizon work runs more efficiently and is delivered at
-higher quality. That comes from its own compounding system: every obstacle an execution meets
-is recorded with what it cost, its remedy becomes a lesson that later executions start with,
-and a lesson that has proven itself is written back into autopilot and released as a new
-version.
+autopilot records obstacles and their cost. For recurring work, the supervisor can save
+tested scripts and guidance in the playbook. Later tasks can reuse them, and the report
+shows when an obstacle recurs or is avoided.
 
 You start it from an agent CLI in your terminal. The [quick start](#quick-start) takes you to
 a first result; [How it works](#how-it-works) and [How it evolves](#how-it-evolves) explain
@@ -392,8 +389,8 @@ flowchart LR
     outer -- "goal, guidance,<br/>answers to dialogs" --> inner
     inner -- "screen and journal" --> outer
     outer -- "progress, then the report" --> you
-    outer -- "obstacles and remedies" --> playbook
-    playbook -- "lessons for the next execution" --> outer
+    outer -- "reusable remedies" --> playbook
+    playbook -- "selected lessons" --> outer
 ```
 
 The outer agent does all of this through the `autopilot` CLI, in six steps:
@@ -404,7 +401,7 @@ The outer agent does all of this through the `autopilot` CLI, in six steps:
 2. **Define.** `autopilot task new` creates the task. A task that names repositories gets its
    own worktrees of shared clones.
 3. **Launch.** `autopilot prompt` composes the goal: your goal, then Policy, Tips and
-   Acceptance criteria, with matching lessons already in it. `autopilot launch` starts the
+   Acceptance criteria, with the lessons selected for this round. `autopilot launch` starts the
    inner CLI in tmux, after checking with `autopilot resources` that the machine is not
    saturated, and `autopilot dispatch` hands it the goal, which starts a round.
 4. **Supervise.** The first launch starts a shared supervisor. After dispatch, the
@@ -429,33 +426,31 @@ and how it decides to step in is in
 
 ## How it evolves
 
-Work that repeats meets the same obstacles again: the same prompt, the same dead end, every
-round and every version. Unless something changes between executions, each one pays for them
-again. autopilot changes itself between executions. It is built so that an obstacle costs
-time once; after that, every execution starts with its remedy. That is where the more
-efficient execution and the better delivery quality come from, and both accumulate as the
-executions add up.
+Before writing a tool, search the playbook. By default, it searches active scripts by
+keyword. For example, `autopilot playbook search gh json` finds the built-in tool for
+extracting fields from GitHub CLI output. Add `--kind tip` to search tips. A search is
+read-only and never counts as applying a lesson or avoiding an obstacle.
 
-The compounding system is this loop:
-
-1. **Record the obstacle with its cost** (`autopilot obstacle`): whether it blocked the work
-   or only wasted time, how many seconds it cost, and whether it will recur in other tasks.
-2. **Keep the remedy as a lesson** (`autopilot lesson add`): a tip, a policy or a tested
-   script. A launch recipe, how to start a given agent CLI, is a lesson too, so each CLI is
-   worked out once.
-3. **Reuse it.** `autopilot prompt` puts every matching lesson into the prompts of later
-   rounds and later tasks, so they start with the remedy.
-4. **Collect the evidence.** A lesson with `--detect` and `--applies` screen patterns verifies
-   itself: each round records from the screen whether the obstacle occurred or was avoided.
-   Only a round whose outcome the supervisor verified counts as an avoidance.
-5. **Validate.** A lesson is validated when, with its current revision in the prompt, the
-   obstacle it addresses was avoided in two tasks and did not come back afterwards (no
-   relapse).
+1. **Record the obstacle.** Use `autopilot obstacle` to record the delay and whether the
+   problem could recur. Keep a one-off incident in the task record without creating a lesson.
+2. **Save a reusable remedy.** For repeatable steps, prefer a Python script with a test.
+   `autopilot lesson add <key> --title ... --body ... --script tool.py --test test_tool.py`
+   infers the script type. Reserve `tip` for judgment calls and `policy` for constraints.
+3. **Select guidance for the round.** `autopilot prompt` includes matching policies, built-in
+   tips and tips specific to a CLI or tag. The prompt omits the script list by default.
+   Agents can look up scripts and local candidate tips with no CLI or tag restrictions
+   on demand. The supervisor can include a specific entry with `--lesson <key>`. Adding a
+   script to the prompt never runs it automatically.
+4. **Check the evidence.** The `--applies` screen pattern identifies the situation and
+   `--detect` identifies the obstacle. Credit an avoidance only in an `achieved` round.
+   For a script, verify that it ran and helped prevent the obstacle.
+5. **Validate.** The current revision must have helped avoid the obstacle in at least two
+   different tasks, with no recurrence after the first avoidance.
 6. **Write it back.** `autopilot playbook promote` writes a validated lesson into the skill's
    [playbook](skills/autopilot/playbook/INDEX.md) on its own branch and, with push access to
    this repository, opens a pull request. Once merged, it ships in the next versioned release,
    recorded in the [changelog](skills/autopilot/CHANGELOG.md). Without push access it stays
-   local and still applies to your own tasks.
+   local and remains available for your tasks.
 
 You can see it happen in the report. A task can run many rounds, such as one per chapter, per
 ticket or per version; its report shows obstacles as a matrix of obstacle by round, the time
