@@ -1906,7 +1906,8 @@ function renderBriefing(frames) {
     el("decision-list").replaceChildren(...(decisions.length ? decisions : [node("p",
         frames.some(f => f.checking) ? "Checking recent decisions…" :
         partial ? "Decision status incomplete" : "No decisions flagged")]));
-    el("following").textContent = "Tasks · " + frames.length;
+    el("following").textContent = "Active · " + active.length;
+    el("inactive-count").textContent = "Inactive · " + inactive.length;
     const priority = (a,b) => a.dataset.priority - b.dataset.priority;
     active.sort(priority);
     inactive.sort(priority);

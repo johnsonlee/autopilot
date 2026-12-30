@@ -385,7 +385,7 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 运行 `autopilot serve --open` 在本机浏览器打开任务对话。你可以给 supervisor 发送消息或调整消息优先级，面板会同步显示回复和已读回执。Supervisor 与 worker 通过内置 MCP 在另一条消息通道交流。每个 worker 的收件箱仅限自己的任务。任务报告和系统状态仍可查看。跨会话复用固定地址 `http://localhost:8765/`。仅在需要临时端口时使用 `--port 0`。按 `Ctrl+C` 停止服务。
 
-新标签页默认打开 **Briefing**，显示待决策事项、在跟进的任务、已有的时间预估和最新复盘证据。打开 **Channels** 可查看 supervisor 与各个未关闭任务的 worker。连线上的数字是两者之间的消息总数，点击即可查看对话，不会替任何一方标记已读。点击 **Join conversation** 打开独立草稿，选择 **Send to both** 后，只有这条发言会以你的身份同时发给 supervisor 和该任务的 worker。双方各自收取消息。旧版 worker 需要更新消息服务后才能收到共享发言。你与 supervisor 的其他私聊不会共享。
+新标签页默认打开 **Briefing**，显示待决策事项、在跟进的任务、已有的时间预估和最新复盘证据。未关闭的任务中，worker 仍在运行的计入 **Active**，其余计入默认折叠的 **Inactive**。打开 **Channels** 可查看 supervisor 与各个未关闭任务的 worker。连线上的数字是两者之间的消息总数，点击即可查看对话，不会替任何一方标记已读。点击 **Join conversation** 打开独立草稿，选择 **Send to both** 后，只有这条发言会以你的身份同时发给 supervisor 和该任务的 worker。双方各自收取消息。旧版 worker 需要更新消息服务后才能收到共享发言。你与 supervisor 的其他私聊不会共享。
 
 侧栏优先显示待你决策的事项。圆点表示有未读消息，悬停可查看条数。日常进展记在待办里。Supervisor 会在需要决策、出现新阻塞、达到关键里程碑或任务完成时通知你，也会遵守你指定的汇报频率。
 

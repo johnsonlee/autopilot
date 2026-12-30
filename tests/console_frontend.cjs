@@ -52,6 +52,17 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
     }
     document.createTextNode=text=>Object.assign(new Element("#text"),{textContent:text});
     const ids = Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(m => [m[1], new Element("div")]));
+    // Include the parent disclosure in the same capture/restore pass as its task rows.
+    const inactive=html.match(/<details\b[^>]*\bid="inactive"[^>]*>/)?.[0];
+    if (inactive) {
+        ids.inactive=new Element("details");
+        ids.inactive.open=/\sopen(?:\s|=|>)/.test(inactive);
+        ids.inactive.dataset.key=inactive.match(/data-key="([^"]+)"/)?.[1];
+        const summary=new Element("summary");
+        summary.append(ids["inactive-count"]);
+        ids.inactive.append(summary,ids["brief-inactive"]);
+        ids.briefing.append(ids["decision-list"],ids["brief-active"],ids.inactive);
+    }
     for (const dialog of [ids.inspector,ids.settings,ids["task-picker"],ids["delete-dialog"]]) {
         dialog.open=false;
         dialog.showModal=()=>{ dialog.open=true;dialog.modal=true; };
@@ -1202,10 +1213,44 @@ test("a removed task never falls through to a different inbox across tabs or rel
     assert.deepEqual(other.endpoints,[]);
 });
 
+test("briefing separates open tasks by live worker and preserves the inactive disclosure across polls",async()=>{
+    assert.match(html,/<details\b[^>]*\bid="inactive"[^>]*>\s*<summary\b[^>]*>[\s\S]*?id="inactive-count"[\s\S]*?<\/summary>\s*<div id="brief-inactive"/);
+    const h=freshBrief(),{ids}=h;await settle();
+    const past={...one,id:"old",title:"Closed",status:"closed",liveness:"closed"};
+    const waiting={...two,status:"open",liveness:"not launched"};
+    h.dispatch=async url=>response({task:url.split("/").pop(),blocks:[],
+        todos:url.endsWith("two") ? [todo(1,"[needs-user] Resume review?","blocked")] : []});
+    const poll=async(tasks,active,inactive)=>{
+        h.tasks=[...tasks,past];await h.tick();await settle();
+        assert.equal(ids.following.textContent,"Active · "+active);
+        assert.equal(ids["inactive-count"].textContent,"Inactive · "+inactive);
+        assert.equal(ids["brief-active"].querySelectorAll("article").length,active);
+        assert.equal(ids["brief-inactive"].querySelectorAll("article").length,inactive);
+        assert.equal(ids.inactive.hidden,!inactive);
+    };
+    await poll([running,waiting],1,1);
+    assert.equal(ids.inactive.open,false);
+    assert.match(ids["brief-inactive"].text(),/Second/);
+    assert.match(ids["decision-list"].text(),/Resume review\?/);
+    ids.inactive.open=true;
+    const exited={...running,liveness:"ended"};
+    await poll([exited,waiting],0,2);
+    assert.equal(ids.inactive.open,true);
+    assert.doesNotMatch(ids["brief-active"].text(),/No open tasks/i);
+    assert.match(ids["brief-inactive"].text(),/<sample>/);
+    ids.inactive.open=false;
+    await poll([exited,{...waiting,liveness:"running"}],1,1);
+    assert.equal(ids.inactive.open,false);
+    assert.match(ids["brief-active"].text(),/Second/);
+    await poll([running],1,0);
+    await poll([],0,0);
+    assert.match(ids["brief-active"].text(),/No open tasks/i);
+    assert.deepEqual(h.endpoints,[]);
+});
+
 test("briefing rows keep work and evidence behind a stable, keyboard-accessible summary",async()=>{
     const h=freshBrief(),{ids}=h;await settle();
     const active=ids["brief-active"];
-    ids.briefing.append(active,ids["brief-inactive"],ids["decision-list"]);
     h.tasks=[running,{...two,status:"open",liveness:"ended"}];
     h.dispatch=async url=>url.endsWith("one") ? response({task:"one",blocks:[],todos:[
         todo(1,"[ongoing] Monitor feed"),todo(2,"Latest result","done")],
@@ -1214,7 +1259,8 @@ test("briefing rows keep work and evidence behind a stable, keyboard-accessible 
     await h.tick();await settle();
     const panel=()=>active.querySelectorAll("details")[0];
     const summary=()=>panel().firstElementChild;
-    assert.equal(ids.following.textContent,"Tasks · 2");
+    assert.equal(ids.following.textContent,"Active · 1");
+    assert.equal(ids["inactive-count"].textContent,"Inactive · 1");
     assert.equal(panel().open,false);
     assert.match(summary().text(),/<sample>.*1 done.*Running.*Ongoing/);
     assert.doesNotMatch(summary().text(),/Monitor feed|Latest result|sample\/repo|lessons/i);
@@ -1233,7 +1279,6 @@ test("briefing rows keep work and evidence behind a stable, keyboard-accessible 
 test("briefing prioritizes decisions, previews just two and retains full questions and replies",async()=>{
     const h=freshBrief(),{ids}=h;await settle();
     h.tasks=[running,{...two,status:"open"}];
-    ids.briefing.append(ids["decision-list"],ids["brief-active"]);
     const question="Approve "+"this change ".repeat(30)+"today?";
     h.dispatch=async url=>url.endsWith("two") ? response({task:"two",blocks:[],
         todos:[question,"Which branch?","Proceed?","When?"].map((q,i)=>todo(i+1,"[needs-user] "+q,"blocked"))}) :

@@ -18,8 +18,9 @@ release workflow turns that section into a version when it is merged, and sets
   the full agent message count and opens a conversation with earlier messages.
   A user can join under their own name. Only explicitly shared posts reach both
   inboxes. Each agent reads them independently.
-- Briefing puts two pending decisions and cross-task review status above one row
-  per open task. Each row shows progress, status and time left when known. Expand
+- Briefing shows pending decisions and review status above separate Active and
+  Inactive counts. Inactive starts collapsed and keeps its state during polling.
+  Each task shows progress, status and time left when known. Expand
   for the plan, blockers and evidence of lessons applied without marking messages
   read. Reply opens the right conversation and preserves an unsent draft.
 - Details shows progress and acceptance checklists for the selected conversation, optional

@@ -609,7 +609,11 @@ body[data-collapsed=true] #conversation-list #brief-link span {display:none}
 .brief-columns,.brief-task summary {display:grid;grid-template-columns:var(--columns);align-items:center;column-gap:var(--gutter);
     padding-left:var(--inset);padding-right:var(--actions)}
 .brief-columns {min-height:40px;font-size:12px;color:var(--muted)}
-.brief-columns h2 {padding-left:22px}
+.brief-columns h2,#inactive-count {padding-left:22px;font-variant-numeric:tabular-nums}
+#inactive>summary {display:flex;align-items:center;min-height:44px;padding-inline:var(--inset);
+    border-top:1px solid var(--edge);list-style:none;cursor:pointer;border-radius:0 0 12px 12px}
+#inactive>summary:hover {background:var(--hover)}
+#inactive-count {position:relative;color:var(--muted)}
 #brief-active>p {padding:14px var(--inset);border-top:1px solid var(--edge)}
 .brief-task {position:relative;border-top:1px solid var(--edge);min-width:0}
 .brief-task summary {min-height:56px;font-variant-numeric:tabular-nums;padding-block:9px;
@@ -617,10 +621,11 @@ body[data-collapsed=true] #conversation-list #brief-link span {display:none}
 .brief-task summary:hover,.brief-task details[open] summary {background:var(--hover)}
 .brief-name {position:relative;display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
     padding-left:22px;font-size:15px;line-height:1.45;font-weight:600}
-.brief-name::before,#learning-summary summary::after,.decision-question summary::after {content:"";display:inline-block;width:6px;height:6px;
+.brief-name::before,#inactive-count::before,#learning-summary summary::after,.decision-question summary::after {content:"";display:inline-block;width:6px;height:6px;
     transform:rotate(-45deg);border:solid var(--muted);border-width:0 1.5px 1.5px 0;flex:none}
-.brief-name::before {position:absolute;left:2px;top:calc(50% - 4px)}
-.brief-task details[open] .brief-name::before,#learning-summary[open] summary::after,.decision-question[open] summary::after {transform:rotate(45deg)}
+.brief-name::before,#inactive-count::before {position:absolute;left:2px;top:calc(50% - 4px)}
+.brief-task details[open] .brief-name::before,#inactive[open] #inactive-count::before,
+#learning-summary[open] summary::after,.decision-question[open] summary::after {transform:rotate(45deg)}
 .brief-chat {position:absolute;right:6px;top:6px;width:44px;min-height:44px}
 .brief-progress,.brief-state {display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
 .brief-progress progress {width:0;min-width:32px;flex:1;max-width:95px;height:6px;accent-color:var(--green);appearance:none;border:0}
@@ -663,7 +668,7 @@ body[data-collapsed=true] #conversation-list #brief-link span {display:none}
     .decision-question:not([open]) strong {-webkit-line-clamp:2}
     .brief-list {--columns:minmax(0,1fr) auto auto;--actions:44px}
     .brief-columns {min-height:34px;display:flex}
-    .brief-columns h2 {padding:0;font-size:13px}
+    .brief-columns h2,#inactive-count {font-size:13px}
     .brief-columns span,.brief-eta[data-empty=true] {display:none}
     .brief-task summary {min-height:68px;row-gap:4px}
     .brief-name {grid-column:1/-1;font-size:14px}

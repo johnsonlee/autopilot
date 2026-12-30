@@ -160,15 +160,18 @@
               </div>
             </details>
           </div>
-          <section class="brief-list" aria-labelledby="following">
-            <div class="brief-columns">
-              <h2 id="following">Tasks</h2><span>Progress</span><span>Status</span><span>Time left</span>
-            </div>
-            <div id="brief-active"></div>
-            <div id="inactive" hidden>
+          <div class="brief-list">
+            <section aria-labelledby="following">
+              <div class="brief-columns">
+                <h2 id="following">Active</h2><span>Progress</span><span>Status</span><span>Time left</span>
+              </div>
+              <div id="brief-active"></div>
+            </section>
+            <details id="inactive" data-key="inactive" hidden>
+              <summary><h2 id="inactive-count">Inactive</h2></summary>
               <div id="brief-inactive"></div>
-            </div>
-          </section>
+            </details>
+          </div>
         </div>
       </section>
       <section id="channels" class="workspace-panel" aria-label="Worker channels" hidden>
