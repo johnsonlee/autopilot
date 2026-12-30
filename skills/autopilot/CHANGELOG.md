@@ -43,6 +43,10 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Changed
 
+- The supervisor reuses the console at `http://localhost:8765/` across launches.
+  Temporary ports remain available on explicit request.
+- Progress separates open tasks from completed and cancelled history. A tracked
+  PR keeps its own status. Topic labels stay out of the message body.
 - Conversations and worker channels fold adjacent identical messages from the
   same sender at the same priority. Expand a run to inspect each timestamp and
   receipt. Consecutive withheld entries have a separate count.
@@ -55,6 +59,15 @@ release workflow turns that section into a version when it is merged, and sets
 
 - Only Active conversations start expanded. Each group keeps its expansion state during
   refreshes and shows the number of unread replies even when folded.
+
+## [0.20.0] - 2026-12-20
+
+### Added
+
+- Search closed tasks for goals, acceptance criteria, failure conditions and reviewed examples
+  with `eval search`. Record measured costs and usage with `eval record`.
+- Set `task new --cohort FAMILY DIFFICULTY RUBRIC` to compare first delivery checks, time,
+  USD and tokens in `eval compare` and the cross-task report. Rejections survive retries.
 
 ## [0.19.0] - 2026-12-20
 

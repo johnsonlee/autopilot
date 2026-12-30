@@ -501,10 +501,10 @@ test("the overview and shared topic follow the selected task without reading hid
     };
     await h.tick();await settle();
     assert.match(ids["todo-counts"].text(),/Done 2.*In progress 1.*Blocked 1/);
-    assert.equal(ids["done-count"].textContent,"2/5");
-    assert.equal(ids["task-meter"]["aria-valuetext"],"2 of 5 done");
-    assert.equal(ids["task-meter"]["aria-valuenow"],"40");
-    assert.equal(ids["todo-progress"]["aria-valuenow"],"40");
+    assert.equal(ids["done-count"].textContent,"2/4");
+    assert.equal(ids["task-meter"]["aria-valuetext"],"2 of 4 done");
+    assert.equal(ids["task-meter"]["aria-valuenow"],"50");
+    assert.equal(ids["todo-progress"]["aria-valuenow"],"50");
     assert.match(ids["phase-time"].text(),/CI wait Unknown.*Unattributed 3m/);
     ids.draft.value="follow up";
     ids.messages.children[0].querySelector(".topic-tag").onclick();await settle();
@@ -552,7 +552,21 @@ test("local completion is never a saturation warning and disappears on missing e
     assert.equal(ids["task-meter"].dataset.level,"normal");
     assert.equal(ids["todo-ratio"].textContent,"12/12");
     assert.equal(ids["blocked-count"].textContent,"");
-    facts.counts.done=0;
+    facts.counts.in_progress=facts.ongoing=1;
+    await h.tick();await settle();
+    assert.equal(ids["completion-counts"].textContent,"12 done · 1 ongoing");
+    assert.equal(ids["task-meter"].hidden,true);
+    facts.counts.pending=1;
+    await h.tick();await settle();
+    assert.equal(ids["task-meter"].hidden,false);
+    assert.equal(ids["completion-counts"].textContent,"");
+    facts.counts.in_progress=facts.counts.pending=facts.ongoing=0;
+    facts.counts.cancelled=1;
+    await h.tick();await settle();
+    assert.equal(ids["completion-counts"].textContent,"12 done · 1 cancelled");
+    assert.equal(ids["task-meter"].hidden,true);
+    assert.equal(ids["todo-ratio"].textContent,"");
+    facts.counts.cancelled=facts.counts.done=0;
     await h.tick();await settle();
     assert.equal(ids.progress.hidden,true);
     assert.equal(ids["todo-progress"].hidden,true);
@@ -638,7 +652,7 @@ test("dispatch separates the selected plan, issue snapshot and multi-topic evide
     assert.equal(ids["detail-name"].textContent,one.title);
     assert.equal(ids["fallback-plan"].hidden,true);
     assert.doesNotMatch(ids.coverage.text(),/monitoring|queued/i);
-    assert.equal(ids.plan.textContent,"Tasks");
+    assert.equal(ids.plan.textContent,"Tasks 3");
     assert.equal(ids.issues.textContent,"Issues 2");
     assert.match(ids.schedule.text(),/Next · Publish.*#3 needs #1/);
     const work=ids["work-list"];
@@ -832,7 +846,7 @@ test("read-only checklist marks require counts for partial work and scoped accep
     await h.tick();await ids.details.onclick();
     const marks=root=>root.querySelectorAll("i").map(mark=>mark.dataset.fill);
     assert.deepEqual(marks(ids.criteria),["empty","partial","unknown","unknown","complete"]);
-    assert.deepEqual(marks(ids["work-list"]).sort(),["complete","empty","empty","partial","unknown"]);
+    assert.deepEqual(marks(ids["work-list"]).sort(),["empty","empty","partial","unknown"]);
     assert.match(ids.criteria.text(),/1\/3.*Two readers.*Add both.*Replay/s);
     assert.match(ids["work-list"].text(),/2\/3/);
     assert.equal(ids["dispatch-roles"],undefined);
@@ -844,8 +858,65 @@ test("read-only checklist marks require counts for partial work and scoped accep
         }
         assert.doesNotMatch(root.text(),/Completed|Progress unknown|Partial|Unverified|Unmet|\bMet\b/);
     }
+    ids.past.onclick();
+    assert.deepEqual(marks(ids["work-list"]),["complete"]);
     const completed=ids["work-list"].children.find(row=>row.dataset.state==="Completed");
     assert.equal(completed.children[0].querySelector(".work-meta"),null);
+});
+
+test("topic prefixes become filter chips while copying and grouping retain the exact source",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const tag="[topic:example/project#300]",content=tag+" [topic:release] ## Merged";
+    h.chat.one=[{id:1,sender:"supervisor",created_at:1,content,topics:["#300","release"]},
+        {id:2,sender:"supervisor",created_at:2,content:"[topic:#300] ## Merged",topics:["#300"]}];
+    h.topics=async()=>response({task:"one",messages:[
+        {id:1,sender:"supervisor",receiver:"user",at:1,text:content,topics:["#300","release"]},
+        {id:2,sender:"inner",receiver:"supervisor",at:2,text:tag+" [verification] Passed",topics:["#300"]},
+        {id:3,sender:"inner",receiver:"supervisor",at:3,text:"[topic:other] Different",topics:["other"]}
+    ],todos:[],obstacles:[],more:false});
+    await h.tick();await settle();
+    const first=ids.messages.children[0];
+    assert.doesNotMatch(ids.messages.text(),/\[topic:/i);
+    assert.equal(first.querySelector(".markdown").querySelectorAll("h2").length,1);
+    const chips=first.querySelectorAll("button").filter(node=>node.className==="topic-tag");
+    assert.deepEqual(chips.map(button=>button.textContent),["#300","release"]);
+    assert.equal(first.querySelector(".repeat-toggle"),null);
+    await first.querySelector(".copy-source").onclick();
+    assert.equal(h.copied,content);
+    chips[0].onclick();await settle();
+    assert.equal(ids.topic.value,"#300");
+    assert.match(ids["topic-list"].text(),/Passed.*Merged/s);
+    assert.doesNotMatch(ids["topic-list"].text(),/\[topic:|Different/);
+    ids["tag-draft"].onclick();
+    assert.equal(ids.draft.value,"[topic:#300] ");
+});
+
+test("literal topic examples and links stay intact, even after a real header",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const content=["[topic:build]","\x60[topic:inline]\x60","~~~","[topic:literal]","~~~",
+        "Use [topic:tag] here"].join("\n");
+    h.chat.one=[content,"[topic:read](https://example.org/)", "[topic:<img>] literal", "[topic:todo-7]"]
+        .map((content,i)=>({id:i+1,sender:"supervisor",created_at:1,content}));
+    await h.tick();await settle();
+    const [example,link,bad,only]=ids.messages.children;
+    const body=example.querySelector(".markdown");
+    assert.deepEqual(body.querySelectorAll("code").map(el=>el.textContent),["[topic:inline]","[topic:literal]"]);
+    assert.match(body.text(),/Use \[topic:tag\] here/);
+    assert.doesNotMatch(body.text(),/\[topic:build\]/);
+    assert.equal(link.querySelectorAll("a")[0].textContent,"topic:read");
+    assert.match(bad.text(),/\[topic:<img>\] literal/);
+    assert.equal(bad.querySelectorAll("img").length,0);
+    assert.equal(only.querySelector(".topic-tag").textContent,"Task #7");
+});
+
+test("progress titles keep the task and omit its routing metadata",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    h.dispatch=async()=>response({task:"one",blocks:[],todos:[
+        {id:1,status:"in_progress",at:1,topics:["#300"],text:"[topic:example/project#300] [owner:worker] Verify"}]});
+    h.topics=async()=>response({task:"one",messages:[],more:false});
+    await h.tick();await ids.details.onclick();await settle();
+    assert.match(ids["work-list"].text(),/Verify.*Trace #300/s);
+    assert.doesNotMatch(ids["work-list"].text(),/\[topic:/i);
 });
 
 test("Conversation renders a safe Markdown subset from text nodes and keeps code literal",async()=>{
@@ -888,7 +959,8 @@ test("a large plan exposes every block and next step and keeps all work retrieva
     assert.equal(visible()[0].dataset.state,"Needs you");
     assert.deepEqual(visible().map(r=>r.dataset.key).sort(),["t53","t54","t55","t56","t57"]);
     ids["all-work"].onclick();
-    assert.equal(visible().length,57);
+    assert.equal(visible().length,29);
+    assert.equal(ids.past.text(),"History 28");
     assert.equal(ids["all-work"]["aria-expanded"],"true");
     h.listeners.pagehide();
     assert.ok(JSON.parse(tab.get("autopilot.desk.one")).expanded.includes("all-work"));
@@ -896,7 +968,9 @@ test("a large plan exposes every block and next step and keeps all work retrieva
     const restored=harness(null,false,tab);await settle();
     restored.tasks=h.tasks;restored.dispatch=h.dispatch;restored.topics=h.topics;
     await restored.tick();await settle();
-    assert.equal(restored.ids["work-list"].children.filter(r=>!r.hidden).length,57);
+    assert.equal(restored.ids["work-list"].children.filter(r=>!r.hidden).length,29);
+    restored.ids.past.onclick();
+    assert.equal(restored.ids["work-list"].children.length,28);
     assert.equal(restored.ids["all-work"]["aria-expanded"],"true");
 });
 
@@ -1142,7 +1216,7 @@ test("briefing rows keep work and evidence behind a stable, keyboard-accessible 
     const summary=()=>panel().firstElementChild;
     assert.equal(ids.following.textContent,"Tasks · 2");
     assert.equal(panel().open,false);
-    assert.match(summary().text(),/<sample>.*1\/2 done.*Running.*Ongoing/);
+    assert.match(summary().text(),/<sample>.*1 done.*Running.*Ongoing/);
     assert.doesNotMatch(summary().text(),/Monitor feed|Latest result|sample\/repo|lessons/i);
     assert.match(panel().text(),/Monitor feed.*Latest result.*sample\/repo/);
     assert.match(ids["brief-inactive"].querySelectorAll("summary")[0].text(),/Exited · 1 block/);
@@ -1238,7 +1312,7 @@ test("a fresh briefing lists open work, separates decisions, and never acknowled
     assert.doesNotMatch(ids["decision-list"].text(),/Unrelated blocker|External dependency/);
     assert.match(ids["brief-inactive"].text(),/1 unresolved block.*External dependency/);
     const list=ids["brief-active"];
-    assert.match(list.text(),/1\/5 done.*1 cancelled.*Unrelated blocker.*Ongoing.*<last done>.*0 open issues/);
+    assert.match(list.text(),/1\/3 done.*1 cancelled.*Unrelated blocker.*Ongoing.*<last done>.*0 open issues/);
     assert.doesNotMatch(list.text(),/\[ongoing\]|Ship #9/);
     await h.tick();assert.equal(queries.length,2);
     ids["active-group"].open=false;
@@ -1271,6 +1345,24 @@ test("briefing inspection is read-only, explicit conversation exits Details, and
     ids["brief-link"].onclick();await settle();reply();await settle();
     assert.equal(ids.draft.value,"existing draft");assert.equal(ids.priority.value,"urgent");
     assert.deepEqual(h.sent,[]);
+});
+
+test("briefing hides ratios for multiple monitors, inactive sessions and cancelled history",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.tasks=[running];
+    const todos=[todo(1,"Last change","done"),todo(2,"[ongoing] Watch issues"),
+        {...todo(3,"Watch builds"),ongoing:true}];
+    h.dispatch=async()=>response({task:"one",blocks:[],todos});
+    const title=id=>ids["brief-"+id].querySelectorAll("summary")[0].text();
+    await h.tick();await settle();
+    assert.match(title("active"),/1 done.*Ongoing/);
+    h.tasks=[{...running,liveness:"ended"}];
+    await h.tick();await settle();
+    assert.match(title("inactive"),/1 done · 2 ongoing/);
+    todos[1].status=todos[2].status="cancelled";
+    h.tasks=[{...running,liveness:"ended",worker_messages:1}];
+    await h.tick();await settle();
+    assert.match(title("inactive"),/1 done · 2 cancelled/);
+    assert.doesNotMatch(title("inactive"),/1\/3/);
 });
 
 test("time left needs an explicit future UTC estimate, stale and open-ended work remain distinct",async()=>{
@@ -1351,6 +1443,21 @@ test("a slow legacy decision lookup never holds up progress or explicit decision
 const channelNote=(id,text,sender="inner")=>({id,text,sender,at:100+id});
 const roomTasks=[{...running,worker_messages:240},{...two,status:"open",liveness:"ended",worker_messages:1}];
 const channelPage=(task,messages=[],more=false)=>response({task,messages,more});
+
+test("read-only worker channels label explicit topics and keep the source for copy",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.tasks=roomTasks;
+    const source="[topic:example/project#300] [topic:build] **Verified**";
+    h.channel=async()=>channelPage("one",[channelNote(1,source,"supervisor")]);
+    await h.tick();await ids["open-map"].onclick();await settle();
+    const row=ids["channel-log"].children[0];
+    assert.doesNotMatch(row.text(),/\[topic:/);
+    assert.match(row.querySelector(".markdown").text(),/Verified/);
+    assert.deepEqual(row.querySelectorAll("span").filter(n=>n.className==="topic-tag").map(n=>n.textContent),
+        ["example/project#300","build"]);
+    await row.querySelector(".copy-source").onclick();
+    assert.equal(h.copied,source);
+    assert.deepEqual(h.endpoints,[]);
+});
 
 test("a graph edge shows the full agent count and opens only its read-only paged channel",async()=>{
     const h=freshBrief(),{ids}=h,paths=[];await settle();
@@ -1509,4 +1616,41 @@ test("withheld runs are labelled as placeholders and respect owner and urgency b
     assert.equal(rows.filter(r=>r.hidden).length,0);
     assert.ok(rows.every(item=>item.text().includes("Content withheld")));
     assert.deepEqual(h.endpoints,[]);
+});
+
+test("Progress counts open work and moves finished items to history on refresh",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const todos=Array.from({length:76},(_,i)=>({id:i+1,status:"done",text:"Prior "+i,topics:[],at:i}));
+    todos.push({id:77,status:"in_progress",text:"[ongoing] Watch new issues",topics:[],at:10},
+        {id:78,status:"in_progress",text:"[topic:owner/project#300] Check CI",topics:["#300"],at:80});
+    const pr={topic:"#300",state:"OPEN",checks:{passing:1,pending:0,failing:0},unresolved:0,at:81};
+    h.dispatch=async()=>response({task:"one",todos,blocks:[],pr,queue:{issues:{},repo:"owner/project",at:80}});
+    h.topics=async()=>response({task:"one",messages:[],more:false});
+    await h.tick();await ids.details.onclick();await settle();
+    assert.equal(ids.plan.textContent,"Tasks 2");
+    pr.state="MERGED";pr.at=90;
+    await h.tick();await settle();
+    assert.equal(ids.plan.textContent,"Tasks 2","a merge alone cannot close linked work");
+    assert.match(ids.coverage.text(),/#300.*MERGED/);
+    Object.assign(todos.at(-1),{status:"done",at:91});
+    await h.tick();await settle();
+    assert.equal(ids.plan.textContent,"Tasks 1");
+    assert.equal(ids.past.textContent,"History 77");
+    assert.equal(ids.issues.textContent,"Issues 0");
+    const list=ids["work-list"];
+    assert.equal(list.children.length,1);
+    assert.match(list.text(),/Watch new issues.*Ongoing/s);
+    assert.doesNotMatch(list.text(),/Check CI|Prior/);
+    ids.past.onclick();
+    assert.equal(list.children.length,77);
+    assert.equal(list.firstElementChild.dataset.key,"t78");
+    assert.match(list.text(),/Check CI/);
+    assert.doesNotMatch(list.text(),/Watch new issues|\[topic:/);
+    ids.plan.onclick();
+    todos[76].status="cancelled";
+    await h.tick();await settle();
+    assert.equal(ids.plan.textContent,"Tasks 0");
+    assert.equal(ids.past.textContent,"History 78");
+    assert.match(ids.coverage.text(),/No open tasks.*#300.*MERGED/);
+    assert.equal(list.children.length,0);
 });

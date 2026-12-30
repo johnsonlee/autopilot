@@ -20,7 +20,7 @@ from string import Template
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import charts
-from .ledger import iso
+from .ledger import display_data, iso
 from .liveness import NOT_LAUNCHED, Standing, age
 from .playbook import BUILT_IN, LessonBook, Playbook
 from .runner import Runner
@@ -564,7 +564,7 @@ class Report:
         rows = "".join(
             "<tr><td>%05d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
                 entry["seq"], escape(entry["ts"]), escape(entry["kind"]),
-                escape(_brief(entry["data"])), escape(entry["hash"][:12]))
+                escape(_brief(display_data(entry))), escape(entry["hash"][:12]))
             for entry in self.entries)
         problems = "".join("<p>%s</p>" % escape(problem) for problem in self.chain_problems)
         if self.entries:  # the anchor: kept outside the ledger's directory, it exposes truncation

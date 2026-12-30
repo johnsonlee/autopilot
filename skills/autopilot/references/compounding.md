@@ -2,7 +2,9 @@
 
 Contents: [The loop](#the-loop) · [Writing a lesson](#writing-a-lesson) · [Self-verifying lessons](#self-verifying-lessons) · [Across tasks](#across-tasks) · [A rule, not a list: the command forms on record](#a-rule-not-a-list-the-command-forms-on-record) · [Rules of the playbook](#rules-of-the-playbook) · [Changing the skill itself](#changing-the-skill-itself) · [Staying current](#staying-current)
 
-Keep evidence of obstacles. Save remedies only when a later task can reuse them.
+Preserve [task evidence](evaluation.md) even when no tool survives. Use comparable tasks to
+check whether first acceptance improves and elapsed time and cost fall. Keep the user's goal,
+criteria, failure conditions and reviewed examples. Reuse scripts where they improve results.
 
 ## The loop
 

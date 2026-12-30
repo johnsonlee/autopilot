@@ -40,6 +40,14 @@ class LedgerMismatch(RuntimeError):
     """The ledger and its head record disagree: entries were cut off or added behind it."""
 
 
+def display_data(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """A ledger preview must not reveal answers reserved for golden evaluation."""
+    data = entry["data"]
+    if entry["kind"] == "evaluation":
+        return {key: len(value) if key == "goldens" else value for key, value in data.items()}
+    return data
+
+
 def iso(timestamp: float) -> str:
     return datetime.fromtimestamp(timestamp, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -199,6 +207,13 @@ class Ledger:
         if head.get("hash") != entries[-1].get("hash"):
             return ["the last entry does not match the head record"]
         return []
+
+    def dispatch_text(self, seq: int, digest: str) -> str:
+        """Read a dispatch by its verified reference, including from a cold archive."""
+        stored = self._bytes("evidence/%05d-dispatch.txt" % seq)
+        if stored is None or hashlib.sha256(stored).hexdigest() != digest:
+            raise ValueError("dispatch evidence missing or changed")
+        return stored.decode("utf-8")
 
     def _verify_evidence(self, label: str, evidence: Dict[str, str]) -> List[str]:
         stored = self._bytes(evidence["file"])

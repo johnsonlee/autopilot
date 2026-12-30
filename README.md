@@ -426,6 +426,14 @@ and how it decides to step in is in
 
 ## How it evolves
 
+[Task evaluation](skills/autopilot/references/evaluation.md) tracks the goal and criteria,
+failure conditions, and the quality, time and measured cost of delivery. Use
+`autopilot eval search` to find prior evidence. Add `--golden` to retrieve reviewed
+examples. Use `autopilot eval record` for details such as measured usage and actual
+tools. Classify recurring work at creation with `--cohort FAMILY DIFFICULTY RUBRIC`.
+`autopilot eval compare` compares first-check pass rates and median time, USD and tokens
+across two windows of similar tasks, with sample counts.
+
 Before writing a tool, search the playbook. By default, it searches active scripts by
 keyword. For example, `autopilot playbook search gh json` finds the built-in tool for
 extracting fields from GitHub CLI output. Add `--kind tip` to search tips. A search is
@@ -592,7 +600,7 @@ Details: [references/security.md](skills/autopilot/references/security.md).
 
 ## Help
 
-Run `autopilot serve --open` to open your task conversations in a local browser. Send a message or priority change to the supervisor. The conversation shows supervisor replies and read receipts as they arrive. The supervisor exchanges separate messages with the worker through the built-in MCP. The worker has an inbox scoped to its own task. The task report and system status are still available. Use `--port 0` for a free loopback port and press `Ctrl+C` to stop the server.
+Run `autopilot serve --open` to open your task conversations in a local browser. Send a message or priority change to the supervisor. The conversation shows supervisor replies and read receipts as they arrive. The supervisor exchanges separate messages with the worker through the built-in MCP. The worker has an inbox scoped to its own task. The task report and system status are still available. Reuse `http://localhost:8765/` across sessions. Reserve `--port 0` for temporary servers. Press `Ctrl+C` to stop the server.
 
 A new tab opens **Briefing** with outstanding decisions, active plans, available estimates and evidence from the latest retrospective. Select **Channels** to see the supervisor and the worker for each open task. The number on a connection counts messages between the two agents. Select it to read their conversation without acknowledging messages. **Join conversation** opens a separate draft. **Send to both** shares that post under your own name with the supervisor and that task's worker. Each reads it independently. Older workers need the updated messaging service to receive shared posts. Other messages to the supervisor stay private.
 

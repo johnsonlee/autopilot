@@ -103,10 +103,10 @@ setup and repairs. Bring the user a concrete decision only when their input is e
 
 ## Start the live console
 
-After worker launch, reuse the loopback console or keep `AP serve --port 0` running
-in the background. Capture its URL. Users may replace `127.0.0.1` with `localhost`
-on the same port. Verify the URL responds and `/api/tasks` lists the task ID.
-Share the verified URL and task name. Reuse the server for later rounds.
+After worker launch, reuse `http://localhost:8765/` or keep `AP serve` running
+in the background on this fixed port. Verify the console and task ID in `/api/tasks`
+before sharing the URL and task name. If another service owns the port, report the
+conflict. Use a different port only on request.
 Use `autopilot_messaging` for worker guidance and user replies. The main conversation
 is between user and supervisor. **Details** → **Activity** shows worker and supervisor
 messages and the latest 20 todo snapshots without sending receipts. Keep records safe

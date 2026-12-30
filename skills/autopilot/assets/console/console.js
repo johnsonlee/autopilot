@@ -549,7 +549,7 @@ function renderMessage(item, thread) {
     meta.prepend(author, time);
     meta.append(receipt);
     repeatSource(article,item.content,item.priority,item.created_at,meta,time,receipt);
-    const content = markdown(item.content);
+    const content = markdown(topicPrefix(item.content).text);
     article.tags = topicNames(item);
     article.dataset.related = String(section === "activity" && article.tags.includes(thread.filter));
     const avatar = roleIcon(item.sender);
@@ -563,8 +563,22 @@ function renderMessage(item, thread) {
 const activity = el("activity");
 const timeline = el("activity-list");
 const unassigned = "Unassigned";
+// A leading run of topic markers is metadata. Never rewrite Markdown links,
+// fenced examples, inline code or tags quoted later in the message.
+function topicPrefix(text) {
+    const tag = /^ {0,3}\[topic:([a-z0-9][a-z0-9_-]{0,47}|(?:[a-z0-9_.-]{1,100}\/[a-z0-9_.-]{1,100})?#[1-9]\d{0,14})\](?=\s|\[topic:|$)[ \t]*(?:\r?\n)?/i;
+    const names = new Set();
+    for (let match; (match = tag.exec(text));) {
+        names.add(match[1].toLowerCase());
+        text = text.slice(match[0].length);
+    }
+    return {text, topics:[...names]};
+}
 function topicNames(item) {
-    return item.topics?.length ? item.topics : [unassigned];
+    // The server knows when a primary repository shortens owner/repo#N to #N.
+    if (item.topics?.length) return item.topics;
+    const names = topicPrefix(item.content ?? item.text ?? "").topics;
+    return names.length ? names : [unassigned];
 }
 function topicLabel(topic) {
     return topic.replace(/^todo-(\d+)$/, "Task #$1");
@@ -668,7 +682,9 @@ function captureGroups() {
         for (const item of el(id).querySelectorAll("details")) item.capture();
 }
 function brief(text) {
-    return text.replace(/\[(?:owner:(?:worker|supervisor)|progress:\d+\/\d+|needs-user|wait-ci|next|ongoing|eta:[\dT:Z-]+|depends:todo-\d+|decision|verification)\]\s*/gi, "").trim() || text;
+    const cleaned = text.replace(/\[(?:owner:(?:worker|supervisor)|progress:\d+\/\d+|needs-user|wait-ci|next|ongoing|eta:[\dT:Z-]+|depends:todo-\d+|decision|verification)\]\s*/gi, "").trim() || text;
+    const parts = topicPrefix(cleaned);
+    return parts.text || parts.topics.map(topicLabel).join(" · ");
 }
 // A block alone says nothing about who can unblock it. For older untagged
 // records require an unanswered approval request AND a later, still-pending
@@ -737,6 +753,7 @@ function workRow(item, thread, shown) {
     const showTime = item.state === "In progress" && thread.focusList && item.todo?.at;
     const context = [
         ["Needs you","Blocked","Waiting for CI","Cancelled"].includes(item.state) && item.state,
+        item.state === "In progress" && item.todo && monitoring(item.todo) && "Ongoing",
         progress.match(/\d+\/\d+$/)?.[0], owner && "Owner · " + owner,
         showTime && "Updated " + shortStamp(item.todo.at)
     ].filter(Boolean);
@@ -745,7 +762,7 @@ function workRow(item, thread, shown) {
     if (item.todo && brief(item.title) !== brief(item.todo.text))
         title.append(node("span", brief(item.todo.text), "excerpt"));
     if (item.state === "Needs you" && !thread.index.failed) {
-        const prompt = item.request?.question || question?.text.match(/[^。！？.!?\n]*[？?]/)?.[0];
+        const prompt = item.request?.question || question && topicPrefix(question.text).text.match(/[^。！？.!?\n]*[？?]/)?.[0];
         if (prompt && !shown.has(question.id)) {
             title.append(node("span", prompt, "decision"));
             shown.add(question.id);
@@ -862,23 +879,31 @@ function drawWork(thread) {
 
     el("open-blocks").replaceChildren(...blocks.map(b => node("p", b.title + " · " + (b.reason || "Reason unknown"), "decision")));
 
-    const scopes = {plan:"Tasks",issues:"Issues " + (queue ? Object.keys(queue.issues).length : "—")};
+    const past = thread.scope === "past";
+    const history = todos.filter(t => t.status === "done" || t.status === "cancelled");
+    const open = todos.filter(t => t.status !== "done" && t.status !== "cancelled");
+    const scopes = {plan:"Tasks " + open.length, past:"History " + history.length,
+        issues:"Issues " + (queue ? Object.keys(queue.issues).length : "—")};
     for (const [key, label] of Object.entries(scopes)) {
         el(key).textContent = label;
-        if (key === "plan" && todos.length) el(key).append(node("span", " " + todos.length, "drawer-count"));
         el(key).setAttribute("aria-pressed", String(thread.scope === key));
     }
-    const upcoming = todos.filter(t => t.status === "pending" && /\[next\]/i.test(t.text));
-    const dependencies = todos.filter(t => !["done","cancelled"].includes(t.status) && /\[depends:todo-\d+\]/i.test(t.text));
+    el("schedule").hidden = el("open-blocks").hidden = past;
+    const upcoming = open.filter(t => t.status === "pending" && /\[next\]/i.test(t.text));
+    const dependencies = open.filter(t => /\[depends:todo-\d+\]/i.test(t.text));
     el("schedule").textContent = [upcoming.length ? "Next · " + upcoming.map(t => brief(t.text)).join(" · ") : "",
         dependencies.length ? "Dependencies · " + dependencies.map(t => "#" + t.id + " needs " +
             [...t.text.matchAll(/\[depends:todo-(\d+)\]/gi)].map(m => "#" + m[1]).join(", ")).join(" · ")
             : ""].filter(Boolean).join(" · ");
     el("in-flight").textContent = "";
     const list = [];
-    if (thread.scope === "plan") {
-        el("coverage").textContent = todos.length ? "" : "No local tasks recorded";
-        for (const todo of todos) {
+    if (thread.scope !== "issues") {
+        const pr = thread.plan.pr;
+        const last = pr ? "Tracked PR " + pr.topic + " · " + pr.state + " · " + shortStamp(pr.at) : "";
+        const empty = todos.length ? "No open tasks" : "No local tasks recorded";
+        el("coverage").textContent = past ? (history.length ? "" : "No completed or cancelled tasks")
+            : [open.length ? "" : empty, last].filter(Boolean).join(" · ");
+        for (const todo of past ? history : open) {
             const links = ["todo-" + todo.id, ...todo.topics];
             list.push({key:"t"+todo.id, title:todo.text, todo, links, state:stateOf(todo), request:requests.get(todo),
                 notes:notes.filter(n => topicNames(n).some(name => links.includes(name)))});
@@ -898,7 +923,7 @@ function drawWork(thread) {
     el("more-notes").hidden = !thread.index.more;
     el("coverage").hidden = !el("coverage").textContent;
     drawAcceptance(thread);
-    list.sort((a,b) => workOrder.indexOf(a.state) - workOrder.indexOf(b.state));
+    list.sort((a,b) => past ? b.todo.at - a.todo.at : workOrder.indexOf(a.state) - workOrder.indexOf(b.state));
     thread.focusList = thread.scope === "plan" && list.length > 6;
     if (thread.focusList) {
         // Keep every decision, block and explicit next step visible. Recent
@@ -962,7 +987,7 @@ el("all-work").onclick = () => {
         el("overview").scrollTop = 0;
     }
 };
-for (const key of ["plan","issues"]) el(key).onclick = () => {
+for (const key of ["plan","past","issues"]) el(key).onclick = () => {
     conversation.scope = key;
     drawWork(conversation);
 };
@@ -1056,6 +1081,16 @@ function refreshDispatch(older = false) {
     return Promise.all([refreshPlan(thread), refreshEvidence(thread,older)]);
 }
 
+// Only finite, non-cancelled work belongs in the completion denominator.
+// Keep the full status breakdown and history available independently.
+function progressCounts(total, done, ongoing = 0, cancelled = 0) {
+    const finite = total - ongoing - cancelled;
+    const showCounts = finite === done && (ongoing || cancelled);
+    const label = showCounts ? [done + " done", ongoing && ongoing + " ongoing",
+        cancelled && cancelled + " cancelled"].filter(Boolean).join(" · ") : "";
+    return {finite, label};
+}
+
 function drawSummary(task, facts) {
     const {counts, time} = facts;
     const total = Object.values(counts).reduce((a,b) => a+b, 0);
@@ -1079,11 +1114,13 @@ function drawSummary(task, facts) {
     const follow = el("progress").hidden === Boolean(total) && nearBottom();
     el("todo-counts").hidden = el("progress").hidden = !total;
     if (follow) viewport.scrollTop = viewport.scrollHeight;
-    el("done-count").textContent = el("todo-ratio").textContent = counts.done + "/" + total;
+    const {finite, label} = progressCounts(total, counts.done, facts.ongoing, counts.cancelled);
+    el("completion-counts").textContent = label;
+    el("done-count").textContent = el("todo-ratio").textContent = label ? "" : counts.done + "/" + finite;
     el("blocked-count").textContent = counts.blocked ? counts.blocked + " blocked" : "";
     for (const id of ["task-meter", "todo-progress"]) {
-        utilization(el(id), total ? counts.done * 100 / total : null, false);
-        el(id).setAttribute("aria-valuetext", counts.done + " of " + total + " done");
+        utilization(el(id), finite && !label ? counts.done * 100 / finite : null, false);
+        el(id).setAttribute("aria-valuetext", label || counts.done + " of " + finite + " done");
     }
     stats("todo-counts", {"Done":counts.done, "In progress":counts.in_progress, "Blocked":counts.blocked,
         "Pending":counts.pending, "Cancelled":counts.cancelled});
@@ -1099,11 +1136,8 @@ async function refreshSummary() {
     if (!thread || thread.fetchingSummary) return;
     thread.fetchingSummary = true;
     try {
-        const response = await fetch("/api/summary/" + encodeURIComponent(thread.id),
-            {headers, cache:"no-store", signal:thread.controller.signal});
-        if (!response.ok) throw Error();
-        const facts = await response.json();
-        if (conversation === thread && facts.task === thread.id) drawSummary(tasks.find(t => t.id === thread.id), facts);
+        const facts = await readOverview(thread, "summary/" + encodeURIComponent(thread.id));
+        if (conversation === thread) drawSummary(tasks.find(t => t.id === thread.id), facts);
     } catch {
         if (conversation === thread) {
             el("progress").hidden = el("summary-data").hidden = true;
@@ -1184,15 +1218,17 @@ function renderActivity(feed, frame, older) {
             : group.kind || ["done","resolved","reopened"].includes(event.status) ? "change" : "normal";
         row.append(roleIcon(row.dataset.kind), label, time);
         const repeat = group.events.length > 1;
-        const long = event.text.length > 180 && row.dataset.tone !== "alert" && event.sender !== "user";
+        const text = topicPrefix(event.text).text;
+        const long = text.length > 180 && row.dataset.tone !== "alert" && event.sender !== "user";
         const preview = group.kind && group.kind !== "Attention"
-            ? event.text.replace(/^\[(decision|verification|result)\]\s*/i, "") || event.text : event.text;
+            ? text.replace(/^\[(decision|verification|result)\]\s*/i, "") || text : text;
         body.textContent = long ? preview.slice(0,175) + "…" : preview;
         row.append(body);
-        if (repeat || long || preview !== event.text) {
+        if (repeat || long || preview !== text) {
             const original = node("details", "", "evidence");
             original.append(node("summary", repeat ? group.events.length + " matching updates · show originals" : "Full message"));
-            for (const source of group.events) original.append(node("p", (repeat ? stamp(source.at) + "\n" : "") + source.text));
+            for (const source of group.events)
+                original.append(node("p", (repeat ? stamp(source.at) + "\n" : "") + topicPrefix(source.text).text));
             rememberToggle(original, conversation.expanded, JSON.stringify(["event",filter,event.kind,event.id,event.at]));
             row.append(original);
         }
@@ -1385,7 +1421,7 @@ function recover(thread, mode) {
     thread.reading = reading;
     if (mode === "reply" || mode === "read") return;
     if (!["overview","activity"].includes(state.section)) return;
-    thread.scope = state.scope === "issues" ? state.scope : "plan";
+    thread.scope = ["issues","past"].includes(state.scope) ? state.scope : "plan";
     thread.expanded = new Set(Array.isArray(state.expanded) ? state.expanded : []);
     thread.restore = state;
     if (mode === "inspect") return;
@@ -1624,9 +1660,12 @@ function briefAction(task, label, mode, todo) {
     return button;
 }
 
+function monitoring(todo) {
+    return todo.status === "in_progress" && (todo.ongoing || /\[ongoing\]/i.test(todo.text));
+}
 function remaining(todo, now) {
     if (todo.status === "blocked" && workState(todo) !== "Waiting for CI") return "On hold";
-    if (/\[ongoing\]/i.test(todo.text)) return "Ongoing";
+    if (monitoring(todo)) return "Ongoing";
     const match = /\[eta:(\d{4}-\d\d-\d\dT\d\d:\d\d)Z\]/i.exec(todo.text);
     if (match) {
         const date = new Date(match[1].toUpperCase() + "Z");
@@ -1635,8 +1674,7 @@ function remaining(todo, now) {
             return seconds <= 0 ? "Estimate expired" : (seconds < 60 ? "<1m" : "~" + age(seconds)) + " left";
         }
     }
-    return todo.status === "in_progress" && /(?:^|[。；，]并?)持续(?:跟进|核对|监控|轮询)|^continuous monitoring\b/i.test(todo.text)
-        ? "Ongoing" : "No estimate";
+    return "No estimate";
 }
 function briefTodo(todo, now) {
     const item = node("li", "", "brief-todo");
@@ -1728,7 +1766,7 @@ function taskSignal(task, plan, work, needsUser, now) {
     } else if (!plan) label = "Unavailable";
     else if (live && ["Blocked","Waiting for CI","Queued"].includes(state)) label = state;
     const estimate = !live || !plan || needsUser || blocked || !work.length ? "—" :
-        work.length === 1 ? remaining(work[0], now) : "No estimate";
+        work.every(monitoring) ? "Ongoing" : work.length === 1 ? remaining(work[0], now) : "No estimate";
     return {label, estimate, priority, tone:priority < 3 ? "warn" : live ? "live" : "idle"};
 }
 
@@ -1744,14 +1782,18 @@ function taskBrief(task, plan, work, needsUser, now) {
     const title = node("span", task.title, "brief-name");
     title.title = task.title;
     const done = (plan?.todos || []).filter(t => t.status === "done").sort((a,b) => b.at - a.at);
-    const total = plan?.todos.length;
+    const total = plan?.todos.length || 0;
+    const cancelled = plan?.todos.filter(t => t.status === "cancelled").length || 0;
+    const {finite, label} = progressCounts(total, done.length, work.filter(monitoring).length, cancelled);
     const progress = node("span", total ? "" : "—", "brief-progress");
-    if (total) {
+    if (label) {
+        progress.textContent = signal.estimate === "Ongoing" ? done.length + " done" : label;
+    } else if (finite) {
         const meter = node("progress");
-        meter.max = total;
+        meter.max = finite;
         meter.value = done.length;
-        meter.setAttribute("aria-label","Local tasks completed");
-        progress.append(meter, node("span", done.length + "/" + total + " done"));
+        meter.setAttribute("aria-label","Finite tasks completed");
+        progress.append(meter, node("span", done.length + "/" + finite + " done"));
     }
     const state = node("span", signal.label, "brief-state");
     state.dataset.tone = signal.tone;
@@ -1783,7 +1825,6 @@ function taskBrief(task, plan, work, needsUser, now) {
         panel.append(node("p", "Plan unavailable. Retrying…", "brief-warning"));
         return row;
     }
-    const cancelled = plan.todos.filter(t => t.status === "cancelled").length;
     if (cancelled) status.append(node("span", cancelled + " cancelled"));
     if (plan.blocks.length) status.append(node("span", plan.blocks.length + " unresolved " +
         (plan.blocks.length === 1 ? "block" : "blocks"), "brief-warning"));

@@ -62,9 +62,9 @@
     <div class="task-heading" id="task-heading">
       <strong id="task-name">Conversations</strong><span id="state-dot"></span>
       <span id="quick-status"></span>
-      <div id="progress" title="Local tasks completed, including cancelled tasks in the total" hidden>
-        <strong>Local tasks</strong><span id="blocked-count"></span>
-        <div id="task-meter" class="meter" role="progressbar" aria-label="Local tasks completed"><i></i><span id="done-count" class="meter-value"></span></div>
+      <div id="progress" title="Completion excludes cancelled tasks and ongoing monitoring" hidden>
+        <strong>Local tasks</strong><span id="blocked-count"></span><span id="completion-counts"></span>
+        <div id="task-meter" class="meter" role="progressbar" aria-label="Finite tasks completed"><i></i><span id="done-count" class="meter-value"></span></div>
       </div>
     </div>
     <div class="workspace-tabs" id="workspace-tabs" role="tablist" aria-label="Task workspace">
@@ -259,7 +259,8 @@
       <div class="progress-head">
         <h3 class="overview-section">Progress</h3>
         <div id="scopes" role="group" aria-label="Work list">
-          <button id="plan" aria-pressed="true" title="Local tasks in this conversation">Tasks</button>
+          <button id="plan" aria-pressed="true" title="Unfinished tasks in this conversation">Tasks</button>
+          <button id="past" title="Completed and cancelled tasks" aria-pressed="false">History</button>
           <button id="issues" title="External issue snapshot" aria-pressed="false">Issues</button>
         </div>
       </div>
@@ -284,9 +285,9 @@
     <div id="summary-data" hidden>
       <section id="fallback-plan" class="detail-section">
         <h3>Local tasks <span id="todo-total"></span></h3>
-        <div id="todo-progress" role="progressbar" class="meter" aria-label="Local tasks completed"><i></i><span id="todo-ratio" class="meter-value"></span></div>
+        <div id="todo-progress" role="progressbar" class="meter" aria-label="Finite tasks completed"><i></i><span id="todo-ratio" class="meter-value"></span></div>
         <dl id="todo-counts"></dl>
-        <p>Includes cancelled todos. This task’s plan may cover only part of the issue queue.</p>
+        <p>Completion excludes cancelled tasks and ongoing monitoring.</p>
       </section>
       <details class="detail-section" id="duration">
         <summary>Time breakdown <span id="elapsed"></span></summary>

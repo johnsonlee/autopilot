@@ -100,7 +100,7 @@ button.metric-context:hover {color:var(--text);text-decoration:underline}
 #task-meter {width:clamp(130px,24cqi,300px);height:18px}
 #task-meter .meter-value {font-size:14px;min-width:6ch}
 #blocked-count {color:var(--amber)}
-#blocked-count:empty {display:none}
+#blocked-count:empty,#completion-counts:empty {display:none}
 #todo-progress {margin-bottom:12px}
 [role=separator] {cursor:col-resize;touch-action:none;background:transparent}
 body {background:var(--terminal);grid-template-columns:minmax(0,1fr) var(--right-divider,0px) var(--details-width,0px)}
@@ -203,7 +203,8 @@ body[data-collapsed=true] #conversation-list #settings-toggle {justify-content:c
 .receipt[data-state=read] {color:var(--accent)}
 .urgency,.receipt[data-state=unread] {color:var(--amber)}
 .topic-tag {font:550 13px/1.45 var(--sans);border-radius:6px;padding:3px 7px;background:var(--rail);color:var(--accent);overflow-wrap:anywhere}
-.topic-tag:hover,.topic-tag[aria-pressed=true] {background:var(--selection);text-decoration:underline}
+span.topic-tag {display:inline-block}
+button.topic-tag:hover,.topic-tag[aria-pressed=true] {background:var(--selection);text-decoration:underline}
 #older,#activity-older,#topic-older {margin:0 auto 16px;color:var(--accent)}
 #empty {position:absolute;inset:0;display:grid;place-content:center;padding:16px;color:var(--muted);text-align:center;pointer-events:none;overflow-wrap:anywhere}
 #compose {width:calc(100% - 2 * var(--thread-gutter));flex:none;padding:10px 0 20px}
@@ -439,7 +440,6 @@ body[data-docked=true] #inspector {position:static;width:100%;height:100%}
 }
 
 /* Dispatch overview. Keep one scrolling surface for the whole inspector. */
-body[data-docked=true] .drawer-count,
 body[data-docked=true] #detail-name,
 body[data-docked=true] #elapsed,
 body[data-docked=true]:has(#overview:not([hidden]) #dispatch:not([hidden])) :is(#blocked-count,#progress strong) {display:none}
@@ -451,7 +451,7 @@ body[data-docked=true]:has(#overview:not([hidden]) #dispatch:not([hidden])) :is(
 .progress-head {margin:16px 0 12px}
 .progress-head .overview-section {margin:0}
 #scopes {display:flex;flex-wrap:wrap}
-#scopes button {min-height:32px;color:var(--muted);padding:4px 10px;font-size:13px;font-weight:570;border-radius:8px}
+#scopes button {min-height:32px;color:var(--muted);padding:4px 8px;font-size:13px;font-weight:570;border-radius:8px}
 #scopes button[aria-pressed=true] {color:var(--accent);background:var(--selection)}
 #schedule:empty {display:none}
 #dispatch summary {cursor:pointer}

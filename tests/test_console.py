@@ -6,6 +6,7 @@ from http.server import ThreadingHTTPServer
 from unittest import mock
 
 from .support import Case, Result, SKILL
+from autopilot.cli import build_parser
 from autopilot.console import Console, handler
 from autopilot.task import Task
 
@@ -579,6 +580,26 @@ class ConsoleTest(Case):
         self.assertFalse(task.dir.exists())
         self.assertEqual(self.snapshot()["tasks"], [])
         self.request(path, 409, headers=headers)
+
+    def test_monitoring_is_separate_from_finished_and_finite_work(self):
+        from autopilot.messaging import Principal, SUPERVISOR
+        task = Task.create(self.home, "Monitoring", 10, "monitor")
+        for text, status in (("[ongoing] Monitor", "in_progress"), ("复核，并持续核对新问题", "in_progress"),
+                             ("[topic:example/project#300] 持续跟进新问题", "in_progress"),
+                             ("Continuous monitoring", "done"), ("Check one release", "in_progress")):
+            self.console.messages.todo(Principal(SUPERVISOR), task.id, text, status=status)
+        summary = self.console.summary(task.id, "")
+        self.assertEqual((summary["counts"]["in_progress"], summary["ongoing"]), (4, 3))
+        self.assertEqual(sum(t["ongoing"] for t in self.console.dispatch(task.id, "")["todos"]
+                             if t["status"] == "in_progress"), 3)
+
+    def test_regular_console_launch_uses_the_same_address_across_sessions(self):
+        port = build_parser().parse_args(["serve"]).port
+        self.assertEqual(port, 8765)
+        guide = (SKILL / "references" / "supervision.md").read_text()
+        self.assertIn("http://localhost:%d/" % port, guide)
+        self.assertIn("`AP serve`", guide)
+        self.assertNotIn("AP serve --port 0", guide)
 
     def test_serve_lifecycle(self):
         self.assertEqual(self.run_cli("serve", "--port", "-1")[0], 2)

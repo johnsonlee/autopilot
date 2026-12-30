@@ -3,7 +3,7 @@ name: autopilot
 description: Turn user intent into deliverable outcomes without a human in the loop. Autopilot is general purpose, designed specifically for repetitive, long-horizon tasks that iterate over many versions. It is not only about delivering a single task - across its executions it keeps evolving itself through its own compounding system, so that repetitive, long-horizon work runs more efficiently and is delivered at higher quality. Use when the user says "autopilot", wants an intent in any field of work carried to a proven outcome hands-off, wants work that repeats over many rounds or versions run unattended, or asks to see a task or a deliverable through until it is done (a pull request until it is merged, for example). You supervise an inner agent that does the work in its own tmux session with ongoing supervision anchored to user intent, the acceptance tolerance bar and verifiable criteria. Arguments - [--agent CLI] [--model MODEL] [--effort LEVEL] TASK.
 license: Apache-2.0
 metadata:
-  version: "0.19.0"
+  version: "0.20.0"
   repository: https://github.com/johnsonlee/autopilot
 ---
 
@@ -49,7 +49,8 @@ and `--json` for structured output. For repeated approval prompts, see
 AP agents --current <your cli>   # when no --agent was given
 AP doctor --agent <cli>          # tools, auth, MCP, the four roots, unclosed tasks
 AP playbook list --audience outer --agent <cli> --tag launch
-AP playbook search <keywords>    # find a tool before writing one
+AP eval search <keywords>        # prior goals, failures and results
+AP playbook search <keywords>    # reusable tools
 ```
 
 ### 2. Define the task
@@ -58,7 +59,7 @@ Both agents use [benchmarking, a coverage model and critical review](references/
 
 ```
 AP task new --title "<title>" --agent <cli> [--model <model>] [--effort <level>] \
-            [--repo <owner/repo>[@branch]]...
+            [--repo <owner/repo>[@branch]]... [--cohort FAMILY DIFFICULTY RUBRIC]
 ```
 
 The task has a report from this command on: `supervisor/<task>/reports/index.html`, printed as
@@ -97,11 +98,11 @@ take one item per line; `send` and `note` take `--file`, `obstacle` `--cause-fil
 `launch` checks the machine first and refuses when it is saturated (step 5), then returns the
 CLI's first screen. Answer its start-up dialogs with `AP choose` (`dispatch` types nothing while one stands); trust a folder only when it is the user's own or the user named it.
 
-[Start or reuse the live console](references/supervision.md#start-the-live-console) as part of launch.
+[Start or reuse the console](references/supervision.md#start-the-live-console) at `localhost:8765`.
 
 ### 4. Supervise
 
-After dispatch, check the shared supervisor with `AP supervisor status`. Select the CLI with `--supervisor-agent` at first launch. Verify the task is listed and the supervisor is running.
+Select `--supervisor-agent` at first launch. After dispatch verify `AP supervisor status` lists the task and a running supervisor.
 Loop until the intended outcome, quality bar and acceptance criteria are supported by evidence:
 
 ```
@@ -118,7 +119,7 @@ For a dialog, interruption, handoff or checkpoint, use the
 Inspect blocking prompts before answering. Use `AP secret` for credentials.
 Record phase changes with `AP phase` and material findings with `AP note`.
 
-Keep routine progress in task todos. Reply to users and honor their requested cadence. Otherwise notify them once per required decision, new blocker, key milestone or task completion. Record each decision as a blocked `[needs-user]` todo and resolve it by ID. `AP status <task>` and `AP peek <task>` show the current picture.
+Log progress in todos. Reply to users and respect their requested cadence. Otherwise notify once per decision, new blocker, milestone or completion. Track decisions as blocked `[needs-user]` todos and resolve by ID.
 Before the first `AP send` or `AP choose`, read [Reading and typing into the session](references/session.md). Use the [correction guidance](references/supervision.md#dispatch-and-correction) when reviewing progress or revising the brief.
 
 **Record obstacles.** Keep one-offs in the task. For repeatable work, reuse or improve a tool
@@ -176,13 +177,15 @@ closed tasks) and archives the raw records of tasks that left every window. When
 
 ### 7. Compound
 
+Use `AP eval compare` to [compare first-pass rates, time and cost on similar tasks](references/evaluation.md).
+Use `AP eval record` for actual tools, measured usage, failure conditions and reviewed cases. Withhold test answers.
 ```
 AP lesson list                   # candidates and their cross-task evidence
 AP playbook promote <key>        # write a validated lesson back; opens a PR if you may push
 ```
 
-A lesson is validated when two tasks avoided its obstacle with its current revision applied, with no relapse.
-Promotion commits an indexed playbook entry and a CHANGELOG line on its own branch of the repository's clone (`AP origin sync` makes it); a merge sets the version.
+Validation requires two tasks avoiding the obstacle with the current revision and no relapse.
+Promotion commits the entry, index and CHANGELOG on a branch of the clone from `AP origin sync`. A merge sets the version.
 After a release ships the same entry, `AP lesson list` says `SHIPPED` and `AP lesson remove <key>` retires the local copy.
 
 ## Finding task files

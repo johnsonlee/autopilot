@@ -289,6 +289,11 @@ flowchart LR
 
 ## 如何进化
 
+[任务评测](skills/autopilot/references/evaluation.md)保留用户目标、验收标准、失败条件，以及交付质量、耗时和实测成本。
+用 `autopilot eval search` 查历史证据，加 `--golden` 取出经复核的样本。用 `autopilot eval record` 补充实际用量、用过的工具等信息。
+创建重复任务时用 `--cohort FAMILY DIFFICULTY RUBRIC` 标明任务类型、难度和验收标准版本。
+`autopilot eval compare` 对比前后两个窗口内同类任务的首次检查通过率、耗时、美元费用和 Token 用量中位数，并列出样本数。
+
 写工具前先查 playbook。`autopilot playbook search gh json` 默认按关键词搜索当前生效的脚本，可以找到从 GitHub CLI 输出中提取字段的内置工具。加上 `--kind tip` 可搜索技巧。搜索是只读操作，不计为应用经验或规避障碍。
 
 1. **记录障碍**。用 `autopilot obstacle` 记录耽误的时间和问题是否可能重现。一次性事件只记在任务里，不生成经验。
@@ -378,7 +383,7 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 ## 帮助
 
-运行 `autopilot serve --open` 在本机浏览器打开任务对话。你可以给 supervisor 发送消息或调整消息优先级，面板会同步显示回复和已读回执。Supervisor 与 worker 通过内置 MCP 在另一条消息通道交流。每个 worker 的收件箱仅限自己的任务。任务报告和系统状态仍可查看。用 `--port 0` 选择空闲回环端口，按 `Ctrl+C` 停止服务。
+运行 `autopilot serve --open` 在本机浏览器打开任务对话。你可以给 supervisor 发送消息或调整消息优先级，面板会同步显示回复和已读回执。Supervisor 与 worker 通过内置 MCP 在另一条消息通道交流。每个 worker 的收件箱仅限自己的任务。任务报告和系统状态仍可查看。跨会话复用固定地址 `http://localhost:8765/`。仅在需要临时端口时使用 `--port 0`。按 `Ctrl+C` 停止服务。
 
 新标签页默认打开 **Briefing**，显示待决策事项、在跟进的任务、已有的时间预估和最新复盘证据。打开 **Channels** 可查看 supervisor 与各个未关闭任务的 worker。连线上的数字是两者之间的消息总数，点击即可查看对话，不会替任何一方标记已读。点击 **Join conversation** 打开独立草稿，选择 **Send to both** 后，只有这条发言会以你的身份同时发给 supervisor 和该任务的 worker。双方各自收取消息。旧版 worker 需要更新消息服务后才能收到共享发言。你与 supervisor 的其他私聊不会共享。
 

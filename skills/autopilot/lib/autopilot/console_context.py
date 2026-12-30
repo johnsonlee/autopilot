@@ -66,14 +66,29 @@ def timing(task, now):
     return dict(totals, elapsed=elapsed, unknown=max(0, elapsed - sum(totals.values())))
 
 
+# Explicit marker, plus the continuous monitoring wording used by older tasks.
+_ONGOING = re.compile(r"\[ongoing\]|(?:^|[。；，]并?)持续(?:跟进|核对|监控|轮询)|^continuous monitoring\b", re.I)
+
+
+def monitoring(text):
+    return bool(_ONGOING.search(_TAG.sub("", text).lstrip()))
+
+
 def summary(task, db, now):
     counts = dict.fromkeys(TODO_STATES, 0)
-    for status, count in db.execute("SELECT status, count(*) FROM todos WHERE task_id=? GROUP BY status", (task.id,)):
+    ongoing = 0
+    # Count from one snapshot so a simultaneous completion cannot leave a
+    # monitor in the total after its in-progress count has dropped to zero.
+    rows = db.execute("""SELECT status, CASE WHEN status='in_progress' THEN content END
+                         FROM todos WHERE task_id=?""", (task.id,))
+    for status, text in rows:
         if status in counts:
-            counts[status] = count
+            counts[status] += 1
+        if text and monitoring(text):
+            ongoing += 1
     last = dict(db.execute("""SELECT sender, max(created_at) FROM messages
                               WHERE task_id=? AND sender IN ('inner','supervisor') GROUP BY sender""", (task.id,)))
-    return dict(task=task.id, counts=counts, last=last, time=timing(task, now))
+    return dict(task=task.id, counts=counts, ongoing=ongoing, last=last, time=timing(task, now))
 
 
 def snapshot(path):
@@ -157,7 +172,8 @@ def dispatch(task, db, root, clean):
         if row["status"] in TODO_STATES:
             text = clean(row["content"])
             plan.append(dict(id=row["id"], at=row["updated_at"], status=row["status"],
-                             text=text, topics=topics(task, text)))
+                             text=text, topics=topics(task, text),
+                             ongoing=row["status"] == "in_progress" and monitoring(text)))
     blocks = []
     obstacles = task.data["obstacles"]
     for item in obstacles if isinstance(obstacles, list) else []:
