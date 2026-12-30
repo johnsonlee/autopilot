@@ -122,8 +122,9 @@ Select a chip to browse both channels without sending receipts. **Tag draft** in
 visible tag. **Show all** restores all activity. Close details to resume the conversation.
 Load older messages for more history.
 
-Briefing counts local todos, including cancellations. Expand a task for details.
-Only a sole remaining todo can supply the task ETA.
+Progress shows open work. History holds completed and cancelled todos.
+Completion excludes cancellations and ongoing monitoring. Keep continuous watches
+separate from individual PR checks. Only a sole remaining todo can supply the task ETA.
 Read todos with `task` and update status by item ID with `todo`
 as work changes. Add only distinct work. On creation, mark known owner `[owner:worker]`
 or `[owner:supervisor]`, CI wait `[wait-ci]`, next step `[next]`, dependency `[depends:todo-12]`
