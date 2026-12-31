@@ -145,11 +145,11 @@ record the avoided obstacle with `--note` describing the evidence. See
 
 ### 5. Respect the machine
 
-The shared machine is the efficiency ceiling. `AP resources` shows load, memory, disk and
-network and what they allow. When the level is `yellow` or `red`: do not start more inner
-agents, tell the running one to serialize heavy work, and expect slower progress (`watch`
-already waits longer before calling the screen quiet). `launch` records each admit/defer
-decision, counting every live autopilot session.
+Check `AP resources` before starting more agents. Defer on yellow or red.
+The shared supervisor coordinates [worker limits](references/monitoring.md#system).
+Check actual concurrency and blocked replies. For long jobs register
+[outputs and bounded waits](references/monitoring.md#task-progress) with `AP progress`.
+`launch` records each admission decision.
 
 ### 6. Verify, report, close
 

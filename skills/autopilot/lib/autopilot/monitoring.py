@@ -8,14 +8,17 @@ from __future__ import annotations
 
 import json
 import math
+import sqlite3
 import threading
 from uuid import uuid4
 
+from .coordination import coordinate
 from .lock import locked
 from .monitor_compounding import compounding
 from .monitor_progress import progress
 from .monitor_system import system
 from .redact import Redactor
+from .resources import GREEN
 from .storage import Preserve, durable_json, read_regular
 from .task import check_task_id
 
@@ -106,7 +109,7 @@ class Health:
                 result["transition"]["previous_reason"] = transition.get("previous_reason", old.get("reason", ""))
         durable_json(path, result)
 
-    def view(self, scope, record):
+    def view(self, scope, record, tasks=()):
         if not record:
             return _missing("Awaiting first sample")
         try:
@@ -116,12 +119,21 @@ class Health:
             level = record["level"]
             if level not in (*ALERT, "ok", "unknown"):
                 raise ValueError()
-            return dict(level=level, reason=self.clean(record["reason"]),
+            view = dict(level=level, reason=self.clean(record["reason"]),
                         summary=self.clean(record["summary"]),
                         details=[self.clean(line) for line in record["details"]],
                         metrics={k: v for k, v in record["metrics"].items()
                                  if v is None or type(v) in (float, int) and math.isfinite(v)},
                         at=record["at"])
+            if scope == SYSTEM and record["reason"] != "probe_failed":
+                state = record.get("state", {})
+                limits, replies = state.get("limits", {}), state.get("replies", {})
+                workers = [dict(task=task, limit=limits[task], reply=replies[task]) for task in tasks
+                           if limits.get(task) in ("hold", "serial")
+                           and replies.get(task) in ("pending", "reported", "blocked")]
+                if workers:
+                    view["workers"] = workers
+            return view
         except (KeyError, ValueError, AttributeError, TypeError, OverflowError):
             return _missing("Sample unavailable")
 
@@ -154,7 +166,7 @@ class Health:
         def current(scope):
             path = self.root / scope
             record = _read(path)
-            view = self.view(scope, record)
+            view = self.view(scope, record, tasks)
             change, case = self._incident(path, record)
             if change:
                 view["incident"] = {key: case[key] for key in
@@ -173,7 +185,7 @@ class Health:
             change, case = self._incident(path, record)
             if not change or case["status"] == "verified":
                 continue
-            view = self.view(scope, record)
+            view = self.view(scope, record, tasks)
             ready = self._ready(view, case)
             awaiting_review = (case.get("token") == change["token"]
                                and case["followed_at"] <= self.now < case["due"])
@@ -284,12 +296,31 @@ class Monitors:
                 except (OSError, RuntimeError, ValueError, KeyError) as error:
                     self.log("Cannot update PR: " + type(error).__name__)
 
+        def check_system(previous):
+            reading = system(shared, previous, tasks=tasks)
+            try:
+                return coordinate(shared, tasks, reading, health.now)
+            except (sqlite3.Error, ValueError, OSError):
+                # Preserve the host measurements when the inbox is unavailable.
+                reading["details"].append("Capacity coordination unavailable · retrying")
+                reading["reason"] = (reading["reason"] + ",coordination").lstrip(",")
+                if reading["level"] == "ok":
+                    reading.update(level="warning", summary="Capacity coordination unavailable")
+                return reading
+
         def check_progress():
+            # The probes run independently. Never release a wait based on an
+            # absent, stale or failed resource sample, or a single green dip.
+            cached = _read(health.root / SYSTEM)
+            state = cached.get("state", {})
+            limits = state.get("limits") if (health.view(SYSTEM, cached)["at"] is not None
+                                             and cached.get("reason") != "probe_failed") else None
             for task in tasks:
+                pressure = None if limits is None else state["pressure"] != GREEN or task.id in limits
                 health.sample(task.id, lambda previous: progress(
-                    task, previous, health.now,
+                    task, previous, health.now, pressure=pressure,
                     pr=_read(shared.root / "pr-events" / task.id).get("pr")))
 
-        self.schedule("system", FAST, lambda: health.sample(SYSTEM, lambda prev: system(shared, prev)))
+        self.schedule("system", FAST, lambda: health.sample(SYSTEM, check_system))
         self.schedule("progress", 0 if change else FAST, check_progress)
         self.schedule("prs", 0 if change else 15, pull_requests)

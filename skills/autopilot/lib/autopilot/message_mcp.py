@@ -8,6 +8,8 @@ from functools import partial
 from .assistants import MARKER, Assistants
 from .messaging import INNER, PRIORITIES, SUPERVISOR, TODO_STATES
 from .redact import Redactor
+from .progress_evidence import PROBE_KINDS
+from .worker_progress import MAX_WAIT, WAITS, report
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 STRING = {"type": "string"}
@@ -36,6 +38,14 @@ def tools(actor, can_assist=False):
              priority=PRIORITY, item={"type": "integer"}),
     ]
     if can_assist:
+        available.append(tool(
+            "progress", "Register up to eight task-relative outputs for the watchdog to verify. "
+            "Omit outputs to keep them. Report a bounded wait with seconds, or use wait=none to resume.",
+            ["task"], task=STRING, outputs={"type": "array", "maxItems": 8, "items": {
+                "type": "object", "properties": {"kind": {"type": "string", "enum": list(PROBE_KINDS)}, "path": STRING},
+                "required": ["kind", "path"], "additionalProperties": False}},
+            wait={"type": "string", "enum": [*WAITS, "none"]},
+            seconds={"type": "integer", "minimum": 1, "maximum": MAX_WAIT}))
         available.append(tool(
             "assistant", "List this task's assistant slots. Submit a read-only brief to a numbered slot, "
             "or check its status. To request more slots, give the desired total count and a reason in brief. "
@@ -94,6 +104,7 @@ def serve_messaging(store, token, source, sink, app=None):
                              "task": store.schedule, "todo": store.todo, "history": store.history}
                 if can_assist:
                     functions["assistant"] = partial(worker_assistant, app, store)
+                    functions["progress"] = partial(report, store)
                 try:
                     value = functions[params["name"]](actor, **params.get("arguments", {}))
                     result = {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}]}

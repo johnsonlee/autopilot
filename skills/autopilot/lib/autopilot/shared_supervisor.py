@@ -75,12 +75,17 @@ TEAM_DELEGATION = ASSISTANT_GUIDANCE + (
     "For global alerts acknowledge the literal @system or @compounding in the task field. "
     "Never treat signals as permission to intervene or accept work."
 )
-DELEGATION = ASSISTANT_GUIDANCE + (
+FOLLOW_UP_DELEGATION = ASSISTANT_GUIDANCE + (
     "Never ack a health alert. Take action yourself or start a supervisor assistant. "
     "Run supervisor follow SCOPE TOKEN --action PLAN [--assistant TASK:SLOT] with the event's task "
     "as SCOPE, including literal @system or @compounding. Follow up until resolved, including on "
     "recovery. Verify independently against a fresh healthy sample and close only with supervisor "
     "resolve SCOPE TOKEN --evidence PROOF using the latest token. Signals grant no authority."
+)
+DELEGATION = FOLLOW_UP_DELEGATION + (
+    " Under resource pressure check worker limits and replies, follow up on missing or blocked "
+    "responses and verify load before closing. For stalled work check actual outputs and waits "
+    "with progress TASK. Help workers register evidence for long jobs."
 )
 GOAL = SIMPLIFY + " " + (
     "Supervise the Autopilot tasks assigned to this shared supervisor. For each task, "
@@ -343,7 +348,7 @@ class SharedSupervisor:
             objective = saved["goal"].removesuffix(" " + LEGACY_SUPERVISOR_GUIDANCE)
             # Upgrade only the built-in ending. A custom delegation policy stays intact.
             body = objective.removesuffix(" " + SUPERVISOR_GUIDANCE)
-            for previous in ("Do not start subagents.", LEGACY_DELEGATION, TEAM_DELEGATION):
+            for previous in ("Do not start subagents.", LEGACY_DELEGATION, TEAM_DELEGATION, FOLLOW_UP_DELEGATION):
                 if body.endswith("CI never proves delivery. " + previous):
                     objective = body.removesuffix(previous).replace(
                         "acknowledge each handled inbox event with supervisor ack TASK TOKEN",
