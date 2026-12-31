@@ -5,6 +5,7 @@ from unittest import mock
 
 from .support import Case, Result, SKILL, TmuxSim
 from autopilot.console import Console
+from autopilot.lock import locked
 from autopilot.monitoring import COMPOUNDING, SYSTEM, Health, Monitors
 from autopilot.monitor_system import system
 from autopilot.task import Task
@@ -46,6 +47,53 @@ class MonitoringTest(Case):
 
     def health(self):
         return Health(self.home, self.clock())
+
+    def test_no_samples_distinguish_legacy_stopped_starting_paused_and_idle(self):
+        health = self.health()
+        lock = self.shared.root / "monitors.lock"
+        self.jobs.tick()
+        self.assertFalse(self.jobs.jobs)
+        self.assertEqual(health.snapshot([])["system"]["reason"], "idle")
+        self.assertFalse(self.shared.root.exists())
+        task = self.assign()
+
+        def signals():
+            frame = health.snapshot([task.id])
+            return frame["system"], frame["compounding"], frame["progress"][0]
+
+        with locked(self.shared.root / "watchdog.lock"):
+            for signal in signals():
+                self.assertEqual(signal["reason"], "collector_stopped")
+                self.assertIn("inbox", signal["details"][0])
+                self.assertIsNone(signal["at"])
+            self.assertFalse(lock.exists())
+            self.assertFalse(health.root.exists())
+            with locked(lock):
+                self.assertEqual({r["reason"] for r in signals()}, {"starting"})
+                self.shared.paused.touch()
+                self.assertEqual({r["reason"] for r in signals()}, {"paused"})
+                self.shared.paused.unlink()
+                self.assertEqual({r["summary"] for r in signals()}, {"Awaiting first sample"})
+            self.assertEqual({r["reason"] for r in signals()}, {"collector_stopped"})
+
+    def test_unreadable_lock_or_sample_never_implies_a_live_collector(self):
+        health = self.health()
+        lock = self.shared.root / "monitors.lock"
+        with locked(self.shared.root / "watchdog.lock"):
+            lock.symlink_to("watchdog.lock")
+            self.assertEqual(health.snapshot(["worker"])["system"]["reason"], "unavailable")
+            lock.unlink()
+            lock.mkdir()
+            self.assertEqual(health.snapshot(["worker"])["system"]["summary"], "Collector status unavailable")
+            lock.rmdir()
+        health.sample(SYSTEM, lambda _: reading())
+        (health.root / COMPOUNDING).write_text("[")
+        frame = health.snapshot(["worker"])
+        self.assertEqual(frame["system"]["level"], "ok")
+        self.assertEqual(frame["compounding"]["summary"], "Sample unavailable")
+        self.assertEqual(frame["progress"][0]["reason"], "collector_stopped")
+        self.clock.sleep(91)
+        self.assertIn("expired", self.health().snapshot(["worker"])["system"]["summary"])
 
     def test_network_degrades_recovers_and_can_be_disabled(self):
         self.assertEqual(system(self.shared, {})["level"], "ok")

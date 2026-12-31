@@ -1716,6 +1716,43 @@ test("Progress counts open work and moves finished items to history on refresh",
     assert.equal(list.children.length,0);
 });
 
+test("health lives in Briefing independently of the sidebar resource controls",async()=>{
+    const panel=html.slice(html.indexOf('id="system-panel"'),html.indexOf('id="settings-toggle"'));
+    assert.doesNotMatch(panel,/health/);
+    for (const id of ["cpu-meter","memory-meter","disk-meter","network-rates"]) assert.ok(panel.includes('id="'+id+'"'));
+    const brief=html.slice(html.indexOf('id="briefing"'),html.indexOf('id="channels"'));
+    assert.ok(brief.indexOf('id="health"')>brief.indexOf('id="inactive"'));
+    for (const name of ["system","progress","compounding"]) {
+        const key="health-"+name;
+        assert.ok(brief.includes('id="'+key+'" data-key="'+key+'"'));
+    }
+    const h=freshBrief(), {ids}=h;
+    await settle();
+    ids["system-toggle"].onclick();
+    const missing={level:"unknown",reason:"collector_stopped",summary:"Health collector not running",
+        details:["Check the installed Autopilot version and the supervisor inbox."]};
+    const health={system:missing,compounding:missing,progress:[{...missing,task:"one"}]};
+    h.tasks=()=>({tasks:[running],health});
+    await h.tick();
+    assert.equal(ids["system-panel"].hidden,true);
+    assert.equal(ids["health-alerts"].textContent,"Health collector not running");
+    assert.equal(ids["system-toggle"].dataset.alert,undefined);
+    assert.equal(ids["brief-link"].dataset.alert,"true");
+    assert.equal(ids["system-level"].textContent,"Offline");
+    assert.match(ids["health-note"].textContent,/supervisor inbox/);
+    assert.equal(ids["progress-summary"].hidden,true);
+    assert.match(ids["system-facts"].text(),/supervisor inbox/);
+    for (const [reason,label] of [["paused","Paused"],["idle","Idle"],["starting","Starting"]]) {
+        health.system={...missing,reason};
+        await h.tick();
+        assert.equal(ids["system-level"].textContent,label);
+        assert.equal(ids["health-note"].textContent,"");
+        assert.equal(ids["progress-summary"].hidden,false);
+        assert.equal(ids["brief-link"].dataset.alert,"false");
+    }
+    assert.deepEqual(h.endpoints,[]);
+});
+
 test("health distinguishes missing, waiting and stalled tasks and keeps disclosure through refresh",async () => {
     const h=freshBrief(), {ids}=h;
     await settle();
@@ -1733,7 +1770,7 @@ test("health distinguishes missing, waiting and stalled tasks and keeps disclosu
     health.compounding={level:"warning",summary:"Repeated obstacles"};
     await h.tick();
     assert.equal(ids["health-alerts"].textContent,"2 alerts");
-    for(const id of ["system-toggle","toggle","task-picker-toggle"]) assert.equal(ids[id].dataset.alert,"true");
+    for(const id of ["brief-link","toggle","task-picker-toggle"]) assert.equal(ids[id].dataset.alert,"true");
     assert.equal(ids["progress-level"].textContent,"Critical");
     assert.match(ids["progress-summary"].textContent,/1 of 2/);
     const facts=ids["progress-facts"], link=facts.children[0];
@@ -1745,6 +1782,8 @@ test("health distinguishes missing, waiting and stalled tasks and keeps disclosu
     h.window.innerWidth=390;h.listeners.resize();
     ids["task-picker-toggle"].onclick();
     assert.equal(ids["task-picker"].open,true);
+    ids["brief-link"].onclick();await settle();
+    assert.equal(ids["task-picker"].open,false);
     assert.deepEqual(h.endpoints,[]);
     facts.children.find(item=>item.textContent==="Second").onclick();
     assert.equal(ids["task-picker"].open,false);
@@ -1754,6 +1793,7 @@ test("health distinguishes missing, waiting and stalled tasks and keeps disclosu
     assert.equal(h.document.activeElement,ids["conversation-panel"]);
     assert.deepEqual(h.endpoints,["/api/messages/two"]);
     ids["task-picker-toggle"].onclick();
+    ids["brief-link"].onclick();await settle();
     link.focus();
     health.progress[1].at=1700000001;
     await h.tick();
@@ -1764,14 +1804,16 @@ test("health distinguishes missing, waiting and stalled tasks and keeps disclosu
     assert.equal(h.document.activeElement,ids["progress-heading"]);
     assert.equal(ids["health-progress"].open,true);
     assert.match(ids["progress-summary"].textContent,/45 min/);
-    health.progress=[{...normal,task:"one"}];
+    health.progress=[{...normal,task:"one",summary:"Round 1 · 79/85 to-dos done"}];
     await h.tick();
+    assert.equal(ids["progress-summary"].textContent,"1 task monitored");
+    assert.match(ids["progress-facts"].text(),/79\/85 to-dos/);
     assert.equal(ids["health-alerts"].textContent,"1 alert");
     h.offline=true; await h.tick();
     assert.equal(ids["system-level"].textContent,"Unknown");
     assert.equal(ids["health-alerts"].textContent,"");
     assert.deepEqual(h.endpoints,["/api/messages/two"]);
-    for(const id of ["system-toggle","toggle","task-picker-toggle"]) assert.equal(ids[id].dataset.alert,"false");
+    for(const id of ["brief-link","toggle","task-picker-toggle"]) assert.equal(ids[id].dataset.alert,"false");
 });
 
 test("health links leave Channels and reports without reading any other conversation",async()=>{
@@ -1781,6 +1823,7 @@ test("health links leave Channels and reports without reading any other conversa
     h.tasks=()=>({tasks:roomTasks,health:{progress}});
     h.channel=async()=>channelPage("one");
     await h.tick();await ids["open-map"].onclick();await settle();
+    ids["brief-link"].onclick();await settle();
     ids["health-progress"].open=true;
     await h.tick();
     assert.deepEqual(h.endpoints,[]);
@@ -1789,6 +1832,7 @@ test("health links leave Channels and reports without reading any other conversa
     assert.equal(ids.channels.hidden,true);
     assert.deepEqual(h.endpoints,["/api/messages/one"]);
     ids["report-tab"].onclick();await h.tick();
+    ids["brief-link"].onclick();await settle();
     second.onclick();await settle();
     assert.equal(ids["report-panel"].hidden,true);
     assert.equal(ids["conversation-panel"].hidden,false);

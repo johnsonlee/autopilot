@@ -6,8 +6,11 @@ overwriting the next sample or acknowledging a later incident.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import math
+import os
+import stat
 import threading
 from uuid import uuid4
 
@@ -15,7 +18,7 @@ from .monitor_compounding import compounding
 from .monitor_progress import progress
 from .monitor_system import system
 from .redact import Redactor
-from .storage import Preserve, durable_json, read_regular
+from .storage import Preserve, durable_json, open_directory, read_regular
 from .task import check_task_id
 
 SYSTEM, COMPOUNDING = "@system", "@compounding"
@@ -24,11 +27,13 @@ FAST, RETRO = 30, 300
 ALERT = ("warning", "critical")
 
 
-def _read(path):
+def _read(path, *, optional=False):
     try:
         value = json.loads(read_regular(path))
         if isinstance(value, dict):
             return value
+    except FileNotFoundError:
+        return None if optional else {}
     except (OSError, ValueError, Preserve, RecursionError):
         pass
     return {}
@@ -43,9 +48,9 @@ def _transition(record):
     return None
 
 
-def _missing(summary):
-    return dict(level="unknown", reason="unavailable", summary=summary,
-                details=[], metrics={}, at=None)
+def _missing(summary, reason="unavailable", *details):
+    return dict(level="unknown", reason=reason, summary=summary,
+                details=list(details), metrics={}, at=None)
 
 
 class Health:
@@ -88,8 +93,6 @@ class Health:
         durable_json(path, result)
 
     def view(self, scope, record):
-        if not record:
-            return _missing("Awaiting first sample")
         try:
             age = self.now - record["at"]
             if not 0 <= age <= 3 * (RETRO if scope == COMPOUNDING else FAST):
@@ -106,9 +109,45 @@ class Health:
         except (KeyError, ValueError, AttributeError, TypeError, OverflowError):
             return _missing("Sample unavailable")
 
+    def _before_first_sample(self, tasks):
+        # The legacy watchdog owns a different lock. Never create a lock file,
+        # start a collector or wait for it while serving a read-only snapshot.
+        root = self.root.parent
+        try:
+            if (root / "paused").exists():
+                return _missing("Supervision paused", "paused")
+            if not tasks:
+                return _missing("No assigned tasks", "idle")
+            with open_directory(root) as parent:
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                fd = os.open("monitors.lock", flags, dir_fd=parent)
+                try:
+                    info = os.fstat(fd)
+                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                        raise Preserve("invalid collector lock")
+                    fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return _missing("Awaiting first sample", "starting")
+                finally:
+                    os.close(fd)
+        except FileNotFoundError:
+            pass
+        except (OSError, Preserve):
+            return _missing("Collector status unavailable")
+        return _missing("Health collector not running", "collector_stopped",
+                        "Check the installed Autopilot version and the supervisor inbox.")
+
     def snapshot(self, tasks):
+        pending = None
+
         def current(scope):
-            return self.view(scope, _read(self.root / scope))
+            nonlocal pending
+            record = _read(self.root / scope, optional=True)
+            if record is not None:
+                return self.view(scope, record)
+            if pending is None:
+                pending = self._before_first_sample(tasks)
+            return pending
         return dict(system=current(SYSTEM), compounding=current(COMPOUNDING),
                     progress=[dict(current(check_task_id(task)), task=task) for task in tasks])
 

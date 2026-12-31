@@ -10,9 +10,10 @@ AP --json supervisor inbox --timeout 45
 AP supervisor ack TASK TOKEN
 ```
 
-The console shows the same three signals at the top of **System status**. Expand a
-signal for the evidence and last check time. Open a task from its progress row.
-Opening the panel leaves the inbox untouched.
+In **Briefing**, **Supervisor health** summarizes system health, task progress
+and compounding. Expand a signal for the evidence and last sample time. Open a task
+from its progress row. Viewing the summaries leaves the inbox untouched. The
+sidebar’s **System resources** panel shows only CPU, memory, disk and network usage.
 
 ## Inbox events
 
@@ -29,12 +30,20 @@ Opening the panel leaves the inbox untouched.
   A pause suspends new checks. After three missed sampling intervals the console
   shows unknown. A stopped watchdog cannot report its own failure to the inbox.
 
-An in-place upgrade can leave the previous watchdog active. On the next inbox
-read a single monitor process supplements it, including PR polling. The original
+## Missing samples
+
+If you see **Health collector not running**, check `AP supervisor status`
+to see which tasks are assigned and whether supervision is paused. Run
+`AP version` with the same launcher the supervisor uses for its periodic
+`AP --json supervisor inbox` call. Refreshing the console only reads samples.
+
+After an in-place upgrade, the old watchdog may still be running. With active
+assignments and supervision enabled, the next inbox read on 0.21 or later can
+start a single monitor process alongside it, including PR polling. The original
 watchdog keeps sole control of sessions until it exits. Verify fresh timestamps
-with `AP --json supervisor health`. A console already running needs to load the
-new assets and backend. New supervisor instructions and native subagent settings
-take effect on the next supervisor launch.
+with `AP --json supervisor health`. A running console needs the new backend and
+assets. Updated instructions and native subagent settings take effect on the
+next supervisor launch.
 
 ## System
 

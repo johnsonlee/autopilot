@@ -383,17 +383,19 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 ## 帮助
 
-运行 `autopilot serve --open` 在本机浏览器打开任务对话。你可以给 supervisor 发送消息或调整消息优先级，面板会同步显示回复和已读回执。Supervisor 与 worker 通过内置 MCP 在另一条消息通道交流。每个 worker 的收件箱仅限自己的任务。任务报告和系统状态仍可查看。跨会话复用固定地址 `http://localhost:8765/`。仅在需要临时端口时使用 `--port 0`。按 `Ctrl+C` 停止服务。
+运行 `autopilot serve --open` 在本机浏览器打开任务对话。你可以给 supervisor 发送消息或调整消息优先级，面板会同步显示回复和已读回执。Supervisor 与 worker 通过内置 MCP 在另一条消息通道交流。每个 worker 的收件箱仅限自己的任务。跨会话复用固定地址 `http://localhost:8765/`。仅在需要临时端口时使用 `--port 0`。按 `Ctrl+C` 停止服务。
 
 新标签页默认打开 **Briefing**，显示待决策事项、在跟进的任务、已有的时间预估和最新复盘证据。未关闭的任务中，worker 仍在运行的计入 **Active**，其余计入默认折叠的 **Inactive**。打开 **Channels** 可查看 supervisor 与各个未关闭任务的 worker。连线上的数字是两者之间的消息总数，点击即可查看对话，不会替任何一方标记已读。点击 **Join conversation** 打开独立草稿，选择 **Send to both** 后，只有这条发言会以你的身份同时发给 supervisor 和该任务的 worker。双方各自收取消息。旧版 worker 需要更新消息服务后才能收到共享发言。你与 supervisor 的其他私聊不会共享。
+
+**Briefing** 中的 **Supervisor health** 独立显示系统健康、任务进展和复利效果三项摘要。展开任一项可查看判断依据和最近采样时间。如果看到[采集器未运行](skills/autopilot/references/monitoring.md#missing-samples)的提示，请用 `autopilot version` 核对版本，并确认 supervisor 正在轮询 `autopilot supervisor inbox`。从 0.21 版起，下次读取收件箱即可启动采样，旧版 watchdog 可继续运行。刷新页面不会启动采样。
 
 侧栏优先显示待你决策的事项。圆点表示有未读消息，悬停可查看条数。日常进展记在待办里。Supervisor 会在需要决策、出现新阻塞、达到关键里程碑或任务完成时通知你，也会遵守你指定的汇报频率。
 
 展开 **Other**，点非活跃任务旁的垃圾桶，输入完整任务 ID 确认删除。两条消息通道的记录、待办、报告和任务目录内的 Worker 脚本等文件都会永久删除，任务 ID 不能复用。默认保留 worktree。勾选 **Also remove worktrees** 后，仅在[安全检查](skills/autopilot/references/layout.md#deleting-an-inactive-task)通过时清理，Git 分支保留。
 
-使用左侧栏按钮可将会话列表折叠为图标栏，折叠后仍可切换任务。在中间区域使用「Conversation」和「Report」标签切换所选任务的对话和沙箱报告。桌面默认在右侧栏显示系统状态。手机上点左上角的侧栏按钮可切换对话，通过「Console options」打开系统状态或更换主题。系统状态全屏显示，关闭后回到原来的标签。拖动分隔线，或聚焦后使用方向键、Home、End 调整宽度。左右侧栏分别记住各自的宽度和折叠状态。报告未变时，轮询会保留阅读位置。工具栏的显示器、太阳和月亮图标分别选择系统、浅色和深色主题。
+点击侧栏按钮可将会话列表折叠为图标，在手机上可打开列表。使用 **Conversation** 和 **Report** 切换当前任务的对话和沙箱报告。拖动分隔线，或聚焦后使用方向键、Home、End 调整面板宽度。报告未变时，轮询会保留阅读位置。**Settings** 将主题和布局保存在当前浏览器中。消息连接中断时，对话中会显示提示。
 
-偏好保存在本机。消息连接中断时，对话内会显示重连提示。系统状态显示平均 CPU 使用率、已用及总内存、Autopilot 数据卷的磁盘使用率及剩余空间，以及非回环接口每秒上传和下载的字节数。展开逻辑核心数可查看每个核心的使用率。Linux 使用 `MemAvailable`；macOS 根据空闲、非活跃及推测性内存页估算可用内存。CPU 与网络速率需两次采样。
+侧栏的 **System resources** 只显示平均 CPU 使用率、已用及总内存、Autopilot 数据卷的磁盘使用率及剩余空间，以及非回环接口每秒上传和下载的字节数。展开逻辑核心数可查看每个核心的使用率。Linux 使用 `MemAvailable`；macOS 根据空闲、非活跃及推测性内存页估算可用内存。CPU 与网络速率需两次采样。
 
 疑问和问题请提交到本仓库的 [issues](https://github.com/johnsonlee/autopilot/issues)：先搜索一下，然后新建一个 issue，附上你输入的请求、你的 agent CLI 及其版本，以及你看到的现象。不要包含凭据和个人数据。
 

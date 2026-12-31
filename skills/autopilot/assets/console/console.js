@@ -2054,6 +2054,7 @@ function processors(cpu) {
 // Keep native disclosures and keyboard focus stable through polling.
 const healthLabels = {ok:"Normal", warning:"Watch", critical:"Critical", unknown:"Unknown"};
 const healthRank = {ok:0, unknown:1, warning:2, critical:3};
+const sampleLabels = {paused:"Paused", idle:"Idle", collector_stopped:"Offline", starting:"Starting"};
 let lastHealth;
 function showHealth(snapshot) {
     lastHealth = snapshot;
@@ -2061,21 +2062,33 @@ function showHealth(snapshot) {
     const progress = (snapshot?.progress || []).filter(item => !deletedTasks.has(item.task))
         .sort((a,b) => healthRank[b.level] - healthRank[a.level]);
     const alerts = progress.filter(item => healthRank[item.level] >= 2).length;
-    const headline = progress.length < 2 ? progress[0]?.summary :
+    // The monitor counts all open-ended to-dos. Keep its raw snapshot in the
+    // evidence, separate from the finite completion meter above.
+    const reporting = progress.filter(item => item.level === "ok").length;
+    const headline = !progress.length ? "" :
+        reporting === progress.length ? (reporting === 1 ? "1 task monitored" : reporting + " tasks monitored") :
+        progress.length === 1 ? progress[0].summary :
         alerts ? alerts + " of " + progress.length + " need attention" :
-        progress.filter(item => item.level === "ok").length + " of " + progress.length + " reporting normally";
+        reporting + " of " + progress.length + " reporting normally";
     const groups = [
         ["system",[snapshot?.system || missing]],
         ["progress",progress,headline || (snapshot ? "No supervised tasks" : missing.summary)],
         ["compounding",[snapshot?.compounding || missing]]
     ];
+    // One collector can explain all three missing readings.
+    const reason = snapshot?.system?.reason;
+    const shared = Boolean(sampleLabels[reason]) && snapshot?.compounding?.reason === reason &&
+        progress.every(item => item.reason === reason);
+    el("health-note").textContent = shared ? (snapshot.system.details?.[0] || snapshot.system.summary) : "";
     let count = 0;
     for (const [name,items,summary] of groups) {
         const first = items[0] || missing;
         if (healthRank[first.level] >= 2) count++;
         const row = el("health-" + name);
         row.dataset.level = first.level;
-        el(name + "-level").textContent = healthLabels[first.level];
+        const label = first.level === "unknown" && sampleLabels[first.reason];
+        el(name + "-level").textContent = !items.length && snapshot ? "Idle" : label || healthLabels[first.level];
+        el(name + "-summary").hidden = shared;
         el(name + "-summary").textContent = summary || first.summary;
         const facts = el(name + "-facts");
         const entries = items.map(item => [item,tasks.find(t => t.id === item.task)?.title]);
@@ -2097,7 +2110,6 @@ function showHealth(snapshot) {
                 link.type = "button";
                 link.dataset.healthTask = item.task;
                 link.onclick = () => {
-                    if (taskPicker.open) taskPicker.close();
                     openConversation(item.task, "read");
                     el("conversation-panel").focus();
                 };
@@ -2113,10 +2125,11 @@ function showHealth(snapshot) {
             (link || el("progress-heading")).focus({preventScroll:true});
         }
     }
-    const text = count ? count + (count === 1 ? " alert" : " alerts") : "";
+    const offline = reason === "collector_stopped";
+    const text = offline ? snapshot.system.summary : count ? count + (count === 1 ? " alert" : " alerts") : "";
     if (el("health-alerts").textContent !== text) el("health-alerts").textContent = text;
-    for (const id of ["system-toggle","task-picker-toggle","toggle"]) {
-        el(id).dataset.alert = String(count > 0);
+    for (const id of ["brief-link","task-picker-toggle","toggle"]) {
+        el(id).dataset.alert = String(Boolean(text));
         el(id).setAttribute("aria-description",text ? "Supervisor health · " + text : "");
     }
 }

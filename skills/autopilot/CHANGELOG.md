@@ -46,6 +46,10 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Changed
 
+- Briefing now shows Supervisor health in its own section. Expand system health,
+  task progress or compounding for evidence and the last sample time. If the
+  collector is offline, check the installed version and supervisor inbox.
+  The sidebar’s System resources panel shows only resource usage.
 - The supervisor reuses the console at `http://localhost:8765/` across launches.
   Temporary ports remain available on explicit request.
 - Progress separates open tasks from completed and cancelled history. A tracked
