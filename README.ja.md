@@ -386,9 +386,11 @@ Devin のレシピは、まず CLI のヘルプとドキュメントから導き
 
 `autopilot serve --open` でローカルブラウザーにタスクの会話を開きます。supervisor にメッセージや優先度の変更を送ると、返信と既読が表示されます。supervisor とワーカーは内蔵 MCP の別チャネルでやり取りします。ワーカーの受信箱は自分のタスク専用です。セッション間で `http://localhost:8765/` を再利用します。一時的なポートが必要な場合のみ `--port 0` を使います。`Ctrl+C` で停止します。
 
-新しいタブでは **Briefing** が開きます。上部の **Supervisor health** には、システムの状態（**System**）、タスクの進捗（**Task progress**）、過去の学びの活用状況（**Compounding**）が 3 枚のカードで表示されます。各カードを開くと判断の根拠と最終計測時刻を確認できます。 [収集プロセスが停止中](skills/autopilot/references/monitoring.md#missing-samples)と表示されたら、`autopilot version` でバージョンを調べ、supervisor が `autopilot supervisor inbox` を定期実行しているか確認してください。0.21 以降では次の受信箱の読み取り時に旧版の watchdog を稼働させたまま計測を開始できます。ページを再読み込みしても計測は始まりません。
+新しいタブでは **Briefing** が開きます。上部の **Overview** には、システムの状態（**System**）、タスクの進捗（**Task progress**）、過去の学びの活用状況（**Compounding**）が 3 枚のカードで表示されます。各カードを開くと判断の根拠と最終計測時刻を確認できます。 [収集プロセスが停止中](skills/autopilot/references/monitoring.md#missing-samples)と表示されたら、`autopilot version` でバージョンを調べ、supervisor が `autopilot supervisor inbox` を定期実行しているか確認してください。0.21 以降では次の受信箱の読み取り時に旧版の watchdog を稼働させたまま計測を開始できます。ページを再読み込みしても計測は始まりません。
 
-判断が必要な項目は **Needs you**、直近の振り返りは **Retrospective** で確認できます。未完了のタスクのうち、ワーカーが稼働中のものは **Active**、それ以外は初期状態で折りたたまれた **Inactive** に集計されます。各行には進捗、状態、見積もりがある場合は残り時間が表示されます。**Updated** は ToDo、障害、追跡中の PR のうち最後に更新された時刻、**Checked** は画面の最終ポーリング時刻です。
+判断が必要な場合は **Needs you** が先頭に表示されます。**Reply** で対象の会話を開きます。**Show steps** を選ぶと、実行中の各タスクの現在の作業が 1 行で表示されます。各行を展開すると、障害とその原因、作業内容、根拠を個別に確認できます。
+
+直近の振り返りは **Retrospective** で確認できます。未完了のタスクのうち、ワーカーが稼働中のものは **Active**、それ以外は初期状態で折りたたまれた **Inactive** に集計されます。各行には進捗、状態、見積もりがある場合は残り時間が表示されます。**Updated** は ToDo、障害、追跡中の PR のうち最後に更新された時刻、**Checked** は画面の最終ポーリング時刻です。
 
 **Channels** には supervisor と各未完了タスクのワーカーが表示されます。接続線の数字は両者のメッセージ総数です。選択してもどちらの受信箱も既読になりません。**Join conversation** で専用の下書きを開き、**Send to both** を選ぶと、その投稿だけが自分の名前で supervisor と対象のワーカーに届きます。既読状態は個別に管理されます。旧版のワーカーが共有投稿を受け取るにはメッセージサービスの更新が必要です。supervisor との他の会話は共有されません。
 

@@ -1448,6 +1448,97 @@ test("Briefing dates actual work, previews the current action and folds long des
     assert.deepEqual(h.endpoints,[]);
 });
 
+test("Briefing folds duplicate shortcuts independently, and search reveals matches temporarily",async()=>{
+    const tab=new Map(),h=freshBrief(tab),{ids}=h;await settle();
+    h.tasks=[running,{...two,status:"open",liveness:"ended"}];
+    h.dispatch=async url=>response({task:url.split("/").at(-1),blocks:[],todos:[]});
+    await h.tick();await settle();
+    const active=ids["active-group"],other=ids["other-group"];
+    assert.equal(active.open,false);
+    other.open=false;
+    ids.search.value="Second";ids.search.oninput();
+    assert.equal(other.open,true);
+    assert.equal(ids.other.children[0].hidden,false);
+    ids.search.value="";ids.search.oninput();
+    assert.equal(active.open,false);
+    assert.equal(other.open,false);
+    ids["brief-active"].querySelectorAll("button").find(b=>b.dataset.action==="one:read:").onclick();await settle();
+    assert.equal(active.open,true);
+    ids["brief-link"].onclick();await settle();
+    assert.equal(active.open,false);
+    active.open=true;
+    h.listeners.pagehide();
+    const restored=freshBrief(tab);await settle();
+    assert.equal(restored.ids["active-group"].open,true);
+});
+
+test("Briefing keeps step previews opt-in per tab and separates blockers from actual work",async()=>{
+    const tab=new Map(),h=freshBrief(tab),{ids}=h;await settle();
+    h.tasks=[running];
+    const steps=ids["show-steps"];
+    assert.equal(steps.checked,false);
+    h.dispatch=async()=>response({task:"one",blocks:[{title:"Missing approval",reason:"Review <pending>"}],
+        todos:[todo(1,"Compile"),todo(2,"Wait for permission","blocked"),todo(3,"Deploy","pending")]});
+    await h.tick();await settle();
+    assert.equal(ids.decisions.hidden,true);
+    assert.equal(steps.disabled,false);
+    const list=ids["brief-active"];
+    const blocks=list.querySelector(".brief-blocks");
+    assert.match(blocks.text(),/Missing approval.*Review <pending>.*Wait for permission/);
+    assert.doesNotMatch(blocks.text(),/Compile|Deploy/);
+    assert.match(list.text(),/Wait for permission.*Current work.*Compile.*Deploy/);
+    assert.doesNotMatch(list.querySelectorAll("summary")[0].text(),/Review <pending>|Wait for permission|Deploy/);
+    steps.checked=true;steps.onchange();
+    assert.deepEqual(JSON.parse(tab.get("autopilot.briefing")),{steps:true});
+    const restored=freshBrief(tab);await settle();
+    assert.equal(restored.ids["show-steps"].checked,true);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("Briefing keeps focus on the same task across duplicate titles, then its collapsed group",async()=>{
+    const h=freshBrief(),{ids,document}=h;await settle();
+    const other={...running,id:"other"};
+    h.tasks=[running,other];
+    h.dispatch=async url=>response({task:url.split("/").at(-1),blocks:[],todos:[]});
+    const chat=()=>ids["brief-active"].querySelectorAll("button").find(b=>b.dataset.action==="other:read:");
+    await h.tick();await settle();
+    chat().focus();
+    h.tasks=[running,{...other,worker_messages:1}];
+    await h.tick();await settle();
+    assert.equal(document.activeElement,chat());
+    h.tasks=[running,{...other,liveness:"ended"}];
+    await h.tick();await settle();
+    assert.equal(document.activeElement,ids.inactive.firstElementChild);
+    assert.equal(ids.inactive.open,false);
+    h.tasks=[running];await h.tick();await settle();
+    assert.equal(document.activeElement,ids.following);
+    assert.equal(ids["show-steps"].disabled,true);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("a task jumps directly to its folded decision without opening a conversation or sending a receipt",async()=>{
+    const h=freshBrief(),{ids,document}=h;await settle();
+    h.tasks=[running,{...two,status:"open"}];
+    h.dispatch=async url=>response({task:url.split("/").at(-1),blocks:[],
+        todos:(url.endsWith("one")?[1,2]:[3]).map(n=>todo(n,"[needs-user] Choose "+n,"blocked"))});
+    await h.tick();await settle();
+    const list=ids["decision-list"];
+    assert.equal(ids.decisions.hidden,false);
+    assert.equal(ids["decision-count"].textContent,"Needs you · 3");
+    const row=ids["brief-active"].querySelectorAll("article")[1];
+    assert.doesNotMatch(row.text(),/No other work/);
+    const more=list.querySelectorAll("details")[0];
+    assert.equal(more.open,false);
+    row.querySelectorAll("button").find(b=>b.dataset.action==="two:decisions").onclick();
+    assert.equal(more.open,true);
+    assert.equal(document.activeElement,list.querySelectorAll("button")[2]);
+    h.tasks=[running,{...two,status:"open",worker_messages:3}];
+    await h.tick();await settle();
+    assert.equal(document.activeElement,list.querySelectorAll("button")[2]);
+    assert.deepEqual(h.endpoints,[]);
+    assert.deepEqual(h.sent,[]);
+});
+
 test("briefing rows keep work and evidence behind a stable, keyboard-accessible summary",async()=>{
     const h=freshBrief(),{ids}=h;await settle();
     const active=ids["brief-active"];
@@ -1579,7 +1670,8 @@ test("briefing inspection is read-only, explicit conversation exits Details, and
     buttons()[0].onclick();await settle();
     assert.equal(ids.inspector.open,true);
     assert.deepEqual(h.endpoints,["/api/preview/one"]);
-    ids["brief-link"].onclick();await settle();buttons()[1].onclick();await settle();
+    ids["brief-link"].onclick();await settle();
+    buttons().find(button=>button.dataset.action==="one:read:").onclick();await settle();
     assert.equal(ids.inspector.open,false);
     assert.equal(h.endpoints.at(-1),"/api/messages/one");
     ids["brief-link"].onclick();await settle();
@@ -1683,6 +1775,14 @@ test("a slow legacy decision lookup never holds up progress or explicit decision
     await settle();
     assert.match(ids["decision-list"].text(),/Choose size.*Do you approve/);
     assert.equal(ids["decision-list"].children.length,2);
+    // A fresh heartbeat must not remove a verified decision while history loads.
+    h.tasks=[{...running,worker_messages:4}];
+    await h.tick();await settle();
+    assert.equal(ids["brief-notice"].textContent,"");
+    assert.match(ids["decision-list"].text(),/Choose size.*Do you approve/);
+    finish(response({task:"one",messages:[{id:3,text:"Yes",sender:"user",topics:["#42"]}]}));
+    await settle();
+    assert.doesNotMatch(ids["decision-list"].text(),/Do you approve/);
     assert.deepEqual(h.endpoints,[]);
 });
 
@@ -1993,7 +2093,7 @@ test("health leads Briefing independently of the sidebar resource controls",asyn
     assert.doesNotMatch(panel,/health/);
     for (const id of ["cpu-meter","memory-meter","disk-meter","network-rates"]) assert.ok(panel.includes('id="'+id+'"'));
     const brief=html.slice(html.indexOf('id="briefing"'),html.indexOf('id="channels"'));
-    assert.match(brief,/id="brief-notice".*id="health".*id="health-system".*id="health-progress".*id="health-compounding".*class="brief-signals".*id="brief-active".*id="inactive"/s);
+    assert.match(brief,/id="brief-notice".*id="decisions".*id="health".*class="brief-signals".*id="health-system".*id="health-progress".*id="health-compounding".*id="brief-active".*id="inactive"/s);
     for (const name of ["system","progress","compounding"]) {
         const key="health-"+name;
         assert.ok(brief.includes('id="'+key+'" data-key="'+key+'"'));
@@ -2038,6 +2138,7 @@ test("Briefing cards show real measurements, alerts and explicit gaps between sa
     assert.equal(ids["system-value"].textContent,"2.6");
     assert.equal(ids["system-unit"].textContent,"1-min load · 8 cores");
     assert.equal(ids["progress-value"].textContent,"1 / 2");
+    assert.equal(ids["health-progress"].dataset.compact,"true");
     assert.equal(ids["progress-summary"].hidden,false);
     assert.equal(ids["compounding-value"].textContent,"3 / 4");
     health.system={level:"critical",summary:"Network unreachable",metrics:{failures:3,load:1}};

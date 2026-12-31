@@ -385,9 +385,11 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 运行 `autopilot serve --open` 在本机浏览器打开任务对话。你可以给 supervisor 发送消息或调整消息优先级，面板会同步显示回复和已读回执。Supervisor 与 worker 通过内置 MCP 在另一条消息通道交流。每个 worker 的收件箱仅限自己的任务。跨会话复用固定地址 `http://localhost:8765/`。仅在需要临时端口时使用 `--port 0`。按 `Ctrl+C` 停止服务。
 
-新标签页默认打开 **Briefing**。顶部 **Supervisor health** 的三张卡片分别显示系统健康（**System**）、任务进度（**Task progress**）和复利效果（**Compounding**）。展开可查看判断依据和最近采样时间。 如果看到[采集器未运行](skills/autopilot/references/monitoring.md#missing-samples)的提示，请用 `autopilot version` 核对版本，并确认 supervisor 正在轮询 `autopilot supervisor inbox`。从 0.21 版起，下次读取收件箱即可启动采样，旧版 watchdog 可继续运行。刷新页面不会启动采样。
+新标签页默认打开 **Briefing**。顶部 **Overview** 的三张卡片分别显示系统健康（**System**）、任务进度（**Task progress**）和复利效果（**Compounding**）。展开可查看判断依据和最近采样时间。 如果看到[采集器未运行](skills/autopilot/references/monitoring.md#missing-samples)的提示，请用 `autopilot version` 核对版本，并确认 supervisor 正在轮询 `autopilot supervisor inbox`。从 0.21 版起，下次读取收件箱即可启动采样，旧版 watchdog 可继续运行。刷新页面不会启动采样。
 
-在 **Needs you** 查看待决策事项，在 **Retrospective** 查看最新复盘。未关闭的任务中，worker 仍在运行的计入 **Active**，其余计入默认折叠的 **Inactive**。每行显示进度、状态和已有的时间预估。**Updated** 取待办、阻塞事项和跟踪中的 PR 里最近的更新时间，**Checked** 显示页面上次轮询的时间。
+需要你决策时，**Needs you** 显示在最上方。点击 **Reply** 进入对应对话。勾选 **Show steps** 可在运行中的任务下预览当前步骤。展开单个任务，分别查看障碍及原因、工作清单和相关证据。
+
+在 **Retrospective** 查看最新复盘。未关闭的任务中，worker 仍在运行的计入 **Active**，其余计入默认折叠的 **Inactive**。每行显示进度、状态和已有的时间预估。**Updated** 取待办、阻塞事项和跟踪中的 PR 里最近的更新时间，**Checked** 显示页面上次轮询的时间。
 
 打开 **Channels** 可查看 supervisor 与各个未关闭任务的 worker。连线上的数字是两者之间的消息总数，点击即可查看对话，不会替任何一方标记已读。点击 **Join conversation** 打开独立草稿，选择 **Send to both** 后，只有这条发言会以你的身份同时发给 supervisor 和该任务的 worker。双方各自收取消息。旧版 worker 需要更新消息服务后才能收到共享发言。你与 supervisor 的其他私聊不会共享。
 

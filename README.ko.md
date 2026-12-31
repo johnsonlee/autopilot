@@ -387,9 +387,11 @@ Devin 레시피는 처음에 CLI의 도움말과 문서에서 도출한 뒤, 실
 
 `autopilot serve --open`으로 로컬 브라우저에서 작업 대화를 엽니다. supervisor에게 메시지나 우선순위 변경을 보내면 응답과 읽음 표시가 갱신됩니다. supervisor와 워커는 내장 MCP의 별도 채널을 씁니다. 워커의 받은 편지함은 자신의 작업으로 제한됩니다. 세션 간에 `http://localhost:8765/`를 다시 사용합니다. 임시 포트가 필요할 때만 `--port 0`을 사용합니다. `Ctrl+C`로 서버를 종료합니다.
 
-새 탭을 열면 **Briefing** 이 표시됩니다. 상단 **Supervisor health** 의 카드 세 개에서 시스템 상태(**System**), 작업 진행 상황(**Task progress**), 이전 작업에서 얻은 교훈의 활용 효과(**Compounding**)를 확인할 수 있습니다. 카드를 펼치면 판단 근거와 마지막 측정 시각이 표시됩니다. [수집기가 실행되지 않는다](skills/autopilot/references/monitoring.md#missing-samples)는 안내가 표시되면 `autopilot version`으로 버전을 확인하고 supervisor가 `autopilot supervisor inbox`를 주기적으로 실행하는지 확인하세요. 0.21 버전부터는 다음에 받은 편지함을 읽을 때 이전 버전의 watchdog을 그대로 실행하면서 측정을 시작할 수 있습니다. 페이지를 새로 고쳐도 측정은 시작되지 않습니다.
+새 탭을 열면 **Briefing** 이 표시됩니다. 상단 **Overview** 의 카드 세 개에서 시스템 상태(**System**), 작업 진행 상황(**Task progress**), 이전 작업에서 얻은 교훈의 활용 효과(**Compounding**)를 확인할 수 있습니다. 카드를 펼치면 판단 근거와 마지막 측정 시각이 표시됩니다. [수집기가 실행되지 않는다](skills/autopilot/references/monitoring.md#missing-samples)는 안내가 표시되면 `autopilot version`으로 버전을 확인하고 supervisor가 `autopilot supervisor inbox`를 주기적으로 실행하는지 확인하세요. 0.21 버전부터는 다음에 받은 편지함을 읽을 때 이전 버전의 watchdog을 그대로 실행하면서 측정을 시작할 수 있습니다. 페이지를 새로 고쳐도 측정은 시작되지 않습니다.
 
-결정이 필요한 항목은 **Needs you** 에서, 최근 회고 결과는 **Retrospective** 에서 확인하세요. 열린 작업 중 워커가 실행 중인 작업은 **Active** 에, 나머지는 기본적으로 접힌 **Inactive** 에 집계됩니다. 각 행에는 진행 상황, 상태, 추정 가능한 경우 남은 시간이 표시됩니다. **Updated** 는 할 일, 장애 요인, 추적 중인 PR 중 가장 최근의 업데이트 시각이고 **Checked** 는 화면에서 마지막으로 데이터를 조회한 시각입니다.
+결정이 필요하면 **Needs you** 가 맨 위에 표시됩니다. **Reply** 를 눌러 해당 대화를 여세요. **Show steps** 를 선택하면 실행 중인 작업의 현재 단계가 한 줄로 표시됩니다. 각 행을 펼치면 장애 요인과 원인, 작업 목록, 근거를 구분해 볼 수 있습니다.
+
+최근 회고 결과는 **Retrospective** 에서 확인하세요. 열린 작업 중 워커가 실행 중인 작업은 **Active** 에, 나머지는 기본적으로 접힌 **Inactive** 에 집계됩니다. 각 행에는 진행 상황, 상태, 추정 가능한 경우 남은 시간이 표시됩니다. **Updated** 는 할 일, 장애 요인, 추적 중인 PR 중 가장 최근의 업데이트 시각이고 **Checked** 는 화면에서 마지막으로 데이터를 조회한 시각입니다.
 
 **Channels** 에는 supervisor와 열려 있는 각 작업의 워커가 표시됩니다. 연결선의 숫자는 두 에이전트가 주고받은 메시지 수입니다. 연결선을 선택해 대화를 보더라도 어느 쪽의 메시지도 읽음으로 표시되지 않습니다. **Join conversation** 으로 별도 초안을 열고 **Send to both** 를 누르면 해당 글만 본인 이름으로 supervisor와 해당 워커에게 전달됩니다. 각자 독립적으로 메시지를 읽습니다. 이전 버전의 워커는 메시지 서비스를 업데이트한 뒤 공유 글을 받을 수 있습니다. supervisor와 주고받은 다른 비공개 메시지는 공유되지 않습니다.
 

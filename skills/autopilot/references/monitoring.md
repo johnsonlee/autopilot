@@ -12,11 +12,14 @@ AP supervisor follow SCOPE TOKEN --action "Investigate the failing check" --assi
 AP supervisor resolve SCOPE TOKEN --evidence "Independent replay passed on unchanged inputs"
 ```
 
-At the top of **Briefing**, expand the **System**, **Task progress** or
-**Compounding** card under **Supervisor health** to see the evidence and last
+**Briefing** puts pending user decisions first. Choose **Reply** to open the
+matching conversation. Under **Overview**, expand the **System**, **Task
+progress** or **Compounding** card to see the evidence and last
 sample time. Viewing these summaries leaves the inbox untouched. The sidebar’s
 **System resources** panel shows CPU, memory, disk and network usage.
 
+Use **Show steps** to compare current work across active tasks. Expand an
+individual row for blockers and their causes, the work plan and evidence.
 **Checked** records when the page last polled. A task’s **Updated** column
 shows the latest timestamp from its todos, blockers or tracked PR. A dash
 means there is no dated event. A worker heartbeat alone leaves this time unchanged.
