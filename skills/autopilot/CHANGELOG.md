@@ -26,8 +26,8 @@ release workflow turns that section into a version when it is merged, and sets
   read. Reply opens the right conversation and preserves an unsent draft.
 - Details shows progress and acceptance checklists for the selected conversation, optional
   issue and PR snapshots, and read-only evidence from both channels. The supervisor
-  uses a distinct S mark based on the Autopilot logo, which also appears in all
-  four README headers. Reloading restores the inspector and draft in the same tab.
+  uses a control tower icon. All four README headers use the Autopilot logo.
+  Reloading restores the inspector and draft in the same tab.
   Sidebar rules meet at the rail edge and dark settings have a stronger backdrop.
   The dark palette uses near-black surfaces with pine accents.
 - Conversation renders Markdown headings, lists, code, links, quotes and tables.
