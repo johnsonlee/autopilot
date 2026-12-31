@@ -88,13 +88,14 @@ removes its local files, both message channels, todos, reports and archive.
 The ID stays reserved to prevent stale writers from recreating the task.
 Shared history, other tasks and the supervisor session remain intact.
 
-Worktrees stay on disk by default. **Also remove worktrees** requests immediate
-cleanup of the task's managed checkouts. Git branches remain. Confirmation
-checks worker liveness again and refuses a running, retained or uncertain
-session. Cleanup also checks ownership, active use, ignored and untracked
-files, and remote publication of local history. A failed preflight preserves
-the task and all checkouts. If a checkout changes during removal, earlier
-removals can stand. Review the listed paths before retrying.
+Worktrees stay on disk by default. Selecting **Also remove worktrees** first
+checks ownership, active use, Git metadata and local changes without contacting
+a remote. If blocked, uncheck it to keep the worktrees, or cancel and inspect
+the affected checkout with `git status --short --ignored`. Save local files
+before retrying. Confirmation repeats the safety checks, verifies the worker
+has exited and checks remote history. Git branches remain. A failed preflight
+preserves the task and all checkouts. If a checkout changes during removal,
+earlier removals can stand. Review the listed paths before retrying.
 
 ## Storage maintenance
 
@@ -137,7 +138,7 @@ device and can reflect unrelated activity, compression or deferred reclamation.
 | Managed data | Eligibility |
 | --- | --- |
 | Cache | A producer using the managed cache API owns the blob and publishes it under a writer lease. Readers hold a lease while they use it. Use refreshes the expiry clock. Arbitrary files under the cache root, including pre-existing files, are preserved. v0.10.0 has no cache producer, so the API does not make old unmanaged cache files reclaimable. |
-| Task worktrees | A task has closed and its recorded worktree is idle and clean, including ignored files. Its attached HEAD and private reflog objects must be present in freshly advertised remote history. The worktree is removed without forcing Git and its branch remains. `stop --remove-worktrees` requests immediate removal using the same safety checks and reports its result. |
+| Task worktrees | A task has closed and its recorded worktree is idle and clean, including ignored files. Its HEAD, private reflog and any worktree `FETCH_HEAD` records must be verifiable against freshly advertised remote history. The worktree is removed without forcing Git and its branch remains. `stop --remove-worktrees` requests immediate removal using the same safety checks and reports its result. |
 | Shared clones | The clone has reached the idle age, has no linked worktree, and contains no checkout changes, local-only refs or objects, or unrecognized Git metadata. The worker verifies publication against fresh remote refs. A behind branch tracking the same name on origin can qualify when the clone already has the advertised upstream tip and Git can prove ancestry. Maintenance preserves tracking aliases, divergent branches and branches with a locally unavailable upstream tip. Reused clones record the last managed use. Legacy clones use conservative checkout and Git metadata timestamps. |
 | Raw task archives | The task is closed outside the keep set, current scopes and baselines. Both closure and archive publication must be at least the archive age. The archive and ledger must verify and retrospective synthesis must be settled. The receipt retains the historical result, verified ledger tip and rebuildable facts. The report stays at its original URL. A compact historical report is used when restoring the full HTML would eliminate the disk savings. If the compact report and receipt still leave no net savings, the archive is preserved. Ledger verification and restore report that raw evidence expired. |
 

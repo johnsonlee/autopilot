@@ -562,6 +562,14 @@ class ConsoleTest(Case):
         body = json.dumps({"confirmation": task.id, "remove_worktrees": False})
         self.request(path, 403)
         self.request(path + "?yes=1", 404, headers=headers)
+        check = path + "?check=worktrees"
+        self.request(check, 403)
+        self.request(check, 403, headers=dict(headers, Origin="https://example.com"))
+        self.request(check + "&force=1", 404, headers=headers)
+        self.request(check, 404, "POST", headers, body)
+        with mock.patch("autopilot.task_deletion.task_worktrees", return_value=[]) as probe:
+            self.assertEqual(json.loads(self.request(check, headers=headers)[0])["task"], task.id)
+            self.assertEqual(probe.call_args.kwargs, {"check": True})
         self.request(path, 403, "POST", dict(headers, Origin="https://example.com"), body)
         self.request(path, 403, "POST", {"Origin": origin}, body)
         self.request(path, 400, "POST", headers, "{")
@@ -572,6 +580,7 @@ class ConsoleTest(Case):
                         {"confirmation": task.id, "remove_worktrees": False, "force": True}]:
             self.request(path, 409, "POST", headers, json.dumps(invalid))
         self.runner.on(["tmux"], Result(0, "0 autopilot-finished $2\t/server"))
+        self.request(check, 409, headers=headers)
         self.request(path, 409, "POST", headers, body)
         self.assertEqual(store.unread(USER)[task.id][0], 1)
         self.runner.on(["tmux"], Result(0, "0 autopilot-live $2\t/server"))

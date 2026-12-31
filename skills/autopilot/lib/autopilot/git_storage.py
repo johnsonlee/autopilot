@@ -35,7 +35,7 @@ class GitProof:
         self.deadline = time.monotonic() + timeout
         self.env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
         self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0",
-                        GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1",
+                        GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1",
                         GIT_ALLOW_PROTOCOL="file:https:ssh", LC_ALL="C")
 
     def git(self, *args: str, at: Optional[Path] = None) -> bytes:
@@ -80,9 +80,13 @@ class GitProof:
         return metadata
 
     def clean(self, directory: Path) -> None:
-        if self.git("status", "--porcelain=v1", "-z", "--untracked-files=all",
-                    "--ignored=matching", "--ignore-submodules=none", at=directory):
-            raise Preserve("working checkout contains local files or changes")
+        status = self.git("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
+                          "--ignored=matching", "--ignore-submodules=none", at=directory)
+        if status:
+            # Report categories only. Filenames can contain secrets and control characters.
+            kinds = {b"??": "untracked", b"!!": "ignored"}
+            changes = sorted({kinds.get(row[:2], "tracked changes") for row in status.split(b"\0") if row})
+            raise Preserve("working checkout contains local files or changes (" + ", ".join(changes) + ")")
         entries = self.git("ls-files", "-v", "--stage", "-z", at=directory).split(b"\0")
         if any(line.startswith((b"S ", b"H 160000 ")) or line[:1].islower() for line in entries):
             raise Preserve("checkout has submodules or hidden index entries")
@@ -173,7 +177,23 @@ class GitProof:
                     found.update(oid for oid in (old, new) if oid.strip(b"0"))
         return found
 
-    def worktree_state(self, target: Path, metadata: Path, expected_branch: str = "") -> Set[bytes]:
+    @staticmethod
+    def _fetch_head(path: Path) -> bytes:
+        # Git fetch writes one tab-delimited record per ref, or an empty file.
+        # Never include the description (possibly a private URL) in a diagnostic.
+        try:
+            data = read_regular(path)
+        except (Preserve, OSError) as error:
+            raise Preserve("unsafe worktree FETCH_HEAD file") from error
+        for row in data.splitlines(keepends=True):
+            oid, _, rest = row.partition(b"\t")
+            marker, sep, description = rest.partition(b"\t")
+            if (not OBJECT.fullmatch(oid) or marker not in (b"", b"not-for-merge") or not sep
+                    or not description.endswith(b"\n") or b"\0" in description):
+                raise Preserve("unrecognized worktree FETCH_HEAD record")
+        return data
+
+    def worktree_state(self, target: Path, metadata: Path, expected_branch: str = "") -> tuple:
         fields = self.worktrees().get(target, [])
         heads = [line[5:] for line in fields if line.startswith(b"HEAD ")]
         branches = [line[7:] for line in fields if line.startswith(b"branch refs/heads/")]
@@ -189,8 +209,11 @@ class GitProof:
         checked(admin)
         if admin.parent != metadata / "worktrees":
             raise Preserve("unrecognized private worktree metadata")
+        fetched = None
         for child in admin.iterdir():
-            if child.name == "refs":
+            if child.name == "FETCH_HEAD":
+                fetched = self._fetch_head(child)
+            elif child.name == "refs":
                 # Files-backend worktree initialization in Git 2.56 creates
                 # this empty stub. Any private ref is still user data.
                 try:
@@ -207,18 +230,29 @@ class GitProof:
                 or read_regular(admin / "commondir").rstrip(b"\n") != b"../.."):
             raise Preserve("worktree metadata does not match its checkout")
         self.clean(target)
-        return set(heads) | self.reflogs(admin / "logs")
+        return set(heads) | self.reflogs(admin / "logs"), fetched
+
+    def inspect_worktree(self, target: Path, expected_branch: str = "") -> None:
+        """Local preflight only. Confirmation must still prove remote publication."""
+        protocols = self.env["GIT_ALLOW_PROTOCOL"]
+        self.env["GIT_ALLOW_PROTOCOL"] = ""
+        try:
+            self.worktree_state(target, self.layout(), expected_branch)
+        finally:
+            self.env["GIT_ALLOW_PROTOCOL"] = protocols
 
     def verify_worktree(self, target: Path, expected_branch: str = "") -> Inventory:
         metadata = self.layout()
         inventory = Inventory()
         for _ in tree_files(target, inventory):
             pass
-        seen = self.worktree_state(target, metadata, expected_branch)
+        seen, fetched = self.worktree_state(target, metadata, expected_branch)
         _, objects = self.published()
         if not seen.issubset(objects):
             raise Preserve("worktree has unpublished HEAD or reflog history")
-        self.worktree_evidence = seen
+        if any(row.partition(b"\t")[0] not in objects for row in (fetched or b"").splitlines()):
+            raise Preserve("worktree FETCH_HEAD includes history not verified on origin")
+        self.worktree_evidence = seen, fetched
         return inventory
 
     def remove_worktree(self, target: Path, *, dry: bool = False, expected_branch: str = "") -> int:
@@ -233,7 +267,7 @@ class GitProof:
             if (identity.st_dev, identity.st_ino) != (current.st_dev, current.st_ino):
                 raise Preserve("worktree identity changed during inspection")
             if self.worktree_state(target, self.layout(), expected_branch) != self.worktree_evidence:
-                raise Preserve("worktree HEAD or private reflogs changed during inspection")
+                raise Preserve("worktree HEAD, FETCH_HEAD or private reflogs changed during inspection")
             self.git("worktree", "remove", "--", str(target))
         return inventory.bytes
 

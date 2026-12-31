@@ -70,11 +70,11 @@ class TaskDeletion:
             raise Preserve("invalid worker directory")
         return task
 
-    def preview(self, task_id):
+    def preview(self, task_id, *, check=False):
         task = self._inactive(task_id)
         return dict(task=task.id, title=Redactor().redact(task.data["title"]), status=task.data["status"],
                     worker_dir=str(task.work_dir) if task.work_dir.exists() else "",
-                    worktrees=task_worktrees(self.home, task))
+                    worktrees=task_worktrees(self.home, task, check=check))
 
     def _retrospective(self, task_id):
         # Retire this task's live membership. Preserve cross-task history and

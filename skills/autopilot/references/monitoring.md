@@ -17,7 +17,7 @@ and compounding. Expand a signal for the evidence and last sample time. Open a t
 from its progress row. Viewing the summaries leaves the inbox untouched. The
 sidebar’s **System resources** panel shows only CPU, memory, disk and network usage.
 
-[Inbox events](#inbox-events) · [System](#system) · [Task progress](#task-progress) · [Compounding](#compounding)
+[Inbox events](#inbox-events) · [Missing samples](#missing-samples) · [System](#system) · [Task progress](#task-progress) · [Compounding](#compounding)
 
 ## Inbox events
 

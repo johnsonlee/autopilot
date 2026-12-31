@@ -67,6 +67,12 @@ release workflow turns that section into a version when it is merged, and sets
 - Only Active conversations start expanded. Each group keeps its expansion state during
   refreshes and shows the number of unread replies even when folded.
 
+### Fixed
+
+- Recognize ordinary Git fetch records in managed worktrees. Selecting cleanup
+  checks for local changes before confirmation. Unpublished fetches, unsafe
+  metadata and local files still prevent removal.
+
 ## [0.23.0] - 2026-12-31
 
 ### Added

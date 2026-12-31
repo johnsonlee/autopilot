@@ -58,6 +58,47 @@ class TaskWorktreeTest(Case):
             self.assertFalse(missing.exists())
             self.assertTrue(checkout.exists())
 
+    def test_local_check_is_opt_in_and_never_fetches_or_removes(self):
+        checkout = self.checkout()
+        self.git(checkout, "fetch", "origin", "main")
+        private = checkout / "private.env"
+        private.write_text("keep me")
+        (checkout / "ignored").write_text("cache")
+        with mock.patch.object(GitProof, "published") as remote, \
+                mock.patch.object(GitProof, "remove_worktree") as remove, \
+                mock.patch("autopilot.task_worktrees.lease") as lock:
+            self.assertEqual(task_worktrees(self.home, self.task)[0]["state"], "ready")
+            row, = task_worktrees(self.home, self.task, check=True)
+            self.assertEqual(row["state"], "blocked")
+            self.assertIn("ignored", row["reason"])
+            self.assertIn("untracked", row["reason"])
+            self.assertNotIn(private.name, row["reason"])
+            self.assertEqual(private.read_text(), "keep me")
+            remote.assert_not_called()
+            remove.assert_not_called()
+            lock.assert_not_called()
+        private.unlink()
+        (checkout / "ignored").unlink()
+        self.assertEqual(task_worktrees(self.home, self.task, check=True)[0]["state"], "ready")
+        private.write_text("appeared after local check")
+        with self.assertRaisesRegex(ValueError, "untracked"):
+            self.remove()
+        self.assertTrue(private.exists())
+
+    def test_local_check_requires_idle_owned_checkout_and_hides_probe_errors(self):
+        checkout = self.checkout()
+        with mock.patch("autopilot.task_worktrees.require_unused", side_effect=Busy("open file")), \
+                mock.patch.object(GitProof, "inspect_worktree") as inspect:
+            row, = task_worktrees(self.home, self.task, check=True)
+            self.assertEqual(row["reason"], "open file")
+            inspect.assert_not_called()
+        self.repos[0]["branch"] = "other"
+        self.assertIn("recorded task branch", task_worktrees(self.home, self.task, check=True)[0]["reason"])
+        with mock.patch.object(GitProof, "inspect_worktree", side_effect=OSError("sensitive details")):
+            row, = task_worktrees(self.home, self.task, check=True)
+            self.assertEqual(row["reason"], "Cannot verify local Git data")
+            self.assertTrue(checkout.exists())
+
     def test_refuses_malformed_unmanaged_and_ambiguous_paths(self):
         checkout = self.record()
         original = self.repos[0]

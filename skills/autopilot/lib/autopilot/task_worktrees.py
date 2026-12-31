@@ -10,7 +10,7 @@ from .git_storage import GitProof
 from .home import Home
 from .maintenance import repo_key
 from .repo import worktree_names
-from .storage import Policy, Preserve, checked, lease
+from .storage import Policy, Preserve, checked, lease, require_unused
 from .task import Task, check_task_id
 
 
@@ -26,8 +26,8 @@ def _managed(home: Home, task_id: str, repo: dict) -> Path:
     raise Preserve("worktree is outside the recorded task repository")
 
 
-def task_worktrees(home: Home, task: Task, *, remove: bool = False) -> list:
-    """Preview recorded paths without running Git or contacting a remote.
+def task_worktrees(home: Home, task: Task, *, check: bool = False, remove: bool = False) -> list:
+    """Preview paths by default. Only check local Git state when requested.
 
     For removal the caller holds the task launch and retrospective locks and
     verifies the worker has exited. An inactive task may still be open.
@@ -61,6 +61,19 @@ def task_worktrees(home: Home, task: Task, *, remove: bool = False) -> list:
             targets.append((path, info, repo, row))
 
     if not remove:
+        if check:
+            # Advisory only. No leases, remote probes or changes to the checkout.
+            # Confirmation independently revalidates every step under the leases.
+            for path, _, repo, row in targets:
+                try:
+                    require_unused(path)
+                    slug = repo["slug"]
+                    proof = GitProof(home.repository(*slug.split("/")), expected_slug=slug)
+                    proof.inspect_worktree(path, expected_branch=repo["branch"])
+                except Preserve as error:
+                    row.update(state="blocked", reason=str(error))
+                except (OSError, ValueError):
+                    row.update(state="blocked", reason="Cannot verify local Git data")
         return rows
     for row in rows:
         if row["state"] == "blocked":

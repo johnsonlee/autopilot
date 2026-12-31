@@ -8,20 +8,22 @@ function deletionDialog(onDeleted) {
     const cleanup = el("delete-worktrees"), error = el("delete-error");
     let current, busy = false;
     function validate() {
-        confirm.disabled = busy || input.disabled || input.value !== current?.id;
+        confirm.disabled = busy || input.disabled || input.value !== current?.id ||
+            (cleanup.checked && !current?.checked);
     }
     input.oninput = validate;
     function close() {
         if (busy) return;
         current?.controller.abort();
+        current?.probe?.abort();
         current = null;
         dialog.close();
     }
     cancel.onclick = close;
     dialog.oncancel = event => { event.preventDefault(); close(); };
 
-    async function request(item, options) {
-        const response = await fetch("/api/deletion/" + encodeURIComponent(item.id), {
+    async function request(item, options, query = "") {
+        const response = await fetch("/api/deletion/" + encodeURIComponent(item.id) + query, {
             headers:{...headers, "Content-Type":"application/json"}, cache:"no-store",
             signal:item.controller.signal, ...options
         });
@@ -29,6 +31,41 @@ function deletionDialog(onDeleted) {
         if (!response.ok || data.task !== item.id) throw Error(data.error || "Task unavailable. Refresh and try again.");
         return data;
     }
+    cleanup.onchange = async () => {
+        const item = current;
+        if (!item || busy || cleanup.disabled) return;
+        item.probe?.abort();
+        item.checked = false;
+        input.value = "";
+        input.disabled = cleanup.checked;
+        validate();
+        error.textContent = "";
+        const status = el("delete-status");
+        if (!cleanup.checked) {
+            status.textContent = "";
+            input.focus();
+            return;
+        }
+        const probe = item.probe = new AbortController();
+        status.textContent = "Checking local files and Git state…";
+        try {
+            const data = await request(item, {signal:probe.signal}, "?check=worktrees");
+            if (item !== current || probe.signal.aborted) return;
+            const blocked = data.worktrees.filter(tree => tree.state === "blocked");
+            if (blocked.length) {
+                throw Error(blocked.map(tree => tree.path.split("/").pop() + " · " + tree.reason).join(" · "));
+            }
+            if (!data.worktrees.some(tree => tree.state === "ready")) throw Error("No worktrees left to remove.");
+            item.checked = true;
+            status.textContent = "Local checks passed. Confirmation also checks published history.";
+            input.disabled = false;
+            input.focus();
+        } catch (e) {
+            if (item !== current || probe.signal.aborted) return;
+            status.textContent = "";
+            error.textContent = e.message + " · Uncheck “Also remove worktrees” to keep them.";
+        }
+    };
     async function open(task) {
         const item = current = {id:task.id, controller:new AbortController()};
         cancel.textContent = "Cancel";

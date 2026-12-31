@@ -1173,6 +1173,67 @@ test("inactive task deletion needs a fresh exact ID, keeps worktrees by default 
     assert.deepEqual(h.endpoints,[]);
 });
 
+test("worktree checks run only on opt-in and failures cannot silently switch to task-only deletion",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[{...two,status:"closed",liveness:"closed"}];
+    const preview={task:"two",worktrees:[{path:"/tree/repo",state:"ready"}]},writes=[];
+    let checks=0;
+    h.deletion=async(url,options)=>{
+        if(options.method) {
+            writes.push(JSON.parse(options.body));
+            return response({task:"two",deleted:true});
+        }
+        if(url==="/api/deletion/two")return response(preview);
+        assert.equal(url,"/api/deletion/two?check=worktrees");
+        assert.equal(options.headers["X-Autopilot-Console"],"1");
+        checks++;
+        return response({task:"two",worktrees:[{path:"/tree/repo",state:"blocked",reason:"ignored files"}]});
+    };
+    await h.tick();await settle();
+    const input=ids["delete-input"],confirm=ids["delete-confirm"],cleanup=ids["delete-worktrees"];
+    await ids.other.firstElementChild.children[1].onclick();
+    assert.equal(checks,0);
+    input.value="two";input.oninput();assert.equal(confirm.disabled,false);
+    cleanup.checked=true;await cleanup.onchange();
+    assert.equal(checks,1);assert.equal(input.value,"");assert.ok(input.disabled);
+    assert.match(ids["delete-error"].textContent,/repo.*ignored files.*Uncheck/);
+    await confirm.onclick();assert.deepEqual(writes,[]);
+    cleanup.checked=false;await cleanup.onchange();
+    assert.equal(ids["delete-error"].textContent,"");assert.ok(confirm.disabled);
+    input.value="two";input.oninput();await confirm.onclick();
+    assert.deepEqual(writes,[{confirmation:"two",remove_worktrees:false}]);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("late worktree checks cannot approve a later choice or affect a reopened dialog",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[{...two,status:"closed",liveness:"closed"}];
+    const pending=[],data={task:"two",worktrees:[{path:"repo",state:"ready"}]};
+    h.deletion=async(url,options)=>{
+        assert.ok(!options.method);
+        if(url==="/api/deletion/two")return response(data);
+        return new Promise(resolve=>pending.push({resolve,signal:options.signal}));
+    };
+    await h.tick();await settle();
+    const open=ids.other.firstElementChild.children[1].onclick,input=ids["delete-input"],cleanup=ids["delete-worktrees"];
+    await open();
+    cleanup.checked=true;const first=cleanup.onchange();
+    assert.equal(input.disabled,true);assert.equal(ids["delete-confirm"].disabled,true);
+    cleanup.checked=false;await cleanup.onchange();
+    assert.equal(pending[0].signal.aborted,true);
+    cleanup.checked=true;const next=cleanup.onchange();
+    pending[0].resolve(response(data));await first;
+    assert.equal(input.disabled,true);
+    ids["delete-cancel"].onclick();await open();
+    assert.equal(pending[1].signal.aborted,true);
+    pending[1].resolve({ok:false,json:async()=>({error:"Stale"})});await next;
+    assert.equal(ids["delete-error"].textContent,"");assert.equal(cleanup.checked,false);
+    cleanup.checked=true;const last=cleanup.onchange();
+    pending[2].resolve(response({task:"two",worktrees:[]}));await last;
+    assert.match(ids["delete-error"].textContent,/No worktrees/);
+    assert.equal(input.disabled,true);
+});
+
 test("worktree refusal keeps task, prevents double submit and exposes a post-delete warning",async()=>{
     const h=freshBrief(),{ids}=h;await settle();
     h.tasks=[{...two,status:"closed",liveness:"closed"}];
@@ -1185,7 +1246,7 @@ test("worktree refusal keeps task, prevents double submit and exposes a post-del
     };
     await h.tick();await settle();
     const button=ids.other.firstElementChild.children[1],input=ids["delete-input"],confirm=ids["delete-confirm"];
-    await button.onclick();ids["delete-worktrees"].checked=true;
+    await button.onclick();ids["delete-worktrees"].checked=true;await ids["delete-worktrees"].onchange();
     input.value="two";input.oninput();
     const pending=confirm.onclick();
     await confirm.onclick();ids["delete-dialog"].oncancel({preventDefault(){}});

@@ -437,10 +437,10 @@ def handler(console):
                 self.send_error(403)
             return valid
 
-        def deletion(self, origin, task_id, body=None):
+        def deletion(self, origin, task_id, body=None, *, check=False):
             try:
                 if self.command == "GET":
-                    result = console.deletion.preview(task_id)
+                    result = console.deletion.preview(task_id, check=check)
                 else:
                     if not isinstance(body, dict) or set(body) != {"confirmation", "remove_worktrees"}:
                         raise ValueError("Confirm the task ID and worktree choice.")
@@ -494,9 +494,9 @@ def handler(console):
                     if not self.conversation_request(origin):
                         return
                     if match[1] == "deletion":
-                        if target.query:
+                        if target.query not in ("", "check=worktrees"):
                             raise ValueError("unexpected deletion query")
-                        return self.deletion(origin, match[2])
+                        return self.deletion(origin, match[2], check=bool(target.query))
                     read = {"messages": console.conversation, "channel": console.channel, "activity": console.activity,
                             "summary": console.summary, "topics": console.topic_history,
                             "dispatch": console.dispatch, "preview": console.preview}[match[1]]
