@@ -1,8 +1,8 @@
 """One watchdog publishes snapshots. Inbox and console never run a probe.
 
-The latest transition per scope stays in the snapshot until superseded. Separate
-ack files let a concurrent reader acknowledge exactly what it handled without
-overwriting the next sample or acknowledging a later incident.
+The watchdog owns probe results. A separate follow-up record survives a running
+older watchdog and supervisor restarts. Legacy receipts cannot close an alert.
+Only a new, healthy sample plus the supervisor's verification can do that.
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import math
 import threading
 from uuid import uuid4
 
+from .lock import locked
 from .monitor_compounding import compounding
 from .monitor_progress import progress
 from .monitor_system import system
@@ -20,7 +21,7 @@ from .task import check_task_id
 
 SYSTEM, COMPOUNDING = "@system", "@compounding"
 GLOBAL = (SYSTEM, COMPOUNDING)
-FAST, RETRO = 30, 300
+FAST, RETRO, FOLLOW_UP = 30, 300, 300
 ALERT = ("warning", "critical")
 
 
@@ -39,7 +40,11 @@ def _transition(record):
     if (isinstance(change, dict) and isinstance(change.get("token"), str)
             and change.get("change") in ("raised", "escalated", "changed", "recovered", "inconclusive")
             and type(change.get("since")) in (float, int)):
-        return {key: change[key] for key in ("token", "change", "since")}
+        out = {key: change[key] for key in ("token", "change", "since")}
+        if isinstance(change.get("source"), str):
+            out["source"] = change["source"]
+            out["previous_reason"] = change.get("previous_reason", "")
+        return out
     return None
 
 
@@ -74,10 +79,19 @@ class Health:
             result = dict(_missing("Probe failed · check local records"), level="warning",
                           reason="probe_failed", state=previous)
         result["at"] = self.now
+        # Never hold a lock during a probe. Serialize only publication with
+        # concurrent claims and verification of the last published sample.
+        with locked(self.root / ".lock"):
+            # A late probe must not overwrite a newer escalation.
+            if _read(path) == old:
+                self._publish(path, old, result)
+
+    def _publish(self, path, old, result):
         before, after = old.get("level"), result["level"]
+        transition, case = self._incident(path, old)
         if (before, old.get("reason")) == (after, result["reason"]):
-            result["transition"] = _transition(old)
-        elif after in ALERT or before in ALERT:
+            result["transition"] = transition
+        elif after in ALERT or before in ALERT or (transition and case["status"] != "verified"):
             if after not in ALERT:
                 change = "recovered" if after == "ok" else "inconclusive"
             elif before not in ALERT:
@@ -85,6 +99,11 @@ class Health:
             else:
                 change = "escalated" if before == "warning" and after == "critical" else "changed"
             result["transition"] = dict(token=uuid4().hex, change=change, since=self.now)
+            if after not in ALERT and transition:
+                # Legacy recovery samples have a token but no source. The
+                # accepted follow-up still identifies the original alert.
+                result["transition"]["source"] = case.get("source", transition.get("source", transition["token"]))
+                result["transition"]["previous_reason"] = transition.get("previous_reason", old.get("reason", ""))
         durable_json(path, result)
 
     def view(self, scope, record):
@@ -106,9 +125,41 @@ class Health:
         except (KeyError, ValueError, AttributeError, TypeError, OverflowError):
             return _missing("Sample unavailable")
 
+    @staticmethod
+    def _incident(path, record):
+        change = _transition(record)
+        case = _read(path.with_suffix(".case"))
+        # A partial follow-up cannot suppress a valid alert.
+        active = case.get("status") in ("working", "delegated")
+        times = ("followed_at", "due") if active else ("followed_at", "sample_at", "verified_at")
+        if not (isinstance(case.get("source"), str) and isinstance(case.get("action"), str)
+                and all(type(case.get(key)) in (int, float) for key in times)
+                and (active or (case.get("status") == "verified" and record.get("level") == "ok"
+                                and case.get("evidence") and case["followed_at"] < case["sample_at"]
+                                <= case["verified_at"]))):
+            return change, {"status": "open"}
+        if active and not change:
+            # Older watchdogs drop transitions on unknown -> ok. Bind the
+            # fallback token to this claim and state, not the sample clock.
+            state = "recovered" if record.get("level") == "ok" else "inconclusive"
+            change = dict(token=f'{case["source"]}-{state}', change=state,
+                          since=case["followed_at"], source=case["source"])
+        if change and (case.get("token") == change["token"] or (
+                active and change["change"] in ("recovered", "inconclusive")
+                and change.get("source", case["source"]) == case["source"])):
+            return change, case
+        return change, {"status": "open"}
+
     def snapshot(self, tasks):
         def current(scope):
-            return self.view(scope, _read(self.root / scope))
+            path = self.root / scope
+            record = _read(path)
+            view = self.view(scope, record)
+            change, case = self._incident(path, record)
+            if change:
+                view["incident"] = {key: case[key] for key in
+                                    ("status", "due", "followed_at", "verified_at") if key in case}
+            return view
         return dict(system=current(SYSTEM), compounding=current(COMPOUNDING),
                     progress=[dict(current(check_task_id(task)), task=task) for task in tasks])
 
@@ -117,23 +168,74 @@ class Health:
             return []
         events = []
         for scope in (*GLOBAL, *tasks):
-            record = _read(self.root / scope)
-            change = _transition(record)
-            if not change or change["token"] == _read(self.root / (scope + ".ack")).get("token"):
+            path = self.root / scope
+            record = _read(path)
+            change, case = self._incident(path, record)
+            if not change or case["status"] == "verified":
                 continue
             view = self.view(scope, record)
-            if view["at"] is not None:
-                events.append(dict(task=scope, event="health",
-                                   monitor=scope[1:] if scope in GLOBAL else "progress",
-                                   **change, **view))
+            ready = self._ready(view, case)
+            awaiting_review = (case.get("token") == change["token"]
+                               and case["followed_at"] <= self.now < case["due"])
+            if awaiting_review and not ready:
+                continue
+            instruction = ("Verify recovery and run supervisor resolve SCOPE TOKEN --evidence TEXT"
+                           if ready else "Act or delegate with supervisor follow SCOPE TOKEN --action TEXT "
+                           "[--assistant TASK:SLOT] and keep checking until verified")
+            incident = {key: case[key] for key in
+                        ("status", "action", "assistant", "followed_at", "due") if key in case}
+            if change.get("previous_reason"):
+                incident["previous_reason"] = self.clean(str(change["previous_reason"]))
+            events.append(dict(task=scope, event="health", incident=incident, next=instruction,
+                               monitor=scope[1:] if scope in GLOBAL else "progress",
+                               token=change["token"], change=change["change"], since=change["since"], **view))
         return events
 
+    @staticmethod
+    def _ready(view, case):
+        return (case["status"] in ("working", "delegated") and view["level"] == "ok"
+                and view["at"] > case["followed_at"])
+
     def ack(self, scope, token):
-        change = _transition(_read(self.root / scope))
+        change, _ = self._incident(self.root / scope, _read(self.root / scope))
         if change and change["token"] == token:
-            durable_json(self.root / (scope + ".ack"), {"token": token})
-            return True
+            raise ValueError("health alerts require supervisor follow and verified supervisor resolve")
         return False
+
+    def follow(self, scope, token, action, assistant=""):
+        """Record the action or delegation. A reminder is due even without new signals."""
+        if not action.strip():
+            raise ValueError("describe the action taken or delegated")
+        return self._update(scope, token, action=self.clean(action.strip()), assistant=self.clean(assistant))
+
+    def resolve(self, scope, token, evidence):
+        if not evidence.strip():
+            raise ValueError("provide verification evidence")
+        return self._update(scope, token, evidence=self.clean(evidence.strip()))
+
+    def _update(self, scope, token, *, action="", assistant="", evidence=""):
+        if scope not in GLOBAL:
+            check_task_id(scope)
+        path = self.root / scope
+        with locked(self.root / ".lock"):
+            record = _read(path)
+            change, case = self._incident(path, record)
+            if not change or change["token"] != token or case["status"] == "verified":
+                raise ValueError("the health event has changed or closed; read the inbox again")
+            if action:
+                case = dict(status="delegated" if assistant else "working",
+                            source=change.get("source", case.get("source", token)), token=token,
+                            action=action, assistant=assistant, followed_at=self.now,
+                            due=self.now + FOLLOW_UP)
+            else:
+                view = self.view(scope, record)
+                if not self._ready(view, case):
+                    raise ValueError("record supervisor follow and wait for a fresh healthy sample afterwards")
+                case.update(status="verified", token=token, evidence=evidence,
+                            verified_at=self.now, sample_at=view["at"])
+                del case["due"]
+            durable_json(path.with_suffix(".case"), case)
+            return case
 
 
 class Monitors:

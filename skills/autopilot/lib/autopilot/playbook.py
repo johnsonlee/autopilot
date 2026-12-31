@@ -43,6 +43,18 @@ _LAYOUT = re.compile(r"[\s|\u2500-\u257f]+")
 _ORDER = ("id", "title", "kind", "audience", "tags", "agents", "since", "evidence", "script",
           "applies", "detect")
 
+# The old candidate also matches successful frozen installs, package listings
+# and unrelated updates. Require a change report or a rejected locked install.
+_LEGACY_DRIFT = r"Updating .*|resolving dependencies|lockfile.*changed|Package\.resolved"
+DEPENDENCY_DRIFT = (
+    r"(?im)^[ \t│]*(?:error: )?(?:"
+    r"(?:lock ?file|Cargo\.lock|Package\.resolved) (?:has |was )?(?:changed|modified)(?:[.!]|$| (?:from|during)\b)"
+    r"|lockfile had changes, but lockfile is frozen"
+    r"|(?:the lock file .+|Cargo\.lock) needs to be updated but --locked"
+    r"|cannot update the lock file .+ because --locked"
+    r"|ERR_PNPM_OUTDATED_LOCKFILE\b)"
+)
+
 
 def desensitized(text: str) -> Tuple[str, Dict[str, int]]:
     """The text with what identifies a person, a machine or a task masked, and
@@ -140,6 +152,10 @@ class Entry:
 
     def detects(self, screen: str) -> bool:
         """Whether this entry's obstacle is visible on an inner-agent screen."""
+        # Keep frozen snapshots intact. Match these diagnostics on one line
+        # so independent messages cannot combine into a report of drift.
+        if self.id == "acceptance-dependency-drift" and self.detect in (_LEGACY_DRIFT, DEPENDENCY_DRIFT):
+            return re.search(DEPENDENCY_DRIFT, screen) is not None
         return self._shows(self.detect, screen)
 
     def applicable(self, screen: str) -> bool:
