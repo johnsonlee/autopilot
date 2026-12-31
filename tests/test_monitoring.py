@@ -202,6 +202,22 @@ class MonitoringTest(Case):
         self.health().resolve(SYSTEM, event["token"], "Capacity restored")
         self.assertFalse(self.inbox())
 
+    def test_upgrade_keeps_claim_across_legacy_inconclusive_transition(self):
+        self.assign()
+        self.health().sample(COMPOUNDING, lambda _: reading("warning", "relapse"))
+        token = self.inbox()[0]["token"]
+        self.health().follow(COMPOUNDING, token, "Compare revisions")
+        self.clock.sleep(30)
+        path = self.health().root / COMPOUNDING
+        legacy = dict(token="old", change="inconclusive", since=self.clock())
+        path.write_text(json.dumps(dict(reading("unknown"), at=self.clock(), transition=legacy)))
+        self.clock.sleep(30)
+        self.health().sample(COMPOUNDING, lambda _: reading())
+        recovered, = self.inbox()
+        self.assertEqual(recovered["incident"]["action"], "Compare revisions")
+        self.health().resolve(COMPOUNDING, recovered["token"], "Confirmed original revisions")
+        self.assertFalse(self.inbox())
+
     def test_malformed_verification_is_not_proof(self):
         self.assign()
         self.health().sample(SYSTEM, lambda _: reading("warning"))

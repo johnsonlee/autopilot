@@ -100,7 +100,9 @@ class Health:
                 change = "escalated" if before == "warning" and after == "critical" else "changed"
             result["transition"] = dict(token=uuid4().hex, change=change, since=self.now)
             if after not in ALERT and transition:
-                result["transition"]["source"] = transition.get("source", transition["token"])
+                # Legacy recovery samples have a token but no source. The
+                # accepted follow-up still identifies the original alert.
+                result["transition"]["source"] = case.get("source", transition.get("source", transition["token"]))
                 result["transition"]["previous_reason"] = transition.get("previous_reason", old.get("reason", ""))
         durable_json(path, result)
 
