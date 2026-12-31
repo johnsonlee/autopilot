@@ -3,7 +3,7 @@ name: autopilot
 description: Turn user intent into deliverable outcomes without a human in the loop. Autopilot is general purpose, designed for repetitive, long-horizon tasks that iterate over many versions. It keeps evolving itself through its own compounding system to improve quality and efficiency. Use when the user says "autopilot", wants hands-off delivery in any field, needs unattended work over many rounds, or asks to see a task through to a proven result (such as a merged pull request). Supervise a worker in its own tmux session against the user's goal, quality bar and verifiable criteria. Arguments - [--agent CLI] [--model MODEL] [--effort LEVEL] TASK.
 license: Apache-2.0
 metadata:
-  version: "0.20.0"
+  version: "0.21.0"
   repository: https://github.com/johnsonlee/autopilot
 ---
 
