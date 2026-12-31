@@ -26,6 +26,10 @@ WORKER_GUIDANCE = (
     "long-poll inbox. Use send to report progress, questions, blockers and outcomes to the supervisor. "
     "Your messages and todos can appear in Agent Activity. Keep them concise and safe for users. "
     "Use task and todo to keep your work plan current. "
+    "Under shared supervision call progress before a long job with task-relative outputs "
+    "(result file, directory of results or verified ID log). Report a wait reason and seconds "
+    "only when blocked, then wait=none on resumption. Apply the latest capacity instruction "
+    "at a safe boundary and reply with actual concurrency or the blocker. "
     "Under shared supervision, assistant provides two read-only slots by default. "
     "Use list, submit independent checks, and read status when the supervisor notifies you. "
     "Use request with a total count and reason if you need more slots. " + TOPIC_GUIDANCE

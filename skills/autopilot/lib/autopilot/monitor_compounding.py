@@ -118,6 +118,7 @@ def _window(home, state):
         except INVALID:
             counts["missing_ledgers"] += 1
             if started:
+                counts["missing_started_ledgers"] += 1
                 counts["streak"] = 0
             continue
         _observe(data, counts, hits, prevented)
@@ -149,7 +150,8 @@ def compounding(home: Home) -> dict:
         level, reason, summary = "warning", "relapse", "A previously avoided obstacle returned"
     elif c["repeated"]:
         level, reason, summary = "warning", "repeated", "Obstacles repeated across tasks"
-    elif c["benefited"] and not c["missing_ledgers"]:
+    # An unstarted task cannot hide a missed benefit. Still report every missing ledger.
+    elif c["benefited"] and not c["missing_started_ledgers"]:
         level, reason = "ok", ""
         summary = f'Confirmed benefit in {c["benefited"]} of {c["started"]} started tasks'
     elif c["applicable"] or c["missing_ledgers"]:
@@ -169,6 +171,6 @@ def compounding(home: Home) -> dict:
         details.append(f'{c["lost_seconds"]:g}s recorded obstacle cost')
     metrics = {key: c[key] for key in ("tasks", "started", "benefited", "applicable", "covered", "avoided",
                                       "misses", "uncovered_hits", "streak", "repeated", "relapses", "scripts",
-                                      "missing_ledgers", "unverified", "lost_seconds")}
+                                      "missing_ledgers", "missing_started_ledgers", "unverified", "lost_seconds")}
     return dict(level=level, reason=reason, summary=summary, details=details,
                 metrics=dict(metrics, saved_seconds=None))

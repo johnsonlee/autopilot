@@ -1,7 +1,7 @@
 from tests.support import ADD_DIRECTORY, ASK, BUSY, DONE, IDLE, TRUST, TRUSTED, Case, TmuxSim
 
 from autopilot.doctor import Check, Doctor
-from autopilot.playbook import Entry
+from autopilot.playbook import DEPENDENCY_DRIFT, Entry
 from autopilot.resources import ResourceProbe
 from autopilot.runner import Result
 from autopilot.observe import ATTENTION_LINES
@@ -746,6 +746,39 @@ class NestedSupervisorWatchTest(SupervisorCase):
 
 
 class SelfVerifyingLessonTest(SupervisorCase):
+    def test_locked_install_success_cannot_become_a_hit_in_a_frozen_round(self):
+        legacy = Entry(id="acceptance-dependency-drift", title="Locked inputs", tags=["always"],
+                       detect=r"Updating .*|resolving dependencies|lockfile.*changed|Package\.resolved",
+                       applies="lockfile", body="Check locked inputs.")
+        report = "Passed bun install --frozen-lockfile, bun test. No need to rerun unless changed."
+        supervisor = self.running([report])
+        supervisor.task.start_round("R1", self.clock())
+        self.carry(supervisor, 1, legacy)
+        self.assertEqual(supervisor.peek(5, 0, False)["detected"], [])
+        self.assertIsNone(supervisor.task.obstacles.get(legacy.id))
+        self.sim.screens = ["error: lockfile had changes, but lockfile is frozen"]
+        self.assertEqual(supervisor.peek(5, 0, False)["detected"], [legacy.id])
+        self.assertEqual(supervisor.task.applied(1)[legacy.id]["entry"], legacy.dump())
+
+    def test_drift_requires_explicit_evidence_on_one_line(self):
+        legacy = r"Updating .*|resolving dependencies|lockfile.*changed|Package\.resolved"
+        key = "acceptance-dependency-drift"
+        for pattern in (legacy, DEPENDENCY_DRIFT):
+            rule = Entry(id=key, title="Locked inputs", tags=["always"], detect=pattern, body="Check inputs.")
+            self.assertEqual(rule.problems(), [])
+            self.assertEqual(Entry.parse(rule.dump()), rule)
+            for text in ("Updating index", "resolving dependencies", "frontend/Package.resolved",
+                         "no lockfile changed", "lockfile changed?", "lockfile\nchanged",
+                         "bun install --frozen-lockfile passed. No need to rerun unless changed."):
+                self.assertFalse(rule.detects(text), text)
+            for text in ("lockfile changed during validation", "Package.resolved was modified.",
+                         "cargo build\nerror: the lock file /repo/Cargo.lock needs to be updated but --locked was passed",
+                         "error: cannot update the lock file /repo/Cargo.lock because --locked was passed",
+                         "error: lockfile had changes, but lockfile is frozen", " ERR_PNPM_OUTDATED_LOCKFILE "):
+                self.assertTrue(rule.detects(text), text)
+        self.assertTrue(Entry(key, "Custom", detect="my own rule").detects("my own rule"))
+        self.assertTrue(Entry("updates", "Other", detect=legacy).detects("Updating index"))
+
     def test_a_script_needs_evidence_of_use_even_when_its_situation_was_seen(self):
         tool = Entry(id="check", title="Check", tags=["always"], kind="script",
                      script="scripts/check.py", body="Check it.", detect="error", applies="Ran")

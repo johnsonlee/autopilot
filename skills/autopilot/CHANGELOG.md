@@ -67,6 +67,33 @@ release workflow turns that section into a version when it is merged, and sets
 - Only Active conversations start expanded. Each group keeps its expansion state during
   refreshes and shows the number of unread replies even when folded.
 
+## [0.23.0] - 2026-12-31
+
+### Added
+
+- The shared supervisor sends private limits for heavy jobs under local resource
+  pressure, tracks missing or blocked replies and staggers recovery. Running
+  workers keep their sessions and can continue light work.
+- Workers can register results and bounded waits through the progress tool or
+  `AP progress`. The watchdog checks actual file changes, output counts and
+  distinct verified IDs, then resumes stall detection when a wait ends.
+
+## [0.22.0] - 2026-12-31
+
+### Added
+
+- Supervisors can take ownership of a health alert or assign a running assistant.
+  The inbox follows up until a fresh healthy sample and independent verification
+  support closure. Acknowledging an event alone cannot close a health alert.
+- Supervisors can correct an individual false detector hit with evidence. The
+  original ledger stays intact and reports recalculate missed benefits and relapses.
+
+### Fixed
+
+- Successful frozen installs, file listings and unrelated updates no longer trigger
+  the legacy dependency drift detector. Missing ledgers for tasks that never started
+  remain visible without invalidating verified outcomes from started tasks.
+
 ## [0.21.0] - 2026-12-31
 
 ### Added

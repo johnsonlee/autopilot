@@ -190,6 +190,36 @@ class Obstacles:
         item.setdefault("history", []).append({"at": item["resolved_at"], "event": RESOLVED})
         return item
 
+    def dismiss(self, key: str, number: int) -> Dict[str, Any]:
+        """Remove a single detector hit from the effective record, retaining the original for audit."""
+        item = self.get(key)
+        hits = [s for s in (item or {}).get("sightings", [])
+                if s["round"] == number and s.get("by") == "detector" and s["status"] in HITS]
+        if len(hits) != 1:
+            raise ValueError("expected exactly one detector hit for that obstacle and round")
+        hit = hits[0]
+        item["sightings"].remove(hit)
+        if not item["sightings"]:
+            self.items.remove(item)
+        # Preserve unrelated transitions (including equal timestamps).
+        # Move only the reopening caused by this detection to the next
+        # genuine hit before its resolution, if there is one.
+        history = item.get("history", [])
+        for i, move in enumerate(history):
+            if move != {"at": hit["at"], "event": REOPENED}:
+                continue
+            until = history[i + 1]["at"] if i + 1 < len(history) else float("inf")
+            remaining = [s["at"] for s in item["sightings"]
+                         if s["status"] in HITS and hit["at"] <= s["at"] < until]
+            if remaining:
+                move["at"] = min(remaining)
+            else:
+                history.pop(i)
+                if i == len(history):
+                    item["resolved_at"] = history[-1]["at"]
+            break
+        return hit
+
     def cell(self, item: Dict[str, Any], round_no: int) -> str:
         seen = {s["status"] for s in item["sightings"] if s["round"] == round_no}
         for status in STATUSES:

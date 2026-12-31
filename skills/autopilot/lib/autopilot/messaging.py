@@ -226,14 +226,15 @@ class Messaging:
         return db.execute("SELECT revision FROM message_clock WHERE id = 1").fetchone()[0]
 
     def send(self, actor, task, receiver, content, priority="normal"):
+        with self.connect(write=True) as db:
+            return self.send_in(db, actor, task, receiver, content, priority)
+
+    def send_in(self, db, actor, task, receiver, content, priority):
+        """Queue a message and its scheduling decision in the same write transaction."""
+        channel = USER if USER in (actor.role, receiver) else INNER
         if (actor.role, receiver) not in ((USER, SUPERVISOR), (SUPERVISOR, USER),
                                          (INNER, SUPERVISOR), (SUPERVISOR, INNER)):
             raise PermissionError("this sender cannot message that recipient")
-        with self.connect(write=True) as db:
-            return self._insert(db, actor, task, receiver, content, priority)
-
-    def _insert(self, db, actor, task, receiver, content, priority):
-        channel = USER if USER in (actor.role, receiver) else INNER
         content, priority = _content(content), _priority(priority)
         if self.task(db, actor, task)["status"] != "open":
             raise ValueError("task is closed")
@@ -248,7 +249,7 @@ class Messaging:
         if actor.role != USER:
             raise PermissionError("only the user can share a post")
         with self.connect(write=True) as db:
-            message = self._insert(db, actor, task, SUPERVISOR, SHARED_PREFIX + _content(content), priority)
+            message = self.send_in(db, actor, task, SUPERVISOR, SHARED_PREFIX + _content(content), priority)
             db.execute(_POSTS)
             db.execute("CREATE INDEX IF NOT EXISTS posts_by_task ON channel_posts(task_id, message_id)")
             db.execute("""CREATE INDEX IF NOT EXISTS posts_unread ON channel_posts(task_id, message_id)

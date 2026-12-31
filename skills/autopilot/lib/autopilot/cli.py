@@ -22,10 +22,10 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 
 from .acceptance import authority, check_receipt, frozen_bar, required
-from .agent_messaging import AGENTS, STATE, WORKER_GUIDANCE, run_worker
+from .agent_messaging import AGENTS, STATE, TOKEN, WORKER_GUIDANCE, run_worker
 from .archive import (Archive, ArchiveCorrupt, ArchiveExpired, ArchiveMissing, MAX_EXPIRY_PACKED,
                       revive, sha256, write_atomic)
-from .assistants import Assistants
+from .assistants import MARKER, Assistants
 from .checkpoint import ACKNOWLEDGED, ENTERED, POLL, RELEASE, REVISE, WAIT, WAITING, Checkpoints
 from .console import Console, serve
 from .crossreport import CrossAnalysis, CrossReport
@@ -41,11 +41,12 @@ from .local_acceptance import RejectedArtifact, prepare as prepare_check, verify
 from .lock import task_lock
 from .maintenance import Maintenance, catalog, register, repository_use
 from .message_mcp import serve_messaging
-from .messaging import Messaging
+from .messaging import SUPERVISOR, Messaging, Principal
 from .playbook import (AUDIENCES, BUILT_IN, CANDIDATE, KINDS, PATTERNS, PROSE, Entry, LessonBook,
                        exposure_line, script_avoidance)
 from .pr import PrStatus, PullRequest
 from .pr_template import PullRequestTemplate
+from .progress_evidence import PROBE_KINDS
 from .prompt import GoalPrompt, PR_CRITERION
 from .redact import PngImage, Redactor
 from .release import Releaser
@@ -54,13 +55,14 @@ from .repo import SharedRepository, split_branch
 from .resources import Capacity, ResourceProbe
 from .retro import DEFAULT_SCOPE, ORIGINS, Retro
 from .runner import CommandError, Runner
-from .monitoring import Health
+from .monitoring import GLOBAL, Health
 from .shared_supervisor import SUPERVISOR_AGENTS, SharedSupervisor
 from .skill import LOCAL, PUSHED, SETTLED, Contribution, Contributions, Origin, Skill
 from .supervisor import SEND_WAIT, Refused, Supervisor
 from .storage import Policy, Preserve, durable_json, lease, read_regular, storage_state
 from .task import OUTCOMES, SCOPES, STATUSES, Task, check_task_id, new_task_id
 from .tmux import ENDED, RUNNING, UNKNOWN, census
+from .worker_progress import WAITS, report as worker_report
 
 Outcome = Tuple[int, Dict[str, Any]]
 DEFAULT_EFFORT = "medium"
@@ -166,6 +168,27 @@ class App:
         Assistants(self.shared_supervisor).authorize()
         self.shared_supervisor.ack(args.task, args.token)
         return 0, {"task": args.task, "acknowledged": args.token}
+
+    def cmd_shared_follow(self, args: argparse.Namespace) -> Outcome:
+        helpers = Assistants(self.shared_supervisor)
+        helpers.authorize()
+        assistant = ""
+        if args.assistant is not None:
+            task, _, slot = args.assistant.partition(":")
+            if args.scope not in GLOBAL and args.scope != task:
+                raise ValueError("use an assistant on the affected task")
+            helpers.active_task(task)
+            record = helpers.status(task, int(slot))
+            if record["state"] != "busy" or record["owner"] != "supervisor":
+                raise ValueError("start a supervisor assistant with the investigation brief first")
+            assistant = f'{task}:{record["slot"]} turn {record["turn"]} ({record["session"]})'
+        incident = Health(self.home, self.clock()).follow(args.scope, args.token, args.action, assistant)
+        return 0, {"scope": args.scope, "incident": incident}
+
+    def cmd_shared_resolve(self, args: argparse.Namespace) -> Outcome:
+        Assistants(self.shared_supervisor).authorize()
+        incident = Health(self.home, self.clock()).resolve(args.scope, args.token, args.evidence)
+        return 0, {"scope": args.scope, "incident": incident}
 
     def cmd_assistant(self, args: argparse.Namespace) -> Outcome:
         assistants = Assistants(self.shared_supervisor)
@@ -977,6 +1000,17 @@ class App:
 
     # -- recording ---------------------------------------------------------
 
+    def cmd_progress(self, args: argparse.Namespace) -> Outcome:
+        if MARKER in self.env:
+            raise PermissionError("assistants cannot report worker progress")
+        store = self.shared_supervisor.messages
+        actor = store.principal(self.env[TOKEN]) if TOKEN in self.env else Principal(SUPERVISOR)
+        outputs = [dict(kind=kind, path=path) for kind in PROBE_KINDS for path in getattr(args, kind)]
+        if args.clear_outputs and outputs:
+            raise ValueError("choose new outputs or --clear-outputs")
+        return 0, worker_report(store, actor, task=args.task, wait=args.wait, seconds=args.seconds,
+                                outputs=outputs if args.clear_outputs or outputs else None)
+
     def cmd_phase(self, args: argparse.Namespace) -> Outcome:
         supervisor = self.supervisor(args.task)
         task = supervisor.task
@@ -1016,6 +1050,29 @@ class App:
         return 0, {"obstacle": args.key, "status": args.status, "round": round_no,
                    "lesson": "%s (%s)" % (lesson[0].title, lesson[2]) if lesson else
                    "(none yet: search with `playbook search` before writing a reusable script)"}
+
+    def cmd_dismiss(self, args: argparse.Namespace) -> Outcome:
+        """Adjudicate a false positive without rewriting history or claiming an avoidance."""
+        Assistants(self.shared_supervisor).authorize()
+        if not args.evidence.strip():
+            raise ValueError("describe the evidence that disproves the detector hit")
+        with lease(self.home, "retro-membership", exclusive=True):
+            task = Task.load(self.home, args.task)
+            hit = task.obstacles.dismiss(args.key, args.round)
+            ledger = self._ledger(task)
+            if ledger.verify() or not any(
+                    entry["kind"] == "obstacle" and entry["data"].get("key") == args.key
+                    and all(entry["data"].get(k) == hit.get(k) for k in ("by", "round", "status", "revision"))
+                    for entry in ledger.entries()):
+                raise Refused("cannot verify this detector hit against the task ledger")
+            entry = ledger.append("false-positive", {"key": args.key, "sighting": hit,
+                                                     "evidence": args.evidence.strip()})
+            task.data.setdefault("dismissals", []).append({"key": args.key, "round": args.round,
+                                                          "entry": entry["seq"]})
+            task.save()
+        self.refresh_report(task.id)
+        return 0, {"dismissed": args.key, "round": args.round, "entry": entry["seq"],
+                   "retro": self._retro_trigger("correction", task.id, False)}
 
     def cmd_resolve(self, args: argparse.Namespace) -> Outcome:
         supervisor = self.supervisor(args.task)
@@ -1073,6 +1130,13 @@ class App:
                 supervisor = self.supervisor(args.task)
                 # a task that is closed already was verified when it was closed
                 if args.outcome == "achieved" and supervisor.task.data["status"] != "closed":
+                    # A closed task leaves the progress sampling set. Do not
+                    # orphan its outstanding alert by declaring success.
+                    health = Health(self.home, self.clock())
+                    incident = health.snapshot([args.task])["progress"][0].get("incident")
+                    if incident and incident["status"] != "verified":
+                        raise Refused("verify the progress alert before success with supervisor follow "
+                                      "and supervisor resolve")
                     delivery = self._verify_delivery(supervisor, args.pr or "")
                     self._quality_review(supervisor, args.quality_review, delivery)
                 Assistants(self.shared_supervisor).stop_all(args.task)
@@ -1621,6 +1685,14 @@ def build_parser() -> argparse.ArgumentParser:
     add("mcp", "cmd_messaging_mcp", "serve messaging over stdio", messaging)
     sub = add("worker", "cmd_message_worker", "launch an inner agent with a task-scoped MCP", messaging)
     sub.add_argument("task")
+    sub = add("progress", "cmd_progress", "register verifiable outputs or a bounded wait for this round")
+    sub.add_argument("task")
+    for kind in PROBE_KINDS:
+        sub.add_argument("--" + kind, action="append", default=[], metavar="PATH",
+                         help="task-relative path, repeat to replace the output set")
+    sub.add_argument("--clear-outputs", action="store_true")
+    sub.add_argument("--wait", choices=(*WAITS, "none"), help="choose none on resumption")
+    sub.add_argument("--seconds", type=int, help="time to recheck a declared wait (1-7200)")
     shared = group("supervisor", "inspect and control the shared supervisor")
     assistant = shared.add_parser("assistant", help="delegate read-only work to an independent session")
     operations = assistant.add_subparsers(dest="operation", required=True)
@@ -1645,7 +1717,16 @@ def build_parser() -> argparse.ArgumentParser:
     add("run", "cmd_shared_run", "run the shared goal in the supervisor session", shared)
     sub = add("inbox", "cmd_shared_inbox", "wait for changes across assigned tasks", shared)
     sub.add_argument("--timeout", type=float, default=45)
-    sub = add("ack", "cmd_shared_ack", "acknowledge a handled supervision event", shared)
+    sub = add("follow", "cmd_shared_follow", "take responsibility for a health alert or delegate it", shared)
+    sub.add_argument("scope")
+    sub.add_argument("token")
+    sub.add_argument("--action", required=True, help="what you are doing and how to verify the result")
+    sub.add_argument("--assistant", metavar="TASK:SLOT", help="supervisor assistant investigating this alert")
+    sub = add("resolve", "cmd_shared_resolve", "verify and close a recovered health alert", shared)
+    sub.add_argument("scope")
+    sub.add_argument("token")
+    sub.add_argument("--evidence", required=True, help="independent verification of the fix")
+    sub = add("ack", "cmd_shared_ack", "acknowledge a handled non-health event", shared)
     sub.add_argument("task")
     sub.add_argument("token")
     sub = add("track", "cmd_shared_track", "add a task's PR to the shared inbox", shared)
@@ -1882,6 +1963,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--note")
     sub.add_argument("--note-file", metavar="FILE", help=FROM_FILE % "the note")
     sub.add_argument("--round", type=int)
+    sub = add("dismiss", "cmd_dismiss", "correct a verified false positive from a detector")
+    sub.add_argument("task")
+    sub.add_argument("key")
+    sub.add_argument("--round", type=int, required=True)
+    sub.add_argument("--evidence", required=True, help="what disproves this specific detection")
     sub = add("resolve", "cmd_resolve", "mark an obstacle as no longer open")
     sub.add_argument("task")
     sub.add_argument("key")

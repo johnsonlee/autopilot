@@ -7,7 +7,9 @@ owns prioritization, approvals, communication and acceptance.
 ```
 AP --json supervisor health
 AP --json supervisor inbox --timeout 45
-AP supervisor ack TASK TOKEN
+AP supervisor follow SCOPE TOKEN --action "Check the change against the original inputs"
+AP supervisor follow SCOPE TOKEN --action "Investigate the failing check" --assistant TASK:SLOT
+AP supervisor resolve SCOPE TOKEN --evidence "Independent replay passed on unchanged inputs"
 ```
 
 In **Briefing**, **Supervisor health** summarizes system health, task progress
@@ -15,15 +17,27 @@ and compounding. Expand a signal for the evidence and last sample time. Open a t
 from its progress row. Viewing the summaries leaves the inbox untouched. The
 sidebar’s **System resources** panel shows only CPU, memory, disk and network usage.
 
+[Inbox events](#inbox-events) · [System](#system) · [Task progress](#task-progress) · [Compounding](#compounding)
+
 ## Inbox events
 
-- `health` events include `monitor`, `level`, `change`, `since`, a summary and evidence.
-  Use the exact `task` and `token` from the event to acknowledge it. For shared alerts
-  the task field is `@system` or `@compounding`. These are scopes, never message recipients.
-- Review the current evidence first. Acknowledge after handling or delegating.
-  Until then the latest change per scope replays. A fresh incident, change of risk,
-  escalation, recovery or loss of evidence supersedes the previous token. A repeat
-  measurement of the same condition does not create a new incident.
+- Use the latest event's `task` as SCOPE and its `token` as TOKEN. Global scopes
+  `@system` and `@compounding` are never message recipients. A health alert
+  stays open across restarts. `supervisor ack` cannot dismiss it.
+- Start work and record your action with `supervisor follow`. For a longer check,
+  first start a supervisor-owned [assistant](assistants.md) on the affected task
+  and pass its busy slot as `--assistant TASK:SLOT`. For a global alert pick a
+  relevant dispatched task. Keep ownership of the decision and verify the result.
+- Check assistant results and new evidence. If the helper fails, take over or
+  reassign promptly. The inbox reminds you after five minutes even when the risk
+  is unchanged. Reassess and record the next action until the problem is fixed.
+  A risk change or escalation requires a fresh response with the new token.
+- Reproduce the original failure and verify the fix independently. Close with
+  `supervisor resolve` and specific evidence only after a fresh healthy sample
+  taken **after** the follow-up. An expired or unknown sample cannot close it.
+  Recovery alone still needs review. If recovery arrived before you took ownership,
+  record the investigation and verify against the next sample. Resolve any progress
+  alert before declaring its task successful. A failed or cancelled task can still stop.
 - Tell the user about impact or a decision they need to make. Combine related
   changes. A signal grants no permission to approve, terminate or accept a task.
 - Sampling runs under the existing watchdog. No console or model turn is needed.
@@ -53,6 +67,25 @@ capacity thresholds as `AP resources` apply. Defer new work under pressure and
 serialize costly activity. Check `AP supervisor status` before intervention. The
 watchdog already restores a confirmed dead supervisor. Never restart on uncertainty.
 
+The shared supervisor sends private capacity instructions to running, dispatched
+workers with messaging. After two consecutive yellow samples one worker keeps
+one serial heavy job and the others defer heavy starts. Red immediately asks
+all workers to pause new heavy jobs. Keep doing light work. Let existing work
+drain safely. Never kill a process or stop polling to enforce a limit. Network
+and supervisor availability alone do not trigger these limits.
+
+- Drain the worker inbox and apply the newest capacity instruction by message
+  ID. Reply privately using its exact tag and actual concurrent heavy-job count,
+  e.g. `[capacity:ID] applied jobs=0` or `[capacity:ID] blocked jobs=2 REASON`.
+  If fully blocked, also register a resource wait below and reassess at expiry.
+- Check the requested limits, pending and blocked replies in `supervisor health`.
+  Follow up on blockers and on missing reports after three minutes. A read
+  receipt tells you the message arrived. Verify the worker's report against
+  actual load and available resources before resolving the incident.
+- Two consecutive healthy local readings allow a gradual restart. Wait the
+  individual delay in the release message, recheck the inbox and ramp up slowly.
+  Clear any resource wait. A new restriction supersedes an older release.
+
 A TCP connection to github.com port 443 checks reachability. One failure warns,
 two consecutive failures are critical. A failed endpoint does not establish a
 machine-wide outage. Set `AUTOPILOT_MONITOR_HOST` in the environment that starts
@@ -76,6 +109,33 @@ A change is a reason to check the work. It cannot establish acceptance.
   blockers also indicate a wait. Recheck waits at two hours. Verify the blocker
   before asking a worker to change course.
 
+For long jobs register expected results before starting work. Use the worker's
+`autopilot_messaging` tool `progress` with `task` and an `outputs` array of `kind`
+and `path` objects. The supervisor or an older worker can use the CLI.
+
+```
+AP progress TASK --file report.json --directory results --verified writer.log
+AP progress TASK --wait build --seconds 300
+AP progress TASK --wait none
+AP progress TASK
+```
+
+- Paths are relative to the task directory. Supplying outputs replaces the
+  current round's list. Omit them to retain it, pass `--clear-outputs` to clear
+  it or just the task ID to inspect. Use up to eight paths with at most 16
+  components and 1024 bytes each. Avoid links, journals and heartbeat files.
+- Register a final or incremental deliverable as `file`. Use `directory` to
+  count nonempty regular files directly inside a directory of at most 1024
+  entries. A `verified` log up to 1 MiB counts distinct IDs from complete lines
+  starting with `verified ID`. Existing results set a baseline. Only new evidence
+  advances the clock. Counts and availability appear in health without names.
+- Set `wait` and `seconds` (1–7200) when the entire task must wait for
+  `resources`, a `build`, a `dependency` or an `external` service. Use
+  `wait=none` on resumption. Expiry resumes active time. A fresh capacity
+  release can end a resource wait sooner. Repeated waits without progress
+  still trigger a two-hour check. Inspect failed checks and unresolved
+  blockers even if the worker reports a wait.
+
 ## Compounding
 
 Every five minutes and when the assigned set changes, check the latest ten closed
@@ -83,9 +143,18 @@ non-fixture tasks in the retrospective. Count applicable lesson and round pairs,
 coverage in prompts, confirmed avoidances, hits, unverified outcomes, recurring
 obstacles, relapses, recorded time lost and script candidates. Missing evidence,
 unstarted rounds and situations that never arose cannot establish a missed benefit.
-Prompt inclusion alone cannot establish that a tool ran. No savings are estimated.
+Missing ledgers remain visible. Only a missing ledger for a started task can hide
+an outcome. Prompt inclusion alone cannot establish that a tool ran.
 
 Investigate if the last two measurable tasks had hits without benefit, an obstacle
 affected multiple tasks or a previously avoided obstacle returned. Check
 `AP retro status`, verify the relevant revisions and search for existing scripts.
 Prefer fixing a reusable tool to adding advice. Confirm the effect in future tasks.
+
+Check a suspected relapse against the original task ledger and independent evidence.
+A successful frozen install, an update message or a file name alone cannot establish
+dependency drift. Compare the original pins, sources and checksums. For a confirmed
+false positive, use `AP dismiss TASK KEY --round N --evidence "what disproves this hit"`.
+This preserves the detector event, appends a correction and refreshes the reports.
+It gives no avoidance credit. For a real obstacle use `AP resolve TASK KEY --how TEXT`
+after fixing it. That hit still counts. Verify the new totals and the next sample.

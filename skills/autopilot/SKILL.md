@@ -3,7 +3,7 @@ name: autopilot
 description: Turn user intent into deliverable outcomes without a human in the loop. Autopilot is general purpose, designed for repetitive, long-horizon tasks that iterate over many versions. It keeps evolving itself through its own compounding system to improve quality and efficiency. Use when the user says "autopilot", wants hands-off delivery in any field, needs unattended work over many rounds, or asks to see a task through to a proven result (such as a merged pull request). Supervise a worker in its own tmux session against the user's goal, quality bar and verifiable criteria. Arguments - [--agent CLI] [--model MODEL] [--effort LEVEL] TASK.
 license: Apache-2.0
 metadata:
-  version: "0.21.0"
+  version: "0.23.0"
   repository: https://github.com/johnsonlee/autopilot
 ---
 
@@ -102,7 +102,7 @@ CLI's first screen. Answer its start-up dialogs with `AP choose` (`dispatch` typ
 ### 4. Supervise
 
 Choose `--supervisor-agent` at first launch. After dispatch verify `AP supervisor status` lists the task and is running.
-The shared supervisor waits on `AP --json supervisor inbox --timeout 45`. Check [health signals](references/monitoring.md) with `AP supervisor health`. Handle urgent messages first.
+The shared supervisor waits on `AP --json supervisor inbox --timeout 45`. Handle urgent messages first. Own or delegate [health alerts](references/monitoring.md) with `supervisor follow`. Verify recovery before `supervisor resolve`.
 For direct supervision of one worker, watch until evidence supports the goal, quality and acceptance criteria.
 
 ```
@@ -145,11 +145,11 @@ record the avoided obstacle with `--note` describing the evidence. See
 
 ### 5. Respect the machine
 
-The shared machine is the efficiency ceiling. `AP resources` shows load, memory, disk and
-network and what they allow. When the level is `yellow` or `red`: do not start more inner
-agents, tell the running one to serialize heavy work, and expect slower progress (`watch`
-already waits longer before calling the screen quiet). `launch` records each admit/defer
-decision, counting every live autopilot session.
+Check `AP resources` before starting more agents. Defer on yellow or red.
+The shared supervisor coordinates [worker limits](references/monitoring.md#system).
+Check actual concurrency and blocked replies. For long jobs register
+[outputs and bounded waits](references/monitoring.md#task-progress) with `AP progress`.
+`launch` records each admission decision.
 
 ### 6. Verify, report, close
 
