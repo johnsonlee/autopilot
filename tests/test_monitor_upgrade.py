@@ -2,8 +2,9 @@
 from contextlib import ExitStack
 from unittest import mock
 
-from .support import Case
+from .support import Case, TmuxSim
 from autopilot.agent_messaging import TOKEN
+from autopilot.assistants import Assistants
 from autopilot.lock import locked
 from autopilot.messaging import Principal, SUPERVISOR, USER
 from autopilot.monitoring import Health, Monitors
@@ -82,6 +83,35 @@ class MonitorUpgradeTest(Case):
         self.assertEqual(health["progress"][0]["level"], "ok")
         with locked(self.monitors, blocking=False):
             pass  # the monitor-only process retires after the last task
+
+    def test_legacy_watchdog_gets_helper_exit_events_without_a_second_worker_observer(self):
+        self.machine()
+        sim = TmuxSim(self.runner)
+        task = self.assign()
+        sim.sessions[task.data["session"]] = "worker"
+        pending = Task.create(self.home, "Waiting for dispatch", self.clock(), "waiting")
+        pending.data.update(shared_supervisor=True)
+        pending.save()
+        helpers = Assistants(self.shared)
+        helpers.submit(task.id, "Review", self.app().probe, start=True)
+        started = helpers.submit(task.id, "Evidence", self.app().probe, start=None, slot=2, worker=True)
+        sim.sessions.pop(started["session"])
+        remaining = sim.sessions.copy()
+        self.shared.sleep = mock.Mock(side_effect=InterruptedError())
+        self.shared.collect = mock.Mock()
+        before = len(self.runner.argvs("tmux", "list-panes"))
+        with locked(self.legacy), mock.patch.object(Monitors, "tick"), self.assertRaises(InterruptedError):
+            self.shared.watchdog(self.logs.append)
+        self.assertEqual(len(self.runner.argvs("tmux", "list-panes")), before + 1)
+        self.shared.collect.assert_not_called()
+        self.assertEqual(self.logs, [])
+        self.assertEqual(sim.sessions, remaining)
+        self.assertFalse(sim.sent)
+        event, = self.shared.inbox(0)["events"]
+        self.assertEqual((event["event"], event["task"], event["state"]), ("assistant", task.id, "exited"))
+        self.assertEqual((event["owner"], event["slot"]), ("worker", 2))
+        self.shared.ack(task.id, event["token"])
+        self.assertFalse(self.shared.inbox(0)["events"])
 
     def test_pause_and_handoff_to_new_owner(self):
         self.assign()

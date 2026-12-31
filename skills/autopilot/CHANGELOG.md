@@ -11,8 +11,19 @@ release workflow turns that section into a version when it is merged, and sets
 - The shared supervisor and console show system health, evidence of task progress and
   recent compounding outcomes. The inbox reports changes and recoveries. Slow PR
   checks run in the watchdog so they cannot hold up new messages.
-- Supervisors can delegate substantial checks to native subagents or reuse a detached
-  task assistant. Results return through the inbox for independent review.
+- Each dispatched task under shared supervision has two read-only assistants available
+  on demand. Workers can delegate independent checks and request a larger team from
+  the supervisor. The supervisor receives results by slot and can also delegate to
+  native subagents.
+
+## [0.20.0] - 2026-12-20
+
+### Added
+
+- Search closed tasks for goals, acceptance criteria, failure conditions and reviewed examples
+  with `eval search`. Record measured costs and usage with `eval record`.
+- Set `task new --cohort FAMILY DIFFICULTY RUBRIC` to compare first delivery checks, time,
+  USD and tokens in `eval compare` and the cross-task report. Rejections survive retries.
 
 ## [0.19.0] - 2026-12-20
 

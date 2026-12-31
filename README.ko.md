@@ -80,7 +80,7 @@ claude
    /goal Create the folder ~/autopilot-demo and write glossary.md in it: 20 terms a first-time sailor should know, in alphabetical order, each defined in one sentence of at most 25 words.
 
    ## Policy
-   - Do not start subagents; do all the work in this session.
+   - Do not start native subagents.
    - Never print, store, commit or send credentials or PII. [...]
    - Keep a journal in ~/.local/state/autopilot/tasks/TASK-ID/JOURNAL.md: append one line per milestone, obstacle (`OBSTACLE: ...`) and workaround as they happen.
    - [...]
@@ -289,6 +289,11 @@ flowchart LR
 
 ## 진화 방식
 
+[작업 평가](skills/autopilot/references/evaluation.md)는 목표와 인수 기준, 실패 조건, 결과물의 품질, 소요 시간과 실측 비용을 기록합니다.
+`autopilot eval search`로 과거 근거를 찾고 `--golden`을 추가해 검토한 사례를 가져옵니다. 실제 사용량이나 사용한 도구는 `autopilot eval record`로 보충합니다.
+반복 작업은 생성할 때 `--cohort FAMILY DIFFICULTY RUBRIC`으로 유형, 난이도와 평가 기준을 지정합니다.
+`autopilot eval compare`는 비슷한 작업을 최근 구간과 직전 구간으로 나누어 첫 검사 통과율, 소요 시간·달러 비용·토큰 사용량의 중앙값과 표본 수를 보여 줍니다.
+
 도구를 만들기 전에 플레이북부터 검색하세요. `autopilot playbook search gh json`은 기본적으로 현재 활성화된 스크립트를 키워드로 검색합니다. 이 예에서는 GitHub CLI 출력에서 필드를 추출하는 내장 도구를 찾습니다. `--kind tip`을 추가하면 팁을 검색합니다. 검색은 읽기 전용이며 교훈을 적용하거나 장애물을 피한 것으로 집계되지 않습니다.
 
 1. **장애물을 기록합니다.** `autopilot obstacle`로 지연 시간과 재발 가능성을 기록합니다. 일회성 사건은 작업 기록에만 남기고 교훈으로 만들지 않습니다.
@@ -396,7 +401,10 @@ Devin 레시피는 처음에 CLI의 도움말과 문서에서 도출한 뒤, 실
 **안쪽 에이전트가 무엇을 하는지 보거나 개입할 수 있나요?**
 네. `tmux ls`가 세션을 나열하는데, 그 이름은 `autopilot-`으로 시작합니다. 그 이름으로 `tmux attach -t SESSION-NAME`을 실행하면 실시간으로 볼 수 있고 입력도 할 수 있습니다.
 
-**안쪽 에이전트가 서브에이전트를 시작하나요?**
+**워커가 도우미에게 작업을 맡길 수 있나요?**
+공유 supervisor가 관리하는 각 작업에는 기본적으로 [읽기 전용 도우미 두 명](skills/autopilot/references/assistants.md)이 배정됩니다. 워커와 supervisor가 함께 사용하며, 각 도우미는 처음 일을 맡을 때 시작합니다. 모든 워커는 `assistant` 도구로 자기 작업에 필요한 도우미를 더 요청할 수 있습니다. 승인 여부는 supervisor가 결정합니다.
+
+**안쪽 에이전트가 네이티브 서브에이전트를 시작하나요?**
 기본적으로는 아닙니다. [보안](#보안)을 참고하세요.
 
 **안쪽 에이전트가 끝났다고 하는데 실제로는 끝나지 않았다면 어떻게 되나요?**

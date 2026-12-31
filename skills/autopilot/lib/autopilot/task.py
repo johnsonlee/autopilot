@@ -24,6 +24,7 @@ STATUSES = (BLOCKED, INEFFICIENT, AVOIDED)  # most to least severe
 HITS = (BLOCKED, INEFFICIENT)
 SCOPES = ("common", "transient")
 ACTIVE, QUIET, EXITED = "active", "quiet", "exited"
+DEFAULT_ASSISTANTS = 2
 ACHIEVED = "achieved"
 OUTCOMES = (ACHIEVED, "partial", "failed")
 
@@ -170,7 +171,7 @@ class Obstacles:
             item["scope"] = scope or item["scope"]
             item["cause"] = cause or item["cause"]
         item["sightings"].append({"round": round_no, "status": status, "at": round(at, 3),
-                                  "cost": cost, "note": note, "by": by, "revision": revision})
+                                  "cost": cost, "cause": cause, "note": note, "by": by, "revision": revision})
         if status in HITS and item["resolved_at"] is not None:
             # A record resolved before transitions were kept still has that one resolution.
             item.setdefault("history", [{"at": item["resolved_at"], "event": RESOLVED}]).append(
@@ -250,6 +251,7 @@ class Task:
             raise ValueError("task %s already exists" % task_id)
         data: Dict[str, Any] = {
             "id": task_id, "title": title, "created": round(now, 3), "status": "open",
+            "assistant_limit": DEFAULT_ASSISTANTS,
             "agent": "", "model": "", "effort": "", "allow_subagents": False, "goal_command": "", "goal_limit": 0, "attention": "", "reported": "", "session": "", "cwd": "", "state": "",
             "repos": [], "rounds": [], "marks": [], "obstacles": [], "applied": {}, "applicable": {},
             "outcome": "", "closed": None,

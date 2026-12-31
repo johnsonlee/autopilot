@@ -111,7 +111,7 @@ takes over after dispatch.
    /goal Create the folder ~/autopilot-demo and write glossary.md in it: 20 terms a first-time sailor should know, in alphabetical order, each defined in one sentence of at most 25 words.
 
    ## Policy
-   - Do not start subagents; do all the work in this session.
+   - Do not start native subagents.
    - Never print, store, commit or send credentials or PII. [...]
    - Keep a journal in ~/.local/state/autopilot/tasks/TASK-ID/JOURNAL.md: append one line per milestone, obstacle (`OBSTACLE: ...`) and workaround as they happen.
    - [...]
@@ -426,6 +426,14 @@ and how it decides to step in is in
 
 ## How it evolves
 
+[Task evaluation](skills/autopilot/references/evaluation.md) tracks the goal and criteria,
+failure conditions, and the quality, time and measured cost of delivery. Use
+`autopilot eval search` to find prior evidence. Add `--golden` to retrieve reviewed
+examples. Use `autopilot eval record` for details such as measured usage and actual
+tools. Classify recurring work at creation with `--cohort FAMILY DIFFICULTY RUBRIC`.
+`autopilot eval compare` compares first-check pass rates and median time, USD and tokens
+across two windows of similar tasks, with sample counts.
+
 Before writing a tool, search the playbook. By default, it searches active scripts by
 keyword. For example, `autopilot playbook search gh json` finds the built-in tool for
 extracting fields from GitHub CLI output. Add `--kind tip` to search tips. A search is
@@ -613,7 +621,10 @@ recipe derives one from its `--help`.
 Yes. `tmux ls` lists the session, whose name starts with `autopilot-`, and
 `tmux attach -t SESSION-NAME` with that name shows it live and accepts your input.
 
-**Does the inner agent start subagents?**
+**Can a worker get help?**
+Each task dispatched under shared supervision has [two read-only assistants](skills/autopilot/references/assistants.md) by default. The worker and supervisor share them. Each assistant starts on its first assignment. Any worker can request more assistants for its own task with the `assistant` tool. The supervisor decides whether to raise that task’s limit.
+
+**Does the inner agent start native subagents?**
 Not by default. See [Security](#security).
 
 **What happens when the inner agent says it is done but is not?**

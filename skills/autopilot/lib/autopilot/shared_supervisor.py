@@ -44,11 +44,30 @@ SESSION_ENVIRONMENT = ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_APP_TOOLS_P
                        "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_MESSAGING_SOCKET",
                        "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_ENTRYPOINT",
                        "CLAUDE_CODE_EXECPATH", "CLAUDE_PID", "CLAUDE_EFFORT", "AI_AGENT")
-DELEGATION = (
+LEGACY_DELEGATION = (
     "Stay responsive across all tasks. Prioritize user messages and return to the inbox immediately "
     "after delegating heavy work. Use a native subagent for a bounded check or supervisor assistant "
     "start TASK --file BRIEF for ongoing help when capacity permits. Read references/assistants.md. "
     "Inspect assistant results with supervisor assistant status TASK. Verify the evidence yourself. "
+    "Keep acceptance, user communication and cross-task decisions with the supervisor. "
+    "Review health events via supervisor health and references/monitoring.md. "
+    "For global alerts acknowledge the literal @system or @compounding in the task field. "
+    "Never treat signals as permission to intervene or accept work."
+)
+DELEGATION = (
+    "Prioritize user messages. Delegate heavy checks and return to the inbox immediately. "
+    "Use native subagents for short independent checks when allowed. Each task starts with two "
+    "read-only assistant slots shared with its worker, who can delegate via autopilot_messaging "
+    "assistant. Start helpers only on demand. See references/assistants.md. "
+    "Use supervisor assistant list TASK to check capacity and ownership. Under supervisor assistant, "
+    "use start TASK --slot N --file BRIEF for a free slot, send TASK --slot N --file BRIEF for "
+    "follow-ups in your own session and stop TASK --slot N to retire it. "
+    "For [assistant-request] total=N, assess the need, cost and machine capacity. If approved, "
+    "set the new total with supervisor assistant expand TASK --count TOTAL. Tell the worker your decision. "
+    "For each assistant event, check slot and owner, inspect supervisor assistant status TASK --slot N, "
+    "verify evidence and acknowledge with supervisor ack TASK TOKEN. For owner=worker, then use "
+    "autopilot_messaging send with receiver=inner on that task to wake the worker and tell it "
+    "to read assistant action=status for slot N. "
     "Keep acceptance, user communication and cross-task decisions with the supervisor. "
     "Review health events via supervisor health and references/monitoring.md. "
     "For global alerts acknowledge the literal @system or @compounding in the task field. "
@@ -60,6 +79,8 @@ GOAL = SIMPLIFY + " " + (
     "through blockers within its policy, and record and close it only on verified evidence. "
     "Supply --check and --artifact at prompt time. Verify how "
     "the delivered result exceeds the user's minimum; see Independent review in references/supervision.md. "
+    "Use eval search for relevant prior failures. Preserve reviewed examples and measured usage "
+    "with eval record before closure when available (references/evaluation.md). "
     "Continue supervising newly assigned tasks in this workspace while the service runs. " + REVIEW_METHODS
 )
 
@@ -199,8 +220,8 @@ class SharedSupervisor:
             monitors = Monitors(self, log)
             supervising = False
             while True:
-                # A running pre-monitor watchdog still owns tmux. Only sample
-                # and poll PRs until it exits. Never replace a live session.
+                # A running pre-monitor watchdog still owns tmux. Only observe
+                # until it exits. Never replace a live session.
                 if not supervising:
                     try:
                         owner.enter_context(locked(self.root / "watchdog.lock", blocking=False))
@@ -220,11 +241,13 @@ class SharedSupervisor:
                         monitors.tick()
                     except (OSError, RuntimeError, ValueError) as error:
                         log("Cannot schedule health checks: " + type(error).__name__)
-                if status == RUNNING:
-                    try:
+                try:
+                    if status == RUNNING:
                         self.collect(previous)
-                    except (OSError, RuntimeError, ValueError) as error:
-                        log("Cannot collect task events: " + str(error))
+                    elif status == "monitoring" and not self.paused.exists():
+                        self.observe_assistants()
+                except (OSError, RuntimeError, ValueError) as error:
+                    log("Cannot collect task events: " + str(error))
                 failures = failures + 1 if status in ("started", ENDED) else 0
                 delay = 10 if status == "idle" else INTERVAL
                 self.sleep(delay if not failures else min(60, 5 * failures))
@@ -310,10 +333,11 @@ class SharedSupervisor:
         else:
             objective = saved["goal"].removesuffix(" " + LEGACY_SUPERVISOR_GUIDANCE)
             # Upgrade only the built-in ending. A custom delegation policy stays intact.
-            previous = "CI never proves delivery. Do not start subagents."
             body = objective.removesuffix(" " + SUPERVISOR_GUIDANCE)
-            if body.endswith(previous):
-                objective = body.removesuffix("Do not start subagents.") + DELEGATION
+            for previous in ("Do not start subagents.", LEGACY_DELEGATION):
+                if body.endswith("CI never proves delivery. " + previous):
+                    objective = body.removesuffix(previous) + DELEGATION
+                    break
             if SUPERVISOR_GUIDANCE not in objective:
                 saved["goal"] = objective + " " + SUPERVISOR_GUIDANCE
                 durable_json(path, saved)
@@ -424,6 +448,15 @@ class SharedSupervisor:
                 finally:
                     if server.poll() is None:
                         server.terminate()
+
+    def observe_assistants(self) -> None:
+        """Supplement a legacy watchdog without sampling or waking its workers."""
+        helpers = Assistants(self)
+        if helpers.root.is_dir():
+            observed = census(self.runner)
+            for task in self.tasks():
+                if task.data.get("shared_dispatched"):
+                    helpers.observe(task.id, observed)
 
     def collect(self, previous: Dict[str, Any]) -> None:
         """Sample all tasks outside the model turn and publish replayable events."""

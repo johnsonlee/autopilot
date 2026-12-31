@@ -27,8 +27,8 @@ class AssistantTest(Case):
         self.task.save()
         self.sim.sessions["autopilot-review"] = "worker"
 
-    def command(self, operation, *, text=None, env=None, error="", **kwargs):
-        args = ["--json", "supervisor", "assistant", operation, self.task.id]
+    def command(self, operation, *options, text=None, env=None, error="", **kwargs):
+        args = ["--json", "supervisor", "assistant", operation, self.task.id, *options]
         if text is not None:
             args += ["--file", "-"]
             kwargs["stdin"] = io.StringIO(text)
@@ -41,6 +41,95 @@ class AssistantTest(Case):
 
     def events(self):
         return self.app().shared_supervisor.inbox(0)["events"]
+
+    def test_slots_are_lazy_grants_are_task_local_and_stale_writers_preserve_them(self):
+        self.assertEqual(self.task.data["assistant_limit"], 2)
+        self.assertEqual(self.command("list"), dict(task="review", limit=2, available=2, assistants=[]))
+        # A task from before managed slots has the same defaults.
+        self.task.data.pop("assistant_limit")
+        self.task.save()
+        self.assertEqual(self.command("list")["limit"], 2)
+        self.command("start", "--slot", "0", text="Invalid", error="positive integer")
+        self.command("start", "--slot", "3", text="Extra", error="ask the supervisor")
+        self.command("expand", "--count", "2", error="must exceed")
+        self.shared.paused.touch()
+        self.command("expand", "--count", "3", error="active, dispatched")
+        self.shared.paused.unlink()
+        worker = dict(self.env, **{TOKEN: self.shared.messages.issue(INNER, "review")})
+        self.command("expand", "--count", "3", env=worker, error="only the supervisor")
+        for args in (("inbox", "--timeout", "0"), ("ack", "review", "not-a-token")):
+            self.assertIn("only the supervisor", self.run_cli("supervisor", *args, env=worker)[1])
+        grant = self.command("expand", "--count", "3",
+                             env={**self.env, TOKEN: self.shared.messages.issue(SUPERVISOR)})
+        self.assertEqual((grant["previous"], grant["limit"]), (2, 3))
+        self.task.data["attention"] = "Concurrent update"
+        self.task.save()
+        self.assertEqual(self.command("list")["available"], 3)
+        self.command("expand", "--count", "2", error="must exceed")
+        self.assertFalse(self.runner.argvs("tmux", "new-session"))
+        self.command("start", "--slot", "3", text="Extra")
+        self.assertEqual(self.command("status", "--slot", "3")["brief"], "Extra")
+        self.command("stop", "--slot", "3")
+        self.task.data["assistant_limit"] = True
+        self.task.save()
+        self.command("list", error="invalid task assistant limit")
+
+    def test_independent_slots_keep_separate_events_and_survive_legacy_upgrade(self):
+        first = self.command("start", text="First")
+        path = self.helpers.path("review")
+        legacy = json.loads(path.read_text())
+        del legacy["slot"], legacy["owner"]
+        durable_json(path, legacy)
+        second = self.command("start", "--slot", "2", text="Second")
+        self.assertNotEqual(first["session"], second["session"])
+        self.assertIn("--slot 2", self.runner.argvs("tmux", "new-session")[-1][-1])
+        self.assertEqual(self.command("list")["available"], 0)
+        for item in (first, second):
+            self.sim.sessions.pop(item["session"])
+        self.shared.collect({})
+        events = {e["slot"]: e for e in self.events()}
+        self.assertEqual(set(events), {1, 2})
+        self.assertEqual(events[1]["owner"], SUPERVISOR)
+        self.assertNotEqual(events[1]["token"], events[2]["token"])
+        self.shared.ack("review", events[2]["token"])
+        self.assertEqual(self.events(), [events[1]])
+        self.command("stop", "--slot", "2")
+        self.assertEqual(self.command("status")["brief"], "First")
+        self.command("start", "--slot", "2", text="New")
+        self.shared.ack("review", events[1]["token"])
+        self.command("start", text="New first")
+        self.assertEqual(self.run_cli("stop", "review", "--outcome", "partial")[0], 0)
+        self.assertFalse(self.sim.sessions)
+        self.assertFalse(list(self.helpers.root.glob("review*.json")))
+
+    def test_an_ack_racing_with_a_new_event_cannot_consume_it(self):
+        started = self.command("start", "--slot", "2", text="Inspect")
+        self.sim.sessions.pop(started["session"])
+        token = self.command("status", "--slot", "2")["token"]
+        path = self.helpers.path("review", 2)
+        read = self.helpers.read
+        def changed(target, **kwargs):
+            item = read(target, **kwargs)
+            if target == path and kwargs.get("quiet"):
+                durable_json(path, dict(item, token="a" * 32))
+            return item
+        with mock.patch.object(self.helpers, "read", changed):
+            self.assertFalse(self.helpers.ack("review", token))
+        self.assertEqual(self.events()[0]["token"], "a" * 32)
+
+    def test_corrupt_slot_cannot_terminate_a_sibling_or_suppress_its_event(self):
+        first = self.command("start", text="First")
+        self.command("start", "--slot", "2", text="Second")
+        path = self.helpers.path("review", 2)
+        durable_json(path, dict(json.loads(path.read_text()), session=first["session"]))
+        self.command("stop", "--slot", "2", error="invalid assistant record")
+        self.assertIn(first["session"], self.sim.sessions)
+        self.sim.sessions.pop(first["session"])
+        self.shared.collect({})
+        event, = self.events()
+        self.assertEqual(event["slot"], 1)
+        self.shared.ack("review", event["token"])
+        self.assertFalse(self.events())
 
     def test_busy_assistant_does_not_block_user_or_worker_and_follow_up_reuses_session(self):
         capability = self.shared.messages.issue(SUPERVISOR)

@@ -1,9 +1,9 @@
 ---
 name: autopilot
-description: Turn user intent into deliverable outcomes without a human in the loop. Autopilot is general purpose, designed specifically for repetitive, long-horizon tasks that iterate over many versions. It is not only about delivering a single task - across its executions it keeps evolving itself through its own compounding system, so that repetitive, long-horizon work runs more efficiently and is delivered at higher quality. Use when the user says "autopilot", wants an intent in any field of work carried to a proven outcome hands-off, wants work that repeats over many rounds or versions run unattended, or asks to see a task or a deliverable through until it is done (a pull request until it is merged, for example). You supervise an inner agent that does the work in its own tmux session with ongoing supervision anchored to user intent, the acceptance tolerance bar and verifiable criteria. Arguments - [--agent CLI] [--model MODEL] [--effort LEVEL] TASK.
+description: Turn user intent into deliverable outcomes without a human in the loop. Autopilot is general purpose, designed for repetitive, long-horizon tasks that iterate over many versions. It keeps evolving itself through its own compounding system to improve quality and efficiency. Use when the user says "autopilot", wants hands-off delivery in any field, needs unattended work over many rounds, or asks to see a task through to a proven result (such as a merged pull request). Supervise a worker in its own tmux session against the user's goal, quality bar and verifiable criteria. Arguments - [--agent CLI] [--model MODEL] [--effort LEVEL] TASK.
 license: Apache-2.0
 metadata:
-  version: "0.19.0"
+  version: "0.20.0"
   repository: https://github.com/johnsonlee/autopilot
 ---
 
@@ -13,10 +13,9 @@ metadata:
 general purpose, designed for repetitive, long-horizon tasks that iterate over many versions.
 It keeps evolving itself through its own compounding system (step 7).
 
-As **outer agent**, understand the user's intent and acceptance tolerance bar. Hold dispatch,
-coordination, correction and acceptance to both. The **inner agent** implements the work in
-its own tmux session. You direct it, remove obstacles and independently judge the result.
-Criteria are a floor: exceed them through coherent, complete delivery within scope.
+As **outer agent**, use the user's intent and quality bar to guide dispatch, correction and
+acceptance. The **inner agent** works in its own tmux session. Direct it, remove obstacles
+and judge results independently. Exceed minimum criteria within scope.
 
 `AP` means `<this skill's directory>/bin/autopilot`. Run it directly. Use `-h` for options
 and `--json` for structured output. For repeated approval prompts, see
@@ -26,8 +25,8 @@ and `--json` for structured output. For repeated approval prompts, see
 
 - **Always simplify first.** Test the premise against the user's goal. Drop false assumptions, irrelevant work and needless dependencies. Solve the remaining problem directly and verify the outcome. Never substitute infrastructure, paperwork or a handoff for a fix.
 
-- **Stay responsive.** The shared supervisor should [delegate heavy work](references/assistants.md) to a subagent or persistent assistant, keep handling user messages and own final decisions.
-  Others work without subagents by default. Workers need user authorization and `task new --allow-subagents`.
+- **Stay responsive.** The shared supervisor delegates heavy checks, answers users and owns final decisions. Each task dispatched under shared supervision gets [two read-only assistants](references/assistants.md) on demand. Workers can request more from the supervisor.
+  The supervisor may use native subagents. Others default to none. Workers need user authorization and `task new --allow-subagents` for native subagents.
 - **Worker preferences.** No `--agent`: [`AP agents` picks the CLI](references/agent-clis.md#choosing-the-inner-cli). No `--model`: your own model when the inner CLI is yours, else that CLI's default. Medium effort. When a worker cannot be used, tell the user and switch only to one they authorized or chose: read [the handoff](references/supervision.md#worker-availability-and-handoff) first.
 - **Changing this skill** means a [pull request to its repository](references/compounding.md#changing-the-skill-itself), never only a local edit.
 - **Any CLI.** Nothing here is tied to a particular agent CLI: you work out how to drive one
@@ -49,7 +48,8 @@ and `--json` for structured output. For repeated approval prompts, see
 AP agents --current <your cli>   # when no --agent was given
 AP doctor --agent <cli>          # tools, auth, MCP, the four roots, unclosed tasks
 AP playbook list --audience outer --agent <cli> --tag launch
-AP playbook search <keywords>    # find a tool before writing one
+AP eval search <keywords>        # prior goals, failures and results
+AP playbook search <keywords>    # reusable tools
 ```
 
 ### 2. Define the task
@@ -58,7 +58,7 @@ Both agents use [benchmarking, a coverage model and critical review](references/
 
 ```
 AP task new --title "<title>" --agent <cli> [--model <model>] [--effort <level>] \
-            [--repo <owner/repo>[@branch]]...
+            [--repo <owner/repo>[@branch]]... [--cohort FAMILY DIFFICULTY RUBRIC]
 ```
 
 The task has a report from this command on: `supervisor/<task>/reports/index.html`, printed as
@@ -77,7 +77,7 @@ AP dispatch <task> [--label <round label>]
 
 Use the playbook recipe for the chosen CLI. At every launch, locate the user's
 [global instructions and skills](references/agent-clis.md#global-instructions-and-skills) and
-make them readable from the start. Disable worker subagents unless authorized. Use the CLI's
+make them readable from the start. Disable native worker subagents unless authorized. Use the CLI's
 permission bypass by default or automatic review when the user requests caution or the task touches production systems.
 For a new CLI, [derive the command](references/agent-clis.md#deriving-a-launch-command) from its
 help and [record the recipe](references/agent-clis.md#recording-the-recipe) after the first task.
@@ -177,13 +177,15 @@ closed tasks) and archives the raw records of tasks that left every window. When
 
 ### 7. Compound
 
+Use `AP eval compare` to [compare first-pass rates, time and cost on similar tasks](references/evaluation.md).
+Use `AP eval record` for actual tools, measured usage, failure conditions and reviewed cases. Withhold test answers.
 ```
 AP lesson list                   # candidates and their cross-task evidence
 AP playbook promote <key>        # write a validated lesson back; opens a PR if you may push
 ```
 
-A lesson is validated when two tasks avoided its obstacle with its current revision applied, with no relapse.
-Promotion commits an indexed playbook entry and a CHANGELOG line on its own branch of the repository's clone (`AP origin sync` makes it); a merge sets the version.
+Validation requires two tasks avoiding the obstacle with the current revision and no relapse.
+Promotion commits the entry, index and CHANGELOG on a branch of the clone from `AP origin sync`. A merge sets the version.
 After a release ships the same entry, `AP lesson list` says `SHIPPED` and `AP lesson remove <key>` retires the local copy.
 
 ## Finding task files

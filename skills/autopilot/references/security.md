@@ -62,11 +62,15 @@ This blacks out the rectangles and strips metadata (EXIF, text chunks, colour pr
 
 - The inner agent runs with permissions bypassed by default: an unattended agent that stops
   to ask is not being supervised, it is waiting. What contains it is the rest of the setup:
-  its own task directory and worktrees, the no-subagent rule, the policy in its prompt,
+  its own task directory and worktrees, the native subagent policy, the policy in its prompt,
   resource admission at `launch` (which counts the sessions of nested supervisors too), and
   a supervisor that watches and records everything. Use the CLI's
   automatic-review mode instead when the user asks for a conservative run or the task
   touches production systems.
+- [Task assistants](assistants.md) handle read-only checks. Workers can delegate within
+  their own task and request more assistants. Only the supervisor or local operator can
+  raise the limit. The helpers run under the same OS account. Keep secrets, personal data
+  and unrelated task context out of briefs and requests.
 - The inner agent can read its CLI's global instructions and global skills from the start:
   the supervisor gives it the user's configuration directory for that CLI, whole. That covers
   everything the CLI keeps there (instructions, skills, settings, session history and, where

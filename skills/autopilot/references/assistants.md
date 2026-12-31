@@ -1,53 +1,79 @@
 # Delegating work while supervising
 
-The shared supervisor owns priorities, user replies, cross-task decisions and final acceptance.
-Read new user messages first. When a review, investigation or analysis would keep you from
-responding, delegate the bounded work and return to `AP --json supervisor inbox --timeout 45`.
-Do not wait synchronously for the helper. Keep control of approvals and verify findings yourself.
+Each open task dispatched under shared supervision has one primary worker and two
+read-only assistant slots by default. The worker and supervisor share that limit.
+A slot starts a session on its first assignment. An unused slot costs no model
+turns. Separate slots can investigate independent questions at the same time.
 
-Use a native subagent for a short independent check when your CLI supports it. Respect explicit
-user restrictions and the machine's capacity. Native subagents may inherit the supervisor's
-tools and permissions. Give each only the task context it needs. The worker's own subagent
-policy is unchanged.
+The worker owns implementation. The supervisor owns priorities, user replies,
+cross-task decisions and final acceptance. Delegate work that would delay a reply
+and return to `AP --json supervisor inbox --timeout 45`. Verify findings independently.
 
-## A persistent assistant for one task
+## Worker access
 
-For repeated investigations, use a separate session. Write a brief with the question, relevant
-evidence or permitted source paths, constraints, and the result you need. Keep credentials,
-personal data and unrelated task material out. The helper is for read-only analysis. Leave
-changes to the assigned worker.
+Use the `assistant` tool on `autopilot_messaging` with the assigned `task` ID.
+For example, one assistant can check the acceptance criteria against test evidence
+while another looks for overlooked failure cases.
+
+| Action | Additional inputs | Result |
+| --- | --- | --- |
+| `list` | None | Task limit and slot summaries |
+| `submit` | `slot`, `brief` | Start an assistant or give it a follow-up in the same session |
+| `status` | `slot` | Inspect your assistant's result |
+| `request` | `count`, `brief` | Ask the supervisor for a higher total limit and explain why |
+
+Use a free slot or one you already own. Worker and supervisor briefs have separate
+histories. Include the question, permitted source paths, constraints and evidence
+needed. Keep credentials, personal data and unrelated task details out of requests.
+Continue other work while the assistant runs. The supervisor receives completion
+events and can notify you through the task inbox.
+
+## Supervisor controls
 
 ```
-AP supervisor assistant start TASK --file brief.md
-AP --json supervisor inbox --timeout 45
-AP supervisor assistant status TASK
+AP supervisor assistant list TASK
+AP supervisor assistant start TASK --slot 2 --file brief.md
+AP supervisor assistant status TASK --slot 2
 AP supervisor ack TASK TOKEN
-AP supervisor assistant send TASK --file follow-up.md
-AP supervisor assistant stop TASK
+AP supervisor assistant send TASK --slot 2 --file follow-up.md
+AP supervisor assistant stop TASK --slot 2
+AP supervisor assistant expand TASK --count 3
 ```
 
-- `start` and `send` return after submitting a brief. Use `--file -` to read it from stdin.
-  One assistant may serve each dispatched task. A paused supervisor, unavailable session
-  inventory or insufficient capacity defers delegation. Leave room for ongoing work.
-- An `assistant` event reports `ready`, `failed` or an unexpected `exited` session. It replays
-  until acknowledged or superseded. Inspect `status`, validate the answer and acknowledge
-  the current event before sending another brief. Retry a failed turn with `send`.
-  After an exit, use `start` with a fresh brief. No automatic retry spends model time.
-- `stop` retires just the helper, cancels any active turn and removes its current record.
-  Closing the task also stops its assistant. Restarting the supervisor leaves helpers running.
+A worker's `[assistant-request]` arrives in the supervisor inbox. Consider the
+independent work remaining, the user's constraints and available capacity. Only the
+supervisor or local operator can raise the limit. Both `count` values mean the new
+total. For example, increasing from two slots to three adds one slot. Raising the
+limit starts no sessions. Tell the worker the decision and any constraints.
+
+- `start`, `send`, `status` and `stop` default to slot 1. Use `--file -` for stdin.
+  A paused supervisor, unavailable session inventory or insufficient capacity defers
+  new assignments, even when a slot is free.
+- An `assistant` event identifies the slot, owner and outcome (`ready`, `failed` or
+  `exited`). Inspect the result, verify the evidence and acknowledge the event
+  token for that slot. Tell the worker when its findings are available. An outstanding
+  event replays until acknowledged or superseded. Another slot can continue working.
+- After acknowledgement, retry a failed turn with `send` or replace an exited session
+  with `start`. Retries require a new brief. Stopping one slot cancels its active
+  turn and clears its record. Closing the task stops all its assistants. Restarting
+  the supervisor leaves assistants running.
 
 ## Session boundaries
 
-The detached tmux session uses the supervisor's configured CLI in its own directory.
-Codex, Claude and Devin run a new non-interactive model turn for each brief. Each receives
-the latest 16,000 characters of redacted briefs and findings from successful turns in this
-session. Failed turns leave that history intact. Supply older context again when needed.
-The new brief and answer are limited to 16,000 characters each. Each turn times out at 30 minutes.
-Idle helpers wait locally without sending model requests.
+A detached tmux session uses the supervisor's configured CLI in its own directory.
+Codex, Claude and Devin run a new non-interactive model turn for each brief. Each
+receives the latest 16,000 characters of redacted briefs and findings from successful
+turns in that session. Failed turns leave history intact. Supply older context again
+when needed. The brief and answer are each limited to 16,000 characters. Each turn
+times out at 30 minutes. Idle sessions wait locally without model requests.
 
-The launcher removes the Autopilot messaging token and parent session variables, disables
-nested delegation in the helper CLI, and never places the brief on its command line.
-Codex uses read-only mode, Claude only receives Read, Grep and Glob, and Devin runs in
-normal permission mode. Local CLI configuration and account permissions still apply.
-The helper runs as the same OS user. Use only trusted local CLIs and do not assume
-filesystem or account isolation.
+The launcher removes the Autopilot messaging token and parent session variables,
+disables nested delegation and keeps the brief off the command line. Codex uses
+read-only mode, Claude receives Read, Grep and Glob, and Devin uses normal permission
+mode. Local CLI settings and account permissions still apply. Assistants share the
+OS account. Use only trusted local CLIs and assume no filesystem isolation.
+
+Native subagents are separate. The supervisor may use one for a short independent
+check if the CLI supports it. Native subagents can inherit its tools and permissions.
+Respect the user's delegation limits. Native worker subagents require explicit user
+authorization and `task new --allow-subagents`.

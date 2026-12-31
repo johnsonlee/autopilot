@@ -305,10 +305,39 @@ class CrossReport:
             7, "supervisor", self._rows(rows) if rows else self._empty("origin.none"),
             self._note("origin.coverage", known=origins["recorded"], total=origins["of"]))
 
+    def _evaluation(self) -> str:
+        """Show the same family, difficulty and rubric together, with each denominator."""
+        evaluation = self.s.get("evaluation", {})
+        if not evaluation.get("groups"):
+            return ""
+        rows = []
+        for group in evaluation["groups"]:
+            title = "%s<small>%s · %s</small>" % tuple(
+                escape(group[key]) for key in ("family", "difficulty", "rubric"))
+            for period, label in (("current", "base.window"), ("baseline", "base.previous")):
+                stats = group[period]
+                count = stats["tasks"]
+                if not count:
+                    continue
+                first = stats["first_pass"]
+                rate = self._known(first["rate"], "{:.1%}".format)
+                if first["known"]:
+                    rate += "<small>%d/%d</small>" % (first["passed"], first["known"])
+                row = [title, "%s<small>n=%d</small>" % (self._t(label), count), rate]
+                for key, show in (("seconds", charts.duration), ("cost_usd", "{:.6g}".format),
+                                  ("tokens", charts.number)):
+                    metric = stats[key]
+                    row.append("%s<small>%d/%d</small>" % (
+                        self._known(metric["median"], show), metric["known"], count))
+                rows.append(row)
+        head = [self._t("eval." + key) for key in ("group", "window", "first", "time", "usd", "tokens")]
+        return self._table(head, rows) + self._note(
+            "eval.note", current=evaluation["unclassified"], previous=evaluation["baseline_unclassified"])
+
     def _baseline(self) -> str:
         baseline, size = self.s["baseline"], self.s["scope"]["window"]
         if not baseline["totals"]:
-            return self._section(8, "baseline", self._empty("baseline.none"),
+            return self._section(8, "baseline", self._evaluation(), self._empty("baseline.none"),
                                  self._note("baseline.note"))
         blocks = []
         if len(baseline["tasks"]) < size or self.s["sample"] < size:
@@ -327,6 +356,7 @@ class CrossReport:
                                            "cost.recorded", "cost.interventions", "cost.entries",
                                            "cost.chains", "cost.duration")]
         rows = [list(row) for row in zip(labels, figures(self.totals), figures(baseline["totals"]))]
+        blocks.append(self._evaluation())
         blocks.append(self._table([self._t("col.figure"), self._t("base.window"),
                                    self._t("base.previous")], rows))
         blocks.append('<p class="note">%s %s</p>' % (self._t("base.previous.tasks"),

@@ -9,7 +9,7 @@ from .support import Case, Result, TmuxSim
 from autopilot.checkpoint import Checkpoints
 from autopilot.lock import locked
 from autopilot.observe import Observation
-from autopilot.shared_supervisor import GOAL, Protocol
+from autopilot.shared_supervisor import DELEGATION, GOAL, LEGACY_DELEGATION, Protocol
 from autopilot.storage import durable_json
 from autopilot.task import Task
 
@@ -186,6 +186,25 @@ class SharedSupervisorTest(Case):
         self.assert_user_updates(upgraded)
         self.assertEqual("/goal " + json.loads(path.read_text())["goal"], upgraded)
         self.assertEqual(self.shared.cli_goal(), upgraded)
+
+    def test_saved_single_assistant_policy_is_upgraded_once_without_replacing_custom_policy(self):
+        from autopilot.agent_messaging import SUPERVISOR_GUIDANCE
+        path = self.shared.root / "objective.json"
+        prefix = "Keep the scope. CI never proves delivery. "
+        old = prefix + LEGACY_DELEGATION
+        durable_json(path, {"goal": old + " " + SUPERVISOR_GUIDANCE})
+        expected = "/goal " + prefix + DELEGATION + " " + SUPERVISOR_GUIDANCE
+        self.assertEqual(self.shared.cli_goal(), expected)
+        self.assertEqual(self.shared.cli_goal(), expected)
+        self.assert_user_updates(expected)
+        for phrase in ("two read-only assistant slots", "supervisor assistant list TASK",
+                       "[assistant-request] total=N", "supervisor assistant expand TASK --count TOTAL",
+                       "supervisor assistant status TASK --slot N", "supervisor ack TASK TOKEN", "owner=worker",
+                       "receiver=inner", "assistant action=status"):
+            self.assertIn(phrase, DELEGATION)
+        custom = old + " Always ask before delegation. " + SUPERVISOR_GUIDANCE
+        durable_json(path, {"goal": custom})
+        self.assertEqual(self.shared.cli_goal(), "/goal " + custom)
 
     def test_reports_startup_and_recovers_original_thread_without_setting_new_goal(self):
         task = self.task("first", dispatched=False)
