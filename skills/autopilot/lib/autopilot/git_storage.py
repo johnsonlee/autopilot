@@ -28,6 +28,14 @@ def _empty(path: Path) -> bool:
     return stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size == 0
 
 
+class IgnoredFiles(Preserve):
+    """The only checkout changes are ignored. Keep paths out of diagnostics."""
+
+    def __init__(self, paths):
+        super().__init__("working checkout contains local files or changes (ignored)")
+        self.paths = paths
+
+
 class GitProof:
     def __init__(self, path: Path, timeout: float = 20, *, expected_slug: str = ""):
         self.path = path
@@ -49,13 +57,17 @@ class GitProof:
             raise Preserve("Git could not establish safe state (%s)" % args[0])
         return out
 
-    def layout(self) -> Path:
+    def layout(self, *, linked: bool = False) -> Path:
         metadata = self.path / ".git"
         checked(metadata)
         if not metadata.is_dir() or self.git("rev-parse", "--show-toplevel").rstrip(b"\n") != os.fsencode(self.path):
             raise Preserve("unrecognized shared repository")
         for child in metadata.iterdir():
             if child.name not in GIT_INTERNAL:
+                # A linked checkout owns its private admin directory only.
+                # Leave unrelated project directories in the shared clone alone.
+                if linked and stat.S_ISDIR(child.lstat().st_mode):
+                    continue
                 raise Preserve("unrecognized Git metadata")
         for subpath in ("objects/info", "info", "hooks"):
             folder = metadata / subpath
@@ -66,6 +78,10 @@ class GitProof:
                         continue
                     if subpath == "info" and entry.name == "exclude":
                         continue
+                    if linked and subpath == "info" and entry.name == "refs":
+                        # update-server-info writes this shared advertisement.
+                        if stat.S_ISREG(entry.lstat().st_mode):
+                            continue
                     if subpath == "info" and entry.name == LEGACY_MESSAGING_LOCK and _empty(entry):
                         continue
                     if subpath == "objects/info" and entry.name in ("packs", "commit-graph"):
@@ -86,10 +102,19 @@ class GitProof:
             # Report categories only. Filenames can contain secrets and control characters.
             kinds = {b"??": "untracked", b"!!": "ignored"}
             changes = sorted({kinds.get(row[:2], "tracked changes") for row in status.split(b"\0") if row})
-            raise Preserve("working checkout contains local files or changes (" + ", ".join(changes) + ")")
+            if changes != ["ignored"]:
+                raise Preserve("working checkout contains local files or changes (" + ", ".join(changes) + ")")
         entries = self.git("ls-files", "-v", "--stage", "-z", at=directory).split(b"\0")
         if any(line.startswith((b"S ", b"H 160000 ")) or line[:1].islower() for line in entries):
             raise Preserve("checkout has submodules or hidden index entries")
+        if status:
+            # --ignored=matching names whole ignored directories. Never follow
+            # or unpack their contents (virtual environments often hold links).
+            paths = [Path(os.fsdecode(row[3:])) for row in status.split(b"\0") if row]
+            if any(not p.parts or p.is_absolute() or ".." in p.parts or p.parts[0].lower() == ".git"
+                   for p in paths):
+                raise Preserve("unsafe ignored path")
+            raise IgnoredFiles(paths)
 
     def worktrees(self) -> dict:
         listing = self.git("worktree", "list", "--porcelain", "-z")
@@ -108,6 +133,32 @@ class GitProof:
             raise Preserve("Git does not recognize the shared checkout")
         return worktrees
 
+    def _advertised(self, *patterns: str) -> dict:
+        refs = {}
+        for row in self.git("ls-remote", "--refs", "--", "origin", *patterns).splitlines():
+            oid, sep, name = row.partition(b"\t")
+            if not sep or not OBJECT.fullmatch(oid) or name in refs:
+                raise Preserve("ambiguous advertised refs")
+            refs[name] = oid
+        return refs
+
+    def _pull_commits(self) -> Set[bytes]:
+        """A deleted topic branch may still have a published pull request head."""
+        refs = self._advertised("refs/pull/*/head")
+        # Bound both argv and history. Skip unavailable tips without fetching.
+        # Never trust local pull refs, synthetic merge commits or arbitrary names.
+        numbered = [name for name in refs if re.fullmatch(rb"refs/pull/[1-9][0-9]*/head", name)]
+        recent = sorted(numbered, key=lambda name: (len(name), name), reverse=True)[:1024]
+        if not recent:
+            return set()
+        tips = [os.fsdecode(refs[name]) for name in recent]
+        local = self.git("rev-list", "--no-walk=unsorted", "--ignore-missing", *tips, "--")
+        known = set(local.splitlines())
+        roots = [tip for tip in tips if os.fsencode(tip) in known][:MAX_ROOTS]
+        if not roots:
+            return set()
+        return set(self.git("rev-list", "--max-count=25000", *roots, "--").splitlines())
+
     def published(self) -> tuple:
         url_rows = self.git("config", "--local", "--get-all", "remote.origin.url").splitlines()
         if len(url_rows) != 1:
@@ -125,13 +176,7 @@ class GitProof:
             remote = Path(url[7:] if url.startswith("file://") else url).resolve()
             if remote == self.path or self.path in remote.parents:
                 raise Preserve("origin points inside its own checkout")
-        advertised = self.git("ls-remote", "--refs", "--", "origin", "refs/heads/*", "refs/tags/*")
-        refs = {}
-        for row in advertised.splitlines():
-            oid, sep, name = row.partition(b"\t")
-            if not sep or not OBJECT.fullmatch(oid) or name in refs:
-                raise Preserve("ambiguous advertised refs")
-            refs[name] = oid
+        refs = self._advertised("refs/heads/*", "refs/tags/*")
         if not any(name.startswith(b"refs/heads/") for name in refs) or len(refs) > MAX_ROOTS:
             raise Preserve("remote heads are empty or exceed inspection budget")
         objects = set()
@@ -237,20 +282,23 @@ class GitProof:
         protocols = self.env["GIT_ALLOW_PROTOCOL"]
         self.env["GIT_ALLOW_PROTOCOL"] = ""
         try:
-            self.worktree_state(target, self.layout(), expected_branch)
+            self.worktree_state(target, self.layout(linked=True), expected_branch)
         finally:
             self.env["GIT_ALLOW_PROTOCOL"] = protocols
 
     def verify_worktree(self, target: Path, expected_branch: str = "") -> Inventory:
-        metadata = self.layout()
+        metadata = self.layout(linked=True)
         inventory = Inventory()
         for _ in tree_files(target, inventory):
             pass
         seen, fetched = self.worktree_state(target, metadata, expected_branch)
         _, objects = self.published()
+        fetch_ids = {row.partition(b"\t")[0] for row in (fetched or b"").splitlines()}
+        if not (seen | fetch_ids).issubset(objects):
+            objects = objects | self._pull_commits()
         if not seen.issubset(objects):
             raise Preserve("worktree has unpublished HEAD or reflog history")
-        if any(row.partition(b"\t")[0] not in objects for row in (fetched or b"").splitlines()):
+        if not fetch_ids.issubset(objects):
             raise Preserve("worktree FETCH_HEAD includes history not verified on origin")
         self.worktree_evidence = seen, fetched
         return inventory
@@ -266,7 +314,7 @@ class GitProof:
             current = target.lstat()
             if (identity.st_dev, identity.st_ino) != (current.st_dev, current.st_ino):
                 raise Preserve("worktree identity changed during inspection")
-            if self.worktree_state(target, self.layout(), expected_branch) != self.worktree_evidence:
+            if self.worktree_state(target, self.layout(linked=True), expected_branch) != self.worktree_evidence:
                 raise Preserve("worktree HEAD, FETCH_HEAD or private reflogs changed during inspection")
             self.git("worktree", "remove", "--", str(target))
         return inventory.bytes

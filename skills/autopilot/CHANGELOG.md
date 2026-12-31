@@ -69,6 +69,12 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Fixed
 
+- List closed tasks with registered worktrees in Other even when they have
+  no user messages. When only ignored files block cleanup, the console can
+  move them into a private backup on explicit confirmation.
+- Check linked worktrees independently of project directories in the shared
+  clone. Verify published history against remote pull request heads when a
+  branch has gone away. Whole-clone checks remain strict.
 - Recognize ordinary Git fetch records in managed worktrees. Selecting cleanup
   checks for local changes before confirmation. Unpublished fetches, unsafe
   metadata and local files still prevent removal.

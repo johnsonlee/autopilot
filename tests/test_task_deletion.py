@@ -231,6 +231,16 @@ class TaskDeletionTest(Case):
             self.service.confirm("first", "first")
         self.assertTrue(self.record.exists())
 
+    def test_ignored_file_backup_is_opt_in_and_requires_removal(self):
+        with mock.patch("autopilot.task_deletion.task_worktrees", return_value=[]) as clean:
+            for remove, backup in ((False, True), (True, "false"), (True, 0), (True, None)):
+                with self.subTest(remove=remove, backup=backup), self.assertRaises(ValueError):
+                    self.service.confirm("first", "first", remove, backup_ignored=backup)
+            clean.assert_not_called()
+            self.assertTrue(self.record.exists())
+            self.service.confirm("first", "first", True)
+            clean.assert_called_once_with(self.home, mock.ANY, remove=True, backup_ignored=False)
+
     def test_worktree_cleanup_is_opt_in_and_a_refusal_keeps_the_task(self):
         outside = self.root / "source"
         outside.mkdir()
@@ -284,7 +294,7 @@ class TaskDeletionTest(Case):
     def test_never_removes_a_worker_directory_replaced_after_preflight(self):
         previous = self.root / "saved"
 
-        def replace(home, task, *, remove):
+        def replace(home, task, *, remove, backup_ignored):
             task.work_dir.rename(previous)
             task.work_dir.mkdir()
             return []

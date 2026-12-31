@@ -548,6 +548,50 @@ class ConsoleTest(Case):
         self.assertIn(b"Visible reply", self.request(path, headers=headers)[0])
         self.request(path, 400, method="POST", headers=headers, body='{"content":"late"}')
 
+    def test_closed_worktrees_share_the_inactive_page_and_reach_deletion_without_a_user_chat(self):
+        from autopilot.messaging import Principal, SUPERVISOR, USER
+        self.runner.on(["tmux"], Result(0, "0 autopilot-live $2\t/server"))
+        store = self.console.messages
+
+        def closed(name, *, chat=False):
+            task = Task.create(self.home, name, 1, name)
+            path = self.home.worktree(name, "project")
+            task.data["repos"].append(dict(path=str(path), branch="review", slug="local/project"))
+            if chat:
+                store.send(Principal(SUPERVISOR), name, USER, "reply")
+            task.close("partial", 2)
+            task.save()
+            return path
+
+        closed("both", chat=True).mkdir(parents=True)
+        keep = closed("silent")
+        keep.mkdir(parents=True)
+        other = closed("other")
+        other.mkdir(parents=True)
+        closed("missing").with_name("extra").mkdir(parents=True)
+        closed("link").parent.mkdir(parents=True)
+        self.home.worktree("link", "project").symlink_to(keep, target_is_directory=True)
+        with mock.patch("autopilot.task_worktrees.GitProof") as git, \
+                mock.patch("autopilot.task_worktrees.require_unused") as unused:
+            first = json.loads(self.request("/api/tasks?closed=1")[0])
+            self.assertTrue(first["older"])
+            self.assertEqual([(row["id"], row["unread"]) for row in first["tasks"]],
+                             [("both", 1), ("other", 0)])
+            self.assertCountEqual([row["id"] for row in self.snapshot()["tasks"]], ["both", "other", "silent"])
+            git.assert_not_called()
+            unused.assert_not_called()
+
+            headers = {"X-Autopilot-Console": "1", "Origin": f"http://127.0.0.1:{self.server.server_port}"}
+            preview = json.loads(self.request("/api/deletion/silent?check=worktrees", headers=headers)[0])
+            self.assertEqual(preview["worktrees"][0]["path"], str(keep))
+            git.return_value.inspect_worktree.assert_called_once_with(keep, expected_branch="review")
+
+        # A deleted task can retain its checkout. Neither it nor a vanished checkout belongs here.
+        self.console.deletion.confirm("silent", "silent", remove_worktrees=False)
+        self.assertTrue(keep.is_dir())
+        other.rmdir()
+        self.assertEqual([row["id"] for row in self.snapshot()["tasks"]], ["both"])
+
     def test_deletion_preview_and_confirmation_are_separate_origin_checked_operations(self):
         from autopilot.messaging import Principal, SUPERVISOR, USER
         task = Task.create(self.home, "Finished", 10, "finished")
@@ -589,6 +633,27 @@ class ConsoleTest(Case):
         self.assertFalse(task.dir.exists())
         self.assertEqual(self.snapshot()["tasks"], [])
         self.request(path, 409, headers=headers)
+
+    def test_deletion_requires_explicit_worktree_cleanup_to_back_up_ignored_files(self):
+        task = Task.create(self.home, "Backup", 10, "backup")
+        self.runner.on(["tmux"], Result(0, "0 autopilot-live $2\t/server"))
+        path = "/api/deletion/backup"
+        headers = {"X-Autopilot-Console": "1", "Origin": f"http://127.0.0.1:{self.server.server_port}",
+                   "Content-Type": "application/json"}
+        body = dict(confirmation=task.id, remove_worktrees=True, backup_ignored=True)
+        with mock.patch("autopilot.task_deletion.task_worktrees", return_value=[]) as clean:
+            for invalid in (dict(confirmation=task.id, backup_ignored=True), dict(body, force=True),
+                            dict(body, remove_worktrees=False), dict(body, remove_worktrees=1),
+                            dict(body, backup_ignored="true"), dict(body, backup_ignored=1),
+                            dict(body, backup_ignored=None)):
+                with self.subTest(body=invalid):
+                    self.request(path, 409, "POST", headers, json.dumps(invalid))
+            clean.assert_not_called()
+            self.assertTrue(task.dir.exists())
+            result = json.loads(self.request(path, 200, "POST", headers, json.dumps(body))[0])
+            self.assertTrue(result["deleted"])
+            clean.assert_called_once_with(self.home, mock.ANY, remove=True, backup_ignored=True)
+            self.assertEqual(clean.call_args.args[1].id, task.id)
 
     def test_monitoring_is_separate_from_finished_and_finite_work(self):
         from autopilot.messaging import Principal, SUPERVISOR

@@ -334,7 +334,9 @@ class TaskFlowTest(CliCase):
         self.assertTrue(self.home.worktree("broken", "first").is_dir())
         self.assertFalse(self.home.worktree("broken", "second").exists())
         console = Console(self.home, self.runner, SKILL / "assets" / "console")
-        self.assertEqual([row["id"] for row in console.overview()["tasks"]], ["t1"])
+        # The failed task stays closed. Its first checkout is still available for cleanup.
+        rows = console.overview()["tasks"]
+        self.assertEqual([(row["id"], row["status"]) for row in rows], [("t1", "open"), ("broken", "closed")])
 
     def test_prompt_carries_playbook_entries_and_load(self):
         self.new_task()

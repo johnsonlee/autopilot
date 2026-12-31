@@ -1234,13 +1234,125 @@ test("late worktree checks cannot approve a later choice or affect a reopened di
     assert.equal(input.disabled,true);
 });
 
+test("ignored files need explicit backup consent and a fresh task ID before submission",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[{...two,status:"closed",liveness:"closed"}];
+    const paths=["/private/cache/<first>","/private/cache/second"],writes=[];
+    let finish;
+    h.deletion=async(url,options)=>{
+        if(options.method) {
+            writes.push(JSON.parse(options.body));
+            return new Promise(resolve=>finish=resolve);
+        }
+        if(url==="/api/deletion/two")return response({task:"two",worktrees:[{path:"repo",state:"ready"}]});
+        assert.equal(url,"/api/deletion/two?check=worktrees");
+        return response({task:"two",worktrees:["repo","other"].map(path=>({
+            path,state:"blocked",backup_available:true,reason:"ignored files"}))});
+    };
+    await h.tick();await settle();
+    const open=ids.other.firstElementChild.children[1].onclick,cleanup=ids["delete-worktrees"];
+    const input=ids["delete-input"],confirm=ids["delete-confirm"],cancel=ids["delete-cancel"];
+    const backup=ids["delete-backup-ignored"],option=ids["delete-backup-option"];
+    await open();assert.equal(option.hidden,true);
+    input.value="two";input.oninput();
+    cleanup.checked=true;await cleanup.onchange();
+    assert.equal(option.hidden,false);assert.equal(backup.checked,false);assert.equal(backup.disabled,false);
+    assert.equal(input.disabled,true);assert.equal(input.value,"");
+    input.value="two";input.oninput();await confirm.onclick();assert.deepEqual(writes,[]);
+    backup.checked=true;backup.onchange();assert.equal(input.value,"");assert.ok(confirm.disabled);
+    input.value="two";input.oninput();assert.equal(confirm.disabled,false);
+    backup.checked=false;backup.onchange();assert.equal(input.value,"");assert.ok(input.disabled);
+    backup.checked=true;backup.onchange();
+    input.value="two";input.oninput();
+    const saving=confirm.onclick();
+    assert.ok(backup.disabled);assert.ok(cancel.disabled);
+    await confirm.onclick();await open();
+    assert.deepEqual(writes,[{confirmation:"two",remove_worktrees:true,backup_ignored:true}]);
+    finish(response({task:"two",deleted:true,worktrees:[...paths.map(backup=>({backup})),{state:"missing"}]}));
+    await saving;
+    assert.equal(ids["delete-dialog"].open,true);assert.equal(confirm.hidden,true);
+    assert.equal(ids["delete-backups"].hidden,false);
+    assert.deepEqual(ids["delete-backup-paths"].querySelectorAll("code").map(n=>n.textContent),paths);
+    assert.equal(ids["delete-error"].textContent,"");
+    assert.equal(cancel.textContent,"Close");
+    await confirm.onclick();assert.equal(writes.length,1);
+    cancel.onclick();
+    assert.ok(ids["delete-backups"].hidden);assert.equal(ids["delete-backup-paths"].text(),"");
+});
+
+test("backup eligibility excludes mixed blockers and stale or cancelled choices",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[{...two,status:"closed",liveness:"closed"}];
+    const eligible={path:"one",state:"blocked",reason:"ignored files",backup_available:true};
+    let blocked=[eligible],resolveCheck;
+    const writes=[];
+    h.deletion=async(url,options)=>{
+        if(options.method) {
+            writes.push(JSON.parse(options.body));
+            return response({task:"two",deleted:true});
+        }
+        if(url==="/api/deletion/two")return response({task:"two",worktrees:[{path:"one",state:"ready"}]});
+        if(!blocked)return new Promise(resolve=>resolveCheck=resolve);
+        return response({task:"two",worktrees:blocked});
+    };
+    await h.tick();await settle();
+    const open=ids.other.firstElementChild.children[1].onclick,cleanup=ids["delete-worktrees"];
+    const input=ids["delete-input"],backup=ids["delete-backup-ignored"],option=ids["delete-backup-option"];
+    await open();cleanup.checked=true;await cleanup.onchange();
+    backup.checked=true;backup.onchange();
+    ids["delete-cancel"].onclick();await open();
+    assert.equal(backup.checked,false);assert.ok(option.hidden);
+    blocked=null;cleanup.checked=true;const stale=cleanup.onchange();
+    cleanup.checked=false;await cleanup.onchange();
+    blocked=[eligible,{path:"two",state:"blocked",reason:"local edits",backup_available:"true"}];
+    cleanup.checked=true;await cleanup.onchange();
+    resolveCheck(response({task:"two",worktrees:[eligible]}));await stale;
+    assert.ok(option.hidden);assert.ok(input.disabled);
+    assert.match(ids["delete-error"].textContent,/local edits.*Uncheck/);
+    cleanup.checked=false;await cleanup.onchange();
+    blocked=[eligible,{path:"two",state:"ready"}];
+    cleanup.checked=true;await cleanup.onchange();
+    assert.equal(option.hidden,false);assert.equal(backup.checked,false);
+    backup.checked=true;backup.onchange();
+    cleanup.checked=false;await cleanup.onchange();
+    assert.ok(option.hidden);assert.equal(backup.checked,false);
+    input.value="two";input.oninput();await ids["delete-confirm"].onclick();
+    assert.deepEqual(writes,[{confirmation:"two",remove_worktrees:false}]);
+});
+
+test("a failed backup keeps the task and a successful retry shows both the backup and the warning",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[{...two,status:"closed",liveness:"closed"}];
+    let writes=0;
+    h.deletion=async(url,options)=>{
+        if(!options.method)return response({task:"two",worktrees:[{path:"repo",state:url.includes("?")?"blocked":"ready",
+            reason:"ignored files",backup_available:true}]});
+        assert.equal(JSON.parse(options.body).backup_ignored,true);
+        if(++writes===1)return {ok:false,json:async()=>({error:"Backup interrupted. Files kept in /private/backup."})};
+        return response({task:"two",deleted:true,worktrees:[{backup:"/private/saved"}],warning:"Review staging files"});
+    };
+    await h.tick();await settle();
+    const input=ids["delete-input"],backup=ids["delete-backup-ignored"],cleanup=ids["delete-worktrees"];
+    await ids.other.firstElementChild.children[1].onclick();
+    cleanup.checked=true;await cleanup.onchange();backup.checked=true;backup.onchange();
+    input.value="two";input.oninput();await ids["delete-confirm"].onclick();
+    assert.equal(ids["delete-error"].textContent,"Backup interrupted. Files kept in /private/backup.");
+    assert.equal(ids.other.children.length,1);assert.equal(input.value,"");
+    assert.equal(backup.checked,true);assert.equal(backup.disabled,false);
+    input.value="two";input.oninput();await ids["delete-confirm"].onclick();
+    assert.equal(ids.other.children.length,0);
+    assert.equal(ids["delete-error"].textContent,"Review staging files");
+    assert.equal(ids["delete-backup-paths"].text().trim(),"/private/saved");
+    assert.equal(ids["delete-cancel"].textContent,"Close");
+});
+
 test("worktree refusal keeps task, prevents double submit and exposes a post-delete warning",async()=>{
     const h=freshBrief(),{ids}=h;await settle();
     h.tasks=[{...two,status:"closed",liveness:"closed"}];
     let finish,count=0;
     h.deletion=async(url,options)=>{
         if(!options.method)return response({task:"two",worktrees:[{path:"git",state:"ready"}]});
-        assert.equal(JSON.parse(options.body).remove_worktrees,true);
+        assert.deepEqual(JSON.parse(options.body),{confirmation:"two",remove_worktrees:true});
         if(++count===1)return new Promise(resolve=>finish=resolve);
         return response({task:"two",deleted:true,warning:"Check staging folder"});
     };

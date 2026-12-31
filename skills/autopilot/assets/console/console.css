@@ -244,12 +244,15 @@ body[data-collapsed=true] #conversation-list nav .delete-task {display:none}
 #delete-dialog h2 {font-size:20px}
 #delete-dialog :is(p,small) {color:var(--muted);font-size:13px}
 #delete-dialog :is(ul,p):empty {display:none}
-#delete-paths {margin:2px 0 14px;list-style:none;padding:10px 12px;border-radius:8px;background:var(--base);font-size:13px}
-#delete-paths li+li {margin-top:8px}
-#delete-paths code {display:block;font:12px/1.5 var(--mono);color:var(--muted)}
-#delete-option {display:flex;gap:8px;align-items:baseline;margin-bottom:16px;cursor:pointer}
-#delete-option small {display:block}
-#delete-worktrees {margin:0;accent-color:var(--accent)}
+#delete-dialog ul {margin:2px 0 14px;list-style:none;padding:10px 12px;border-radius:8px;background:var(--base);font-size:13px}
+#delete-dialog li+li {margin-top:8px}
+#delete-dialog li code {display:block;font:12px/1.5 var(--mono);color:var(--muted)}
+#delete-dialog #delete-backup-paths {margin:8px 0 0}
+#delete-backup-paths code {user-select:all;white-space:pre-wrap}
+#delete-preview label:not([for]) {display:flex;gap:8px;align-items:baseline;margin-bottom:16px;cursor:pointer}
+#delete-backup-option {padding-left:21px}
+#delete-preview small {display:block}
+#delete-preview input[type=checkbox] {margin:0;accent-color:var(--accent)}
 #delete-id {font-weight:600;user-select:all}
 #delete-input {display:block;width:100%;min-height:40px;background:var(--base);color:var(--text);font:14px var(--mono);
     margin-top:6px;border:1px solid var(--edge);border-radius:8px;padding:8px}

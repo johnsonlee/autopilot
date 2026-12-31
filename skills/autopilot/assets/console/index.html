@@ -355,10 +355,18 @@
     <ul id="delete-paths"></ul>
     <label id="delete-option">
       <input id="delete-worktrees" type="checkbox">
-      <span>Also remove worktrees<small>Keep Git branches. Cleanup stops if a worktree is in use, has local files or has unpublished history.</small></span>
+      <span>Also remove worktrees<small>Git branches stay. Cleanup stops for active worktrees, local edits, untracked files or unpublished history.</small></span>
+    </label>
+    <label id="delete-backup-option" hidden>
+      <input id="delete-backup-ignored" type="checkbox" disabled>
+      <span>Back up ignored files<small>Required for cleanup. Move Git-ignored files to a private backup folder outside the worktrees.</small></span>
     </label>
     <label for="delete-input">Type <code id="delete-id"></code> to confirm</label>
     <input id="delete-input" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" disabled>
+  </div>
+  <div id="delete-backups" role="status" hidden>
+    <p>Restore ignored files from the private backups below.</p>
+    <ul id="delete-backup-paths"></ul>
   </div>
   <p id="delete-status" role="status"></p>
   <p id="delete-error" role="alert"></p>

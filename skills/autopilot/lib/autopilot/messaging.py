@@ -307,8 +307,8 @@ class Messaging:
             return {row["task_id"]: (row["total"], row["latest"]) for row in db.execute(
                 f"SELECT task_id, count(*) AS total, max(id) AS latest FROM ({query}) GROUP BY task_id", values)}
 
-    def closed_conversations(self, limit=20):
-        """``(records, older)``: the closed tasks that have a conversation with the user.
+    def closed_conversations(self, limit=20, *, with_worktrees=frozenset()):
+        """``(records, older)``: closed tasks with a user conversation or a managed worktree.
 
         Every one that holds a message the user has not read comes first,
         however long ago it was closed and however many there are: a reply
@@ -317,10 +317,12 @@ class Messaging:
         larger ``limit`` reaches them.
         """
         unread = "EXISTS (SELECT 1 FROM messages WHERE task_id=t.id AND receiver='user' AND status='unread')"
-        query = """SELECT record FROM tasks AS t WHERE status='closed' AND EXISTS (
-                     SELECT 1 FROM messages WHERE task_id=t.id AND channel='user')
-                     AND %s ORDER BY updated_at DESC, id LIMIT ?"""
+        query = """SELECT record FROM tasks AS t WHERE status='closed' AND %s AND (EXISTS (
+                     SELECT 1 FROM messages WHERE task_id=t.id AND channel='user') OR has_worktree(t.id))
+                     ORDER BY updated_at DESC, id LIMIT ?"""
         with self.connect() as db:
+            # Filter before LIMIT so both kinds share one page, without an unbounded IN list.
+            db.create_function("has_worktree", 1, with_worktrees.__contains__)
             waiting = [json.loads(row[0]) for row in db.execute(query % unread, (-1,))]
             recent = [json.loads(row[0]) for row in db.execute(query % ("NOT " + unread), (limit + 1,))]
         return waiting + recent[:limit], len(recent) > limit

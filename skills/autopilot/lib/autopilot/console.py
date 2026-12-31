@@ -35,6 +35,7 @@ from .report import Report
 from .storage import Preserve, open_directory, read_regular
 from .task import REOPENED, RESOLVED, STATUSES, Task, check_task_id
 from .task_deletion import TaskDeletion
+from .task_worktrees import task_worktrees
 from .tmux import RUNNING, census
 
 INVALID = (OSError, Preserve, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError, EOFError, tarfile.TarError, zlib.error)
@@ -184,7 +185,7 @@ class Console:
             return summary
 
     def overview(self, closed=CLOSED_PAGE):
-        """Every open task, then closed conversations: all with an unread reply and the
+        """Every open task, then closed chats or worktrees: all unread replies and the
         ``closed`` most recent others (``older`` says whether there are more)."""
         if not 1 <= closed <= CLOSED_LIMIT:
             raise ValueError("invalid number of closed conversations")
@@ -203,6 +204,7 @@ class Console:
                                          (SELECT id FROM tasks WHERE status='open') GROUP BY task_id"""))
         rows, skipped = [], 0
         supervised = []
+        with_worktrees = set()
         for name in self.home.task_ids():
             try:
                 task = self.task(name)
@@ -220,10 +222,14 @@ class Console:
                                      unread=unread.get(name, (0, 0))[0], worker_messages=workers.get(name, 0),
                                      decisions=decisions[name],
                                      attention=running and bool(d.get("reported")), report=bool(version), report_version=version))
+                elif task.data.get("repos"):
+                    # Use only registered paths. Git and process checks belong to explicit preview.
+                    if any(row["state"] == "ready" for row in task_worktrees(self.home, task)):
+                        with_worktrees.add(name)
             except INVALID:
                 skipped += 1
         rows.sort(key=lambda r: (not r["attention"], ORDER.index(r["liveness"]), -r["created"], r["id"]))
-        conversations, older = self.messages.closed_conversations(closed)
+        conversations, older = self.messages.closed_conversations(closed, with_worktrees=with_worktrees)
         for data in conversations:
             task = Task(self.home, data)
             version = report_version(self.home.report(task.id)) or archives.get(task.id, {}).get("files", {}).get(REPORT, {}).get("sha256")
@@ -442,7 +448,8 @@ def handler(console):
                 if self.command == "GET":
                     result = console.deletion.preview(task_id, check=check)
                 else:
-                    if not isinstance(body, dict) or set(body) != {"confirmation", "remove_worktrees"}:
+                    required = {"confirmation", "remove_worktrees"}
+                    if not isinstance(body, dict) or set(body) not in (required, required | {"backup_ignored"}):
                         raise ValueError("Confirm the task ID and worktree choice.")
                     result = console.deletion.confirm(task_id, **body)
                     console.stated.pop(task_id, None)

@@ -44,6 +44,7 @@ maintain is configuration; what can be fetched again is cache.
 | the inner agent's directory: `JOURNAL.md`, `scripts/`, `goals/`, `checkpoints/`, `playbook/scripts/` | `XDG_STATE_HOME` | `~/.local/state/autopilot/tasks/<task-id>/` | durable history |
 | shared clones of the repositories tasks work on | `XDG_DATA_HOME` | `~/.local/share/autopilot/repositories/<owner>/<repository>/` | your code: a shared clone holds the branches and the unpushed commits of every worktree made from it, which exist nowhere else |
 | per-task worktrees | `XDG_DATA_HOME` | `~/.local/share/autopilot/worktrees/<task-id>/<repository>/` | your code: what a task has written, committed or not |
+| ignored files saved during console cleanup | `XDG_DATA_HOME` | `~/.local/share/autopilot/worktree-backups/<task-id>-<unique>/<repository>/` | private backups outside automatic maintenance |
 | the contribution workspace: the clone of the skill's own repository (`AP origin sync`) | `XDG_DATA_HOME` | `~/.local/share/autopilot/repositories/<owner>/<repository>/` of that repository | it is one of the shared clones, the one a task that names the skill's repository uses too: one remote, one clone, whatever the default branch is called. Tasks work in worktrees on their own branches; `AP origin sync` and `AP playbook promote` act only on the clone's own checkout and the branch checked out in it (`sync` rebases that branch on the default branch, so a pending write-back commit is replayed there; `promote` commits on `playbook/<key>`, and refuses before writing anything when a task's worktree has that branch checked out). A skill running from elsewhere never uses it as the source of its built-ins |
 | report dictionaries a person adds | `XDG_CONFIG_HOME` | `~/.config/autopilot/locales/<code>.json` | a file a person writes and maintains is configuration |
 | the shared cache | `XDG_CACHE_HOME` | `~/.cache/autopilot/` | whatever can be fetched or built again |
@@ -81,7 +82,8 @@ says which case its CLI is ([agent-clis.md](agent-clis.md#deriving-a-launch-comm
 
 ## Deleting an inactive task
 
-In the console, open **Other** and select the trash icon. Check the worker
+In the console, open **Other** and select the trash icon. Closed tasks with
+a registered worktree appear here even without a user conversation. Check the worker
 directory and worktrees before typing the exact task ID. Copy out any worker
 scripts or other files you want to reuse first. Deleting a task permanently
 removes its local files, both message channels, todos, reports and archive.
@@ -90,12 +92,20 @@ Shared history, other tasks and the supervisor session remain intact.
 
 Worktrees stay on disk by default. Selecting **Also remove worktrees** first
 checks ownership, active use, Git metadata and local changes without contacting
-a remote. If blocked, uncheck it to keep the worktrees, or cancel and inspect
-the affected checkout with `git status --short --ignored`. Save local files
-before retrying. Confirmation repeats the safety checks, verifies the worker
-has exited and checks remote history. Git branches remain. A failed preflight
-preserves the task and all checkouts. If a checkout changes during removal,
-earlier removals can stand. Review the listed paths before retrying.
+a remote. Inspect any changes with `git status --short --ignored`. If Git
+reports only ignored files, you can also select **Back up ignored files**.
+Confirmation moves those files into a private directory and displays its path.
+The backup preserves relative paths, including links inside ignored directories.
+Copy the needed files back into a checkout to restore them. Backups remain
+until you remove them. Tracked edits and untracked files still block cleanup.
+
+Confirmation repeats the safety checks, verifies the worker has exited and
+checks published history. A linked worktree can use a freshly advertised
+pull request head when its branch has been deleted. Shared project directories
+and Git's `info/refs` stay in the clone. Git branches remain. If verification
+fails, cleanup tries to restore the moved files without replacing newer files.
+Earlier removals can stand if a later checkout changes. Review the reported
+paths before retrying.
 
 ## Storage maintenance
 
