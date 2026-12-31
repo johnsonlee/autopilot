@@ -6,17 +6,38 @@ function deletionDialog(onDeleted) {
     const dialog = el("delete-dialog"), input = el("delete-input");
     const confirm = el("delete-confirm"), cancel = el("delete-cancel");
     const cleanup = el("delete-worktrees"), error = el("delete-error");
-    const backup = el("delete-backup-ignored"), backupOption = el("delete-backup-option");
-    const backups = el("delete-backups"), backupPaths = el("delete-backup-paths");
+    const warning = el("delete-discard"), changes = el("delete-discard-list");
+    const labels = new Map([["ignored","ignored files"], ["tracked changes","tracked changes"],
+        ["untracked","untracked files"]]);
     let current, busy = false;
-    function resetBackup() {
-        backup.checked = false;
-        backupOption.hidden = backup.disabled = backups.hidden = true;
-        backupPaths.replaceChildren();
+    function resetCheck() {
+        warning.hidden = true;
+        changes.replaceChildren();
+    }
+    function review(trees) {
+        const blocked = trees.filter(tree => tree.state === "blocked");
+        if (blocked.length) {
+            throw Error(blocked.map(tree => tree.path.split("/").pop() + " · " + tree.reason).join(" · "));
+        }
+        const ready = trees.filter(tree => tree.state === "ready");
+        if (!ready.length) throw Error("No worktrees left to remove.");
+        const rows = [];
+        for (const tree of ready) {
+            if (tree.discard === undefined) continue;
+            if (!Array.isArray(tree.discard) || tree.discard.some(kind => !labels.has(kind))) {
+                throw Error("Cannot verify local changes.");
+            }
+            if (!tree.discard.length) continue;
+            const kinds = tree.discard.map(kind => labels.get(kind));
+            rows.push(node("li", tree.path.split("/").pop() + " · " + kinds.join(", ")));
+        }
+        changes.replaceChildren(...rows);
+        warning.hidden = !rows.length;
+        return rows.length ? "discard" : "clean";
     }
     function validate() {
         confirm.disabled = busy || confirm.hidden || input.disabled || input.value !== current?.id ||
-            (cleanup.checked && (!current?.checked || (!backupOption.hidden && !backup.checked)));
+            (cleanup.checked && !current?.check);
     }
     input.oninput = validate;
     function close() {
@@ -24,7 +45,7 @@ function deletionDialog(onDeleted) {
         current?.controller.abort();
         current?.probe?.abort();
         current = null;
-        resetBackup();
+        resetCheck();
         dialog.close();
     }
     cancel.onclick = close;
@@ -39,19 +60,12 @@ function deletionDialog(onDeleted) {
         if (!response.ok || data.task !== item.id) throw Error(data.error || "Task unavailable. Refresh and try again.");
         return data;
     }
-    backup.onchange = () => {
-        if (busy || backup.disabled || !cleanup.checked || !current?.checked) return;
-        input.value = "";
-        input.disabled = !backup.checked;
-        validate();
-        if (!input.disabled) input.focus();
-    };
     cleanup.onchange = async () => {
         const item = current;
         if (!item || busy || cleanup.disabled) return;
         item.probe?.abort();
-        item.checked = false;
-        resetBackup();
+        item.check = null;
+        resetCheck();
         input.value = "";
         input.disabled = cleanup.checked;
         validate();
@@ -67,19 +81,8 @@ function deletionDialog(onDeleted) {
         try {
             const data = await request(item, {signal:probe.signal}, "?check=worktrees");
             if (item !== current || probe.signal.aborted) return;
-            const blocked = data.worktrees.filter(tree => tree.state === "blocked");
-            if (blocked.length) {
-                const reasons = blocked.map(tree => tree.path.split("/").pop() + " · " + tree.reason).join(" · ");
-                if (!blocked.every(tree => tree.backup_available === true)) throw Error(reasons);
-                item.checked = true;
-                backupOption.hidden = backup.disabled = false;
-                status.textContent = reasons;
-                backup.focus();
-                return;
-            }
-            if (!data.worktrees.some(tree => tree.state === "ready")) throw Error("No worktrees left to remove.");
-            item.checked = true;
-            status.textContent = "Local checks passed. Confirmation also checks published history.";
+            item.check = review(data.worktrees);
+            status.textContent = "";
             input.disabled = false;
             input.focus();
         } catch (e) {
@@ -90,7 +93,7 @@ function deletionDialog(onDeleted) {
     };
     async function open(task) {
         if (busy || dialog.open || !task) return;
-        resetBackup();
+        resetCheck();
         const item = current = {id:task.id, controller:new AbortController()};
         cancel.textContent = "Cancel";
         el("delete-title").textContent = "Delete task?";
@@ -138,9 +141,9 @@ function deletionDialog(onDeleted) {
         if (confirm.disabled) return;
         const item = current;
         const payload = {confirmation:input.value, remove_worktrees:cleanup.checked && !cleanup.disabled};
-        if (payload.remove_worktrees && !backupOption.hidden && backup.checked) payload.backup_ignored = true;
+        if (payload.remove_worktrees && item.check === "discard") payload.discard_local = true;
         let result;
-        busy = input.disabled = cleanup.disabled = backup.disabled = cancel.disabled = confirm.disabled = true;
+        busy = input.disabled = cleanup.disabled = cancel.disabled = confirm.disabled = true;
         error.textContent = "";
         el("delete-status").textContent = cleanup.checked ? "Checking and removing worktrees…" : "Deleting task…";
         try {
@@ -153,20 +156,12 @@ function deletionDialog(onDeleted) {
         } finally {
             busy = input.disabled = cancel.disabled = false;
             cleanup.disabled = el("delete-option").hidden;
-            backup.disabled = backupOption.hidden;
             el("delete-status").textContent = "";
         }
-        const saved = (result.worktrees || []).filter(tree => tree.backup);
-        if (result.warning || saved.length) {
+        if (result.warning) {
             el("delete-title").textContent = "Task deleted";
             el("delete-impact").hidden = el("delete-preview").hidden = confirm.hidden = true;
-            error.textContent = result.warning || "";
-            for (const tree of saved) {
-                const line = node("li");
-                line.append(node("code", tree.backup));
-                backupPaths.append(line);
-            }
-            backups.hidden = !saved.length;
+            error.textContent = result.warning;
             cancel.textContent = "Close";
             cancel.focus();
         } else close();

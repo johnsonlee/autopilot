@@ -12,10 +12,18 @@ AP supervisor follow SCOPE TOKEN --action "Investigate the failing check" --assi
 AP supervisor resolve SCOPE TOKEN --evidence "Independent replay passed on unchanged inputs"
 ```
 
-In **Briefing**, **Supervisor health** summarizes system health, task progress
-and compounding. Expand a signal for the evidence and last sample time. Open a task
-from its progress row. Viewing the summaries leaves the inbox untouched. The
-sidebar’s **System resources** panel shows only CPU, memory, disk and network usage.
+At the top of **Briefing**, expand the **System**, **Task progress** or
+**Compounding** card under **Supervisor health** to see the evidence and last
+sample time. Viewing these summaries leaves the inbox untouched. The sidebar’s
+**System resources** panel shows CPU, memory, disk and network usage.
+
+**Checked** records when the page last polled. A task’s **Updated** column
+shows the latest timestamp from its todos, blockers or tracked PR. A dash
+means there is no dated event. A worker heartbeat alone leaves this time unchanged.
+Open **Details** to compare **Current progress** with the current round’s
+**Acceptance** criteria. Cancelled items and ongoing monitors are excluded from
+the completion count. In a conversation, date and time dividers separate runs
+of messages. Consecutive updates on the same topic or event are grouped together.
 
 [Inbox events](#inbox-events) · [Missing samples](#missing-samples) · [System](#system) · [Task progress](#task-progress) · [Compounding](#compounding)
 

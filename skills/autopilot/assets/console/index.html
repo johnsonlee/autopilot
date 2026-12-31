@@ -31,6 +31,8 @@
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="m3 3 19 9-19 9 3-9Zm3 9h15"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-health-tasks" viewBox="0 0 24 24"><path d="m3 6 2 2 4-4m3 2h9M3 13l2 2 4-4m3 2h9M4 20h4m4 0h9"/></symbol>
+  <symbol id="i-benefit" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-10m-7 0h7v7"/></symbol>
   <symbol id="i-metrics" viewBox="0 0 24 24"><path d="M3 12h4l3-6 4 12 3-6h4"/></symbol>
   <symbol id="i-system" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/></symbol>
   <symbol id="i-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
@@ -146,6 +148,39 @@
       <section id="briefing" class="workspace-panel" aria-label="Supervisor briefing" tabindex="0" hidden>
         <div class="brief-page">
           <p id="brief-notice" role="status"></p>
+          <section id="health" aria-labelledby="health-title">
+            <header><h2 id="health-title">Supervisor health</h2><span id="health-alerts" role="status"></span></header>
+            <p id="health-note"></p>
+            <div class="signals">
+              <details id="health-system" data-key="health-system" class="signal">
+                <summary>
+                  <span class="signal-label"><svg aria-hidden="true"><use href="#i-metrics"/></svg>System
+                    <span id="system-level" class="signal-level">Checking</span></span>
+                  <span class="signal-stat" id="system-stat" hidden><strong id="system-value"></strong>
+                    <span id="system-unit"></span></span>
+                  <span id="system-summary" class="signal-summary"></span></summary>
+                <div id="system-facts" class="signal-facts"></div>
+              </details>
+              <details id="health-progress" data-key="health-progress" class="signal">
+                <summary id="progress-heading">
+                  <span class="signal-label"><svg aria-hidden="true"><use href="#i-health-tasks"/></svg>Task progress
+                    <span id="progress-level" class="signal-level">Checking</span></span>
+                  <span class="signal-stat" id="progress-stat" hidden><strong id="progress-value"></strong>
+                    <span id="progress-unit"></span></span>
+                  <span id="progress-summary" class="signal-summary"></span></summary>
+                <div id="progress-facts" class="signal-facts"></div>
+              </details>
+              <details id="health-compounding" data-key="health-compounding" class="signal">
+                <summary>
+                  <span class="signal-label"><svg aria-hidden="true"><use href="#i-benefit"/></svg>Compounding
+                    <span id="compounding-level" class="signal-level">Checking</span></span>
+                  <span class="signal-stat" id="compounding-stat" hidden><strong id="compounding-value"></strong>
+                    <span id="compounding-unit"></span></span>
+                  <span id="compounding-summary" class="signal-summary"></span></summary>
+                <div id="compounding-facts" class="signal-facts"></div>
+              </details>
+            </div>
+          </section>
           <div class="brief-signals">
             <section id="decisions" aria-labelledby="decision-label">
               <h2 id="decision-label">Needs you</h2>
@@ -163,7 +198,7 @@
           <div class="brief-list">
             <section aria-labelledby="following">
               <div class="brief-columns">
-                <h2 id="following">Active</h2><span>Progress</span><span>Status</span><span>Time left</span>
+                <h2 id="following">Active</h2><span>Progress</span><span>Status</span><span>Updated</span>
               </div>
               <div id="brief-active"></div>
             </section>
@@ -172,27 +207,6 @@
               <div id="brief-inactive"></div>
             </details>
           </div>
-          <section id="health" aria-labelledby="health-title">
-            <header><h2 id="health-title">Supervisor health</h2><span id="health-alerts" role="status"></span></header>
-            <p id="health-note"></p>
-            <div class="signals">
-              <details id="health-system" data-key="health-system" class="signal">
-                <summary><span class="signal-label">System<span id="system-level" class="signal-level">Checking</span></span>
-                  <span id="system-summary" class="signal-summary"></span></summary>
-                <div id="system-facts" class="signal-facts"></div>
-              </details>
-              <details id="health-progress" data-key="health-progress" class="signal">
-                <summary id="progress-heading"><span class="signal-label">Task progress<span id="progress-level" class="signal-level">Checking</span></span>
-                  <span id="progress-summary" class="signal-summary"></span></summary>
-                <div id="progress-facts" class="signal-facts"></div>
-              </details>
-              <details id="health-compounding" data-key="health-compounding" class="signal">
-                <summary><span class="signal-label">Compounding<span id="compounding-level" class="signal-level">Checking</span></span>
-                  <span id="compounding-summary" class="signal-summary"></span></summary>
-                <div id="compounding-facts" class="signal-facts"></div>
-              </details>
-            </div>
-          </section>
         </div>
       </section>
       <section id="channels" class="workspace-panel" aria-label="Worker channels" hidden>
@@ -279,14 +293,28 @@
   </header>
   <section id="overview" aria-label="Task overview" tabindex="0">
     <h3 id="detail-name"></h3>
+    <p id="dispatch-error" role="status"></p>
+    <p id="summary-error" role="status"></p>
     <div id="dispatch" hidden>
-      <div class="progress-head">
-        <h3 class="overview-section">Progress</h3>
-        <div id="scopes" role="group" aria-label="Work list">
-          <button id="plan" aria-pressed="true" title="Unfinished tasks in this conversation">Tasks</button>
-          <button id="past" title="Completed and cancelled tasks" aria-pressed="false">History</button>
-          <button id="issues" title="External issue snapshot" aria-pressed="false">Issues</button>
-        </div>
+      <section id="current-progress" aria-labelledby="current-heading">
+        <h3 id="current-heading" class="overview-section">Current progress <span id="current-count"></span></h3>
+        <progress id="current-meter" aria-label="Finite tasks completed" hidden></progress>
+        <p id="current-states"></p>
+      </section>
+      <section id="accept-panel" aria-labelledby="acceptance" hidden>
+        <h3 id="acceptance" class="overview-section" tabindex="-1">Acceptance <span id="accept-round"></span></h3>
+        <p id="accept-source" class="work-meta"></p>
+        <div id="criteria"></div>
+        <button id="more-criteria" aria-expanded="false" aria-controls="criteria" hidden></button>
+        <details id="met-results" hidden>
+          <summary id="met-count"></summary>
+          <div id="met-list"></div>
+        </details>
+      </section>
+      <div id="scopes" role="group" aria-label="Work list">
+        <button id="plan" aria-pressed="true" title="Unfinished tasks in this conversation">Tasks</button>
+        <button id="past" title="Completed and cancelled tasks" aria-pressed="false">History</button>
+        <button id="issues" title="External issue snapshot" aria-pressed="false">Issues</button>
       </div>
       <div id="open-blocks"></div>
       <p id="schedule"></p>
@@ -295,17 +323,10 @@
       <div id="work-actions">
         <button id="all-work" aria-expanded="false" aria-controls="work-list" hidden></button>
         <span id="in-flight" hidden></span>
-        <button id="jump-checks" hidden>Acceptance ↓</button>
       </div>
-    </div>
-    <p id="dispatch-error" role="status"></p>
-    <p id="summary-error" role="status"></p>
-    <section id="accept-panel" hidden>
-      <h3 id="acceptance" class="overview-section" tabindex="-1">Acceptance</h3>
-      <p id="accept-source" class="work-meta"></p>
-      <div id="criteria"></div>
+      <button id="jump-checks" hidden>Back to acceptance ↑</button>
       <details id="pr-status" class="evidence" hidden></details>
-    </section>
+    </div>
     <div id="summary-data" hidden>
       <section id="fallback-plan" class="detail-section">
         <h3>Local tasks <span id="todo-total"></span></h3>
@@ -355,18 +376,14 @@
     <ul id="delete-paths"></ul>
     <label id="delete-option">
       <input id="delete-worktrees" type="checkbox">
-      <span>Also remove worktrees<small>Git branches stay. Cleanup stops for active worktrees, local edits, untracked files or unpublished history.</small></span>
+      <span>Also remove worktrees<small>Permanently delete the listed worktrees and all local contents. No copies are saved. Git branches stay.</small></span>
     </label>
-    <label id="delete-backup-option" hidden>
-      <input id="delete-backup-ignored" type="checkbox" disabled>
-      <span>Back up ignored files<small>Required for cleanup. Move Git-ignored files to a private backup folder outside the worktrees.</small></span>
-    </label>
+    <div id="delete-discard" role="alert" hidden>
+      <strong>These local changes will be lost permanently.</strong>
+      <ul id="delete-discard-list"></ul>
+    </div>
     <label for="delete-input">Type <code id="delete-id"></code> to confirm</label>
     <input id="delete-input" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" disabled>
-  </div>
-  <div id="delete-backups" role="status" hidden>
-    <p>Restore ignored files from the private backups below.</p>
-    <ul id="delete-backup-paths"></ul>
   </div>
   <p id="delete-status" role="status"></p>
   <p id="delete-error" role="alert"></p>

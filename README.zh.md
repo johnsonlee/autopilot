@@ -385,13 +385,19 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 运行 `autopilot serve --open` 在本机浏览器打开任务对话。你可以给 supervisor 发送消息或调整消息优先级，面板会同步显示回复和已读回执。Supervisor 与 worker 通过内置 MCP 在另一条消息通道交流。每个 worker 的收件箱仅限自己的任务。跨会话复用固定地址 `http://localhost:8765/`。仅在需要临时端口时使用 `--port 0`。按 `Ctrl+C` 停止服务。
 
-新标签页默认打开 **Briefing**，显示待决策事项、在跟进的任务、已有的时间预估和最新复盘证据。未关闭的任务中，worker 仍在运行的计入 **Active**，其余计入默认折叠的 **Inactive**。打开 **Channels** 可查看 supervisor 与各个未关闭任务的 worker。连线上的数字是两者之间的消息总数，点击即可查看对话，不会替任何一方标记已读。点击 **Join conversation** 打开独立草稿，选择 **Send to both** 后，只有这条发言会以你的身份同时发给 supervisor 和该任务的 worker。双方各自收取消息。旧版 worker 需要更新消息服务后才能收到共享发言。你与 supervisor 的其他私聊不会共享。
+新标签页默认打开 **Briefing**。顶部 **Supervisor health** 的三张卡片分别显示系统健康（**System**）、任务进度（**Task progress**）和复利效果（**Compounding**）。展开可查看判断依据和最近采样时间。 如果看到[采集器未运行](skills/autopilot/references/monitoring.md#missing-samples)的提示，请用 `autopilot version` 核对版本，并确认 supervisor 正在轮询 `autopilot supervisor inbox`。从 0.21 版起，下次读取收件箱即可启动采样，旧版 watchdog 可继续运行。刷新页面不会启动采样。
 
-**Briefing** 中的 **Supervisor health** 独立显示系统健康、任务进展和复利效果三项摘要。展开任一项可查看判断依据和最近采样时间。如果看到[采集器未运行](skills/autopilot/references/monitoring.md#missing-samples)的提示，请用 `autopilot version` 核对版本，并确认 supervisor 正在轮询 `autopilot supervisor inbox`。从 0.21 版起，下次读取收件箱即可启动采样，旧版 watchdog 可继续运行。刷新页面不会启动采样。
+在 **Needs you** 查看待决策事项，在 **Retrospective** 查看最新复盘。未关闭的任务中，worker 仍在运行的计入 **Active**，其余计入默认折叠的 **Inactive**。每行显示进度、状态和已有的时间预估。**Updated** 取待办、阻塞事项和跟踪中的 PR 里最近的更新时间，**Checked** 显示页面上次轮询的时间。
+
+打开 **Channels** 可查看 supervisor 与各个未关闭任务的 worker。连线上的数字是两者之间的消息总数，点击即可查看对话，不会替任何一方标记已读。点击 **Join conversation** 打开独立草稿，选择 **Send to both** 后，只有这条发言会以你的身份同时发给 supervisor 和该任务的 worker。双方各自收取消息。旧版 worker 需要更新消息服务后才能收到共享发言。你与 supervisor 的其他私聊不会共享。
 
 侧栏优先显示待你决策的事项。圆点表示有未读消息，悬停可查看条数。日常进展记在待办里。Supervisor 会在需要决策、出现新阻塞、达到关键里程碑或任务完成时通知你，也会遵守你指定的汇报频率。
 
-展开 **Other**，点非活跃任务旁的垃圾桶，输入完整任务 ID 确认删除。两条消息通道的记录、待办、报告和任务目录内的 Worker 脚本等文件都会永久删除，任务 ID 不能复用。默认保留 worktree。勾选 **Also remove worktrees** 后，仅在[安全检查](skills/autopilot/references/layout.md#deleting-an-inactive-task)通过时清理，Git 分支保留。
+对话按日期和较长的时间间隔分段，相邻的同一话题或同类事件归为一组。长消息可展开阅读全文。右栏的 **Current progress** 统计完成进度时排除已取消事项和持续监控。**Acceptance** 优先显示未达标和待验证的验收项，展开可查看证据。
+
+展开 **Other**，点非活跃任务旁的垃圾桶，核对要删除的路径，确认时须输入完整任务 ID。两条消息通道的记录、待办、报告和任务目录内的 worker 脚本等文件都会永久删除，任务 ID 不能复用。默认保留工作树。
+
+若要一并删除列出的工作树，请先勾选 **Also remove worktrees**，检查变更后输入完整任务 ID 确认。**所有已跟踪文件的本地修改、未跟踪文件和被忽略的文件都会永久丢失，不留备份。** Git 分支保留。工作树仍在使用或无法确认提交历史已发布到远端时，[安全检查](skills/autopilot/references/layout.md#deleting-an-inactive-task)会阻止清理。自动维护仍只清理干净的工作树。
 
 点击侧栏按钮可将会话列表折叠为图标，在手机上可打开列表。使用 **Conversation** 和 **Report** 切换当前任务的对话和沙箱报告。拖动分隔线，或聚焦后使用方向键、Home、End 调整面板宽度。报告未变时，轮询会保留阅读位置。**Settings** 将主题和布局保存在当前浏览器中。消息连接中断时，对话中会显示提示。
 

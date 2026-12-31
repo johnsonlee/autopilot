@@ -634,26 +634,38 @@ class ConsoleTest(Case):
         self.assertEqual(self.snapshot()["tasks"], [])
         self.request(path, 409, headers=headers)
 
-    def test_deletion_requires_explicit_worktree_cleanup_to_back_up_ignored_files(self):
-        task = Task.create(self.home, "Backup", 10, "backup")
+    def test_deletion_requires_explicit_worktree_removal_to_discard_local_changes(self):
+        task = Task.create(self.home, "Discard", 10, "discard")
         self.runner.on(["tmux"], Result(0, "0 autopilot-live $2\t/server"))
-        path = "/api/deletion/backup"
+        path = "/api/deletion/discard"
         headers = {"X-Autopilot-Console": "1", "Origin": f"http://127.0.0.1:{self.server.server_port}",
                    "Content-Type": "application/json"}
-        body = dict(confirmation=task.id, remove_worktrees=True, backup_ignored=True)
+        body = dict(confirmation=task.id, remove_worktrees=True, discard_local=True)
         with mock.patch("autopilot.task_deletion.task_worktrees", return_value=[]) as clean:
-            for invalid in (dict(confirmation=task.id, backup_ignored=True), dict(body, force=True),
-                            dict(body, remove_worktrees=False), dict(body, remove_worktrees=1),
-                            dict(body, backup_ignored="true"), dict(body, backup_ignored=1),
-                            dict(body, backup_ignored=None)):
+            for invalid in (dict(confirmation=task.id, discard_local=True), dict(body, force=True),
+                            dict(confirmation=task.id, remove_worktrees=True, backup_ignored=True),
+                            dict(body, confirmation="other"), dict(body, remove_worktrees=False),
+                            dict(body, remove_worktrees=1),
+                            dict(body, discard_local="true"), dict(body, discard_local=1),
+                            dict(body, discard_local=None)):
                 with self.subTest(body=invalid):
                     self.request(path, 409, "POST", headers, json.dumps(invalid))
+            self.runner.on(["tmux"], Result(0, "0 autopilot-discard $2\t/server"))
+            self.request(path, 409, "POST", headers, json.dumps(body))
             clean.assert_not_called()
             self.assertTrue(task.dir.exists())
+            self.runner.on(["tmux"], Result(0, "0 autopilot-live $2\t/server"))
             result = json.loads(self.request(path, 200, "POST", headers, json.dumps(body))[0])
             self.assertTrue(result["deleted"])
-            clean.assert_called_once_with(self.home, mock.ANY, remove=True, backup_ignored=True)
+            clean.assert_called_once_with(self.home, mock.ANY, remove=True, discard_local=True)
             self.assertEqual(clean.call_args.args[1].id, task.id)
+
+            # The original request still authorizes clean worktrees only.
+            clean.reset_mock()
+            Task.create(self.home, "Clean", 10, "clean")
+            legacy = json.dumps(dict(confirmation="clean", remove_worktrees=True))
+            self.request("/api/deletion/clean", 200, "POST", headers, legacy)
+            clean.assert_called_once_with(self.home, mock.ANY, remove=True, discard_local=False)
 
     def test_monitoring_is_separate_from_finished_and_finite_work(self):
         from autopilot.messaging import Principal, SUPERVISOR

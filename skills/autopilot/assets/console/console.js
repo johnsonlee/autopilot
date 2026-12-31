@@ -452,6 +452,38 @@ function copyAction(source) {
     return action;
 }
 
+function excerptText(block) {
+    if (!block.children?.length) return block.textContent;
+    const join = ["UL","OL","TABLE"].includes(block.tagName) ? "\n" : block.tagName === "TR" ? "  " : "";
+    return Array.from(block.childNodes || block.children, excerptText).join(join);
+}
+function messageBody(row, text, topics) {
+    const topic = topics.find(name => name !== unassigned);
+    const kind = /^\s*\[(decision|needs-user|verification|result|wait-ci)\](?=\s|$)/i.exec(text)?.[1].toLowerCase();
+    row.eventTopic = topic;
+    row.eventLabel = topic || {decision:"Decision", "needs-user":"Needs you",
+        verification:"Verification", result:"Result", "wait-ci":"Waiting for CI"}[kind];
+    const body = markdown(text);
+    // Estimate wrapped lines without forcing a layout for each incoming post.
+    const lines = text.trim().split(/\r?\n/).reduce((count, line) =>
+        count + Math.max(1, Math.ceil(line.replace(/[^\x00-\xff]/gu, "xx").length / 64)), 0);
+    if (lines <= 3) return body;
+
+    // Native disclosure keeps the complete Markdown searchable and prevents
+    // hidden links or code panels from receiving focus before expansion.
+    const disclosure = node("details", "", "message-detail");
+    const summary = node("summary");
+    const preview = Array.from(body.children, excerptText).join("\n").trim();
+    const excerpt = Array.from(preview).slice(0, 220).join("");
+    summary.append(node("span", excerpt + (excerpt.length < preview.length ? "…" : ""), "message-excerpt"),
+        node("span", "Show more", "message-expand"), node("span", "Collapse message", "message-collapse"));
+    disclosure.append(summary, body);
+    return disclosure;
+}
+
+const messageTime = new Intl.DateTimeFormat([], {hour:"2-digit", minute:"2-digit", hourCycle:"h23"});
+const messageSeconds = new Intl.DateTimeFormat([], {hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23"});
+
 // Keep a DOM row for every original message, with its own timestamp, copy
 // action, topics and receipt. Never infer equality from rendered Markdown.
 function repeatSource(row, text, priority, at, header, time, receipt) {
@@ -459,9 +491,67 @@ function repeatSource(row, text, priority, at, header, time, receipt) {
     const withheld = !receipt && row.dataset.sender !== "user" && text === "Content withheld";
     const opaque = !text || /\[REDACTED(?:\]|:)/i.test(text) ||
         (receipt && row.dataset.sender === "user" && text.startsWith("[shared with worker] "));
-    row.repeat = {text:opaque ? null : text, withheld, priority, at, header, time, receipt};
-    time.title = stamp(at);
+    const day = new Date(at * 1000).toLocaleDateString();
+    row.repeat = {text:opaque ? null : text, withheld, priority, at, day, header, time, receipt};
+    time.textContent = messageTime.format(at * 1000);
+    time.title = day + " " + messageSeconds.format(at * 1000);
 }
+
+function markMessageGroup(row, label, previous) {
+    const item = row.repeat;
+    row.dataset.continued = String(Boolean(previous));
+    row.dataset.follow = String(previous?.dataset.sender === row.dataset.sender);
+    if (!label) {
+        item.divider?.remove();
+        item.divider = null;
+        return;
+    }
+    if (!item.divider) {
+        item.divider = node("span", "", "message-break");
+        item.divider.setAttribute("role", "heading");
+        item.divider.setAttribute("aria-level", "3");
+        item.header.prepend(item.divider);
+    }
+    if (item.divider.title !== label) {
+        item.divider.replaceChildren(node("span", label));
+        item.divider.setAttribute("aria-label", label);
+        item.divider.title = label;
+    }
+}
+
+// Recompute boundaries on older pages and late inserts without moving rows,
+// replacing disclosures or changing message IDs. A repeat run is one entry.
+function groupMessages(runs) {
+    // Fixed quarter hours keep a long-running topic navigable and stable on prepend.
+    const slot = item => Math.floor(item.at / 900);
+    let previous;
+    for (let i = 0; i < runs.length;) {
+        const row = runs[i][0], first = row.repeat;
+        const label = [];
+        if (!previous || first.day !== previous.day)
+            label.push(new Date(first.at * 1000).toLocaleDateString([], {weekday:"short", month:"short", day:"numeric", year:"numeric"}));
+        else if (first.at - previous.at >= 45 * 60) label.push(age(first.at - previous.at) + " later");
+        const start = i;
+        let last;
+        do {
+            const run = runs[i++];
+            previous = run.at(-1).repeat;
+            for (const item of run) {
+                if (last) markMessageGroup(item, "", last);
+                last = item;
+            }
+        } while (row.eventLabel && runs[i]?.[0].eventLabel === row.eventLabel &&
+                 slot(first) === slot(runs[i][0].repeat));
+        if (i - start > 1) {
+            const from = first.time.textContent, to = previous.time.textContent;
+            label.push(from === to ? from : from + " – " + to);
+            if (!row.eventTopic) label.push(row.eventLabel);
+            label.push((i - start) + " updates");
+        }
+        markMessageGroup(row, label.join(" · "));
+    }
+}
+
 function foldMessages(list) {
     const groups = [];
     for (const row of list.children) {
@@ -493,9 +583,8 @@ function foldMessages(list) {
             first.header.append(first.button);
         }
         const last = group.at(-1).repeat;
-        const sameDay = new Date(first.at*1000).toDateString() === new Date(last.at*1000).toDateString();
-        const clock = at => sameDay ? new Date(at*1000).toLocaleTimeString([], {hour12:false}) : stamp(at);
-        const range = clock(first.at) + " – " + clock(last.at);
+        const clock = item => first.day === last.day ? messageSeconds.format(item.at * 1000) : item.time.title;
+        const range = clock(first) + " – " + clock(last);
         const countLabel = first.withheld ? count + " hidden" : "×" + count;
         const description = first.withheld ? " withheld entries" : " identical messages";
         const read = group.filter(row => row.repeat.receipt?.dataset.state === "read").length;
@@ -514,8 +603,11 @@ function foldMessages(list) {
             first.button.textContent = label;
         };
         first.button.onclick = () => toggle(!first.expanded);
-        toggle(group.some(row => row.repeat.expanded));
+        // A prepend can turn a message being read into the second copy.
+        toggle(group.some(row => row.repeat.expanded || (row !== group[0] && !row.hidden &&
+            (row.contains(document.activeElement) || row.querySelector(".message-detail")?.open))));
     }
+    groupMessages(groups);
 }
 
 function renderMessage(item, thread) {
@@ -531,8 +623,6 @@ function renderMessage(item, thread) {
     const author = document.createElement("strong");
     author.textContent = item.sender === "user" ? "You" : "Supervisor";
     const time = document.createElement("time");
-    const date = new Date(item.created_at * 1000);
-    time.textContent = date.toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"});
     const receipt = document.createElement("span");
     receipt.className = "receipt";
     receipt.setAttribute("role", "img");
@@ -550,12 +640,12 @@ function renderMessage(item, thread) {
     meta.prepend(author, time);
     meta.append(receipt);
     repeatSource(article,item.content,item.priority,item.created_at,meta,time,receipt);
-    const content = markdown(topicPrefix(item.content).text);
     article.tags = topicNames(item);
+    const content = messageBody(article, topicPrefix(item.content).text, article.tags);
     article.dataset.related = String(section === "activity" && article.tags.includes(thread.filter));
     const avatar = roleIcon(item.sender);
     article.append(avatar, meta, content, copyAction(item.content));
-    topicButtons(article, item, thread);
+    topicButtons(meta, item, thread);
     const index = [...thread.rows.keys()].filter(id => id > item.id).sort((a,b) => a-b)[0];
     messages.insertBefore(article, thread.rows.get(index) || null);
     thread.rows.set(item.id, article);
@@ -679,7 +769,8 @@ function rememberToggle(element, keys, key, defaultOpen = false) {
 function captureGroups() {
     el("duration").capture?.();
     el("pr-status").capture?.();
-    for (const id of ["criteria","work-list","activity-list","topic-list"])
+    el("met-results").capture?.();
+    for (const id of ["criteria","met-list","work-list","activity-list","topic-list"])
         for (const item of el(id).querySelectorAll("details")) item.capture();
 }
 function brief(text) {
@@ -799,17 +890,80 @@ function assessment(item, index) {
     return {index, item, field, status, scoped, ratio};
 }
 
+function drawProgress(todos, open, stateOf) {
+    // Use one dispatch snapshot, including when the work list shows issues or history.
+    const done = todos.filter(t => t.status === "done").length;
+    const cancelled = todos.filter(t => t.status === "cancelled").length;
+    const ongoing = open.filter(monitoring).length;
+    const {finite, label} = progressCounts(todos.length, done, ongoing, cancelled);
+    el("current-count").textContent = finite ? done + "/" + finite + " done" : "";
+    const meter = el("current-meter");
+    meter.hidden = !finite || Boolean(label);
+    if (!meter.hidden) {
+        meter.max = finite;
+        meter.value = done;
+    }
+    const states = el("current-states");
+    states.replaceChildren();
+    if (!open.length) {
+        states.textContent = todos.length ? "No open tasks" : "No local tasks recorded";
+        return;
+    }
+    const counts = new Map();
+    for (const todo of open) {
+        const state = stateOf(todo);
+        const name = state === "In progress" && monitoring(todo) ? "Ongoing" : state;
+        counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    for (const name of [...workOrder, "Ongoing"]) {
+        if (!counts.has(name)) continue;
+        const entry = node("span", name + " " + counts.get(name));
+        entry.dataset.state = name;
+        states.append(entry);
+    }
+}
+
+function foldCriteria(thread) {
+    const list = el("criteria");
+    const button = el("more-criteria");
+    const key = "criteria." + thread.plan.acceptance?.round;
+    const expanded = thread.expanded.has(key);
+    const extra = list.children.length - 2;
+    button.hidden = extra <= 0;
+    if (button.hidden) {
+        button.onclick = null;
+        button.textContent = "";
+        button.setAttribute("aria-expanded","false");
+        return;
+    }
+    button.setAttribute("aria-expanded", String(expanded));
+    button.textContent = expanded ? "Show fewer" : "Show " + extra + " more";
+    Array.from(list.children).forEach((row, i) => row.hidden = !expanded && i >= 2);
+    button.onclick = () => {
+        if (expanded) thread.expanded.delete(key);
+        else thread.expanded.add(key);
+        foldCriteria(thread);
+        if (!expanded) list.children[2].firstElementChild.focus();
+    };
+}
+
 function drawAcceptance(thread) {
     const {acceptance, pr} = thread.plan;
     el("accept-panel").hidden = false;
     rememberToggle(el("duration"), thread.expanded, "duration");
     const list = el("criteria");
+    const met = el("met-list");
     list.replaceChildren();
-    el("accept-source").textContent = acceptance ? "Round " + acceptance.round + " · frozen criteria"
-        : "No verified list of criteria for this round.";
+    met.replaceChildren();
     const checks = (acceptance?.items || []).map(assessment);
-    if (checks.length && checks.every(check => check.status === "Unverified"))
-        el("accept-source").textContent = "Round " + acceptance.round + " · " + checks.length + " awaiting verification";
+    const unknown = checks.filter(check => check.status === "Unverified").length;
+    const gaps = checks.filter(check => ["Unmet","Partial"].includes(check.status)).length;
+    el("accept-round").textContent = checks.length ? "Round " + acceptance.round : "";
+    const source = el("accept-source");
+    source.textContent = !checks.length ? "No verified list of criteria for this round." :
+        [gaps && gaps + (gaps === 1 ? " gap" : " gaps"), unknown && unknown + " unverified"]
+            .filter(Boolean).join(" · ") || "All criteria met";
+    source.dataset.tone = gaps || unknown ? "warn" : checks.length ? "good" : "";
     const order = ["Unmet","Partial","Unverified","Met"];
     for (const {index,item,field,status,scoped,ratio} of checks.sort((a,b) => order.indexOf(a.status) - order.indexOf(b.status))) {
         const row = node("details", "", "criterion");
@@ -820,21 +974,25 @@ function drawAcceptance(thread) {
         const amount = status === "Partial" || status === "Unmet" && ratio && !ratio.some ? " " + ratio.value : "";
         if (amount) title.append(node("strong", amount.trim()));
         title.append(node("span", item.criterion, "criterion-name"));
+        row.append(title);
         if (status === "Unmet" || status === "Partial") {
-            title.append(node("span", "Gap · " + field("gap"), "gap"),
-                node("span", "Remedy · " + (field("fix") || "Plan needed")),
-                node("span", "Recheck · " + (field("retest") || "Plan needed")));
+            title.append(node("span", "Gap · " + field("gap"), "gap"));
+            row.append(node("p", "Remedy · " + (field("fix") || "Plan needed")),
+                node("p", "Recheck · " + (field("retest") || "Plan needed")));
         }
         if (status === "Unverified" && scoped && field("pending"))
             title.append(node("span", "To verify · " + field("pending"), "work-meta"));
-        row.append(title);
         if (scoped && (field("evidence") || status !== "Unverified")) {
             row.append(node("p", "Criterion " + (index+1) + " · Supervisor assessment · " + stamp(item.at), "work-meta"),
                 node("p", field("evidence") || "No additional evidence recorded."));
         } else row.append(node("p","No matching round evidence. Verify this criterion against the delivered work.","work-meta"));
         rememberToggle(row, thread.expanded, row.dataset.key);
-        list.append(row);
+        (status === "Met" ? met : list).append(row);
     }
+    foldCriteria(thread);
+    el("met-results").hidden = !met.children.length;
+    el("met-count").textContent = "Met · " + met.children.length;
+    rememberToggle(el("met-results"), thread.expanded, "met." + acceptance?.round);
     const snapshot = el("pr-status");
     snapshot.replaceChildren();
     snapshot.hidden = !pr;
@@ -883,6 +1041,7 @@ function drawWork(thread) {
     const past = thread.scope === "past";
     const history = todos.filter(t => t.status === "done" || t.status === "cancelled");
     const open = todos.filter(t => t.status !== "done" && t.status !== "cancelled");
+    drawProgress(todos, open, stateOf);
     const scopes = {plan:"Tasks " + open.length, past:"History " + history.length,
         issues:"Issues " + (queue ? Object.keys(queue.issues).length : "—")};
     for (const [key, label] of Object.entries(scopes)) {
@@ -942,10 +1101,12 @@ function drawWork(thread) {
     foldWork(thread);
     if (previous) {
         const row = Array.from(overview.querySelectorAll("details")).find(r => r.dataset.key === previous);
-        const fallback = el("all-work").hidden ? el(thread.scope) : el("all-work");
+        const fallback = previous.startsWith("criterion.") ? el("acceptance") :
+            el("all-work").hidden ? el(thread.scope) : el("all-work");
         const chip = row?.open && focus.dataset.topic &&
             Array.from(row.querySelectorAll("button")).find(btn => btn.dataset.topic === focus.dataset.topic);
-        const target = row && !row.hidden ? chip || row.firstElementChild : fallback;
+        const target = row?.dataset.result === "Met" && !el("met-results").open ? el("met-count") :
+            row && !row.hidden ? chip || row.firstElementChild : fallback;
         target.focus({preventScroll:true});
     }
     overview.scrollTop = offset;
@@ -955,7 +1116,7 @@ function drawWork(thread) {
 function shortStamp(at) {
     const date = new Date(at*1000);
     return date.toDateString() === new Date().toDateString()
-        ? date.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})
+        ? date.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",hourCycle:"h23"})
         : date.toLocaleDateString([], {month:"short",day:"numeric"});
 }
 function foldWork(thread) {
@@ -972,7 +1133,7 @@ function foldWork(thread) {
     // Match keyboard order to the position of the controls in both layouts.
     const actions = el("work-actions");
     const list = el("work-list");
-    const before = jump.hidden ? null : list;
+    const before = jump.hidden ? jump : list;
     if (actions.nextElementSibling !== before) el("dispatch").insertBefore(actions,before);
     rows.forEach((row,i) => row.hidden = !expanded && i >= thread.preview);
 }
@@ -1458,11 +1619,12 @@ function select(id, force = false, mode = "") {
     el("tag-draft").hidden = !canSend || changed || !conversation?.filter || conversation.filter === unassigned;
     if (changed) {
         el("accept-panel").hidden = el("dispatch").hidden = true;
-        el("duration").open = el("pr-status").open = false;
+        el("duration").open = el("pr-status").open = el("met-results").open = false;
         el("fallback-plan").hidden = false;
         el("dispatch-error").textContent = el("history-error").textContent = "";
         el("more-notes").hidden = true;
-        for (const key of ["criteria","work-list","open-blocks","phase","pr-status","coverage","schedule","phase-time","todo-counts"]) el(key).replaceChildren();
+        for (const key of ["criteria","met-list","current-count","current-states","work-list","open-blocks",
+            "phase","pr-status","coverage","schedule","phase-time","todo-counts"]) el(key).replaceChildren();
         el("progress").hidden = el("summary-data").hidden = true;
         el("summary-error").hidden = false;
         el("summary-error").textContent = "Loading overview…";
@@ -1511,7 +1673,7 @@ const showDeletion = deletionDialog(id => {
         try { sessionStorage.removeItem("autopilot." + key + id); } catch {}
     }
     reconcile(tasks);
-    showHealth(lastHealth);
+    showHealth(lastHealth, lastRetro);
 });
 
 function taskRow(id) {
@@ -1677,23 +1839,37 @@ function remaining(todo, now) {
             return seconds <= 0 ? "Estimate expired" : (seconds < 60 ? "<1m" : "~" + age(seconds)) + " left";
         }
     }
-    return "No estimate";
+    return "";
 }
-function briefTodo(todo, now) {
+function briefDescription(todo, taskId) {
+    const value = brief(todo.text);
+    if (value.length <= 72 && !value.includes("\n")) return node("span", value);
+    const fold = node("details", "", "brief-description");
+    fold.dataset.key = "description:" + taskId + ":" + todo.id;
+    const toggle = node("summary");
+    toggle.append(node("span", value));
+    fold.append(toggle);
+    return fold;
+}
+function briefTodo(todo, now, taskId) {
     const item = node("li", "", "brief-todo");
     const state = workState(todo);
     const progress = fraction(todo.text.match(/\[progress:([^\]]+)\]/i)?.[1]);
     const label = /\[next\]/i.test(todo.text) && state === "Queued" ? "Next" : state;
     const text = node("div");
     const owner = todo.text.match(/\[owner:(worker|supervisor)\]/i)?.[1];
-    text.append(node("span", brief(todo.text)));
+    text.append(briefDescription(todo, taskId));
     const meta = node("small", [label, owner, progress?.value, "Updated " + shortStamp(todo.at)].filter(Boolean).join(" · "));
     meta.title = stamp(todo.at);
     text.append(meta);
     item.dataset.state = state;
-    const estimate = node("span", remaining(todo, now), "brief-eta");
-    estimate.title = todo.text.match(/\[eta:([^\]]+)\]/i)?.[1] || estimate.textContent;
-    item.append(text, estimate);
+    item.append(text);
+    const eta = remaining(todo, now);
+    if (eta) {
+        const estimate = node("span", eta, "brief-eta");
+        estimate.title = todo.text.match(/\[eta:([^\]]+)\]/i)?.[1] || eta;
+        item.append(estimate);
+    }
     return item;
 }
 function drawRetrospective(retro) {
@@ -1768,8 +1944,8 @@ function taskSignal(task, plan, work, needsUser, now) {
         label = live ? count : task.liveness === "ended" ? "Exited · " + count : label;
     } else if (!plan) label = "Unavailable";
     else if (live && ["Blocked","Waiting for CI","Queued"].includes(state)) label = state;
-    const estimate = !live || !plan || needsUser || blocked || !work.length ? "—" :
-        work.every(monitoring) ? "Ongoing" : work.length === 1 ? remaining(work[0], now) : "No estimate";
+    const estimate = !live || !plan || needsUser || blocked || !work.length ? "" :
+        work.every(monitoring) ? "Ongoing" : work.length === 1 ? remaining(work[0], now) : "";
     return {label, estimate, priority, tone:priority < 3 ? "warn" : live ? "live" : "idle"};
 }
 
@@ -1784,6 +1960,14 @@ function taskBrief(task, plan, work, needsUser, now) {
     const summary = node("summary");
     const title = node("span", task.title, "brief-name");
     title.title = task.title;
+    const name = node("span", "", "brief-subject");
+    name.append(title);
+    const current = work.find(todo => workState(todo) === "In progress" && !monitoring(todo));
+    if (current && brief(current.text) !== task.title && !needsUser && task.liveness === "running") {
+        const preview = node("span", brief(current.text), "brief-now");
+        preview.title = preview.textContent;
+        name.append(preview);
+    }
     const done = (plan?.todos || []).filter(t => t.status === "done").sort((a,b) => b.at - a.at);
     const total = plan?.todos.length || 0;
     const cancelled = plan?.todos.filter(t => t.status === "cancelled").length || 0;
@@ -1800,12 +1984,25 @@ function taskBrief(task, plan, work, needsUser, now) {
     }
     const state = node("span", signal.label, "brief-state");
     state.dataset.tone = signal.tone;
-    const estimate = node("span", signal.estimate, "brief-eta");
-    if (signal.estimate === "Estimate expired") estimate.dataset.tone = "warn";
-    if (["—", "No estimate"].includes(signal.estimate)) estimate.dataset.empty = "true";
-    summary.append(title, progress, state, estimate);
+    const activity = node("span", "", "brief-activity");
+    activity.append(state);
+    if (signal.estimate) {
+        const estimate = node("span", signal.estimate, "brief-eta");
+        if (signal.estimate === "Estimate expired") estimate.dataset.tone = "warn";
+        activity.append(estimate);
+    }
+    // A fresh poll or a live worker heartbeat is not progress. Use dated work events.
+    const events = [...(plan?.todos || []), ...(plan?.blocks || []), plan?.pr];
+    const at = events.reduce((latest, event) => Number.isFinite(event?.at) ? Math.max(latest, event.at) : latest, 0);
+    const updated = node("time", at ? shortStamp(at) : "—", "brief-updated");
+    if (at) {
+        updated.title = "Updated " + stamp(at);
+        updated.setAttribute("datetime", new Date(at * 1000).toISOString());
+        updated.setAttribute("aria-label", updated.title);
+    }
+    summary.append(name, progress, activity, updated);
     const header = node("header");
-    header.append(node("h3", task.title), briefAction(task, "Details", "inspect"));
+    header.append(node("h3", "Current work"), briefAction(task, "Details", "inspect"));
     const chat = briefAction(task, "Conversation", "read");
     chat.className = "brief-chat icon-button";
     chat.title = "Open conversation";
@@ -1835,13 +2032,23 @@ function taskBrief(task, plan, work, needsUser, now) {
     const main = node("div", "", "brief-work");
     if (work.length) {
         const list = node("ul");
-        for (const todo of work) list.append(briefTodo(todo, now));
+        const queued = work.filter(todo => workState(todo) === "Queued" && !/\[next\]/i.test(todo.text));
+        const later = new Set(queued.length > 4 ? queued.slice(2) : []);
+        for (const todo of work) if (!later.has(todo)) list.append(briefTodo(todo, now, task.id));
         main.append(list);
+        if (later.size) {
+            const queue = node("details", "", "brief-queue");
+            queue.dataset.key = "queue:" + task.id;
+            const rest = node("ul");
+            for (const todo of later) rest.append(briefTodo(todo, now, task.id));
+            queue.append(node("summary", later.size + " more queued items"), rest);
+            main.append(queue);
+        }
     } else if (!plan.blocks.length) main.append(node("p", total ? "No other work in the local plan" : "No local plan recorded"));
     if (plan.blocks.length) main.append(node("p", plan.blocks.map(b => b.title).join(" · "), "brief-warning"));
     if (done.length) {
         const recent = node("div", "", "brief-recent");
-        recent.append(node("small", "Last completed · " + shortStamp(done[0].at)), node("p",brief(done[0].text)));
+        recent.append(node("small", "Last completed · " + shortStamp(done[0].at)), briefDescription(done[0], task.id));
         main.append(recent);
     }
     if (plan.queue) main.append(node("small", Object.keys(plan.queue.issues).length +
@@ -2055,9 +2262,35 @@ function processors(cpu) {
 const healthLabels = {ok:"Normal", warning:"Watch", critical:"Critical", unknown:"Unknown"};
 const healthRank = {ok:0, unknown:1, warning:2, critical:3};
 const sampleLabels = {paused:"Paused", idle:"Idle", collector_stopped:"Offline", starting:"Starting"};
-let lastHealth;
-function showHealth(snapshot) {
+// Use measured values only. A missing sample must not read as zero.
+function healthStat(name, first, items, reporting, retro) {
+    const m = first.metrics || {};
+    const count = n => Number.isInteger(n) && n >= 0;
+    if (name === "system") {
+        if (count(m.failures) && m.failures) return [m.failures, m.failures === 1 ? "failed probe" : "failed probes"];
+        if (count(m.workers_limited) && m.workers_limited) {
+            return [m.workers_limited, m.workers_limited === 1 ? "worker limited" : "workers limited"];
+        }
+        if (Number.isFinite(m.load) && m.load >= 0) {
+            return [m.load.toFixed(1), "1-min load" + (m.cpus > 0 ? " · " + m.cpus + " cores" : "")];
+        }
+    }
+    if (name === "progress" && items.some(item => item.level === "ok" || healthRank[item.level] >= 2)) {
+        return [reporting + " / " + items.length, "on track"];
+    }
+    if (name === "compounding" && count(m.started) && m.started && count(m.benefited) && m.benefited <= m.started) {
+        return [m.benefited + " / " + m.started, "with confirmed benefit"];
+    }
+    // The previous report's sample size is context, never a current benefit estimate.
+    if (name === "compounding" && first.reason === "pending" && count(retro?.sample)) {
+        return [retro.sample, retro.sample === 1 ? "task in last report" : "tasks in last report"];
+    }
+    return null;
+}
+let lastHealth, lastRetro;
+function showHealth(snapshot, retro) {
     lastHealth = snapshot;
+    lastRetro = retro;
     const missing = {level:"unknown", summary:"Monitor unavailable"};
     const progress = (snapshot?.progress || []).filter(item => !deletedTasks.has(item.task))
         .sort((a,b) => healthRank[b.level] - healthRank[a.level]);
@@ -2087,8 +2320,16 @@ function showHealth(snapshot) {
         const row = el("health-" + name);
         row.dataset.level = first.level;
         const label = first.level === "unknown" && sampleLabels[first.reason];
-        el(name + "-level").textContent = !items.length && snapshot ? "Idle" : label || healthLabels[first.level];
-        el(name + "-summary").hidden = shared;
+        const pending = first.level === "unknown" && first.reason === "pending";
+        el(name + "-level").textContent = !items.length && snapshot ? "Idle" :
+            pending ? "Pending" : first.reason === "incomplete" && first.level === "unknown" ? "Partial" :
+            label || healthLabels[first.level];
+        row.dataset.attention = String(pending || (first.level === "unknown" && first.reason === "incomplete"));
+        const stat = healthStat(name, first, items, reporting, retro);
+        el(name + "-stat").hidden = !stat;
+        el(name + "-value").textContent = stat ? String(stat[0]) : "";
+        el(name + "-unit").textContent = stat ? stat[1] : "";
+        el(name + "-summary").hidden = shared || (Boolean(stat) && (first.level === "ok" || pending));
         el(name + "-summary").textContent = summary || first.summary;
         const facts = el(name + "-facts");
         const entries = items.map(item => [item,tasks.find(t => t.id === item.task)?.title]);
@@ -2104,6 +2345,7 @@ function showHealth(snapshot) {
             return line;
         };
         if (!items.length) add("Progress tracking begins after dispatch.");
+        if (pending && stat) add(first.summary);
         for (const [item,title] of entries) {
             if (item.task) {
                 const link = add(title || item.task,"button");
@@ -2167,7 +2409,7 @@ async function refreshTasks() {
     if (stopped) return null;
     drawRetrospective(frame.retro);
     reconcile(frame.tasks);
-    showHealth(frame.health);
+    showHealth(frame.health, frame.retro);
     el("older-conversations").hidden = !frame.older;
     return frame;
 }

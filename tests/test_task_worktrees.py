@@ -1,11 +1,12 @@
 """Isolated task deletion checks against local Git origins and linked checkouts."""
+import os
 import subprocess
-from pathlib import Path
 from unittest import mock
 
 from .support import Case, Task
 from autopilot.git_storage import GitProof
-from autopilot.storage import Busy, Preserve, lease
+from autopilot.storage import MAX_BYTES, Busy, Preserve, lease
+from autopilot.task_deletion import TaskDeletion
 from autopilot.task_worktrees import task_worktrees
 
 
@@ -38,10 +39,10 @@ class TaskWorktreeTest(Case):
         self.git(clone, "worktree", "add", "-b", "review", path)
         return path
 
-    def remove(self, *, backup_ignored=False):
+    def remove(self, *, discard_local=False):
         with lease(self.home, "launch:" + self.task.id, exclusive=True, blocking=False), \
                 lease(self.home, "retro-membership", exclusive=True, blocking=False):
-            return task_worktrees(self.home, self.task, remove=True, backup_ignored=backup_ignored)
+            return task_worktrees(self.home, self.task, remove=True, discard_local=discard_local)
 
     def test_preview_does_not_probe_git_or_create_paths(self):
         with mock.patch.object(GitProof, "remove_worktree") as remove:
@@ -70,10 +71,9 @@ class TaskWorktreeTest(Case):
                 mock.patch("autopilot.task_worktrees.lease") as lock:
             self.assertEqual(task_worktrees(self.home, self.task)[0]["state"], "ready")
             row, = task_worktrees(self.home, self.task, check=True)
-            self.assertEqual(row["state"], "blocked")
-            self.assertIn("ignored", row["reason"])
-            self.assertIn("untracked", row["reason"])
-            self.assertNotIn(private.name, row["reason"])
+            self.assertEqual(row["state"], "ready")
+            self.assertEqual(row["discard"], ["ignored", "untracked"])
+            self.assertNotIn(private.name, str(row))
             self.assertEqual(private.read_text(), "keep me")
             remote.assert_not_called()
             remove.assert_not_called()
@@ -154,85 +154,139 @@ class TaskWorktreeTest(Case):
         self.assertEqual([r["state"] for r in self.remove()], ["removed", "removed"])
         self.assertFalse(first.exists() or second.exists())
 
-    def test_only_explicit_backup_moves_ignored_trees_and_never_follows_contents(self):
+    def test_confirmed_discard_removes_all_local_changes_and_only_forces_dirty_checkout(self):
+        checkout = self.checkout()
+        clean = self.checkout("clean")
+        self.task.close("partial", self.clock())
+        self.task.save()
+        service = TaskDeletion(self.home, self.runner, self.clock)
+        (checkout / "tracked").write_text("staged")
+        self.git(checkout, "add", "tracked")
+        (checkout / "tracked").write_text("unstaged")
+        (checkout / "private.env").write_text("private")
+        (checkout / "ignored").write_text("build output")
+        dirty, other = service.preview(self.task.id, check=True)["worktrees"]
+        self.assertEqual(dirty["discard"], ["ignored", "tracked changes", "untracked"])
+        self.assertNotIn("private.env", str(dirty))
+        self.assertNotIn("discard", other)
+        with self.assertRaisesRegex(ValueError, "exact task ID"):
+            service.confirm(self.task.id, "wrong", True, discard_local=True)
+        with self.assertRaisesRegex(ValueError, "local files"):
+            service.confirm(self.task.id, self.task.id, True)
+        self.assertTrue(self.task.dir.exists() and clean.exists())
+        self.assertEqual((checkout / "tracked").read_text(), "unstaged")
+        self.assertEqual(self.git(checkout, "show", ":tracked"), "staged")
+        self.assertEqual((checkout / "private.env").read_text(), "private")
+        self.assertEqual((checkout / "ignored").read_text(), "build output")
+        with mock.patch.object(GitProof, "git", autospec=True, side_effect=GitProof.git) as git:
+            result = service.confirm(self.task.id, self.task.id, True, discard_local=True)
+        commands = [call.args[1:] for call in git.call_args_list if call.args[1:3] == ("worktree", "remove")]
+        self.assertEqual(commands, [("worktree", "remove", "--force", "--", str(checkout)),
+                                    ("worktree", "remove", "--", str(clean))])
+        self.assertEqual([r["state"] for r in result["worktrees"]], ["removed", "removed"])
+        self.assertNotIn("backup", str(result["worktrees"]))
+        self.assertFalse((self.home.data / "worktree-backups").exists())
+        self.assertFalse(checkout.exists() or clean.exists() or self.task.dir.exists())
+        clone = self.home.repository("local", "source")
+        self.assertEqual(self.git(clone, "show", "review:tracked"), "published")
+
+    def test_discard_unlinks_large_ignored_trees_without_following_external_links(self):
         checkout = self.checkout()
         ignored = checkout / "ignored"
         ignored.mkdir()
-        secret = self.root / "separate"
-        secret.write_text("private")
-        (ignored / "link").symlink_to(secret)
-        nested = checkout / "sub" / "ignored"
-        nested.parent.mkdir()
-        nested.write_text("nested")
-        row, = task_worktrees(self.home, self.task, check=True)
-        self.assertEqual(row["state"], "blocked")
-        self.assertTrue(row["backup_available"])
-        self.assertFalse(self.home.worktree_backups.exists())
-        with self.assertRaises(ValueError):
+        with (ignored / "large").open("wb") as sparse:
+            sparse.truncate(MAX_BYTES + 1)
+        with self.assertRaisesRegex(ValueError, "byte size"):
             self.remove()
-        self.assertTrue((ignored / "link").is_symlink())
-        (checkout / "private").touch()
+        outside = self.root / "separate"
+        outside.mkdir()
+        secret = outside / ".git"
+        secret.write_text("private")
+        (ignored / "link").symlink_to(outside, target_is_directory=True)
+        os.link(secret, ignored / "hardlink")
         row, = task_worktrees(self.home, self.task, check=True)
-        self.assertNotIn("backup_available", row)
-        with self.assertRaisesRegex(ValueError, "untracked"):
-            self.remove(backup_ignored=True)
-        (checkout / "private").unlink()
-        (checkout / "tracked").write_text("changed")
-        with self.assertRaisesRegex(ValueError, "tracked changes"):
-            self.remove(backup_ignored=True)
-        self.assertFalse(self.home.worktree_backups.exists())
-        self.git(checkout, "restore", "tracked")
-        self.checkout("clean")
-        row, clean = self.remove(backup_ignored=True)
-        backup = Path(row["backup"])
-        self.assertNotIn("backup", clean)
-        self.assertEqual(backup.parent.parent, self.home.worktree_backups)
-        self.assertEqual(backup.parent.stat().st_mode & 0o077, 0)
+        self.assertEqual(row["state"], "ready")
+        self.assertEqual(row["discard"], ["ignored"])
+        self.assertEqual(secret.stat().st_nlink, 2)
+        with mock.patch("autopilot.storage.MAX_CHECKOUT_PATHS", 1), self.assertRaisesRegex(ValueError, "budget"):
+            self.remove(discard_local=True)
+        self.assertEqual(self.remove(discard_local=True)[0]["state"], "removed")
         self.assertFalse(checkout.exists())
-        self.assertTrue((backup / "ignored" / "link").is_symlink())
         self.assertEqual(secret.read_text(), "private")
-        self.assertEqual((backup / "sub" / "ignored").read_text(), "nested")
+        self.assertEqual(secret.stat().st_nlink, 1)
 
-    def test_backup_rolls_back_after_failed_publication_and_does_not_overwrite_new_files(self):
+    def test_discard_refuses_nested_git_directory_or_gitfile_in_ignored_output(self):
         checkout = self.checkout()
         ignored = checkout / "ignored"
-        ignored.write_text("keep")
-        self.git(checkout, "commit", "--allow-empty", "-m", "unpublished")
-        with self.assertRaisesRegex(ValueError, "unpublished"):
-            self.remove(backup_ignored=True)
-        self.assertEqual(ignored.read_text(), "keep")
+        ignored.mkdir()
+        for name in (".git", ".GiT"):
+            with self.subTest(name=name):
+                nested = ignored / name
+                if name == ".git":
+                    nested.mkdir()
+                else:
+                    nested.write_text("private")
+                row, = task_worktrees(self.home, self.task, check=True)
+                self.assertEqual(row["state"], "blocked")
+                self.assertNotIn("discard", row)
+                with self.assertRaisesRegex(ValueError, "nested Git"):
+                    self.remove(discard_local=True)
+                self.assertTrue(nested.exists())
+                if nested.is_dir():
+                    nested.rmdir()
+                else:
+                    nested.unlink()
 
-        def changed(*args, **kwargs):
-            self.assertFalse(ignored.exists())
-            ignored.write_text("new")
-            raise Preserve("changed")
-        with mock.patch.object(GitProof, "remove_worktree", side_effect=changed):
-            with self.assertRaisesRegex(ValueError, "destination already exists.*backup directory"):
-                self.remove(backup_ignored=True)
-        self.assertEqual(ignored.read_text(), "new")
-        saved, = self.home.worktree_backups.rglob("ignored")
-        self.assertEqual(saved.read_text(), "keep")
-
-    def test_backup_will_not_restore_into_a_different_checkout(self):
+    def test_discard_still_preserves_special_files(self):
         checkout = self.checkout()
-        (checkout / "ignored").write_text("keep")
-        def replaced(*args, **kwargs):
-            checkout.rename(self.root / "moved")
-            checkout.mkdir()
-            raise Preserve("changed")
-        with mock.patch.object(GitProof, "remove_worktree", side_effect=replaced):
-            with self.assertRaisesRegex(ValueError, "cannot restore.*backup directory"):
-                self.remove(backup_ignored=True)
-        self.assertFalse((checkout / "ignored").exists())
-        saved, = self.home.worktree_backups.rglob("ignored")
-        self.assertEqual(saved.read_text(), "keep")
+        pipe = checkout / "ignored"
+        os.mkfifo(pipe)
+        with self.assertRaisesRegex(ValueError, "special file"):
+            self.remove(discard_local=True)
+        self.assertTrue(pipe.is_fifo())
 
-    def test_ignored_paths_never_escape_checkout_or_target_git_metadata(self):
-        proof = GitProof(self.root)
-        for path in (b".git/config", b"..", b"foo/../important", b"/outside", b"."):
-            with mock.patch.object(proof, "git", side_effect=[b"!! " + path + b"\0", b""]):
-                with self.assertRaisesRegex(Preserve, "unsafe ignored path"):
-                    proof.clean(self.root)
+    def test_discard_preflights_all_checkouts_and_preserves_hidden_or_unpublished_work(self):
+        first, second = self.checkout(), self.checkout("other")
+        (first / "ignored").write_text("keep")
+        (second / "ignored").write_text("also keep")
+        self.git(second, "update-index", "--skip-worktree", "tracked")
+        with self.assertRaisesRegex(ValueError, "hidden index"):
+            self.remove(discard_local=True)
+        self.git(second, "update-index", "--no-skip-worktree", "tracked")
+        self.git(second, "commit", "--allow-empty", "-m", "unpublished")
+        with self.assertRaisesRegex(ValueError, "unpublished"):
+            self.remove(discard_local=True)
+        self.assertEqual((first / "ignored").read_text(), "keep")
+        self.assertEqual((second / "ignored").read_text(), "also keep")
+
+    def test_discard_rechecks_status_and_inventory_at_removal(self):
+        checkout = self.checkout()
+        ignored = checkout / "ignored"
+        ignored.mkdir()
+        output = ignored / "build"
+        output.write_text("old")
+        new = checkout / "private"
+
+        published = GitProof.published
+
+        def change_during_publication(proof):
+            result = published(proof)
+            if not new.exists():
+                new.write_text("new file")
+            else:
+                # Same status, path, byte count and allocation, but different inode and contents.
+                replacement = self.root / "replacement"
+                replacement.write_text("new")
+                replacement.replace(output)
+            return result
+
+        with mock.patch.object(GitProof, "published", change_during_publication):
+            with self.assertRaisesRegex(ValueError, "status"):
+                self.remove(discard_local=True)
+            self.assertEqual(new.read_text(), "new file")
+            with self.assertRaisesRegex(ValueError, "files changed"):
+                self.remove(discard_local=True)
+            self.assertEqual(output.read_text(), "new")
 
     def test_linked_removal_preserves_shared_project_state_without_relaxing_clone_proof(self):
         checkout = self.checkout()
@@ -326,7 +380,8 @@ class TaskWorktreeTest(Case):
         first.mkdir(parents=True)
         second.mkdir()
 
-        def race(path, *, dry, expected_branch):
+        def race(path, *, dry, expected_branch, discard_local):
+            self.assertFalse(discard_local)
             if not dry:
                 if path == second:
                     raise Busy("checkout reopened")
@@ -343,13 +398,13 @@ class TaskWorktreeTest(Case):
         first.mkdir(parents=True)
         second.mkdir()
 
-        def preflight(path, *, dry, expected_branch):
-            self.assertTrue(dry)
+        def preflight(path, *, dry, expected_branch, discard_local):
+            self.assertTrue(dry and discard_local)
             if path == second:
                 first.rename(first.with_name("previous"))
                 first.mkdir()
 
         with mock.patch.object(GitProof, "remove_worktree", side_effect=preflight), \
                 self.assertRaisesRegex(ValueError, "identity changed"):
-            self.remove()
+            self.remove(discard_local=True)
         self.assertTrue(first.exists() and second.exists())

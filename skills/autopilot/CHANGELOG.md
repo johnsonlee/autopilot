@@ -11,9 +11,10 @@ release workflow turns that section into a version when it is merged, and sets
 - The sidebar prioritizes pending user decisions. The supervisor records routine
   progress in todos and reserves proactive messages for decisions, new blockers,
   key milestones and completion unless the user requests a reporting schedule.
-- Delete an inactive task from Other after reviewing its files and confirming
-  the task ID. Registered or running assistants block deletion. Worktree cleanup
-  is optional and preserves Git branches.
+- Delete an inactive task from Other by confirming its exact ID. Registered or
+  running assistants block deletion. Worktrees stay by default. Selecting
+  **Also remove worktrees** before confirmation permanently discards all local
+  edits, untracked files and ignored files without a backup. Git branches remain.
 
 - Channels maps the supervisor to each open task's worker. Each connection shows
   the full agent message count and opens a conversation with earlier messages.
@@ -21,11 +22,13 @@ release workflow turns that section into a version when it is merged, and sets
   inboxes. Each agent reads them independently.
 - Briefing shows pending decisions and review status above separate Active and
   Inactive counts. Inactive starts collapsed and keeps its state during polling.
-  Each task shows progress, status and time left when known. Expand
+  Each task shows progress, status, any estimate and the last dated work event.
+  The page shows its last poll separately. Expand a task
   for the plan, blockers and evidence of lessons applied without marking messages
   read. Reply opens the right conversation and preserves an unsent draft.
-- Details shows progress and acceptance checklists for the selected conversation, optional
-  issue and PR snapshots, and read-only evidence from both channels. The supervisor
+- The right panel shows Current progress and Acceptance for the selected task,
+  with gaps and unverified criteria first. The panel also includes optional issue
+  and PR snapshots and read-only evidence from both channels. The supervisor
   uses a control tower icon. All four README headers use the Autopilot logo.
   Reloading restores the inspector and draft in the same tab.
   Sidebar rules meet at the rail edge and dark settings have a stronger backdrop.
@@ -46,16 +49,18 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Changed
 
-- Briefing now shows Supervisor health in its own section. Expand system health,
-  task progress or compounding for evidence and the last sample time. If the
+- Briefing opens with three Supervisor health cards. Expand System,
+  Task progress or Compounding for evidence and the last sample time. If the
   collector is offline, check the installed version and supervisor inbox.
   The sidebar’s System resources panel shows only resource usage.
 - The supervisor reuses the console at `http://localhost:8765/` across launches.
   Temporary ports remain available on explicit request.
 - Progress separates open tasks from completed and cancelled history. A tracked
   PR keeps its own status. Topic labels stay out of the message body.
-- Conversations and worker channels fold adjacent identical messages from the
-  same sender at the same priority. Expand a run to inspect each timestamp and
+- Conversations separate dates and long pauses, group consecutive updates by
+  topic or event, and let you expand long messages. Conversations and worker
+  channels fold adjacent identical messages from the same sender at the same
+  priority. Expand a run to inspect each timestamp and
   receipt. Consecutive withheld entries have a separate count.
 - The supervisor groups related updates and skips unchanged status unless the user
   requests a reporting interval. Decisions and blockers still get prompt updates.
@@ -70,14 +75,14 @@ release workflow turns that section into a version when it is merged, and sets
 ### Fixed
 
 - List closed tasks with registered worktrees in Other even when they have
-  no user messages. When only ignored files block cleanup, the console can
-  move them into a private backup on explicit confirmation.
+  no user messages.
 - Check linked worktrees independently of project directories in the shared
   clone. Verify published history against remote pull request heads when a
   branch has gone away. Whole-clone checks remain strict.
-- Recognize ordinary Git fetch records in managed worktrees. Selecting cleanup
-  checks for local changes before confirmation. Unpublished fetches, unsafe
-  metadata and local files still prevent removal.
+- Recognize ordinary Git fetch records in managed worktrees. The console
+  previews local changes and blocks removal of busy worktrees, nested Git
+  repositories and unpublished history. Automatic maintenance still requires
+  clean worktrees.
 
 ## [0.23.0] - 2026-12-31
 

@@ -39,15 +39,15 @@ function workerChannels() {
             const row = node("article", "", "message");
             row.dataset.sender = note.sender;
             const head = node("header");
-            const time = node("time", shortStamp(note.at));
+            const time = node("time");
             head.append(node("strong", roles[note.sender]), time);
             if (note.priority >= 2) head.append(node("span", note.priority === 3 ? "Urgent" : "High", "urgency"));
             repeatSource(row, note.text, note.priority, note.at, head, time);
             const text = note.sender === "user" ? note.text.replace(/^\[shared with worker\] /, "") : note.text;
             const parts = topicPrefix(text);
-            row.append(roleIcon(note.sender), head, markdown(parts.text), copyAction(text));
+            row.append(roleIcon(note.sender), head, messageBody(row, parts.text, parts.topics), copyAction(text));
             // Channels have no topic filter, so leave the labels non-interactive.
-            for (const topic of parts.topics) row.append(node("span", topicLabel(topic), "topic-tag"));
+            for (const topic of parts.topics) head.append(node("span", topicLabel(topic), "topic-tag"));
             // A successful post can precede an in-flight poll for earlier replies.
             const next = Array.from(thread.rows.keys()).filter(id => id > note.id).sort((a,b) => a-b)[0];
             log.insertBefore(row, thread.rows.get(next) || null);

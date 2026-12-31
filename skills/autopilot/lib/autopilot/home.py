@@ -23,7 +23,6 @@ The last two follow the XDG Base Directory layout, one directory per base::
     $XDG_DATA_HOME/autopilot/             the user's work: the code the tasks work on
       repositories/<owner>/<repository>/  shared git clones, one per repository
       worktrees/<task-id>/<repository>/   per-task worktrees
-      worktree-backups/                   ignored files saved during explicit cleanup
     $XDG_CONFIG_HOME/autopilot/
       locales/<code>.json                 a user's extensions: report dictionaries
     $XDG_CACHE_HOME/autopilot/            run-time artifacts that can be fetched or built again
@@ -126,10 +125,6 @@ class Home:
 
     def worktree(self, task_id: str, repository: str) -> Path:
         return self.data / "worktrees" / task_id / repository
-
-    @property
-    def worktree_backups(self) -> Path:
-        return self.data / "worktree-backups"
 
     def supervision(self, task_id: str) -> Path:
         return self.supervisor / task_id

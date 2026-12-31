@@ -28,12 +28,13 @@ def _empty(path: Path) -> bool:
     return stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size == 0
 
 
-class IgnoredFiles(Preserve):
-    """The only checkout changes are ignored. Keep paths out of diagnostics."""
+class LocalChanges(Preserve):
+    """Expose only categories. Filenames can contain secrets or control characters."""
 
-    def __init__(self, paths):
-        super().__init__("working checkout contains local files or changes (ignored)")
-        self.paths = paths
+    def __init__(self, status: bytes):
+        kinds = {b"??": "untracked", b"!!": "ignored"}
+        self.changes = sorted({kinds.get(row[:2], "tracked changes") for row in status.split(b"\0") if row})
+        super().__init__("working checkout contains local files or changes (" + ", ".join(self.changes) + ")")
 
 
 class GitProof:
@@ -95,26 +96,15 @@ class GitProof:
             raise Preserve("custom Git configuration")
         return metadata
 
-    def clean(self, directory: Path) -> None:
+    def clean(self, directory: Path, *, discard_local: bool = False) -> bytes:
         status = self.git("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
                           "--ignored=matching", "--ignore-submodules=none", at=directory)
-        if status:
-            # Report categories only. Filenames can contain secrets and control characters.
-            kinds = {b"??": "untracked", b"!!": "ignored"}
-            changes = sorted({kinds.get(row[:2], "tracked changes") for row in status.split(b"\0") if row})
-            if changes != ["ignored"]:
-                raise Preserve("working checkout contains local files or changes (" + ", ".join(changes) + ")")
         entries = self.git("ls-files", "-v", "--stage", "-z", at=directory).split(b"\0")
         if any(line.startswith((b"S ", b"H 160000 ")) or line[:1].islower() for line in entries):
             raise Preserve("checkout has submodules or hidden index entries")
-        if status:
-            # --ignored=matching names whole ignored directories. Never follow
-            # or unpack their contents (virtual environments often hold links).
-            paths = [Path(os.fsdecode(row[3:])) for row in status.split(b"\0") if row]
-            if any(not p.parts or p.is_absolute() or ".." in p.parts or p.parts[0].lower() == ".git"
-                   for p in paths):
-                raise Preserve("unsafe ignored path")
-            raise IgnoredFiles(paths)
+        if status and not discard_local:
+            raise LocalChanges(status)
+        return status
 
     def worktrees(self) -> dict:
         listing = self.git("worktree", "list", "--porcelain", "-z")
@@ -238,7 +228,8 @@ class GitProof:
                 raise Preserve("unrecognized worktree FETCH_HEAD record")
         return data
 
-    def worktree_state(self, target: Path, metadata: Path, expected_branch: str = "") -> tuple:
+    def worktree_state(self, target: Path, metadata: Path, expected_branch: str = "", *,
+                       discard_local: bool = False) -> tuple:
         fields = self.worktrees().get(target, [])
         heads = [line[5:] for line in fields if line.startswith(b"HEAD ")]
         branches = [line[7:] for line in fields if line.startswith(b"branch refs/heads/")]
@@ -274,8 +265,15 @@ class GitProof:
         if (read_regular(admin / "gitdir").rstrip(b"\n") != os.fsencode(target / ".git")
                 or read_regular(admin / "commondir").rstrip(b"\n") != b"../.."):
             raise Preserve("worktree metadata does not match its checkout")
-        self.clean(target)
-        return set(heads) | self.reflogs(admin / "logs"), fetched
+        seen = set(heads) | self.reflogs(admin / "logs")
+        return seen, fetched, self.clean(target, discard_local=discard_local)
+
+    @staticmethod
+    def _inventory(target: Path, discard_local: bool) -> Inventory:
+        inventory = Inventory()
+        for _ in tree_files(target, inventory, discard_checkout=discard_local):
+            pass
+        return inventory
 
     def inspect_worktree(self, target: Path, expected_branch: str = "") -> None:
         """Local preflight only. Confirmation must still prove remote publication."""
@@ -283,15 +281,16 @@ class GitProof:
         self.env["GIT_ALLOW_PROTOCOL"] = ""
         try:
             self.worktree_state(target, self.layout(linked=True), expected_branch)
+        except LocalChanges:
+            self._inventory(target, True)
+            raise
         finally:
             self.env["GIT_ALLOW_PROTOCOL"] = protocols
 
-    def verify_worktree(self, target: Path, expected_branch: str = "") -> Inventory:
+    def verify_worktree(self, target: Path, expected_branch: str = "", *, discard_local: bool = False) -> Inventory:
         metadata = self.layout(linked=True)
-        inventory = Inventory()
-        for _ in tree_files(target, inventory):
-            pass
-        seen, fetched = self.worktree_state(target, metadata, expected_branch)
+        inventory = self._inventory(target, discard_local)
+        seen, fetched, status = self.worktree_state(target, metadata, expected_branch, discard_local=discard_local)
         _, objects = self.published()
         fetch_ids = {row.partition(b"\t")[0] for row in (fetched or b"").splitlines()}
         if not (seen | fetch_ids).issubset(objects):
@@ -300,23 +299,31 @@ class GitProof:
             raise Preserve("worktree has unpublished HEAD or reflog history")
         if not fetch_ids.issubset(objects):
             raise Preserve("worktree FETCH_HEAD includes history not verified on origin")
-        self.worktree_evidence = seen, fetched
+        self.worktree_evidence = seen, fetched, status
         return inventory
 
-    def remove_worktree(self, target: Path, *, dry: bool = False, expected_branch: str = "") -> int:
+    def remove_worktree(self, target: Path, *, dry: bool = False, expected_branch: str = "",
+                        discard_local: bool = False) -> int:
         from .storage import require_unused
 
         identity = target.lstat()
         require_unused(target)
-        inventory = self.verify_worktree(target, expected_branch)
+        inventory = self.verify_worktree(target, expected_branch, discard_local=discard_local)
         require_unused(target)
         if not dry:
             current = target.lstat()
             if (identity.st_dev, identity.st_ino) != (current.st_dev, current.st_ino):
                 raise Preserve("worktree identity changed during inspection")
-            if self.worktree_state(target, self.layout(linked=True), expected_branch) != self.worktree_evidence:
-                raise Preserve("worktree HEAD, FETCH_HEAD or private reflogs changed during inspection")
-            self.git("worktree", "remove", "--", str(target))
+            evidence = self.worktree_state(target, self.layout(linked=True), expected_branch,
+                                           discard_local=discard_local)
+            if evidence != self.worktree_evidence:
+                raise Preserve("worktree status, HEAD, FETCH_HEAD or private reflogs changed during inspection")
+            if discard_local and self._inventory(target, True) != inventory:
+                raise Preserve("worktree files changed during inspection")
+            # A single --force discards local changes but cannot remove a locked
+            # worktree. Never pass it for a clean checkout or automatic cleanup.
+            flags = ["--force"] if discard_local and evidence[2] else []
+            self.git("worktree", "remove", *flags, "--", str(target))
         return inventory.bytes
 
     def verify_clone(self) -> Inventory:

@@ -97,11 +97,11 @@ class TaskDeletion:
             changes[state] = data
         return changes
 
-    def confirm(self, task_id, confirmation, remove_worktrees=False, *, backup_ignored=False):
+    def confirm(self, task_id, confirmation, remove_worktrees=False, *, discard_local=False):
         if not isinstance(task_id, str) or confirmation != task_id or type(remove_worktrees) is not bool:
             raise ValueError("confirm deletion with the exact task ID and a boolean cleanup choice")
-        if type(backup_ignored) is not bool or (backup_ignored and not remove_worktrees):
-            raise ValueError("backing up ignored files requires explicit worktree cleanup")
+        if type(discard_local) is not bool or (discard_local and not remove_worktrees):
+            raise ValueError("discarding local changes requires explicit worktree removal")
         task = self._inactive(task_id)
         with lease(self.home, "task-creation:" + task_id, exclusive=True, blocking=False), \
                 lease(self.home, "launch:" + task_id, exclusive=True, blocking=False), \
@@ -122,7 +122,7 @@ class TaskDeletion:
                 self.messages.check_deletion(db, task.data)
             if self._inactive(task_id).data != task.data:
                 raise ValueError("task changed, refresh before deleting")
-            worktrees = task_worktrees(self.home, task, remove=remove_worktrees, backup_ignored=backup_ignored)
+            worktrees = task_worktrees(self.home, task, remove=remove_worktrees, discard_local=discard_local)
             staging = self._remove(task, paths, changes, original)
         result = dict(task=task_id, deleted=True, worktrees=worktrees)
         try:
