@@ -237,7 +237,10 @@ class Supervisor:
                 item = self.task.obstacles.get(lesson.id)
                 clear = item is None or self.task.obstacles.cell(item, number) == CLEAR
                 # Finding a tool or seeing its situation says nothing about whether it ran.
-                if lesson.kind != "script" and revision and clear and lesson.id in self.task.applicable(number):
+                dismissed = any(d["key"] == lesson.id and d["round"] == number
+                                for d in self.task.data.get("dismissals", []))
+                if (lesson.kind != "script" and revision and clear and not dismissed
+                        and lesson.id in self.task.applicable(number)):
                     self._sight(lesson, revision, AVOIDED)
                     avoided.append(lesson.id)
         self.task.finish_round(outcome, self.clock())

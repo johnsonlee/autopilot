@@ -4,6 +4,22 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Supervisors can take ownership of a health alert or assign a running assistant.
+  The inbox follows up until a fresh healthy sample and independent verification
+  support closure. Acknowledging an event alone cannot close a health alert.
+- Supervisors can correct an individual false detector hit with evidence. The
+  original ledger stays intact and reports recalculate missed benefits and relapses.
+
+### Fixed
+
+- Successful frozen installs, file listings and unrelated updates no longer trigger
+  the legacy dependency drift detector. Missing ledgers for tasks that never started
+  remain visible without invalidating verified outcomes from started tasks.
+
 ## [0.21.0] - 2026-12-31
 
 ### Added

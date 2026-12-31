@@ -80,7 +80,10 @@ class MonitoringTest(Case):
         self.assertEqual((first["event"], first["task"], first["change"]), ("health", SYSTEM, "raised"))
         self.assertNotIn("private", json.dumps(first))
         self.assertEqual(first["metrics"], {"count": 1, "time": None})
-        self.assertEqual(self.run_cli("supervisor", "ack", SYSTEM, first["token"])[0], 0)
+        self.assertNotEqual(self.run_cli("supervisor", "ack", SYSTEM, first["token"])[0], 0)
+        (health.root / "@system.ack").write_text(json.dumps(dict(token=first["token"])))
+        self.assertEqual(self.inbox(), [first], "an old receipt cannot retire a health alert")
+        health.follow(SYSTEM, first["token"], "Reduce concurrency")
         self.clock.sleep(30)
         self.health().sample(SYSTEM, lambda _: reading("warning", "load", "Updated load"))
         self.assertFalse(self.inbox())
@@ -97,6 +100,150 @@ class MonitoringTest(Case):
         self.assertNotEqual(self.inbox()[0]["token"], first["token"])
         self.health().sample(SYSTEM, lambda _: reading("unknown"))
         self.assertEqual(self.inbox()[0]["change"], "inconclusive")
+
+    def test_follow_until_verified_even_after_restart_escalation_and_unknown(self):
+        self.assign()
+        self.health().sample(COMPOUNDING, lambda _: reading("warning", "relapse"))
+        alert, = self.inbox()
+        token = alert["token"]
+        self.assertIn("supervisor follow", alert["next"])
+        with self.assertRaisesRegex(ValueError, "action"):
+            self.health().follow(COMPOUNDING, token, " ")
+        with self.assertRaisesRegex(ValueError, "follow"):
+            self.health().resolve(COMPOUNDING, token, "Read the notification")
+        case = self.health().follow(COMPOUNDING, token, "Recheck the lockfile", "worker:1")
+        self.assertEqual(case["status"], "delegated")
+        self.clock.sleep(299)
+        self.assertFalse(self.inbox())
+        self.clock.sleep(1)
+        self.health().sample(COMPOUNDING, lambda _: reading("warning", "relapse"))
+        reminder, = self.inbox()
+        self.assertEqual(reminder["token"], token)
+        self.assertEqual(reminder["incident"]["assistant"], "worker:1")
+        with self.assertRaisesRegex(ValueError, "fresh"):
+            self.health().resolve(COMPOUNDING, token, "Still red")
+        self.health().sample(COMPOUNDING, lambda _: reading("unknown", "pending"))
+        unknown, = self.inbox()
+        with self.assertRaisesRegex(ValueError, "fresh"):
+            self.health().resolve(COMPOUNDING, unknown["token"], "Missing report")
+        self.health().sample(COMPOUNDING, lambda _: reading())
+        recovery, = self.inbox()
+        self.assertIn("supervisor resolve", recovery["next"])
+        self.assertEqual(recovery["incident"]["action"], case["action"])
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.health().follow(COMPOUNDING, token, "Late update")
+        with self.assertRaisesRegex(ValueError, "evidence"):
+            self.health().resolve(COMPOUNDING, recovery["token"], "  ")
+        self.health().sample(COMPOUNDING, lambda _: reading("unknown", "pending"))
+        self.assertEqual(self.inbox()[0]["change"], "inconclusive")
+        self.health().sample(COMPOUNDING, lambda _: reading())
+        token = self.inbox()[0]["token"]
+        self.clock.sleep(901)
+        with self.assertRaisesRegex(ValueError, "fresh"):
+            self.health().resolve(COMPOUNDING, token, "From yesterday")
+        self.health().sample(COMPOUNDING, lambda _: reading())
+        verified = self.health().resolve(COMPOUNDING, token, "Lockfile matched token=private")
+        self.assertEqual(verified["status"], "verified")
+        self.assertNotIn("private", verified["evidence"])
+        with self.assertRaisesRegex(ValueError, "closed"):
+            self.health().resolve(COMPOUNDING, token, "Duplicate close")
+        self.health().sample(COMPOUNDING, lambda _: reading())
+        self.assertFalse(self.inbox())
+        public = self.health().snapshot([])["compounding"]["incident"]
+        self.assertEqual(public["status"], "verified")
+        self.assertNotIn("Lockfile", str(public))
+        self.health().sample(COMPOUNDING, lambda _: reading("unknown", "pending"))
+        self.assertFalse(self.inbox())
+        self.health().sample(COMPOUNDING, lambda _: reading("warning", "relapse"))
+        self.assertEqual(self.inbox()[0]["incident"], {"status": "open"})
+
+    def test_follow_on_recovery_requires_another_sample_and_cannot_clear_new_risk(self):
+        task = self.assign()
+        sample = lambda level: self.health().sample(task.id, lambda _: reading(level))
+        sample("warning")
+        sample("ok")
+        token = self.inbox()[0]["token"]
+        self.health().follow(task.id, token, "Check recent output")
+        with self.assertRaisesRegex(ValueError, "fresh"):
+            self.health().resolve(task.id, token, "No later sample")
+        self.assertFalse(self.inbox())
+        self.clock.sleep(30)
+        sample("ok")
+        self.assertIn("resolve", self.inbox()[0]["next"])
+        sample("warning")
+        sample("critical")
+        sample("ok")
+        latest, = self.inbox()
+        self.assertEqual(latest["incident"], {"status": "open"})
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.health().resolve(task.id, token, "No stalls")
+        with self.assertRaisesRegex(ValueError, "follow"):
+            self.health().resolve(task.id, latest["token"], "No ownership")
+
+    def test_legacy_watchdog_losing_transitions_cannot_drop_the_follow_up(self):
+        self.assign()
+        self.health().sample(SYSTEM, lambda _: reading("warning", "load"))
+        path = self.health().root / SYSTEM
+        token = self.inbox()[0]["token"]
+        for broken in ({"status": "working"}, {"status": "verified", "token": token}):
+            path.with_suffix(".case").write_text(json.dumps(broken))
+            self.assertEqual(self.inbox()[0]["incident"], {"status": "open"})
+        self.health().follow(SYSTEM, token, "Pause heavy probes")
+        self.clock.sleep(30)
+        path.write_text(json.dumps(dict(reading("unknown"), at=self.clock())))
+        event, = self.inbox()
+        self.assertEqual(event["incident"]["status"], "working")
+        self.health().follow(SYSTEM, event["token"], "Check the watchdog")
+        self.clock.sleep(30)
+        path.write_text(json.dumps(dict(reading("unknown"), at=self.clock())))
+        self.assertFalse(self.inbox(), "no reminder on every unchanged legacy sample")
+        path.write_text(json.dumps(dict(reading(), at=self.clock())))
+        event, = self.inbox()
+        self.health().resolve(SYSTEM, event["token"], "Capacity restored")
+        self.assertFalse(self.inbox())
+
+    def test_malformed_verification_is_not_proof(self):
+        self.assign()
+        self.health().sample(SYSTEM, lambda _: reading("warning"))
+        token = self.inbox()[0]["token"]
+        case = self.health().follow(SYSTEM, token, "Recheck")
+        self.clock.sleep(30)
+        self.health().sample(SYSTEM, lambda _: reading())
+        case.update(token=self.inbox()[0]["token"], status="verified",
+                    sample_at=self.clock(), verified_at=self.clock())
+        path = self.health().root / "@system.case"
+        path.write_text(json.dumps(case))
+        self.assertEqual(self.inbox()[0]["incident"], {"status": "open"})
+
+    def test_late_probe_and_stale_verification_cannot_retire_a_concurrent_alert(self):
+        self.jobs.tick()
+        self.assertFalse(self.jobs.jobs)
+        self.assign()
+        self.health().sample(SYSTEM, lambda _: reading("warning", "load"))
+        self.health().follow(SYSTEM, self.inbox()[0]["token"], "Reduce jobs")
+        self.clock.sleep(30)
+        self.health().sample(SYSTEM, lambda _: reading())
+        token = self.inbox()[0]["token"]
+        waiting, release = threading.Event(), threading.Event()
+
+        def delayed(_):
+            waiting.set()
+            release.wait(5)
+            return reading()
+
+        slow = threading.Thread(target=self.health().sample, args=(SYSTEM, delayed))
+        slow.start()
+        try:
+            self.assertTrue(waiting.wait(3))
+            self.clock.sleep(30)
+            self.health().sample(SYSTEM, lambda _: reading("critical", "disk"))
+        finally:
+            release.set()
+            slow.join(3)
+        self.assertFalse(slow.is_alive())
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.health().resolve(SYSTEM, token, "No load")
+        self.assertEqual(self.inbox()[0]["reason"], "disk")
 
     def test_gap_breaks_consecutive_network_failures(self):
         with mock.patch("autopilot.resources.tcp_rtt", return_value=None):
@@ -115,7 +262,9 @@ class MonitoringTest(Case):
         events = self.inbox()
         self.assertEqual([event["monitor"] for event in events], ["system", "compounding", "progress"])
         self.shared.collect({})
-        self.shared.ack(task.id, events[2]["token"])
+        with self.assertRaisesRegex(ValueError, "follow"):
+            self.shared.ack(task.id, events[2]["token"])
+        health.follow(task.id, events[2]["token"], "Check worker logs token=private")
         self.assertEqual([item["event"] for item in self.inbox()], ["exited", "health", "health"])
         code, out = self.run_cli("--json", "supervisor", "health")
         self.assertEqual(code, 0, out)
@@ -128,9 +277,12 @@ class MonitoringTest(Case):
         self.assertEqual(len(self.inbox()), 3)
         self.clock.sleep(91)
         self.assertEqual(self.health().snapshot([])["system"]["level"], "unknown")
-        self.assertEqual([item["event"] for item in self.inbox()], ["exited", "health"])
+        self.assertEqual([item["event"] for item in self.inbox()], ["exited", "health", "health"])
         self.clock.sleep(900)
-        self.assertEqual([item["event"] for item in self.inbox()], ["exited"])
+        events = self.inbox()
+        self.assertEqual([item["event"] for item in events], ["exited", "health", "health", "health"])
+        self.assertEqual([item["level"] for item in events[1:]], ["unknown"] * 3)
+        self.assertNotIn("private", json.dumps(events[1:]))
 
     def test_bad_snapshot_and_failed_probe_do_not_poison_other_samples(self):
         health = self.health()

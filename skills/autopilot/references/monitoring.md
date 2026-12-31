@@ -7,22 +7,36 @@ owns prioritization, approvals, communication and acceptance.
 ```
 AP --json supervisor health
 AP --json supervisor inbox --timeout 45
-AP supervisor ack TASK TOKEN
+AP supervisor follow SCOPE TOKEN --action "Check the change against the original inputs"
+AP supervisor follow SCOPE TOKEN --action "Investigate the failing check" --assistant TASK:SLOT
+AP supervisor resolve SCOPE TOKEN --evidence "Independent replay passed on unchanged inputs"
 ```
 
 The console shows the same three signals at the top of **System status**. Expand a
 signal for the evidence and last check time. Open a task from its progress row.
 Opening the panel leaves the inbox untouched.
 
+[Inbox events](#inbox-events) · [System](#system) · [Task progress](#task-progress) · [Compounding](#compounding)
+
 ## Inbox events
 
-- `health` events include `monitor`, `level`, `change`, `since`, a summary and evidence.
-  Use the exact `task` and `token` from the event to acknowledge it. For shared alerts
-  the task field is `@system` or `@compounding`. These are scopes, never message recipients.
-- Review the current evidence first. Acknowledge after handling or delegating.
-  Until then the latest change per scope replays. A fresh incident, change of risk,
-  escalation, recovery or loss of evidence supersedes the previous token. A repeat
-  measurement of the same condition does not create a new incident.
+- Use the latest event's `task` as SCOPE and its `token` as TOKEN. Global scopes
+  `@system` and `@compounding` are never message recipients. A health alert
+  stays open across restarts. `supervisor ack` cannot dismiss it.
+- Start work and record your action with `supervisor follow`. For a longer check,
+  first start a supervisor-owned [assistant](assistants.md) on the affected task
+  and pass its busy slot as `--assistant TASK:SLOT`. For a global alert pick a
+  relevant dispatched task. Keep ownership of the decision and verify the result.
+- Check assistant results and new evidence. If the helper fails, take over or
+  reassign promptly. The inbox reminds you after five minutes even when the risk
+  is unchanged. Reassess and record the next action until the problem is fixed.
+  A risk change or escalation requires a fresh response with the new token.
+- Reproduce the original failure and verify the fix independently. Close with
+  `supervisor resolve` and specific evidence only after a fresh healthy sample
+  taken **after** the follow-up. An expired or unknown sample cannot close it.
+  Recovery alone still needs review. If recovery arrived before you took ownership,
+  record the investigation and verify against the next sample. Resolve any progress
+  alert before declaring its task successful. A failed or cancelled task can still stop.
 - Tell the user about impact or a decision they need to make. Combine related
   changes. A signal grants no permission to approve, terminate or accept a task.
 - Sampling runs under the existing watchdog. No console or model turn is needed.
@@ -74,9 +88,18 @@ non-fixture tasks in the retrospective. Count applicable lesson and round pairs,
 coverage in prompts, confirmed avoidances, hits, unverified outcomes, recurring
 obstacles, relapses, recorded time lost and script candidates. Missing evidence,
 unstarted rounds and situations that never arose cannot establish a missed benefit.
-Prompt inclusion alone cannot establish that a tool ran. No savings are estimated.
+Missing ledgers remain visible. Only a missing ledger for a started task can hide
+an outcome. Prompt inclusion alone cannot establish that a tool ran.
 
 Investigate if the last two measurable tasks had hits without benefit, an obstacle
 affected multiple tasks or a previously avoided obstacle returned. Check
 `AP retro status`, verify the relevant revisions and search for existing scripts.
 Prefer fixing a reusable tool to adding advice. Confirm the effect in future tasks.
+
+Check a suspected relapse against the original task ledger and independent evidence.
+A successful frozen install, an update message or a file name alone cannot establish
+dependency drift. Compare the original pins, sources and checksums. For a confirmed
+false positive, use `AP dismiss TASK KEY --round N --evidence "what disproves this hit"`.
+This preserves the detector event, appends a correction and refreshes the reports.
+It gives no avoidance credit. For a real obstacle use `AP resolve TASK KEY --how TEXT`
+after fixing it. That hit still counts. Verify the new totals and the next sample.
