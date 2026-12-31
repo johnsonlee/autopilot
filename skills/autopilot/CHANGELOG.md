@@ -4,6 +4,17 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- The shared supervisor sends private limits for heavy jobs under local resource
+  pressure, tracks missing or blocked replies and staggers recovery. Running
+  workers keep their sessions and can continue light work.
+- Workers can register results and bounded waits through the progress tool or
+  `AP progress`. The watchdog checks actual file changes, output counts and
+  distinct verified IDs, then resumes stall detection when a wait ends.
+
 ## [0.22.0] - 2026-12-31
 
 ### Added

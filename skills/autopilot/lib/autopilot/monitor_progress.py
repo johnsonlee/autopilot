@@ -1,16 +1,16 @@
 """Task progress from durable outcomes, not how often a terminal changes."""
 from __future__ import annotations
 
-import hashlib
 import re
-import stat
 from contextlib import suppress
 from pathlib import Path
 
 from .git_storage import GitProof
 from .messaging import Messaging
-from .storage import MAX_METADATA, Preserve, read_regular
-from .task import ACHIEVED, HITS, Task
+from .progress_evidence import WAIT_REASONS, observations, revision
+from .storage import Preserve
+from .task import ACHIEVED, EXITED, HITS, Task
+from .worker_progress import MAX_WAIT, registration
 
 
 def _outputs(task):
@@ -19,12 +19,7 @@ def _outputs(task):
     artifact = plan.get("check", {}).get("artifact")
     if artifact:
         with suppress(OSError, Preserve):
-            path = Path(artifact)
-            info = path.lstat()
-            if stat.S_ISREG(info.st_mode) and info.st_size:
-                # Large deliverables get a size signal. A touch is never progress.
-                yield "artifact", (str(info.st_size) if info.st_size > MAX_METADATA else
-                                   hashlib.sha256(read_regular(path)).hexdigest())
+            yield "artifact", revision(Path(artifact))
     # Share a single command deadline across all worktrees. No status scan or fetch.
     repos = task.data["repos"] or [{"path": task.data.get("cwd")}]
     git = GitProof(task.work_dir, timeout=0.5)
@@ -32,8 +27,21 @@ def _outputs(task):
         path = repo.get("path")
         if path and (Path(path) / ".git").exists():
             with suppress(OSError, Preserve):
-                revision = git.git("rev-parse", "--verify", "HEAD", at=Path(path))
-                yield str(index), revision.strip().decode("ascii")
+                head = git.git("rev-parse", "--verify", "HEAD", at=Path(path))
+                yield str(index), head.strip().decode("ascii")
+
+
+def _reported_wait(wait, previous, now, pressure):
+    if not isinstance(wait, dict):
+        return "", None, None
+    reason, until = wait.get("reason"), wait.get("until")
+    if (not isinstance(reason, str) or reason not in WAIT_REASONS
+            or type(until) not in (int, float) or not 0 < until <= now + MAX_WAIT):
+        return "", None, None
+    # Once relieved, a stale declaration cannot pause a later pressure episode.
+    if reason == "resources" and (pressure is False or until == previous.get("released")):
+        return "", None, until
+    return WAIT_REASONS[reason], until, None
 
 
 def _wait(task, pr):
@@ -44,9 +52,7 @@ def _wait(task, pr):
     checks = pr.get("checks", {})
     if not checks:
         return "CI" if match else ""
-    if (pr.get("state") == "OPEN" and checks.get("pending") and not checks.get("failing")
-            and not pr.get("unresolved") and pr.get("merge_state") not in ("BEHIND", "DIRTY")
-            and "changes requested by a reviewer" not in pr.get("blockers", [])):
+    if pr.get("state") == "OPEN" and checks.get("pending"):
         return "CI"
     return ""
 
@@ -63,7 +69,7 @@ def _retries(task):
     return most
 
 
-def progress(task: Task, previous: dict, now: float, *, pr=None) -> dict:
+def progress(task: Task, previous: dict, now: float, *, pr=None, pressure=None) -> dict:
     """Pass the last result's state and the cached pull request, if any.
 
     Start the observation clock at the first sample. A task's age alone cannot
@@ -74,6 +80,7 @@ def progress(task: Task, previous: dict, now: float, *, pr=None) -> dict:
                     details=[], metrics={}, state={})
     pr = pr or {}
     with Messaging(task.home).connect() as db:
+        report = registration(db, task.id, task.round)
         done, total = db.execute(
             "SELECT count(CASE WHEN status='done' THEN 1 END), count(*) FROM todos "
             "WHERE task_id=? AND status!='cancelled'", (task.id,)).fetchone()
@@ -92,24 +99,45 @@ def progress(task: Task, previous: dict, now: float, *, pr=None) -> dict:
         if revision not in recent:
             outputs[key] = recent[-7:] + [revision]
 
-    waiting = _wait(task, pr)
+    # A retry can reuse the same paths with smaller counts. Give it fresh
+    # baselines while preserving the stall clock across unsuccessful rounds.
+    prior = previous if previous.get("probe_round") == task.round else {}
+    probes, counts, advanced = observations(task, report.get("outputs", []), prior.get("probes", {}))
+    reported, until, released = _reported_wait(report.get("wait"), prior, now, pressure)
+    retries = _retries(task)
+    failed = outcomes[-2:] == ["failed", "failed"]
+    actionable = (pr.get("checks", {}).get("failing") or pr.get("unresolved")
+                  or pr.get("merge_state") in ("BEHIND", "DIRTY")
+                  or "changes requested by a reviewer" in pr.get("blockers", []))
+    waiting = ""
+    if task.round_open and task.data.get("state") != EXITED and not (failed or retries >= 3 or actionable):
+        waiting = _wait(task, pr)
+        if not waiting and reported and now < until:
+            waiting = reported
     # Keep separate clocks. A long review doesn't penalize a worker and
     # cycling between pending and failing checks doesn't erase active time.
     active = paused = 0
-    if best == previous.get("best") and outputs == previous.get("outputs"):
+    if not advanced and best == previous.get("best") and outputs == previous.get("outputs"):
         delta = max(0, now - previous["at"])
         active, paused = previous["active"], previous["paused"]
         if previous["waiting"]:
-            paused += delta
-        else:
-            active += delta
+            end = min(now, previous.get("wait_until") or now)
+            duration = max(0, end - previous["at"])
+            paused += duration
+            delta -= duration
+        active += delta
     seconds = int(paused if waiting else active)
-    retries = _retries(task)
     minutes = seconds // 60
     current = f"Round {task.round} · {accepted} accepted"
     if total:
         current += f" · {done}/{total} to-dos done"
+    if counts["verified"]:
+        current += f" · {counts['verified']} verified"
+    if counts["files"]:
+        current += f" · {counts['files']} output file" + ("s" if counts["files"] != 1 else "")
     details = []
+    if counts["unavailable"]:
+        details.append(f"Unavailable outputs · {counts['unavailable']}")
     if pr.get("checks"):
         details.append(f"{passing} passing · {pr['checks'].get('pending', 0)} pending · "
                        f"{pr['checks'].get('failing', 0)} failing")
@@ -120,14 +148,16 @@ def progress(task: Task, previous: dict, now: float, *, pr=None) -> dict:
     level, reason, summary = "ok", "", current
     if waiting:
         summary = f"Waiting for {waiting} · {minutes} min"
-        if minutes >= 120:
+        if seconds >= MAX_WAIT:
             level, reason, summary = "warning", "long_wait", f"Recheck {waiting} wait · {minutes} min"
     elif minutes >= 45:
         level, reason, summary = "critical", "stalled", f"No new evidence for {minutes} min"
-    elif outcomes[-2:] == ["failed", "failed"]:
+    elif failed:
         level, reason, summary = "warning", "failed_rounds", "Two consecutive failed rounds"
     elif retries >= 3:
         level, reason, summary = "warning", "repeated_obstacle", f"Same open obstacle hit {retries} times"
+    elif reported and paused >= MAX_WAIT and now >= until:
+        level, reason, summary = "warning", "long_wait", f"Recheck expired {reported} wait · {int(paused // 60)} min"
     elif minutes >= 15:
         level, reason, summary = "warning", "stalled", f"No new evidence for {minutes} min"
     if summary != current:
@@ -136,5 +166,7 @@ def progress(task: Task, previous: dict, now: float, *, pr=None) -> dict:
         details.append(f"{minutes} active min since last advance or baseline")
     return dict(level=level, reason=reason, summary=summary, details=details,
                 metrics=dict(seconds=seconds, done=done, total=total, round=task.round,
-                             accepted=accepted, passing=passing, retries=retries, obstacle_seconds=cost),
-                state=dict(at=now, active=active, paused=paused, best=best, outputs=outputs, waiting=waiting))
+                             accepted=accepted, passing=passing, retries=retries, obstacle_seconds=cost, **counts),
+                state=dict(at=now, active=active, paused=paused, best=best, outputs=outputs, probes=probes,
+                           probe_round=task.round, waiting=waiting, wait_until=until if waiting == reported else None,
+                           released=released))

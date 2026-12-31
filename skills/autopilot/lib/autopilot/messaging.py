@@ -164,19 +164,23 @@ class Messaging:
         return db.execute("SELECT revision FROM message_clock WHERE id = 1").fetchone()[0]
 
     def send(self, actor, task, receiver, content, priority="normal"):
+        with self.connect(write=True) as db:
+            return self.send_in(db, actor, task, receiver, content, priority)
+
+    def send_in(self, db, actor, task, receiver, content, priority):
+        """Queue a message and its scheduling decision in the same write transaction."""
         channel = USER if USER in (actor.role, receiver) else INNER
         if (actor.role, receiver) not in ((USER, SUPERVISOR), (SUPERVISOR, USER),
                                          (INNER, SUPERVISOR), (SUPERVISOR, INNER)):
             raise PermissionError("this sender cannot message that recipient")
         content, priority = _content(content), _priority(priority)
-        with self.connect(write=True) as db:
-            if self.task(db, actor, task)["status"] != "open":
-                raise ValueError("task is closed")
-            cursor = db.execute("""INSERT INTO messages(task_id, sender, receiver, channel, content, priority,
-                                     status, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, 'unread', ?, ?)""",
-                                (task, actor.role, receiver, channel, content, priority,
-                                 self.clock(), self.revision(db)))
-            return dict(db.execute("SELECT * FROM messages WHERE id = ?", (cursor.lastrowid,)).fetchone())
+        if self.task(db, actor, task)["status"] != "open":
+            raise ValueError("task is closed")
+        cursor = db.execute("""INSERT INTO messages(task_id, sender, receiver, channel, content, priority,
+                                 status, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, 'unread', ?, ?)""",
+                            (task, actor.role, receiver, channel, content, priority,
+                             self.clock(), self.revision(db)))
+        return dict(db.execute("SELECT * FROM messages WHERE id = ?", (cursor.lastrowid,)).fetchone())
 
     def receive(self, actor, *, task=None, limit=20, wait=0):
         _page(limit)

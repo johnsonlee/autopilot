@@ -22,10 +22,10 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 
 from .acceptance import authority, check_receipt, frozen_bar, required
-from .agent_messaging import AGENTS, STATE, WORKER_GUIDANCE, run_worker
+from .agent_messaging import AGENTS, STATE, TOKEN, WORKER_GUIDANCE, run_worker
 from .archive import (Archive, ArchiveCorrupt, ArchiveExpired, ArchiveMissing, MAX_EXPIRY_PACKED,
                       revive, sha256, write_atomic)
-from .assistants import Assistants
+from .assistants import MARKER, Assistants
 from .checkpoint import ACKNOWLEDGED, ENTERED, POLL, RELEASE, REVISE, WAIT, WAITING, Checkpoints
 from .console import Console, serve
 from .crossreport import CrossAnalysis, CrossReport
@@ -41,11 +41,12 @@ from .local_acceptance import RejectedArtifact, prepare as prepare_check, verify
 from .lock import task_lock
 from .maintenance import Maintenance, catalog, register, repository_use
 from .message_mcp import serve_messaging
-from .messaging import Messaging
+from .messaging import SUPERVISOR, Messaging, Principal
 from .playbook import (AUDIENCES, BUILT_IN, CANDIDATE, KINDS, PATTERNS, PROSE, Entry, LessonBook,
                        exposure_line, script_avoidance)
 from .pr import PrStatus, PullRequest
 from .pr_template import PullRequestTemplate
+from .progress_evidence import PROBE_KINDS
 from .prompt import GoalPrompt, PR_CRITERION
 from .redact import PngImage, Redactor
 from .release import Releaser
@@ -61,6 +62,7 @@ from .supervisor import SEND_WAIT, Refused, Supervisor
 from .storage import Policy, Preserve, durable_json, lease, read_regular, storage_state
 from .task import OUTCOMES, SCOPES, STATUSES, Task, check_task_id, new_task_id
 from .tmux import ENDED, RUNNING, UNKNOWN, census
+from .worker_progress import WAITS, report as worker_report
 
 Outcome = Tuple[int, Dict[str, Any]]
 DEFAULT_EFFORT = "medium"
@@ -998,6 +1000,17 @@ class App:
 
     # -- recording ---------------------------------------------------------
 
+    def cmd_progress(self, args: argparse.Namespace) -> Outcome:
+        if MARKER in self.env:
+            raise PermissionError("assistants cannot report worker progress")
+        store = self.shared_supervisor.messages
+        actor = store.principal(self.env[TOKEN]) if TOKEN in self.env else Principal(SUPERVISOR)
+        outputs = [dict(kind=kind, path=path) for kind in PROBE_KINDS for path in getattr(args, kind)]
+        if args.clear_outputs and outputs:
+            raise ValueError("choose new outputs or --clear-outputs")
+        return 0, worker_report(store, actor, task=args.task, wait=args.wait, seconds=args.seconds,
+                                outputs=outputs if args.clear_outputs or outputs else None)
+
     def cmd_phase(self, args: argparse.Namespace) -> Outcome:
         supervisor = self.supervisor(args.task)
         task = supervisor.task
@@ -1672,6 +1685,14 @@ def build_parser() -> argparse.ArgumentParser:
     add("mcp", "cmd_messaging_mcp", "serve messaging over stdio", messaging)
     sub = add("worker", "cmd_message_worker", "launch an inner agent with a task-scoped MCP", messaging)
     sub.add_argument("task")
+    sub = add("progress", "cmd_progress", "register verifiable outputs or a bounded wait for this round")
+    sub.add_argument("task")
+    for kind in PROBE_KINDS:
+        sub.add_argument("--" + kind, action="append", default=[], metavar="PATH",
+                         help="task-relative path, repeat to replace the output set")
+    sub.add_argument("--clear-outputs", action="store_true")
+    sub.add_argument("--wait", choices=(*WAITS, "none"), help="choose none on resumption")
+    sub.add_argument("--seconds", type=int, help="time to recheck a declared wait (1-7200)")
     shared = group("supervisor", "inspect and control the shared supervisor")
     assistant = shared.add_parser("assistant", help="delegate read-only work to an independent session")
     operations = assistant.add_subparsers(dest="operation", required=True)
