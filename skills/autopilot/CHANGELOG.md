@@ -12,7 +12,8 @@ release workflow turns that section into a version when it is merged, and sets
   progress in todos and reserves proactive messages for decisions, new blockers,
   key milestones and completion unless the user requests a reporting schedule.
 - Delete an inactive task from Other after reviewing its files and confirming
-  the task ID. Worktree cleanup is optional and preserves Git branches.
+  the task ID. Registered or running assistants block deletion. Worktree cleanup
+  is optional and preserves Git branches.
 
 - Channels maps the supervisor to each open task's worker. Each connection shows
   the full agent message count and opens a conversation with earlier messages.
@@ -25,7 +26,8 @@ release workflow turns that section into a version when it is merged, and sets
   read. Reply opens the right conversation and preserves an unsent draft.
 - Details shows progress and acceptance checklists for the selected conversation, optional
   issue and PR snapshots, and read-only evidence from both channels. The supervisor
-  has an owl avatar. Reloading restores the inspector and draft in the same tab.
+  uses a distinct S mark based on the Autopilot logo, which also appears in all
+  four README headers. Reloading restores the inspector and draft in the same tab.
   Sidebar rules meet at the rail edge and dark settings have a stronger backdrop.
   The dark palette uses near-black surfaces with pine accents.
 - Conversation renders Markdown headings, lists, code, links, quotes and tables.

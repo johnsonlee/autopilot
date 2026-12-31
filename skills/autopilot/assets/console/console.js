@@ -301,8 +301,8 @@ function roleIcon(role) {
     const icon = document.createElementNS(svgNamespace, "svg");
     icon.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(svgNamespace, "use");
-    if (role === "supervisor") icon.setAttribute("class", "owl");
-    const names = {inner:"code", user:"user", supervisor:"owl", Todo:"report", Obstacle:"alert", Conversation:"chat", Delete:"trash"};
+    if (role === "supervisor") icon.setAttribute("class", "supervisor-mark");
+    const names = {inner:"code", user:"user", supervisor:"supervisor", Todo:"report", Obstacle:"alert", Conversation:"chat", Delete:"trash"};
     use.setAttribute("href", "#i-" + names[role]);
     icon.append(use);
     return icon;

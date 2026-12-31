@@ -299,6 +299,16 @@ test("independent keyboard resizing, responsive details, focus and draft recover
     assert.equal(style["--sidebar-width"],"400px");
 });
 
+test("the README carries the console brand and Supervisor has its own shared mark",()=>{
+    const logo = fs.readFileSync(path.join(__dirname,"../.github/autopilot.svg"),"utf8");
+    const brand = html.match(/class="app-brand">\s*<svg[^>]*><path [^>]*d="([^"]+)"/)[1];
+    assert.ok(logo.includes('d="' + brand + '"'));
+    assert.match(html,/<symbol id="i-supervisor"/);
+    for (const id of ["brief-heading","channel-hub"]) {
+        assert.match(html.split('id="'+id+'"')[1],/^[^>]*>\s*<svg[^>]*><use href="#i-supervisor"/);
+    }
+});
+
 test("conversation sends through the supervisor only and renders live messages as text",async () => {
     const h=harness(), {ids}=h;
     await settle();
@@ -306,6 +316,7 @@ test("conversation sends through the supervisor only and renders live messages a
     h.tasks=[one,{...two, unread:1}];
     h.chat.one=[{id:1,content:"<b>safe text</b>",sender:"supervisor",status:"read",created_at:3}];
     await h.tick(); await settle();
+    assert.equal(ids.messages.firstElementChild.firstElementChild.firstElementChild.href,"#i-supervisor");
     assert.equal(ids.messages.children[0].children[2].text().trim(),"<b>safe text</b>");
     assert.equal(ids.messages.children[0].querySelector(".receipt")["aria-label"],"Read");
     assert.match(ids.sessions.children[1].firstElementChild.title,/1 unread/);

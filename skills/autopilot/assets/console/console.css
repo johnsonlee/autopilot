@@ -125,7 +125,7 @@ main {container-type:inline-size;min-width:0;min-height:0;display:flex;flex-dire
 .app-brand {height:100%;display:flex;align-items:center;gap:var(--space-2);padding-left:16px;font-weight:650;background:var(--rail)}
 svg:not(.icons) {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .app-brand {width:var(--sidebar-width,268px)}
-.app-brand > svg {width:23px;height:27px;color:#2c6c5e;stroke:none}
+.app-brand > svg {width:23px;height:27px;color:var(--accent);stroke:none}
 #toggle {margin-left:auto;flex:none;width:44px;min-height:44px}
 .task-heading,.workspace-tabs,#details,.inspector-head,.sections,.actions,.icon-button,.action,.compose-actions {display:flex;align-items:center}
 .task-heading {container:heading / inline-size;min-width:0;gap:12px;padding-left:14px}
@@ -445,7 +445,7 @@ body[data-docked=true] #elapsed,
 body[data-docked=true]:has(#overview:not([hidden]) #dispatch:not([hidden])) :is(#blocked-count,#progress strong) {display:none}
 #phase,#pr-status,#coverage,#schedule,#dispatch-error,#history-error,.work-meta {font-size:13px;color:var(--muted);line-height:1.5}
 #detail-name {margin-top:14px}
-.message > svg.owl,.timeline li > svg.owl {padding:0;background:transparent;stroke:none}
+.message > svg.supervisor-mark,.timeline li > svg.supervisor-mark {padding:0;background:transparent;stroke:none}
 #phase {margin-top:5px}
 .progress-head,#work-actions {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}
 .progress-head {margin:16px 0 12px}
@@ -772,7 +772,7 @@ body[data-collapsed=true] #conversation-list #channels-link span {display:none}
     #channel-passive small {flex:1;min-width:90px;font-size:12px}
     #channel-log .message {padding-left:0}
     #channel-log .message > svg {width:30px;height:30px;padding:6px}
-    #channel-log .message > svg.owl {padding:0}
+    #channel-log .message > svg.supervisor-mark {padding:0}
     #channel-log .message header {padding-left:38px;min-height:30px}
 }
 .thread {container:thread / inline-size}
