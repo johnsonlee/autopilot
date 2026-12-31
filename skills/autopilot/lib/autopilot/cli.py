@@ -25,6 +25,7 @@ from .acceptance import authority, check_receipt, frozen_bar, required
 from .agent_messaging import AGENTS, STATE, WORKER_GUIDANCE, run_worker
 from .archive import (Archive, ArchiveCorrupt, ArchiveExpired, ArchiveMissing, MAX_EXPIRY_PACKED,
                       revive, sha256, write_atomic)
+from .assistants import Assistants
 from .checkpoint import ACKNOWLEDGED, ENTERED, POLL, RELEASE, REVISE, WAIT, WAITING, Checkpoints
 from .console import Console, serve
 from .crossreport import CrossAnalysis, CrossReport
@@ -53,6 +54,7 @@ from .repo import SharedRepository, split_branch
 from .resources import Capacity, ResourceProbe
 from .retro import DEFAULT_SCOPE, ORIGINS, Retro
 from .runner import CommandError, Runner
+from .monitoring import Health
 from .shared_supervisor import SUPERVISOR_AGENTS, SharedSupervisor
 from .skill import LOCAL, PUSHED, SETTLED, Contribution, Contributions, Origin, Skill
 from .supervisor import SEND_WAIT, Refused, Supervisor
@@ -152,12 +154,34 @@ class App:
                    "tasks": [task.id for task in shared.tasks()],
                    "watchdog_log": str(shared.root / "watchdog.log")}
 
+    def cmd_shared_health(self, args: argparse.Namespace) -> Outcome:
+        tasks = [task.id for task in self.shared_supervisor.tasks() if task.data.get("shared_dispatched")]
+        return 0, Health(self.home, self.clock()).snapshot(tasks)
+
     def cmd_shared_inbox(self, args: argparse.Namespace) -> Outcome:
+        Assistants(self.shared_supervisor).authorize()
         return 0, self.shared_supervisor.inbox(args.timeout)
 
     def cmd_shared_ack(self, args: argparse.Namespace) -> Outcome:
+        Assistants(self.shared_supervisor).authorize()
         self.shared_supervisor.ack(args.task, args.token)
         return 0, {"task": args.task, "acknowledged": args.token}
+
+    def cmd_assistant(self, args: argparse.Namespace) -> Outcome:
+        assistants = Assistants(self.shared_supervisor)
+        if args.operation == "run":
+            assistants.run(args.task, args.slot)
+            return 0, {}
+        if args.operation == "expand":
+            return 0, assistants.expand(args.task, args.count)
+        assistants.authorize()
+        if args.operation == "list":
+            return 0, assistants.team(args.task)
+        if args.operation == "status":
+            return 0, assistants.status(args.task, args.slot)
+        if args.operation == "stop":
+            return 0, assistants.stop(args.task, args.slot)
+        return 0, assistants.submit(args.task, self._read(args.file), self.probe, args.operation == "start", args.slot)
 
     def cmd_shared_track(self, args: argparse.Namespace) -> Outcome:
         task = Task.load(self.home, args.task)
@@ -1051,6 +1075,7 @@ class App:
                 if args.outcome == "achieved" and supervisor.task.data["status"] != "closed":
                     delivery = self._verify_delivery(supervisor, args.pr or "")
                     self._quality_review(supervisor, args.quality_review, delivery)
+                Assistants(self.shared_supervisor).stop_all(args.task)
                 result = supervisor.stop(args.outcome)
         if args.remove_worktrees:
             result["worktrees"] = [self.maintenance.stop_worktree(args.task, repo)
@@ -1597,6 +1622,22 @@ def build_parser() -> argparse.ArgumentParser:
     sub = add("worker", "cmd_message_worker", "launch an inner agent with a task-scoped MCP", messaging)
     sub.add_argument("task")
     shared = group("supervisor", "inspect and control the shared supervisor")
+    assistant = shared.add_parser("assistant", help="delegate read-only work to an independent session")
+    operations = assistant.add_subparsers(dest="operation", required=True)
+    for name, summary in (("list", "show the task limit and assigned assistants"),
+                          ("expand", "approve a larger total assistant count for this task"),
+                          ("start", "launch a task assistant"), ("send", "submit a follow-up"),
+                          ("status", "inspect the latest result"), ("stop", "retire the assistant"),
+                          ("run", "serve assistant briefs inside its detached session")):
+        sub = add(name, "cmd_assistant", summary, operations)
+        sub.add_argument("task")
+        if name == "expand":
+            sub.add_argument("--count", type=int, required=True, help="new total, not the increment")
+        elif name != "list":
+            sub.add_argument("--slot", type=int, default=1, help="assistant number (default 1)")
+        if name in ("start", "send"):
+            sub.add_argument("--file", required=True, help="task brief file, or - for stdin")
+    add("health", "cmd_shared_health", "read system, progress and compounding signals", shared)
     add("status", "cmd_shared_status", "show the shared supervisor and assigned tasks", shared)
     add("pause", "cmd_shared_pause", "pause shared supervision without closing tasks", shared)
     add("resume", "cmd_shared_resume", "enable the watchdog and resume shared supervision", shared)
@@ -2073,7 +2114,7 @@ def main(argv: Optional[Sequence[str]] = None, app: Optional[App] = None) -> int
     args = build_parser().parse_args(_arguments_first(argv))
     if args.handler == "cmd_messaging_mcp":
         serve_messaging(Messaging(app.home, app.clock, app.sleep),
-                        app.env.get("AUTOPILOT_MESSAGE_TOKEN", ""), app.stdin, app.out)
+                        app.env.get("AUTOPILOT_MESSAGE_TOKEN", ""), app.stdin, app.out, app=app)
         return 0
     args.extra = extra
     watched = app.report_watch(args)

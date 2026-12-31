@@ -80,7 +80,7 @@ Agent 会话，作为一条消息发送：
    /goal Create the folder ~/autopilot-demo and write glossary.md in it: 20 terms a first-time sailor should know, in alphabetical order, each defined in one sentence of at most 25 words.
 
    ## Policy
-   - Do not start subagents; do all the work in this session.
+   - Do not start native subagents.
    - Never print, store, commit or send credentials or PII. [...]
    - Keep a journal in ~/.local/state/autopilot/tasks/TASK-ID/JOURNAL.md: append one line per milestone, obstacle (`OBSTACLE: ...`) and workaround as they happen.
    - [...]
@@ -399,7 +399,10 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 **我能看到内层 agent 在做什么，或者介入吗？**
 可以。`tmux ls` 会列出那个会话，它的名称以 `autopilot-` 开头；用这个名称运行 `tmux attach -t SESSION-NAME`，就能实时看到它，并且可以输入内容。
 
-**内层 agent 会启动子 agent 吗？**
+**Worker 可以找助理协作吗？**
+共享 Supervisor 派发的每个任务默认配有[两名只读助理](skills/autopilot/references/assistants.md)，由 Worker 和 Supervisor 共用。每名助理收到第一项分工时才启动。每个 Worker 都可以通过 `assistant` 工具为自己的任务申请增派助理，由 Supervisor 决定是否批准。
+
+**内层 agent 会启动原生子 agent 吗？**
 默认不会。见[安全](#安全)。
 
 **内层 agent 说做完了，其实没有做完，会怎样？**

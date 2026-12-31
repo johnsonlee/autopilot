@@ -20,7 +20,10 @@ WORKER_GUIDANCE = (
     "Call inbox at startup, before choosing or changing your next action, and between tool steps. "
     "Handle urgent and high priority messages before lower priorities. When waiting for other work, "
     "long-poll inbox. Use send to report progress, questions, blockers and outcomes to the supervisor. "
-    "Use task and todo to keep your work plan current."
+    "Use task and todo to keep your work plan current. "
+    "Under shared supervision, assistant provides two read-only slots by default. "
+    "Use list, submit independent checks, and read status when the supervisor notifies you. "
+    "Use request with a total count and reason if you need more slots."
 )
 SUPERVISOR_GUIDANCE = (
     "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "

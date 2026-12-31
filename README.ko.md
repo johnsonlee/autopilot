@@ -80,7 +80,7 @@ claude
    /goal Create the folder ~/autopilot-demo and write glossary.md in it: 20 terms a first-time sailor should know, in alphabetical order, each defined in one sentence of at most 25 words.
 
    ## Policy
-   - Do not start subagents; do all the work in this session.
+   - Do not start native subagents.
    - Never print, store, commit or send credentials or PII. [...]
    - Keep a journal in ~/.local/state/autopilot/tasks/TASK-ID/JOURNAL.md: append one line per milestone, obstacle (`OBSTACLE: ...`) and workaround as they happen.
    - [...]
@@ -401,7 +401,10 @@ Devin 레시피는 처음에 CLI의 도움말과 문서에서 도출한 뒤, 실
 **안쪽 에이전트가 무엇을 하는지 보거나 개입할 수 있나요?**
 네. `tmux ls`가 세션을 나열하는데, 그 이름은 `autopilot-`으로 시작합니다. 그 이름으로 `tmux attach -t SESSION-NAME`을 실행하면 실시간으로 볼 수 있고 입력도 할 수 있습니다.
 
-**안쪽 에이전트가 서브에이전트를 시작하나요?**
+**워커가 도우미에게 작업을 맡길 수 있나요?**
+공유 supervisor가 관리하는 각 작업에는 기본적으로 [읽기 전용 도우미 두 명](skills/autopilot/references/assistants.md)이 배정됩니다. 워커와 supervisor가 함께 사용하며, 각 도우미는 처음 일을 맡을 때 시작합니다. 모든 워커는 `assistant` 도구로 자기 작업에 필요한 도우미를 더 요청할 수 있습니다. 승인 여부는 supervisor가 결정합니다.
+
+**안쪽 에이전트가 네이티브 서브에이전트를 시작하나요?**
 기본적으로는 아닙니다. [보안](#보안)을 참고하세요.
 
 **안쪽 에이전트가 끝났다고 하는데 실제로는 끝나지 않았다면 어떻게 되나요?**
