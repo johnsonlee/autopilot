@@ -173,8 +173,9 @@ class Health:
                 continue
             view = self.view(scope, record)
             ready = self._ready(view, case)
-            if (not ready and case.get("token") == change["token"]
-                    and case["followed_at"] <= self.now < case["due"]):
+            awaiting_review = (case.get("token") == change["token"]
+                               and case["followed_at"] <= self.now < case["due"])
+            if awaiting_review and not ready:
                 continue
             instruction = ("Verify recovery and run supervisor resolve SCOPE TOKEN --evidence TEXT"
                            if ready else "Act or delegate with supervisor follow SCOPE TOKEN --action TEXT "
