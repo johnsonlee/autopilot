@@ -24,6 +24,7 @@ STATUSES = (BLOCKED, INEFFICIENT, AVOIDED)  # most to least severe
 HITS = (BLOCKED, INEFFICIENT)
 SCOPES = ("common", "transient")
 ACTIVE, QUIET, EXITED = "active", "quiet", "exited"
+DEFAULT_ASSISTANTS = 2
 ACHIEVED = "achieved"
 OUTCOMES = (ACHIEVED, "partial", "failed")
 
@@ -252,6 +253,7 @@ class Task:
             raise ValueError("task was permanently deleted, use a new task ID")
         data: Dict[str, Any] = {
             "id": task_id, "title": title, "created": round(now, 3), "status": "open",
+            "assistant_limit": DEFAULT_ASSISTANTS,
             "agent": "", "model": "", "effort": "", "allow_subagents": False, "goal_command": "", "goal_limit": 0, "attention": "", "reported": "", "session": "", "cwd": "", "state": "",
             "repos": [], "rounds": [], "marks": [], "obstacles": [], "applied": {}, "applicable": {},
             "outcome": "", "closed": None,

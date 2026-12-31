@@ -6,6 +6,7 @@ from unittest import mock
 
 from .support import Case, Result, Task
 from autopilot.archive import ArchiveCorrupt
+from autopilot.assistants import Assistants, PREFIX
 from autopilot.lock import task_lock
 from autopilot.messaging import INNER, SUPERVISOR, USER, Principal
 from autopilot.storage import Busy, Preserve, lease
@@ -137,6 +138,59 @@ class TaskDeletionTest(Case):
         with self.assertRaisesRegex(ValueError, "status is unknown"):
             self.service.confirm("first", "first")
         self.assertTrue(self.record.exists())
+        self.assertFalse(self.runner.argvs("tmux", "kill-session"))
+
+    def test_registered_assistants_block_deletion_even_after_exit(self):
+        helpers = Assistants(self.app().shared_supervisor)
+        helpers.root.mkdir(parents=True)
+        self.task.close("partial", self.clock())
+        self.task.save()
+        for slot in (1, 2, 13):
+            path = helpers.path("first", slot)
+            path.write_text("unreadable assistant state")
+            hint = "supervisor assistant stop first --slot " + str(slot)
+            with self.assertRaisesRegex(ValueError, hint):
+                self.service.preview("first")
+            with self.assertRaisesRegex(ValueError, hint):
+                self.service.confirm("first", "first", True)
+            self.assertEqual(path.read_text(), "unreadable assistant state")
+            path.unlink()
+        self.assertTrue(self.record.exists())
+        self.assertFalse(self.runner.argvs("tmux", "kill-session"))
+
+    def test_helper_sessions_without_records_are_protected_by_exact_task_id(self):
+        stem = PREFIX + "first-" + "a" * 32
+        for state, suffix in ((0, ""), (0, "-2"), (1, "-13")):
+            self.runner.on(["tmux"], Result(0, f"{state} {stem}{suffix} $1\t/path\n"))
+            with self.assertRaisesRegex(ValueError, "Assistant session"):
+                self.service.confirm("first", "first", True)
+        helpers = Assistants(self.app().shared_supervisor)
+        helpers.root.mkdir(parents=True)
+        other = helpers.path("first-2", 2)
+        other.touch()
+        helpers.path("first", 2).with_suffix(".lock").touch()
+        self.runner.on(["tmux"], Result(0, "0 " + PREFIX + "first-2-" + "a" * 32 + "-2 $1\t/path\n"))
+        self.assertTrue(self.service.confirm("first", "first")["deleted"])
+        self.assertTrue(other.exists())
+        self.assertFalse(self.runner.argvs("tmux", "kill-session"))
+
+    def test_helper_admitted_just_before_launch_lease_blocks_worktree_removal(self):
+        helpers = Assistants(self.app().shared_supervisor)
+        helpers.root.mkdir(parents=True)
+        path = helpers.path("first", 2)
+        answers = iter((False, True))
+        def inspect(*_):
+            if next(answers):
+                with self.assertRaises(Busy), lease(self.home, "launch:first", blocking=False):
+                    self.fail("launch lease missing")
+                path.touch()
+            return Result(1, "", "no server running")
+        self.runner.on(["tmux"], inspect)
+        with mock.patch("autopilot.task_deletion.task_worktrees") as clean:
+            with self.assertRaisesRegex(ValueError, "supervisor assistant stop first --slot 2"):
+                self.service.confirm("first", "first", True)
+            clean.assert_not_called()
+        self.assertTrue(self.record.exists() and path.exists() and self.task.work_dir.exists())
         self.assertFalse(self.runner.argvs("tmux", "kill-session"))
 
     def test_busy_and_changed_tasks_are_preserved(self):

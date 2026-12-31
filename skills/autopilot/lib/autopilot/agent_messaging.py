@@ -25,7 +25,10 @@ WORKER_GUIDANCE = (
     "Handle urgent and high priority messages before lower priorities. When waiting for other work, "
     "long-poll inbox. Use send to report progress, questions, blockers and outcomes to the supervisor. "
     "Your messages and todos can appear in Agent Activity. Keep them concise and safe for users. "
-    "Use task and todo to keep your work plan current. " + TOPIC_GUIDANCE
+    "Use task and todo to keep your work plan current. "
+    "Under shared supervision, assistant provides two read-only slots by default. "
+    "Use list, submit independent checks, and read status when the supervisor notifies you. "
+    "Use request with a total count and reason if you need more slots. " + TOPIC_GUIDANCE
 )
 USER_NOTIFICATIONS = (
     "Reply to user messages in their task conversation and honor the user's requested reporting cadence. "

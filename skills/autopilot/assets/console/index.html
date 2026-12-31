@@ -101,6 +101,24 @@
         </div>
         <button id="system-toggle" aria-controls="system-panel" aria-expanded="true"><svg aria-hidden="true"><use href="#i-metrics"/></svg>System status<svg aria-hidden="true"><use href="#i-down"/></svg></button>
         <section id="system-panel" class="system" role="region" aria-labelledby="system-toggle" tabindex="0">
+          <section id="health" class="system-section" aria-labelledby="health-title">
+            <header class="metric-heading"><h3 id="health-title">Supervisor health</h3><span id="health-alerts" role="status"></span></header>
+            <details id="health-system" class="signal">
+              <summary><span class="signal-label">System<span id="system-level" class="signal-level">Unknown</span></span>
+                <span id="system-summary" class="signal-summary">Awaiting first sample</span></summary>
+              <div id="system-facts" class="signal-facts"></div>
+            </details>
+            <details id="health-progress" class="signal">
+              <summary id="progress-heading"><span class="signal-label">Task progress<span id="progress-level" class="signal-level">Unknown</span></span>
+                <span id="progress-summary" class="signal-summary">Awaiting first sample</span></summary>
+              <div id="progress-facts" class="signal-facts"></div>
+            </details>
+            <details id="health-compounding" class="signal">
+              <summary><span class="signal-label">Compounding<span id="compounding-level" class="signal-level">Unknown</span></span>
+                <span id="compounding-summary" class="signal-summary">Awaiting first sample</span></summary>
+              <div id="compounding-facts" class="signal-facts"></div>
+            </details>
+          </section>
           <section class="system-section" aria-labelledby="cpu-title">
             <header class="metric-heading">
               <h3 id="cpu-title">CPU</h3>
@@ -380,7 +398,7 @@
       <input type="checkbox" role="switch" id="show-sidebar">
     </label>
     <label class="setting">
-      <span><strong>System status</strong><small>Show resource usage in the sidebar.</small></span>
+      <span><strong>System status</strong><small>Show supervisor health and resource usage in the sidebar.</small></span>
       <input type="checkbox" role="switch" id="show-system">
     </label>
   </div>

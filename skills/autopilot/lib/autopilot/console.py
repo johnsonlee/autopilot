@@ -29,6 +29,7 @@ from .console_stats import SystemStatus
 from .archive import Archive, ArchiveError, LEDGER, REPORT
 from .liveness import ORDER, Standing
 from .messaging import Messaging, Principal, SUPERVISOR, TODO_STATES, USER
+from .monitoring import Health
 from .redact import Redactor
 from .report import Report
 from .storage import Preserve, open_directory, read_regular
@@ -201,11 +202,14 @@ class Console:
                                          WHERE channel='inner' AND task_id IN
                                          (SELECT id FROM tasks WHERE status='open') GROUP BY task_id"""))
         rows, skipped = [], 0
+        supervised = []
         for name in self.home.task_ids():
             try:
                 task = self.task(name)
                 if task.data["status"] == "open":
                     d = task.data
+                    if d.get("shared_supervisor") and d.get("shared_dispatched"):
+                        supervised.append(name)
                     standing = self.standing(task, live)
                     running = standing["liveness"] == RUNNING
                     self.agree(name, standing["liveness"])
@@ -227,6 +231,7 @@ class Console:
                              created=timestamp(data["created"]), session="", attention=False,
                              unread=unread.get(task.id, (0, 0))[0], report=bool(version), report_version=version))
         return {"tasks": rows, "skipped": skipped, "warning": warning, "older": older,
+                "health": Health(self.home, time.time()).snapshot(supervised),
                 "system": self.stats.snapshot(), "retro": self.retrospective()}
 
     def ledger(self, task, archive):

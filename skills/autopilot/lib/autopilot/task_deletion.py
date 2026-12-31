@@ -10,6 +10,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from .archive import Archive
+from .assistants import session_slot
 from .ledger import iso
 from .messaging import Messaging
 from .redact import Redactor
@@ -28,6 +29,26 @@ class TaskDeletion:
         self.messages = Messaging(home, clock)
         self.archive = Archive(home.supervisor, clock)
 
+    def _check_assistants(self, task_id, snapshot):
+        # A helper may outlive its worker. An unacknowledged result can also
+        # outlive its session. Never kill helpers or discard their records here.
+        records = re.compile(re.escape(task_id) + r"(?:\.([0-9]+))?\.json")
+        try:
+            with open_directory(self.home.root / "shared-supervisor" / "assistants") as directory:
+                for name in os.listdir(directory):
+                    match = records.fullmatch(name)
+                    if match:
+                        raise ValueError("Retire the task assistant first with supervisor assistant stop "
+                                         f"{task_id} --slot {match[1] or 1}")
+        except FileNotFoundError:
+            pass
+        for session in (*snapshot.panes, *snapshot.kept):
+            slot = session_slot(task_id, session)
+            if slot is not None:
+                raise ValueError(f"Assistant session for slot {slot} still present without a record. "
+                                 f"Check the session first. supervisor assistant stop {task_id} --slot {slot} "
+                                 "requires its matching record.")
+
     def _inactive(self, task_id):
         if not isinstance(task_id, str) or task_id.strip() != task_id or task_id in self.home.RESERVED:
             raise ValueError("invalid task ID")
@@ -42,6 +63,7 @@ class TaskDeletion:
         snapshot = census(self.runner)
         if snapshot.state(session)[0] != ENDED or session in snapshot.kept:
             raise ValueError("worker session is still present or its status is unknown")
+        self._check_assistants(task_id, snapshot)
         task = Task(self.home, data)
         checked(task.work_dir, missing=True)
         if task.work_dir.exists() and not task.work_dir.is_dir():

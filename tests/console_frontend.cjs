@@ -1122,7 +1122,8 @@ test("pending decisions outrank historical unread activity without reading the i
 test("inactive task deletion needs a fresh exact ID, keeps worktrees by default and never reads the conversation",async()=>{
     const tab=new Map(),h=freshBrief(tab),{ids}=h;await settle();
     const ended={...two,liveness:"ended",status:"open",unread:4};
-    h.tasks=[running,ended,{...running,id:"lost",liveness:"unknown"}];
+    const health={progress:[{task:"two",level:"warning",summary:"Waiting for a worker"}]};
+    h.tasks=()=>({tasks:[running,ended,{...running,id:"lost",liveness:"unknown"}],health});
     h.dispatch=async url=>response({task:url.split("/").at(-1),blocks:[],todos:[]});
     const writes=[];
     h.deletion=async (url,options)=>{
@@ -1134,6 +1135,7 @@ test("inactive task deletion needs a fresh exact ID, keeps worktrees by default 
     };
     await h.tick();await settle();
     assert.equal(ids.sessions.firstElementChild.children[1].hidden,true);
+    assert.match(ids["progress-facts"].text(),/Second/);
     assert.equal(ids.other.children[1].children[1].hidden,true);
     const button=ids.other.firstElementChild.children[1],dialog=ids["delete-dialog"],input=ids["delete-input"];
     const confirm=ids["delete-confirm"],cleanup=ids["delete-worktrees"];
@@ -1148,7 +1150,10 @@ test("inactive task deletion needs a fresh exact ID, keeps worktrees by default 
     await button.onclick();assert.equal(cleanup.checked,false);
     input.value="two";input.oninput();assert.equal(confirm.disabled,false);
     tab.set("autopilot.shared.two","old");tab.set("autopilot.reading.one","other");
-    await confirm.onclick();await h.tick();await settle();
+    await confirm.onclick();
+    assert.equal(ids["progress-summary"].textContent,"No supervised tasks");
+    await h.tick();await settle();
+    assert.equal(ids["progress-facts"].querySelectorAll("button").length,0);
     assert.deepEqual(writes,[{confirmation:"two",remove_worktrees:false}]);
     assert.equal(dialog.open,false);
     assert.equal(tab.has("autopilot.shared.two"),false);
@@ -1698,4 +1703,85 @@ test("Progress counts open work and moves finished items to history on refresh",
     assert.equal(ids.past.textContent,"History 78");
     assert.match(ids.coverage.text(),/No open tasks.*#300.*MERGED/);
     assert.equal(list.children.length,0);
+});
+
+test("health distinguishes missing, waiting and stalled tasks and keeps disclosure through refresh",async () => {
+    const h=freshBrief(), {ids}=h;
+    await settle();
+    assert.equal(ids["system-level"].textContent,"Unknown");
+    const normal={level:"ok",summary:"Capacity available",details:["16 cores"],at:1700000000};
+    const health={system:normal,compounding:{level:"unknown",summary:"No applicable situations observed"},progress:[]};
+    h.tasks=()=>({tasks:[running,{...two,status:"open"}],health});
+    await h.tick();
+    assert.equal(ids["system-level"].textContent,"Normal");
+    assert.match(ids["system-facts"].text(),/16 cores/);
+    assert.equal(ids["progress-summary"].textContent,"No supervised tasks");
+    assert.match(ids["compounding-summary"].textContent,/No applicable/);
+    health.progress=[{...normal,task:"two",summary:"Waiting for CI"},
+        {task:"one",level:"critical",summary:"No new evidence for 45 min",details:["<unsafe>"]}];
+    health.compounding={level:"warning",summary:"Repeated obstacles"};
+    await h.tick();
+    assert.equal(ids["health-alerts"].textContent,"2 alerts");
+    for(const id of ["system-toggle","toggle","task-picker-toggle"]) assert.equal(ids[id].dataset.alert,"true");
+    assert.equal(ids["progress-level"].textContent,"Critical");
+    assert.match(ids["progress-summary"].textContent,/1 of 2/);
+    const facts=ids["progress-facts"], link=facts.children[0];
+    assert.equal(link.textContent,"<sample>");
+    assert.match(facts.text(),/<unsafe>.*Waiting for CI/);
+    ids["health-progress"].open=true;
+    await h.tick();
+    assert.equal(facts.children[0],link);
+    h.window.innerWidth=390;h.listeners.resize();
+    ids["task-picker-toggle"].onclick();
+    assert.equal(ids["task-picker"].open,true);
+    assert.deepEqual(h.endpoints,[]);
+    facts.children.find(item=>item.textContent==="Second").onclick();
+    assert.equal(ids["task-picker"].open,false);
+    assert.equal(ids.briefing.hidden,true);
+    assert.equal(ids["conversation-panel"].hidden,false);
+    assert.equal(ids.sessions.children[1].firstElementChild["aria-current"],"true");
+    assert.equal(h.document.activeElement,ids["conversation-panel"]);
+    assert.deepEqual(h.endpoints,["/api/messages/two"]);
+    ids["task-picker-toggle"].onclick();
+    link.focus();
+    health.progress[1].at=1700000001;
+    await h.tick();
+    assert.equal(h.document.activeElement,facts.children[0]);
+    facts.children.find(item=>item.textContent==="Second").focus();
+    health.progress.shift();
+    await h.tick();
+    assert.equal(h.document.activeElement,ids["progress-heading"]);
+    assert.equal(ids["health-progress"].open,true);
+    assert.match(ids["progress-summary"].textContent,/45 min/);
+    health.progress=[{...normal,task:"one"}];
+    await h.tick();
+    assert.equal(ids["health-alerts"].textContent,"1 alert");
+    h.offline=true; await h.tick();
+    assert.equal(ids["system-level"].textContent,"Unknown");
+    assert.equal(ids["health-alerts"].textContent,"");
+    assert.deepEqual(h.endpoints,["/api/messages/two"]);
+    for(const id of ["system-toggle","toggle","task-picker-toggle"]) assert.equal(ids[id].dataset.alert,"false");
+});
+
+test("health links leave Channels and reports without reading any other conversation",async()=>{
+    const tab=new Map([["autopilot.desk.two",JSON.stringify({section:"activity",filter:"#300"})]]);
+    const h=freshBrief(tab),{ids}=h;await settle();
+    const progress=roomTasks.map(task=>({task:task.id,level:"warning",summary:"Check progress"}));
+    h.tasks=()=>({tasks:roomTasks,health:{progress}});
+    h.channel=async()=>channelPage("one");
+    await h.tick();await ids["open-map"].onclick();await settle();
+    ids["health-progress"].open=true;
+    await h.tick();
+    assert.deepEqual(h.endpoints,[]);
+    const [first,second]=ids["progress-facts"].querySelectorAll("button");
+    first.onclick();await settle();
+    assert.equal(ids.channels.hidden,true);
+    assert.deepEqual(h.endpoints,["/api/messages/one"]);
+    ids["report-tab"].onclick();await h.tick();
+    second.onclick();await settle();
+    assert.equal(ids["report-panel"].hidden,true);
+    assert.equal(ids["conversation-panel"].hidden,false);
+    assert.equal(ids.inspector.open,false);
+    assert.equal(ids["task-name"].textContent,"Second");
+    assert.deepEqual(h.endpoints,["/api/messages/one","/api/messages/two"]);
 });

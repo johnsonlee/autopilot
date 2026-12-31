@@ -80,7 +80,7 @@ claude
    /goal Create the folder ~/autopilot-demo and write glossary.md in it: 20 terms a first-time sailor should know, in alphabetical order, each defined in one sentence of at most 25 words.
 
    ## Policy
-   - Do not start subagents; do all the work in this session.
+   - Do not start native subagents.
    - Never print, store, commit or send credentials or PII. [...]
    - Keep a journal in ~/.local/state/autopilot/tasks/TASK-ID/JOURNAL.md: append one line per milestone, obstacle (`OBSTACLE: ...`) and workaround as they happen.
    - [...]
@@ -406,7 +406,10 @@ Devin のレシピは、まず CLI のヘルプとドキュメントから導き
 **内側のエージェントがしていることを見たり、割って入ったりできますか？**
 できます。`tmux ls` でセッションが一覧に出ます。その名前は `autopilot-` で始まり、その名前を使って `tmux attach -t SESSION-NAME` を実行すると、ライブで表示され、入力もできます。
 
-**内側のエージェントはサブエージェントを起動しますか？**
+**ワーカーはアシスタントに協力を依頼できますか？**
+共有 supervisor の下で開始したタスクには、既定で[読み取り専用のアシスタントが 2 名](skills/autopilot/references/assistants.md)付きます。ワーカーと supervisor が共有し、それぞれ最初の依頼時に起動します。各ワーカーは `assistant` ツールで自分のタスクの増員を申請でき、supervisor が承認を判断します。
+
+**内側のエージェントはネイティブのサブエージェントを起動しますか？**
 既定では起動しません。[セキュリティ](#セキュリティ)を参照してください。
 
 **内側のエージェントが、終わっていないのに終わったと言ったらどうなりますか？**

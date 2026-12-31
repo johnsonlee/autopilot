@@ -8,6 +8,14 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Added
 
+- The shared supervisor and console show system health, evidence of task progress and
+  recent compounding outcomes. The inbox reports changes and recoveries. Slow PR
+  checks run in the watchdog so they cannot hold up new messages.
+- Each dispatched task under shared supervision has two read-only assistants available
+  on demand. Workers can delegate independent checks and request a larger team from
+  the supervisor. The supervisor receives results by slot and can also delegate to
+  native subagents.
+
 - The sidebar prioritizes pending user decisions. The supervisor records routine
   progress in todos and reserves proactive messages for decisions, new blockers,
   key milestones and completion unless the user requests a reporting schedule.

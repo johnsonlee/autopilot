@@ -231,7 +231,7 @@ function syncReport(task, refresh = false) {
     else if (activeTab === "report" && !reportRequest) loadReport(task);
 }
 const workspaceTabs = ["conversation", "report"];
-function activateTab(name) {
+function activateTab(name, nextTask = selected) {
     if (activeTab === name) return;
     if (conversation && activeTab === "conversation") {
         conversation.scrollOffset = viewport.scrollTop;
@@ -247,7 +247,8 @@ function activateTab(name) {
         el(tab + "-panel").hidden = !current;
     }
     if (name === "report") syncReport(tasks.find(t => t.id === selected));
-    else if (conversation) {
+    // A jump from a report to another conversation must not read the old inbox.
+    else if (conversation && nextTask === selected) {
         viewport.scrollTop = conversation.followLatest ? viewport.scrollHeight : conversation.scrollOffset;
         refreshMessages();
     }
@@ -1510,6 +1511,7 @@ const showDeletion = deletionDialog(id => {
         try { sessionStorage.removeItem("autopilot." + key + id); } catch {}
     }
     reconcile(tasks);
+    showHealth(lastHealth);
 });
 
 function taskRow(id) {
@@ -1639,7 +1641,8 @@ el("open-map").onclick = el("channels-link").onclick = () => openHome(true);
 function openConversation(id, mode, todo) {
     if (!tasks.some(t => t.id === id)) return;
     displayBriefing(false);
-    activateTab("conversation");
+    activateTab("conversation", id);
+    if (mode === "read" && id === selected) closePanel();
     select(id, false, mode);
     if (mode === "reply") {
         closePanel();
@@ -2048,6 +2051,76 @@ function processors(cpu) {
     el("cpu-detail").textContent = cores.length ? "Sampling…" : "Unavailable";
 }
 
+// Keep native disclosures and keyboard focus stable through polling.
+const healthLabels = {ok:"Normal", warning:"Watch", critical:"Critical", unknown:"Unknown"};
+const healthRank = {ok:0, unknown:1, warning:2, critical:3};
+let lastHealth;
+function showHealth(snapshot) {
+    lastHealth = snapshot;
+    const missing = {level:"unknown", summary:"Monitor unavailable"};
+    const progress = (snapshot?.progress || []).filter(item => !deletedTasks.has(item.task))
+        .sort((a,b) => healthRank[b.level] - healthRank[a.level]);
+    const alerts = progress.filter(item => healthRank[item.level] >= 2).length;
+    const headline = progress.length < 2 ? progress[0]?.summary :
+        alerts ? alerts + " of " + progress.length + " need attention" :
+        progress.filter(item => item.level === "ok").length + " of " + progress.length + " reporting normally";
+    const groups = [
+        ["system",[snapshot?.system || missing]],
+        ["progress",progress,headline || (snapshot ? "No supervised tasks" : missing.summary)],
+        ["compounding",[snapshot?.compounding || missing]]
+    ];
+    let count = 0;
+    for (const [name,items,summary] of groups) {
+        const first = items[0] || missing;
+        if (healthRank[first.level] >= 2) count++;
+        const row = el("health-" + name);
+        row.dataset.level = first.level;
+        el(name + "-level").textContent = healthLabels[first.level];
+        el(name + "-summary").textContent = summary || first.summary;
+        const facts = el(name + "-facts");
+        const entries = items.map(item => [item,tasks.find(t => t.id === item.task)?.title]);
+        const signature = JSON.stringify(entries);
+        if (facts.signature === signature) continue;
+        facts.signature = signature;
+        const focused = name === "progress" && document.activeElement?.dataset.healthTask;
+        const lines = [];
+        const add = (text,tag = "p") => {
+            const line = document.createElement(tag);
+            line.textContent = text;
+            lines.push(line);
+            return line;
+        };
+        if (!items.length) add("Progress tracking begins after dispatch.");
+        for (const [item,title] of entries) {
+            if (item.task) {
+                const link = add(title || item.task,"button");
+                link.type = "button";
+                link.dataset.healthTask = item.task;
+                link.onclick = () => {
+                    if (taskPicker.open) taskPicker.close();
+                    openConversation(item.task, "read");
+                    el("conversation-panel").focus();
+                };
+                add(healthLabels[item.level] + " · " + item.summary);
+            }
+            for (const detail of item.details || []) add(detail);
+            add(Number.isFinite(item.at) ? "Checked " + new Date(item.at * 1000).toLocaleTimeString() :
+                "No current sample").className = "sample-time";
+        }
+        facts.replaceChildren(...lines);
+        if (focused) {
+            const link = lines.find(line => line.dataset.healthTask === focused);
+            (link || el("progress-heading")).focus({preventScroll:true});
+        }
+    }
+    const text = count ? count + (count === 1 ? " alert" : " alerts") : "";
+    if (el("health-alerts").textContent !== text) el("health-alerts").textContent = text;
+    for (const id of ["system-toggle","task-picker-toggle","toggle"]) {
+        el(id).dataset.alert = String(count > 0);
+        el(id).setAttribute("aria-description",text ? "Supervisor health · " + text : "");
+    }
+}
+
 function meters(system = {}) {
     const {cpu, memory, disk, network} = system;
     processors(cpu);
@@ -2081,6 +2154,7 @@ async function refreshTasks() {
     if (stopped) return null;
     drawRetrospective(frame.retro);
     reconcile(frame.tasks);
+    showHealth(frame.health);
     el("older-conversations").hidden = !frame.older;
     return frame;
 }
@@ -2096,6 +2170,7 @@ async function poll() {
         el("warning").textContent = [frame.warning, frame.skipped ? "Some task records are unavailable." : ""].filter(Boolean).join(" ");
     } catch {
         meters();
+        showHealth();
         if (!stopped) {
             if (channelsOpen) channels.offline();
             else if (briefing) el("brief-notice").textContent = "Task list unavailable. These results may be out of date.";
