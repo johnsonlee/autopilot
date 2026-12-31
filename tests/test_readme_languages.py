@@ -258,7 +258,7 @@ class ReadmeLanguagesTest(unittest.TestCase):
 
     def test_every_version_links_the_others_under_the_title(self):
         title = ('# <img src=".github/autopilot.svg" width="36" height="36" '
-                 'align="middle" alt=""> autopilot')
+                 'align="absmiddle" alt=""> autopilot')
         self.assertTrue((ROOT / ".github/autopilot.svg").is_file())
         for name in LANGUAGES:
             with self.subTest(name):

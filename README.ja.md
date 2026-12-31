@@ -1,4 +1,4 @@
-# <img src=".github/autopilot.svg" width="36" height="36" align="middle" alt=""> autopilot
+# <img src=".github/autopilot.svg" width="36" height="36" align="absmiddle" alt=""> autopilot
 
 [English](README.md) · [简体中文](README.zh.md) · 日本語 · [한국어](README.ko.md)
 
