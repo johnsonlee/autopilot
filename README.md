@@ -555,6 +555,10 @@ log. For direct assignments the supervisor handles startup dialogs and the first
 watchdog queues attention prompts, review checkpoints, quiet screens and worker exits.
 When the supervisor pane dies or the session disappears, the watchdog reopens the original
 CLI session and saved goal. Task records and unacknowledged events survive that restart.
+The watchdog also restores supervisor-owned assistants. Enable a separate read-only
+[improvement reviewer](skills/autopilot/references/monitoring.md#dedicated-supervisor-review)
+with `autopilot supervisor rsi start`. Use `autopilot supervisor rsi stop` to disable it.
+The console checks for a missing watchdog every 15 seconds, even with no browser open.
 `autopilot supervisor pause` stops supervision while leaving the workers running.
 `autopilot supervisor resume` resumes the service. The selected supervisor CLI must be on PATH.
 Register a delivery PR with

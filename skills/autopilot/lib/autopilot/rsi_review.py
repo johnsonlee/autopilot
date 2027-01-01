@@ -6,6 +6,7 @@ import platform
 import re
 
 from .assistants import service_brief
+from .helper_goal import pending_goal
 from .monitor_compounding import compounding
 from .redact import Redactor
 from .resources import Capacity, GREEN, ResourceProbe
@@ -60,13 +61,14 @@ class Review:
             return
         token, signals = evidence
         path = self.root / (token + ".json")
-        if path.exists():
-            # Only the owner of run.lock calls step, so an unfinished claim
-            # belongs to an interrupted process. Never replay its model call.
-            if read_record(path).get("running"):
-                durable_json(path, {"error": "Review interrupted. Check the evidence directly."})
-            return
         shared = self.shared
+        if path.exists():
+            # Only the owner of run.lock can resume a claimed review.
+            if not read_record(path).get("running"):
+                return
+            if shared.agent != "codex" or not pending_goal(self.root, token):
+                durable_json(path, {"error": "Review interrupted. Check the evidence directly."})
+                return
         probe = ResourceProbe(shared.runner, system=platform.system(), sleep=shared.sleep)
         try:
             capacity = Capacity.of(probe.snapshot(str(shared.home.root), sample=0, inventory=False))
@@ -84,7 +86,7 @@ class Review:
         # Claim before invoking the CLI. Even an interrupted turn cannot repeatedly spend on this evidence.
         durable_json(path, {"running": True})
         try:
-            result = service_brief(shared, shared.agent, self.root, PROMPT, inputs, 600)
+            result = service_brief(shared, shared.agent, self.root, PROMPT, inputs, 600, token)
             proposal = clean(result.out.strip())[:LIMIT] if result.ok else ""
         except (OSError, ValueError):
             proposal = ""

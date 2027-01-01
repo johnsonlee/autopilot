@@ -19,7 +19,7 @@ class AssistantTest(Case):
     def setUp(self):
         super().setUp()
         self.machine()
-        def goal(cwd, objective, prompt, timeout):
+        def goal(cwd, objective, prompt, timeout, request):
             self.assertEqual(timeout, 1800)
             self.assertIn("read-only", objective)
             self.assertTrue(cwd.is_dir())
@@ -241,6 +241,28 @@ class AssistantTest(Case):
         self.assertIn("First answer", self.helpers.read(self.helpers.path("review"))["history"])
         self.command("run", env={**self.env, MARKER: started["session"]}, sleep=lambda _: self.command("stop"))
         self.assertEqual(len(self.runner.argvs("codex", "app-server")), 1)
+
+    def test_interrupted_native_goal_resumes_only_the_same_pending_turn(self):
+        started = self.command("start", text="Check the fixture")
+        name = started["session"]
+        self.shared.env[MARKER] = name
+        with mock.patch("autopilot.assistants.run_goal", return_value=Result(125)) as call:
+            with self.assertRaisesRegex(RuntimeError, "Interrupted goal"):
+                self.helpers.run("review")
+            self.assertEqual(call.call_args.args[-1], "1")
+        durable_json(self.helpers.root / name / "thread.json",
+                     {"id": "fd2a62da-9547-42a7-a3ce-543a6ae438b6", "pending": "1"})
+        self.sim.sessions.pop(name)
+        self.shared.collect({})
+        self.assertIn(name, self.sim.sessions)
+        self.assertEqual(self.command("status")["state"], "busy")
+        self.assertEqual(self.events(), [])
+        self.runner.on(["codex"], Result(0, "Verified"))
+        self.shared.sleep = mock.Mock(side_effect=InterruptedError)
+        with self.assertRaises(InterruptedError):
+            self.helpers.run("review")
+        self.assertEqual(self.command("status")["answer"], "Verified")
+        self.assertEqual(len(self.events()), 1)
 
     def test_restore_preserves_unread_results_and_limits_repeated_restarts(self):
         started = self.command("start", text="Inspect")

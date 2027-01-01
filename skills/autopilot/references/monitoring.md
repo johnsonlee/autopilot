@@ -59,6 +59,18 @@ event. Adjacent supervisor assessments from one round share a heading.
 
 ## Missing samples
 
+The supervisor watchdog runs outside tmux. It keeps the supervisor on standby,
+recovers [supervisor assistants](assistants.md) and checks the optional RSI
+session every 30 seconds. While the console runs, it checks for a missing
+watchdog every 15 seconds even when no browser is open. Use `AP supervisor
+pause` to suspend recovery and `AP supervisor resume` to enable it again.
+Closing the console leaves the watchdog running.
+
+Codex uses the native goal API. A new task or a completed turn never ends
+the service goal. On interruption the supervisor reopens the saved thread
+and reactivates its original objective. A cleared goal, a block or an exhausted
+budget suspends supervision for operator review.
+
 If you see **Health collector not running**, check `AP supervisor status`
 to see which tasks are assigned and whether supervision is paused. Run
 `AP version` with the same launcher the supervisor uses for its periodic
@@ -180,7 +192,8 @@ restarts. Check `AP supervisor rsi status` or disable it with `AP supervisor rsi
 Supervisor pause and resume also suspend and restore this session.
 
 The reviewer checks once a minute for new evidence that needs synthesis. Only a
-new evidence ID with available capacity triggers a model call. Its inputs are
+new evidence ID with available capacity starts a review. An interrupted Codex
+review resumes the same pending evidence ID on its private goal. Its inputs are
 aggregate measurements, signal counts and redacted prior proposals. It has no
 worker slot or messaging credential. The supervisor receives an `@rsi` event,
 checks the proposal against the evidence and records a testable improvement

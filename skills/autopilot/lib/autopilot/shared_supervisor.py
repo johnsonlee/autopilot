@@ -432,8 +432,15 @@ class SharedSupervisor:
         workspace = {"runtimeWorkspaceRoots": roots, "developerInstructions": instruction}
         if record:
             thread = str(UUID(record["id"]))
+            refresh = record.get("instructions") != revision
+            if refresh:
+                # Resuming an active goal may start a turn before new
+                # instructions arrive. Hold it while migrating older threads.
+                prior = rpc.call("thread/goal/get", {"threadId": thread}).get("goal")
+                if prior and prior["status"] == "active":
+                    rpc.call("thread/goal/set", {"threadId": thread, "status": "paused"})
             rpc.call("thread/resume", {"threadId": thread, "excludeTurns": True, **workspace})
-            if record.get("instructions") != revision:
+            if refresh:
                 # Resumed histories can retain an older operating policy. Refresh
                 # only our own fixed instructions, without submitting a second turn.
                 rpc.call("thread/inject_items", {"threadId": thread, "items": [{

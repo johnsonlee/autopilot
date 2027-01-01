@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from .support import Case, Result
 from autopilot.agent_messaging import TOKEN
-from autopilot.helper_goal import run_goal
+from autopilot.helper_goal import pending_goal, run_goal
 from autopilot.storage import durable_json
 
 
@@ -26,7 +26,7 @@ class HelperGoalTest(Case):
     def goal(self, status):
         return {"goal": {"status": status, "objective": self.objective} if status else None}
 
-    def execute(self, *frames):
+    def execute(self, *frames, request=""):
         sequence = []
         index = 0
         for frame in frames:
@@ -37,7 +37,7 @@ class HelperGoalTest(Case):
         self.process.stdin = io.StringIO()
         self.process.stdout = io.StringIO("".join(sequence))
         with mock.patch.dict(os.environ, {TOKEN: "sensitive", "CODEX_THREAD_ID": "caller"}):
-            result = run_goal(self.root, self.objective, self.prompt, 600)
+            result = run_goal(self.root, self.objective, self.prompt, 600, request)
         self.calls = [json.loads(line) for line in self.process.stdin.getvalue().splitlines()]
         self.methods = [call.get("method") for call in self.calls]
         return result
@@ -122,3 +122,47 @@ class HelperGoalTest(Case):
             self.assertEqual(timer.call_args.args[0], 600)
             self.process.kill.assert_called()
             timer.return_value.cancel.assert_called_once()
+
+    def test_only_durable_request_on_valid_thread_can_resume(self):
+        self.assertFalse(pending_goal(self.root, "review-5"))
+        for invalid in ({}, {"id": "invalid", "pending": "review-5"}, {"id": self.thread}):
+            durable_json(self.state, invalid)
+            self.assertFalse(pending_goal(self.root, "review-5"))
+        first = ({}, self.goal("paused"), {}, {}, {})
+        self.assertEqual(self.execute(*first, self.done("interrupted"), request="review-5"), Result(125))
+        self.assertTrue(pending_goal(self.root, "review-5"))
+        self.assertFalse(pending_goal(self.root, "review-6"))
+        self.assertEqual(self.execute({}, self.goal("active"), {}, {}, {}, self.item(),
+                                      self.done(), self.goal("active"), {}, request="review-5"), Result(0, "Answer"))
+        self.assertNotIn("thread/start", self.methods)
+        self.assertNotIn("thread/inject_items", self.methods)
+        self.assertEqual(self.methods.count("thread/resume"), 1)
+        self.assertEqual(sum(call.get("params", {}).get("status") == "active" for call in self.calls), 1)
+        self.assertFalse(pending_goal(self.root, "review-5"))
+        self.assertEqual(json.loads(self.state.read_text()), {"id": self.thread})
+
+    def test_disconnected_activation_cannot_inject_the_same_brief_twice(self):
+        self.assertEqual(self.execute({}, {"thread": {"id": self.thread}}, {}, {}, request="first"), Result(125))
+        self.assertTrue(pending_goal(self.root, "first"))
+        self.assertEqual(self.execute({}, self.goal("paused"), {}, {}, request="first"), Result(125))
+        self.assertNotIn("thread/inject_items", self.methods)
+        self.assertEqual(self.execute({}, self.goal("paused"), {}, {}, {}, request="next"), Result(125))
+        self.assertEqual(self.methods.count("thread/inject_items"), 1)
+        self.assertTrue(pending_goal(self.root, "next"))
+        self.assertFalse(pending_goal(self.root, "first"))
+        self.assertEqual(self.execute({}, self.goal("complete"), request="next"), Result(1))
+        self.assertEqual(self.methods[-1], "thread/goal/get")
+        self.assertFalse(pending_goal(self.root, "next"))
+
+    def test_terminal_failures_cannot_replay_or_override_limits(self):
+        for status in (None, "blocked", "budgetLimited", "usageLimited"):
+            durable_json(self.state, {"id": self.thread, "pending": "brief"})
+            self.assertEqual(self.execute({}, self.goal(status), request="brief"), Result(1))
+            self.assertFalse(pending_goal(self.root, "brief"))
+            self.assertNotIn("thread/goal/set", self.methods)
+        self.assertEqual(self.execute({}, self.goal("paused"), {}, {}, {}, self.done("failed"),
+                                      self.goal("active"), {}, request="brief"), Result(1))
+        self.assertFalse(pending_goal(self.root, "brief"))
+        durable_json(self.state, {"id": self.thread, "pending": "brief"})
+        with mock.patch("autopilot.helper_goal.durable_json", side_effect=OSError):
+            self.assertEqual(self.execute({}, self.goal("blocked"), request="brief"), Result(1))

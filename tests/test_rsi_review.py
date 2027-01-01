@@ -13,7 +13,7 @@ class ReviewTest(RetroCase):
     def setUp(self):
         super().setUp()
         self.machine()
-        def goal(cwd, objective, prompt, timeout):
+        def goal(cwd, objective, prompt, timeout, request):
             self.assertEqual(cwd, self.review.root)
             self.assertEqual(timeout, 600)
             self.assertIn("measurable test", objective)
@@ -142,6 +142,19 @@ class ReviewTest(RetroCase):
         self.review.step()
         self.assertFalse(self.runner.argvs("codex"))
         self.assertIsNone(self.review.event())
+
+    def test_interrupted_native_review_resumes_its_evidence_id(self):
+        self.publish(1)
+        token = self.publish(2)
+        durable_json(self.review.root / (token + ".json"), {"running": True})
+        durable_json(self.review.root / "thread.json",
+                     {"id": "e6400122-6032-423c-86bd-7b776ddd00c0", "pending": token})
+        with mock.patch("autopilot.assistants.run_goal", return_value=Result(0, "Measure again.")) as goal:
+            self.review.step()
+            self.review.step()
+        goal.assert_called_once()
+        self.assertEqual(goal.call_args.args[-1], token)
+        self.assertEqual(self.review.event()["proposal"], "Measure again.")
 
     def test_failed_reviews_never_publish_cli_output_or_retry_the_same_signal(self):
         self.publish(1)

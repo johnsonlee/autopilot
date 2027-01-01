@@ -59,8 +59,10 @@ limit starts no sessions. Tell the worker the decision and any constraints.
   the supervisor leaves assistants running.
 
 The watchdog restores supervisor-owned sessions after confirmed exits, keeping
-their history and any unread result. An interrupted brief produces one `failed`
-event. The assistant waits for a new brief so it cannot repeat a model request.
+their history and any unread result. When Codex has recorded the pending brief
+in that slot's thread, the assistant resumes the same goal without submitting
+another copy. An interruption without a matching pending turn produces one
+`failed` event. Verify the result before issuing a new brief.
 The first recovery attempt is immediate. Repeated attempts start 30 seconds apart
 and double up to five minutes. A new brief resets the delay. Recovery waits for
 available capacity and respects `supervisor pause`, `assistant stop` and task
@@ -69,11 +71,12 @@ closure. Worker-owned slots still report exits for manual review.
 ## Session boundaries
 
 A detached tmux session uses the supervisor's configured CLI in its own directory.
-Codex, Claude and Devin run a new non-interactive model turn for each brief. Each
-receives the latest 16,000 characters of redacted briefs and findings from successful
-turns in that session. Failed turns leave history intact. Supply older context again
-when needed. The brief and answer are each limited to 16,000 characters. Each turn
-times out at 30 minutes. Idle sessions wait locally without model requests.
+Supervisor-owned Codex assistants keep an independent read-only goal per slot.
+The goal waits between briefs. Claude and Devin receive the service goal with each
+brief. Worker-owned assistants use one-shot turns. Each brief includes the latest
+16,000 characters of redacted briefs and successful findings. The brief and answer
+are each limited to 16,000 characters. Each turn times out at 30 minutes.
+Idle sessions wait locally without model requests.
 
 The launcher removes the Autopilot messaging token and parent session variables,
 disables nested delegation and keeps the brief off the command line. Codex uses

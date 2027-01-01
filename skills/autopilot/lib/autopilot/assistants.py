@@ -17,7 +17,7 @@ from typing import Any, Dict, Iterator, List, Optional
 from uuid import uuid4
 
 from .agent_messaging import TOKEN
-from .helper_goal import run_goal
+from .helper_goal import pending_goal, run_goal
 from .lock import locked
 from .messaging import MAX_CONTENT, SUPERVISOR
 from .redact import Redactor
@@ -44,10 +44,14 @@ POLICY = (
 )
 
 
-def service_brief(shared, agent, cwd, objective, prompt, timeout):
+def service_brief(shared, agent, cwd, objective, prompt, timeout, request):
     """Keep a separate service goal for each supervisor-owned helper."""
     if agent == "codex":
-        return run_goal(cwd, objective, prompt, timeout)
+        result = run_goal(cwd, objective, prompt, timeout, request)
+        if result.code == 125:
+            # Leave the durable claim intact. The watchdog owns restart timing.
+            raise RuntimeError("Interrupted goal. Waiting for watchdog recovery.")
+        return result
     # Print CLIs retain no goal across processes. Reapply the same service
     # instructions and bounded context on stdin, never on the command line.
     return shared.runner.run(COMMANDS[agent], input="/goal " + objective + "\n" + prompt,
@@ -245,7 +249,7 @@ class Assistants(AssistantRecords):
                           f"Current {record['owner']} brief:\n{record['brief']}")
                 cwd = self.root / session
                 if record["owner"] == SUPERVISOR:
-                    result = service_brief(shared, record["agent"], cwd, POLICY, prompt, 1800)
+                    result = service_brief(shared, record["agent"], cwd, POLICY, prompt, 1800, str(record["turn"]))
                 else:
                     result = shared.runner.run(COMMANDS[record["agent"]], input=POLICY + "\n" + prompt,
                                                cwd=str(cwd), timeout=1800)
@@ -327,15 +331,16 @@ class Assistants(AssistantRecords):
         if live.state(name)[0] != ENDED:
             return
         now = shared.clock()
-        # Persist the interruption before launching. The new process must
-        # never submit a possibly completed model turn a second time.
-        if record["state"] == "busy":
+        cwd = self.root / name
+        # Resume only when the same thread already holds this exact brief.
+        # A missing claim may mean that the CLI finished before the pane died.
+        if record["state"] == "busy" and not (
+                record["agent"] == "codex" and pending_goal(cwd, str(record["turn"]))):
             record.update(state="failed", answer="Assistant interrupted. Send a new brief to retry.",
                           token=uuid4().hex, updated=now)
         delay = min(300, 2 * record.get("backoff", 15))
         record.update(backoff=delay, retry_at=now + delay)
         durable_json(path, record)
-        cwd = self.root / name
         if not shared.runner.which(record["agent"]) or cwd.is_symlink() or not cwd.is_dir():
             return
         probe = ResourceProbe(shared.runner, system=platform.system(), sleep=shared.sleep)

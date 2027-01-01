@@ -555,6 +555,12 @@ class SharedSupervisorTest(Case):
 
         self.assertEqual([p["items"][0]["content"][0]["text"] for m, p in partial.calls
                           if m == "thread/inject_items"], [self.shared.instruction()])
+        self.assertLess(partial.calls.index(("thread/goal/set", {"threadId": thread, "status": "paused"})),
+                        [m for m, _ in partial.calls].index("thread/resume"))
+        durable_json(self.shared.state, {"id": thread, "initialized": False})
+        fresh = FakeProtocol(str(uuid4()), None, [interrupted])
+        self.shared.conversation(fresh, self.logs.append)
+        self.assertEqual(fresh.goal["status"], "active")
 
     def test_running_session_detects_completion_without_replacing_or_replaying_a_goal(self):
         self.task("first")
