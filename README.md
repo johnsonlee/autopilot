@@ -602,11 +602,11 @@ Details: [references/security.md](skills/autopilot/references/security.md).
 
 Run `autopilot serve --open` to open your task conversations in a local browser. Send a message or priority change to the supervisor. The conversation shows supervisor replies and read receipts as they arrive. The supervisor exchanges separate messages with the worker through the built-in MCP. The worker has an inbox scoped to its own task. Reuse `http://localhost:8765/` across sessions. Reserve `--port 0` for temporary servers. Press `Ctrl+C` to stop the server.
 
-A new tab opens **Briefing**. Expand the three **Overview** cards at the top to see the evidence and last sample time for **System**, **Task progress** and **Compounding**. If you see [Health collector not running](skills/autopilot/references/monitoring.md#missing-samples), check `autopilot version` and confirm that the supervisor polls `autopilot supervisor inbox`. With version 0.21 or later, the next inbox read can start sampling alongside an older watchdog. Refreshing the page cannot start it.
+A new tab opens **Briefing**. Progress alerts appear on the affected task. Expand the row to see the evidence and last sample time. If you see [Health collector not running](skills/autopilot/references/monitoring.md#missing-samples), check `autopilot version` and confirm that the supervisor polls `autopilot supervisor inbox`. With version 0.21 or later, the next inbox read can start sampling alongside an older watchdog. Refreshing the page cannot start it.
 
 When a decision is pending, **Needs you** comes first. Choose **Reply** to open the conversation. **Show steps** adds a one-line preview for each active task with work in progress. Expand one row for blockers and their causes, work and evidence.
 
-Check **Retrospective** for the latest review. Open tasks with running workers appear under **Active**. **Inactive** starts collapsed. Each row shows progress, status and any estimate. **Updated** shows the latest timestamp from a todo, blocker or tracked pull request. **Checked** shows when the page last polled.
+Expand **Compounding** to see how past work helped or **Retrospective** to read the latest review. Open tasks with running workers appear under **Active**. **Inactive** starts collapsed. Each row shows progress, status and any estimate. **Updated** shows the latest timestamp from a todo, blocker or tracked pull request. **Checked** shows when the page last polled.
 
 Select **Channels** to see the supervisor and the worker for each open task. The number on a connection counts messages between the two agents. Select it to read their conversation without acknowledging messages. **Join conversation** opens a separate draft. **Send to both** shares that post under your own name with the supervisor and that task's worker. Each reads it independently. Older workers need the updated messaging service to receive shared posts. Other messages to the supervisor stay private.
 
@@ -620,7 +620,7 @@ To delete the listed worktrees too, select **Also remove worktrees**, review the
 
 Use the sidebar button to collapse the conversation list to icons or open it on a phone. Switch between **Conversation** and **Report** to read the selected task’s chat or sandboxed report. Drag a divider or focus it and use the arrow keys, Home, or End to resize a panel. Polling preserves report scroll until the report changes. **Settings** saves the theme and layout in this browser. A notice appears in the conversation if the message connection drops.
 
-The sidebar’s **System resources** panel shows average CPU utilization, used and total memory, disk usage and free space on the Autopilot data volume, and non-loopback upload and download rates in bytes per second. Expand the logical core count to see each CPU core’s utilization. Linux memory uses `MemAvailable`; on macOS, available memory is estimated from free, inactive and speculative pages. CPU and network rates need two samples.
+Expand **System resources** in the sidebar to inspect system health. Alerts remain visible when the panel is collapsed. Below CPU, memory and disk usage, one row shows upload (↑) and download (↓) rates excluding loopback traffic. Expand the logical core count to see each CPU core’s utilization. Linux reports available memory through `MemAvailable`. On macOS, the estimate uses free, inactive and speculative pages. CPU and network rates need two samples.
 
 Questions and problems go to the repository's
 [issues](https://github.com/johnsonlee/autopilot/issues): search them first, then open one

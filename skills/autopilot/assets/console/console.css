@@ -69,8 +69,16 @@ button.metric-context:hover {color:var(--text);text-decoration:underline}
 #cpu-core-count::after {content:"▸";margin-left:4px}
 #cpu-core-count[aria-expanded=true]::after {content:"▾"}
 .meter-row {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:0 6px;margin-top:6px;font:13px/1.5 var(--sans)}
-.meter-row > :is(span,dt):first-child {color:var(--muted)}
-.meter-row dd {text-align:right}
+.meter-row > span:first-child {color:var(--muted)}
+#network-rates {display:flex;justify-content:space-between;gap:8px;font-size:var(--caption)}
+#network-rates > div {display:flex;align-items:center;gap:4px;white-space:nowrap}
+#network-rates dt {display:flex;color:var(--accent)}
+#network-rates svg {width:16px;height:16px;stroke-width:2}
+@container metric (max-width:190px) {
+    #network-rates {font-size:12px}
+    #network-rates > div {gap:2px}
+    #network-rates svg {width:14px;height:14px}
+}
 .meter-row > span:nth-child(2) {text-align:right;overflow-wrap:anywhere}
 #cores {display:grid;margin-top:4px}
 .meter-row.metric {grid-template-columns:minmax(0,1fr);align-items:center}
@@ -640,11 +648,11 @@ body[data-collapsed=true] #conversation-list #brief-link span {display:none}
 #decision-list>details[open]>summary::after {transform:rotate(45deg)}
 .decision-question summary {display:flex;align-items:baseline;gap:8px}
 .decision-question:not([open]) strong {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.brief-signals {display:flex;justify-content:space-between;align-items:baseline;gap:0 16px;flex-wrap:wrap;margin-bottom:10px}
+.brief-signals {display:flex;justify-content:space-between;align-items:baseline;gap:0 16px;flex-wrap:wrap;margin-bottom:14px}
 #learning-summary {font-size:14px;color:var(--muted)}
-#learning-summary[open] {flex-basis:100%}
-#learning-summary summary {position:relative;display:flex;align-items:center;gap:8px;padding:8px 5px 8px 0;min-height:38px}
-#learning-summary summary:hover,.decision-question summary:hover {color:var(--accent)}
+.brief-signals details[open] {flex-basis:100%}
+.brief-signals summary {position:relative;display:flex;align-items:center;gap:8px;padding:8px 5px 8px 0;min-height:38px}
+.brief-signals summary:hover,.decision-question summary:hover {color:var(--accent)}
 #review-signal {font-weight:600}
 .brief-page [data-tone=good],.brief-page [data-tone=live] {color:var(--accent)}
 .review-evidence {padding:6px 0;display:flex;flex-wrap:wrap;gap:4px 12px}
@@ -686,11 +694,11 @@ body[data-collapsed=true] #conversation-list #brief-link span {display:none}
 .brief-name {position:relative;display:-webkit-box;min-width:0;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;
     padding-left:22px;font-size:17px;line-height:1.4;font-weight:600;letter-spacing:-.01em}
 .brief-task>details[open] .brief-name {-webkit-line-clamp:unset}
-.brief-name::before,#inactive-count::before,#learning-summary summary::after,.decision-question summary::after {content:"";display:inline-block;width:6px;height:6px;
+.brief-name::before,#inactive-count::before,.brief-signals summary::after,.decision-question summary::after {content:"";display:inline-block;width:6px;height:6px;
     transform:rotate(-45deg);border:solid var(--muted);border-width:0 1.5px 1.5px 0;flex:none}
 .brief-name::before,#inactive-count::before {position:absolute;left:2px;top:calc(50% - 4px)}
 .brief-task details[open] .brief-name::before,#inactive[open] #inactive-count::before,
-#learning-summary[open] summary::after,.decision-question[open] summary::after {transform:rotate(45deg)}
+.brief-signals details[open] summary::after,.decision-question[open] summary::after {transform:rotate(45deg)}
 .brief-chat {position:absolute;right:9px;top:11px;width:44px;min-height:44px}
 .brief-progress,.brief-state {display:flex;align-items:center;gap:8px;font-size:15px;font-weight:520;color:var(--text)}
 .brief-progress:has(>.sr)::before,.brief-updated:has(>.sr)::before {content:"—";color:var(--muted)}
@@ -780,14 +788,12 @@ body[data-collapsed=true] #conversation-list #brief-link span {display:none}
 }
 @container briefing (max-width:520px) {
     .brief-signals {gap:2px 10px;margin-bottom:6px}
-    #learning-summary:not([open]) summary span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
     .brief-page h2 {font-size:16px}
     .brief-page small {font-size:13px}
     #decisions[data-empty=false] {padding:12px}
     .decision-item {align-items:start;gap:8px}
     .decision-item .brief-action {padding-inline:12px}
-    #learning-summary summary,#decision-list>details>summary,.brief-action {min-height:44px}
-    #learning-summary summary {flex-wrap:wrap;gap:4px 8px}
+    .brief-signals summary,#decision-list>details>summary,.brief-action {min-height:44px}
     .brief-list {--gutter:8px}
     .brief-task>details>summary {grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;
         padding-right:var(--inset);margin-right:0}
@@ -896,73 +902,40 @@ body[data-collapsed=true] #conversation-list #channels-link span {display:none}
     #open-map span {display:none}
 }
 
-/* Health belongs to the briefing even when the resources rail is hidden. */
-#health {margin-bottom:24px}
-#health header {display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+/* Show monitor evidence next to the resource or task it describes. */
 #health-note:empty {display:none}
-#health-note {font-size:13px;color:var(--muted);margin-bottom:10px}
-#health-alerts {font-size:14px;font-weight:550;color:var(--amber)}
-.signals {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:12px}
-.signal {--tone:var(--muted);min-width:0;overflow-wrap:anywhere;font-size:14px;
-    border:1px solid var(--edge);border-radius:12px;background:var(--terminal)}
-.signal[data-level=ok] {--tone:var(--green)}
-.signal[data-level=warning],.signal[data-attention=true] {--tone:var(--amber)}
-.signals:not(:has(.signal[open])) {align-items:stretch}
-.signal:not([open]) summary {height:100%}
-.signal[data-level=critical] {--tone:var(--red)}
-.signal:is([data-level=warning],[data-level=critical]) {border-color:color-mix(in srgb,var(--tone) 48%,var(--edge))}
-.signal summary {display:flex;flex-direction:column;gap:10px;list-style:none;cursor:pointer;padding:14px 16px;
-    border-radius:11px;min-height:102px}
-.signal summary:hover {background:var(--hover)}
-.signal-label,.signal-level,.signal-stat {display:flex;align-items:center;gap:7px}
-.signal-label {font-size:16px;font-weight:600}
-.signal-label svg {flex:none;width:17px;height:17px;fill:none;stroke:var(--accent);stroke-width:1.8;
-    stroke-linecap:round;stroke-linejoin:round}
-.signal-label::after {content:"";width:6px;height:6px;flex:none;border:solid var(--muted);
-    border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin:0 3px}
-.signal[open] .signal-label::after {transform:rotate(45deg)}
-.signal-level {margin-left:auto;gap:5px;color:var(--tone);font-size:13px;font-weight:550;
-    padding:2px 8px;border-radius:20px;background:color-mix(in srgb,var(--tone) 10%,transparent)}
-.signal-level::before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
-.signal-stat {align-items:baseline;gap:4px 10px;flex-wrap:wrap;color:var(--muted)}
-.signal-stat strong {font-size:29px;letter-spacing:-.035em;line-height:1.25;font-weight:630;
-    color:var(--text);font-variant-numeric:tabular-nums}
-.signal-summary {display:block;color:var(--tone)}
-.signal[data-compact=true]:not([open]) .signal-summary {display:none}
-.signal-stat[hidden]+.signal-summary {margin-block:auto}
-.signal-facts {margin:0 16px;border-top:1px solid var(--edge);padding:12px 0 14px;color:var(--muted);display:grid;gap:5px}
-@container briefing (max-width:900px) {
-    .signals {gap:8px}
-    .signal summary {padding:12px;min-height:94px}
-    .signal-label {font-size:14px;gap:5px}
-    .signal-stat strong {font-size:22px}
-    .signal-facts {margin-inline:12px}
-}
-@container briefing (min-width:641px) and (max-width:840px) {
-    .signal-label svg {display:none}
-}
-@container briefing (min-width:641px) and (max-width:760px) {
-    .signal summary {padding:10px;gap:6px}
-    .signal-label {font-size:13px;gap:4px}
-    .signal-level {font-size:12px;padding:2px 6px}
-    .signal-level::before {display:none}
-    .signal-stat {gap:4px 8px}
-}
-@container briefing (max-width:640px) {
-    #health {margin-bottom:16px}
-    .signals {grid-template-columns:minmax(0,1fr);gap:6px}
-    .signal summary {padding:9px 12px;min-height:44px;gap:4px}
-    .signal-stat strong {font-size:20px}
-}
-.signal-facts button {color:var(--accent);font-weight:600;text-align:left;padding:4px 0;min-height:36px;overflow-wrap:anywhere}
-.signal-facts button:hover {text-decoration:underline}
-.signal-facts p + button {border-top:1px solid var(--edge);padding-top:8px;margin-top:4px}
-.signal-facts .sample-time {font-size:13px}
+#health-note,#unlisted-progress {margin-bottom:12px;color:var(--amber)}
+#unlisted-progress summary {list-style:disclosure-closed;list-style-position:inside}
+#unlisted-progress[open] summary {list-style-type:disclosure-open}
+#inactive-alerts {margin-left:12px;color:var(--amber);font-weight:550}
+.brief-alert {display:block;margin:4px 0 0 22px;font-size:14px;color:var(--amber);overflow-wrap:anywhere}
+.brief-alert[data-level=critical] {color:var(--red)}
+.signal-facts,.brief-monitor {font-size:14px;color:var(--muted);overflow-wrap:anywhere;padding-block:4px 12px}
+.brief-monitor {margin:0 var(--inset);padding-left:22px}
+.sample-time {font-size:13px}
+#health-compounding {min-width:0;font-size:14px}
+#health-compounding summary {flex-wrap:wrap;gap:4px 10px}
+#compounding-stat {color:var(--muted);font-variant-numeric:tabular-nums}
+#compounding-value {color:var(--text)}
+#health-compounding summary>strong {font-size:16px;font-weight:600}
+#health-system {font-size:13px;margin-bottom:12px}
+#health-system summary {cursor:pointer;min-height:24px;overflow-wrap:anywhere;color:var(--muted)}
+#health-system .signal-facts {padding-bottom:0;font-size:13px}
+#system-summary:not(:empty)::before {content:" · "}
+#system-level,#compounding-level {font-weight:600;color:var(--muted)}
+#health-system[data-level=ok] #system-level,#health-compounding[data-level=ok] #compounding-level {color:var(--green)}
+#health-system[data-level=warning] #system-level,#health-compounding[data-level=warning] #compounding-level,
+#health-compounding[data-attention=true] #compounding-level,#system-toggle[data-alert=true],
+#system-toggle[data-alert=true] svg:first-child {color:var(--amber)}
+#health-system[data-level=critical] #system-level,#health-compounding[data-level=critical] #compounding-level,
+#system-toggle[data-level=critical],#system-toggle[data-level=critical] svg:first-child {color:var(--red)}
+#system-toggle[data-alert=true] svg:first-child {display:none}
+#system-toggle:not([data-alert=true]) .resource-alert {display:none}
 :is(#brief-link,#task-picker-toggle,#toggle)[data-alert=true] {position:relative}
 :is(#brief-link,#task-picker-toggle,body[data-collapsed=true] #toggle)[data-alert=true]::after {content:"";position:absolute;right:3px;top:3px;width:7px;height:7px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 2px var(--rail)}
 body[data-collapsed=false] #brief-link[data-alert=true]::after {top:calc(50% - 3px);right:12px}
 @media(pointer:coarse) {
-    .signal-facts button {min-height:44px}
+    #health-system summary {min-height:40px}
 }
 
 /* Task inspector: one scroll surface, current round before work history. */

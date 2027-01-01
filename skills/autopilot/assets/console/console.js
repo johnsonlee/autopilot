@@ -2057,6 +2057,11 @@ function taskBrief(task, plan, work, requests, now) {
         status.append(link);
     }
     header.append(status, briefAction(task, "Details", "inspect"));
+    const notice = node("span", "", "brief-alert");
+    const facts = node("div", "", "brief-monitor");
+    name.append(notice);
+    panel.append(facts);
+    monitorRows.set(task.id, {notice, facts, inactive:task.liveness !== "running"});
     if (!plan) {
         panel.append(node("p", "Plan unavailable. Retrying…", "brief-warning"));
         return row;
@@ -2139,6 +2144,7 @@ function renderBriefing(frames) {
     const focus = document.activeElement;
     const focusKey = el("briefing").contains(focus) && focus.dataset.action;
     const focusedSummary = panels.find(panel => panel.firstElementChild === focus)?.dataset.key;
+    monitorRows.clear();
     for (const {task, plan, notes} of frames) {
         const before = decisions.length;
         const work = [];
@@ -2207,6 +2213,7 @@ function renderBriefing(frames) {
     el("brief-active").replaceChildren(...(frames.length ? active : [node("p", "No open tasks.")]));
     el("inactive").hidden = !inactive.length;
     el("brief-inactive").replaceChildren(...inactive);
+    showTaskReadings();
     const next = Array.from(el("briefing").querySelectorAll("details"));
     for (const item of next) item.open = expanded.has(item.dataset.key);
     // Labels can repeat or change. Restore the same action, or the nearest
@@ -2354,10 +2361,10 @@ function processors(cpu) {
 
 // Keep native disclosures and keyboard focus stable through polling.
 const healthLabels = {ok:"Normal", warning:"Watch", critical:"Critical", unknown:"Unknown"};
-const healthRank = {ok:0, unknown:1, warning:2, critical:3};
+const needsAttention = item => item?.level === "warning" || item?.level === "critical";
 const sampleLabels = {paused:"Paused", idle:"Idle", collector_stopped:"Offline", starting:"Starting"};
 // Use measured values only. A missing sample must not read as zero.
-function healthStat(name, first, items, reporting, retro) {
+function healthStat(name, first, retro) {
     const m = first.metrics || {};
     const count = n => Number.isInteger(n) && n >= 0;
     if (name === "system") {
@@ -2369,9 +2376,6 @@ function healthStat(name, first, items, reporting, retro) {
             return [m.load.toFixed(1), "1-min load" + (m.cpus > 0 ? " · " + m.cpus + " cores" : "")];
         }
     }
-    if (name === "progress" && items.some(item => item.level === "ok" || healthRank[item.level] >= 2)) {
-        return [reporting + " / " + items.length, "on track"];
-    }
     if (name === "compounding" && count(m.started) && m.started && count(m.benefited) && m.benefited <= m.started) {
         return [m.benefited + " / " + m.started, "with confirmed benefit"];
     }
@@ -2381,96 +2385,106 @@ function healthStat(name, first, items, reporting, retro) {
     }
     return null;
 }
-let lastHealth, lastRetro;
+function healthLabel(item) {
+    if (item.level !== "unknown") return healthLabels[item.level];
+    return sampleLabels[item.reason] || ({pending:"Pending", incomplete:"Partial"})[item.reason] || "Unknown";
+}
+
+function evidence(item) {
+    const checked = Number.isFinite(item.at) ? "Checked " + new Date(item.at * 1000).toLocaleTimeString() :
+        "No current sample";
+    return [...(item.details || []).map(text => node("p", text)), node("p", checked, "sample-time")];
+}
+
+// Monitor samples and task plans have different refresh intervals. Only patch
+// the affected row, keeping its open state and focused actions intact.
+const monitorRows = new Map();
+let lastHealth, lastRetro, readings = new Map();
+function showTaskReadings() {
+    let inactive = 0;
+    for (const [id, row] of monitorRows) {
+        const item = readings.get(id);
+        const alert = needsAttention(item);
+        if (alert && row.inactive) inactive++;
+        const signature = JSON.stringify(item || null);
+        if (signature === row.signature) continue;
+        row.signature = signature;
+        row.notice.hidden = !alert;
+        row.notice.dataset.level = item?.level || "";
+        row.notice.textContent = alert ? healthLabel(item) + " · " + item.summary : "";
+        // The monitor may count open-ended work. Its raw numbers belong in
+        // evidence and never replace the finite completion meter.
+        row.facts.hidden = !item;
+        const lines = item ? evidence(item) : [];
+        if (item && !alert) lines.unshift(node("p", healthLabel(item) + (item.summary ? " · " + item.summary : "")));
+        row.facts.replaceChildren(...lines);
+    }
+    el("inactive-alerts").textContent = alertCount(inactive);
+}
+
+function alertCount(n) {
+    return n ? n + (n === 1 ? " alert" : " alerts") : "";
+}
+
 function showHealth(snapshot, retro) {
     lastHealth = snapshot;
     lastRetro = retro;
     const missing = {level:"unknown", summary:"Monitor unavailable"};
-    const progress = (snapshot?.progress || []).filter(item => !deletedTasks.has(item.task))
-        .sort((a,b) => healthRank[b.level] - healthRank[a.level]);
-    const alerts = progress.filter(item => healthRank[item.level] >= 2).length;
-    // The monitor counts all open-ended to-dos. Keep its raw snapshot in the
-    // evidence, separate from the finite completion meter above.
-    const reporting = progress.filter(item => item.level === "ok").length;
-    const headline = !progress.length ? "" :
-        reporting === progress.length ? (reporting === 1 ? "1 task monitored" : reporting + " tasks monitored") :
-        progress.length === 1 ? progress[0].summary :
-        alerts ? alerts + " of " + progress.length + (alerts === 1 ? " needs attention" : " need attention") :
-        reporting + " of " + progress.length + " reporting normally";
-    const groups = [
-        ["system",[snapshot?.system || missing]],
-        ["progress",progress,headline || (snapshot ? "No supervised tasks" : missing.summary)],
-        ["compounding",[snapshot?.compounding || missing]]
-    ];
-    // One collector can explain all three missing readings.
-    const reason = snapshot?.system?.reason;
-    const shared = Boolean(sampleLabels[reason]) && snapshot?.compounding?.reason === reason &&
-        progress.every(item => item.reason === reason);
-    el("health-note").textContent = shared ? (snapshot.system.details?.[0] || snapshot.system.summary) : "";
-    let count = 0;
-    for (const [name,items,summary] of groups) {
-        const first = items[0] || missing;
-        if (healthRank[first.level] >= 2) count++;
+    const system = snapshot?.system || missing;
+    const compounding = snapshot?.compounding || missing;
+    const progress = (snapshot?.progress || []).filter(item => !deletedTasks.has(item.task));
+    readings = new Map(progress.map(item => [item.task, item]));
+    showTaskReadings();
+
+    // A monitor record can outlive a skipped task record. Keep that evidence
+    // reachable without listing healthy tasks or duplicating any visible row.
+    const open = new Set(tasks.filter(t => t.status === "open").map(t => t.id));
+    const unlisted = progress.filter(item => needsAttention(item) && !open.has(item.task));
+    const extra = el("unlisted-progress");
+    extra.hidden = !unlisted.length;
+    const key = JSON.stringify(unlisted);
+    if (extra.signature !== key) {
+        extra.signature = key;
+        el("unlisted-label").textContent = alertCount(unlisted.length) + " outside the task list";
+        el("unlisted-facts").replaceChildren(...unlisted.flatMap(item => [
+            node("strong", item.task + " · " + item.summary), ...evidence(item)
+        ]));
+    }
+
+    const offline = system.reason === "collector_stopped";
+    const shared = Boolean(sampleLabels[system.reason]) && compounding.reason === system.reason &&
+        progress.every(item => item.reason === system.reason);
+    el("health-note").textContent = shared ? [system.summary, system.details?.[0]].filter(Boolean).join(" · ") : "";
+    for (const [name, item] of [["system",system], ["compounding",compounding]]) {
         const row = el("health-" + name);
-        row.dataset.level = first.level;
-        const label = first.level === "unknown" && sampleLabels[first.reason];
-        const pending = first.level === "unknown" && first.reason === "pending";
-        el(name + "-level").textContent = !items.length && snapshot ? "Idle" :
-            pending ? "Pending" : first.reason === "incomplete" && first.level === "unknown" ? "Partial" :
-            label || healthLabels[first.level];
-        row.dataset.attention = String(pending || (first.level === "unknown" && first.reason === "incomplete"));
-        const stat = healthStat(name, first, items, reporting, retro);
-        // Keep the count and status visible. A second reading of the same
-        // ratio belongs with the expanded evidence, not in the collapsed card.
-        row.dataset.compact = String(Boolean(stat) && ((name === "progress" && items.length > 1) ||
-            (name === "compounding" && first.reason === "incomplete")));
+        const stat = healthStat(name, item, retro);
+        const signature = JSON.stringify([item,stat]);
+        if (row.signature === signature) continue;
+        row.signature = signature;
+        row.dataset.level = item.level;
+        row.dataset.attention = String(item.level === "unknown" && ["pending","incomplete"].includes(item.reason));
+        el(name + "-level").textContent = healthLabel(item);
         el(name + "-stat").hidden = !stat;
         el(name + "-value").textContent = stat ? String(stat[0]) : "";
         el(name + "-unit").textContent = stat ? stat[1] : "";
-        el(name + "-summary").hidden = shared || (Boolean(stat) && (first.level === "ok" || pending));
-        el(name + "-summary").textContent = summary || first.summary;
-        const facts = el(name + "-facts");
-        const entries = items.map(item => [item,tasks.find(t => t.id === item.task)?.title]);
-        const signature = JSON.stringify(entries);
-        if (facts.signature === signature) continue;
-        facts.signature = signature;
-        const focused = name === "progress" && document.activeElement?.dataset.healthTask;
-        const lines = [];
-        const add = (text,tag = "p") => {
-            const line = document.createElement(tag);
-            line.textContent = text;
-            lines.push(line);
-            return line;
-        };
-        if (!items.length) add("Progress tracking begins after dispatch.");
-        if (pending && stat) add(first.summary);
-        for (const [item,title] of entries) {
-            if (item.task) {
-                const link = add(title || item.task,"button");
-                link.type = "button";
-                link.dataset.healthTask = item.task;
-                link.onclick = () => {
-                    openConversation(item.task, "read");
-                    el("conversation-panel").focus();
-                };
-                add(healthLabels[item.level] + " · " + item.summary);
-            }
-            for (const detail of item.details || []) add(detail);
-            add(Number.isFinite(item.at) ? "Checked " + new Date(item.at * 1000).toLocaleTimeString() :
-                "No current sample").className = "sample-time";
-        }
-        facts.replaceChildren(...lines);
-        if (focused) {
-            const link = lines.find(line => line.dataset.healthTask === focused);
-            (link || el("progress-heading")).focus({preventScroll:true});
-        }
+        const summary = el(name + "-summary");
+        summary.textContent = item.summary || "";
+        summary.hidden = name === "system" && !needsAttention(item);
+        const lines = evidence(item);
+        if (summary.hidden && item.summary) lines.unshift(node("p", item.summary));
+        el(name + "-facts").replaceChildren(...lines);
     }
-    const offline = reason === "collector_stopped";
-    const text = offline ? snapshot.system.summary : count ? count + (count === 1 ? " alert" : " alerts") : "";
+    const systemAlert = needsAttention(system) || offline;
+    el("system-toggle").dataset.alert = String(systemAlert);
+    el("system-toggle").dataset.level = system.level;
+    el("system-alert").textContent = systemAlert ? " · " + healthLabel(system) + " · " + system.summary : "";
+    const count = progress.filter(needsAttention).length + Number(needsAttention(compounding));
+    const text = offline ? system.summary : alertCount(count);
     if (el("health-alerts").textContent !== text) el("health-alerts").textContent = text;
     for (const id of ["brief-link","task-picker-toggle","toggle"]) {
-        el(id).dataset.alert = String(Boolean(text));
-        el(id).setAttribute("aria-description",text ? "Supervisor health · " + text : "");
+        const description = [text, id !== "brief-link" && systemAlert && !offline && system.summary].filter(Boolean).join(" · ");
+        el(id).dataset.alert = String(Boolean(description));
+        el(id).setAttribute("aria-description",description ? "Supervisor health · " + description : "");
     }
 }
 

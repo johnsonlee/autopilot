@@ -385,11 +385,11 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 运行 `autopilot serve --open` 在本机浏览器打开任务对话。你可以给 supervisor 发送消息或调整消息优先级，面板会同步显示回复和已读回执。Supervisor 与 worker 通过内置 MCP 在另一条消息通道交流。每个 worker 的收件箱仅限自己的任务。跨会话复用固定地址 `http://localhost:8765/`。仅在需要临时端口时使用 `--port 0`。按 `Ctrl+C` 停止服务。
 
-新标签页默认打开 **Briefing**。顶部 **Overview** 的三张卡片分别显示系统健康（**System**）、任务进度（**Task progress**）和复利效果（**Compounding**）。展开可查看判断依据和最近采样时间。 如果看到[采集器未运行](skills/autopilot/references/monitoring.md#missing-samples)的提示，请用 `autopilot version` 核对版本，并确认 supervisor 正在轮询 `autopilot supervisor inbox`。从 0.21 版起，下次读取收件箱即可启动采样，旧版 watchdog 可继续运行。刷新页面不会启动采样。
+新标签页默认打开 **Briefing**。进度告警显示在对应的任务行，展开可查看判断依据和最近采样时间。如果看到[采集器未运行](skills/autopilot/references/monitoring.md#missing-samples)的提示，请用 `autopilot version` 核对版本，并确认 supervisor 正在轮询 `autopilot supervisor inbox`。从 0.21 版起，下次读取收件箱即可启动采样，旧版 watchdog 可继续运行。刷新页面不会启动采样。
 
 需要你决策时，**Needs you** 显示在最上方。点击 **Reply** 进入对应对话。勾选 **Show steps** 可在运行中的任务下预览当前步骤。展开单个任务，分别查看障碍及原因、工作清单和相关证据。
 
-在 **Retrospective** 查看最新复盘。未关闭的任务中，worker 仍在运行的计入 **Active**，其余计入默认折叠的 **Inactive**。每行显示进度、状态和已有的时间预估。**Updated** 取待办、阻塞事项和跟踪中的 PR 里最近的更新时间，**Checked** 显示页面上次轮询的时间。
+展开 **Compounding** 可查看过往经验如何帮助当前任务，展开 **Retrospective** 可查看最新复盘。未关闭的任务中，worker 仍在运行的计入 **Active**，其余计入默认折叠的 **Inactive**。每行显示进度、状态和已有的时间预估。**Updated** 取待办、阻塞事项和跟踪中的 PR 里最近的更新时间，**Checked** 显示页面上次轮询的时间。
 
 打开 **Channels** 可查看 supervisor 与各个未关闭任务的 worker。连线上的数字是两者之间的消息总数，点击即可查看对话，不会替任何一方标记已读。点击 **Join conversation** 打开独立草稿，选择 **Send to both** 后，只有这条发言会以你的身份同时发给 supervisor 和该任务的 worker。双方各自收取消息。旧版 worker 需要更新消息服务后才能收到共享发言。你与 supervisor 的其他私聊不会共享。
 
@@ -403,7 +403,7 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 点击侧栏按钮可将会话列表折叠为图标，在手机上可打开列表。使用 **Conversation** 和 **Report** 切换当前任务的对话和沙箱报告。拖动分隔线，或聚焦后使用方向键、Home、End 调整面板宽度。报告未变时，轮询会保留阅读位置。**Settings** 将主题和布局保存在当前浏览器中。消息连接中断时，对话中会显示提示。
 
-侧栏的 **System resources** 只显示平均 CPU 使用率、已用及总内存、Autopilot 数据卷的磁盘使用率及剩余空间，以及非回环接口每秒上传和下载的字节数。展开逻辑核心数可查看每个核心的使用率。Linux 使用 `MemAvailable`；macOS 根据空闲、非活跃及推测性内存页估算可用内存。CPU 与网络速率需两次采样。
+展开侧栏的 **System resources** 可查看系统监控详情，收起时仍有告警提示。CPU、内存和磁盘用量下方的同一行显示上传（↑）和下载（↓）速率，不计回环流量。展开逻辑核心数可查看每个核心的使用率。Linux 使用 `MemAvailable` 获取可用内存，macOS 则根据空闲、非活跃及推测性内存页估算。CPU 与网络速率需两次采样。
 
 疑问和问题请提交到本仓库的 [issues](https://github.com/johnsonlee/autopilot/issues)：先搜索一下，然后新建一个 issue，附上你输入的请求、你的 agent CLI 及其版本，以及你看到的现象。不要包含凭据和个人数据。
 

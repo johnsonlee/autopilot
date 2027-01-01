@@ -13,10 +13,11 @@ AP supervisor resolve SCOPE TOKEN --evidence "Independent replay passed on uncha
 ```
 
 **Briefing** puts pending user decisions first. Choose **Reply** to open the
-matching conversation. Under **Overview**, expand the **System**, **Task
-progress** or **Compounding** card to see the evidence and last
-sample time. Viewing these summaries leaves the inbox untouched. The sidebar’s
-**System resources** panel shows CPU, memory, disk and network usage.
+matching conversation. Progress alerts appear on the affected task. Expand
+the row to see the evidence and last sample time. **Compounding** and
+**Retrospective** expand independently. Open **System resources** in the
+sidebar for system health details. Alerts remain visible when the panel
+is collapsed. Viewing these summaries leaves the inbox untouched.
 
 Use **Show steps** to compare current work across active tasks. Expand an
 individual row for blockers and their causes, the work plan and evidence.

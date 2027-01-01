@@ -30,9 +30,9 @@
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 21v-1a7 6 0 0 1 14 0v1"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="m3 3 19 9-19 9 3-9Zm3 9h15"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
-  <symbol id="i-health-tasks" viewBox="0 0 24 24"><path d="m3 6 2 2 4-4m3 2h9M3 13l2 2 4-4m3 2h9M4 20h4m4 0h9"/></symbol>
-  <symbol id="i-benefit" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-10m-7 0h7v7"/></symbol>
   <symbol id="i-metrics" viewBox="0 0 24 24"><path d="M3 12h4l3-6 4 12 3-6h4"/></symbol>
   <symbol id="i-system" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/></symbol>
   <symbol id="i-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
@@ -101,8 +101,15 @@
           </details>
           <p id="warning" role="status"></p>
         </div>
-        <button id="system-toggle" aria-controls="system-panel" aria-expanded="true"><svg aria-hidden="true"><use href="#i-metrics"/></svg>System resources<svg aria-hidden="true"><use href="#i-down"/></svg></button>
+        <button id="system-toggle" aria-controls="system-panel" aria-expanded="true"><svg aria-hidden="true"><use href="#i-metrics"/></svg><svg aria-hidden="true" class="resource-alert"><use href="#i-alert"/></svg>System resources<span id="system-alert" class="sr"></span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
         <section id="system-panel" class="system" role="region" aria-labelledby="system-toggle" tabindex="0">
+          <details id="health-system">
+            <summary><span id="system-level">Checking</span><span id="system-summary"></span></summary>
+            <div class="signal-facts">
+              <p id="system-stat" hidden><strong id="system-value"></strong> <span id="system-unit"></span></p>
+              <div id="system-facts"></div>
+            </div>
+          </details>
           <section class="system-section" aria-labelledby="cpu-title">
             <header class="metric-heading">
               <h3 id="cpu-title">CPU</h3>
@@ -135,8 +142,8 @@
           <section class="system-section" aria-labelledby="network-title">
             <header class="metric-heading"><h3 id="network-title">Network</h3><span id="network" class="metric-context">Pending</span></header>
             <dl id="network-rates" hidden>
-              <div class="meter-row"><dt>Upload</dt><dd id="network-upload"></dd></div>
-              <div class="meter-row"><dt>Download</dt><dd id="network-download"></dd></div>
+              <div><dt><span class="sr">Upload</span><svg aria-hidden="true"><use href="#i-upload"/></svg></dt><dd id="network-upload"></dd></div>
+              <div><dt><span class="sr">Download</span><svg aria-hidden="true"><use href="#i-download"/></svg></dt><dd id="network-download"></dd></div>
             </dl>
           </section>
         </section>
@@ -153,9 +160,19 @@
             <h2 id="decision-label">Needs you</h2>
             <div id="decision-list"></div>
           </section>
-          <section id="health" aria-labelledby="health-title">
+          <section id="health" aria-label="Compounding and retrospective">
             <div class="brief-signals">
-              <header><h2 id="health-title">Overview</h2><span id="health-alerts" role="status"></span></header>
+              <details id="health-compounding" data-key="health-compounding">
+                <summary>
+                  <strong>Compounding</strong>
+                  <span id="compounding-stat" hidden><strong id="compounding-value"></strong> <span id="compounding-unit"></span></span>
+                  <span id="compounding-level">Checking</span>
+                </summary>
+                <div class="signal-facts">
+                  <p id="compounding-summary"></p>
+                  <div id="compounding-facts"></div>
+                </div>
+              </details>
               <details id="learning-summary" data-key="retro">
                 <summary><span>Retrospective</span><strong id="review-signal"></strong></summary>
                 <div class="review-evidence">
@@ -165,37 +182,13 @@
                 </div>
               </details>
             </div>
-            <p id="health-note"></p>
-            <div class="signals">
-              <details id="health-system" data-key="health-system" class="signal">
-                <summary>
-                  <span class="signal-label"><svg aria-hidden="true"><use href="#i-metrics"/></svg>System
-                    <span id="system-level" class="signal-level">Checking</span></span>
-                  <span class="signal-stat" id="system-stat" hidden><strong id="system-value"></strong>
-                    <span id="system-unit"></span></span>
-                  <span id="system-summary" class="signal-summary"></span></summary>
-                <div id="system-facts" class="signal-facts"></div>
-              </details>
-              <details id="health-progress" data-key="health-progress" class="signal">
-                <summary id="progress-heading">
-                  <span class="signal-label"><svg aria-hidden="true"><use href="#i-health-tasks"/></svg>Task progress
-                    <span id="progress-level" class="signal-level">Checking</span></span>
-                  <span class="signal-stat" id="progress-stat" hidden><strong id="progress-value"></strong>
-                    <span id="progress-unit"></span></span>
-                  <span id="progress-summary" class="signal-summary"></span></summary>
-                <div id="progress-facts" class="signal-facts"></div>
-              </details>
-              <details id="health-compounding" data-key="health-compounding" class="signal">
-                <summary>
-                  <span class="signal-label"><svg aria-hidden="true"><use href="#i-benefit"/></svg>Compounding
-                    <span id="compounding-level" class="signal-level">Checking</span></span>
-                  <span class="signal-stat" id="compounding-stat" hidden><strong id="compounding-value"></strong>
-                    <span id="compounding-unit"></span></span>
-                  <span id="compounding-summary" class="signal-summary"></span></summary>
-                <div id="compounding-facts" class="signal-facts"></div>
-              </details>
-            </div>
           </section>
+          <span id="health-alerts" class="sr" role="status"></span>
+          <p id="health-note"></p>
+          <details id="unlisted-progress" data-key="unlisted-progress" hidden>
+            <summary id="unlisted-label"></summary>
+            <div id="unlisted-facts" class="signal-facts"></div>
+          </details>
           <div class="brief-list">
             <section aria-labelledby="following">
               <div class="brief-columns">
@@ -208,7 +201,7 @@
               <div id="brief-active"></div>
             </section>
             <details id="inactive" data-key="inactive" hidden>
-              <summary><h2 id="inactive-count">Inactive</h2></summary>
+              <summary><h2 id="inactive-count">Inactive</h2><span id="inactive-alerts"></span></summary>
               <div id="brief-inactive"></div>
             </details>
           </div>

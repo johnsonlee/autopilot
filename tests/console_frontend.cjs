@@ -1155,7 +1155,8 @@ test("inactive task deletion needs a fresh exact ID, keeps worktrees by default 
     };
     await h.tick();await settle();
     assert.equal(ids.sessions.firstElementChild.children[1].hidden,true);
-    assert.match(ids["progress-facts"].text(),/Second/);
+    assert.match(ids["brief-inactive"].text(),/Waiting for a worker/);
+    assert.equal(ids["inactive-alerts"].textContent,"1 alert");
     assert.equal(ids.other.children[1].children[1].hidden,true);
     const button=ids.other.firstElementChild.children[1],dialog=ids["delete-dialog"],input=ids["delete-input"];
     const confirm=ids["delete-confirm"],cleanup=ids["delete-worktrees"];
@@ -1171,9 +1172,10 @@ test("inactive task deletion needs a fresh exact ID, keeps worktrees by default 
     input.value="two";input.oninput();assert.equal(confirm.disabled,false);
     tab.set("autopilot.shared.two","old");tab.set("autopilot.reading.one","other");
     await confirm.onclick();
-    assert.equal(ids["progress-summary"].textContent,"No supervised tasks");
+    assert.equal(ids["inactive-alerts"].textContent,"");
     await h.tick();await settle();
-    assert.equal(ids["progress-facts"].querySelectorAll("button").length,0);
+    assert.equal(ids["unlisted-progress"].hidden,true);
+    assert.doesNotMatch(ids["brief-inactive"].text(),/Waiting for a worker/);
     assert.deepEqual(writes,[{confirmation:"two",remove_worktrees:false}]);
     assert.equal(dialog.open,false);
     assert.equal(tab.has("autopilot.shared.two"),false);
@@ -2088,16 +2090,16 @@ test("Progress counts open work and moves finished items to history on refresh",
     assert.equal(list.children.length,0);
 });
 
-test("health leads Briefing independently of the sidebar resource controls",async()=>{
+test("system monitoring stays in resources, with accessible network directions and a collapsed alert",async()=>{
     const panel=html.slice(html.indexOf('id="system-panel"'),html.indexOf('id="settings-toggle"'));
-    assert.doesNotMatch(panel,/health/);
-    for (const id of ["cpu-meter","memory-meter","disk-meter","network-rates"]) assert.ok(panel.includes('id="'+id+'"'));
-    const brief=html.slice(html.indexOf('id="briefing"'),html.indexOf('id="channels"'));
-    assert.match(brief,/id="brief-notice".*id="decisions".*id="health".*class="brief-signals".*id="health-system".*id="health-progress".*id="health-compounding".*id="brief-active".*id="inactive"/s);
-    for (const name of ["system","progress","compounding"]) {
-        const key="health-"+name;
-        assert.ok(brief.includes('id="'+key+'" data-key="'+key+'"'));
+    for (const id of ["health-system","cpu-meter","memory-meter","disk-meter","network-rates"]) assert.ok(panel.includes('id="'+id+'"'));
+    for (const key of ["upload","download"]) {
+        const name=key[0].toUpperCase()+key.slice(1);
+        assert.ok(panel.includes('<span class="sr">'+name+'</span><svg aria-hidden="true"><use href="#i-'+key+'"/></svg></dt><dd id="network-'+key+'"'));
     }
+    const brief=html.slice(html.indexOf('id="briefing"'),html.indexOf('id="channels"'));
+    assert.match(brief,/id="decisions".*id="health-compounding".*id="learning-summary".*id="brief-active".*id="inactive"/s);
+    assert.doesNotMatch(brief,/id="health-(system|progress)"/);
     const h=freshBrief(), {ids}=h;
     await settle();
     ids["system-toggle"].onclick();
@@ -2108,24 +2110,24 @@ test("health leads Briefing independently of the sidebar resource controls",asyn
     await h.tick();
     assert.equal(ids["system-panel"].hidden,true);
     assert.equal(ids["health-alerts"].textContent,"Health collector not running");
-    assert.equal(ids["system-toggle"].dataset.alert,undefined);
+    assert.equal(ids["system-toggle"].dataset.alert,"true");
     assert.equal(ids["brief-link"].dataset.alert,"true");
     assert.equal(ids["system-level"].textContent,"Offline");
     assert.match(ids["health-note"].textContent,/supervisor inbox/);
-    assert.equal(ids["progress-summary"].hidden,true);
+    assert.match(ids["system-alert"].textContent,/Offline/);
     assert.match(ids["system-facts"].text(),/supervisor inbox/);
     for (const [reason,label] of [["paused","Paused"],["idle","Idle"],["starting","Starting"]]) {
         health.system={...missing,reason};
         await h.tick();
         assert.equal(ids["system-level"].textContent,label);
         assert.equal(ids["health-note"].textContent,"");
-        assert.equal(ids["progress-summary"].hidden,false);
+        assert.equal(ids["system-toggle"].dataset.alert,"false");
         assert.equal(ids["brief-link"].dataset.alert,"false");
     }
     assert.deepEqual(h.endpoints,[]);
 });
 
-test("Briefing cards show real measurements, alerts and explicit gaps between samples",async()=>{
+test("resource and compounding measurements preserve unavailable samples and unmatched alerts",async()=>{
     const h=freshBrief(), {ids}=h;
     await settle();
     const health={
@@ -2137,9 +2139,9 @@ test("Briefing cards show real measurements, alerts and explicit gaps between sa
     await h.tick();
     assert.equal(ids["system-value"].textContent,"2.6");
     assert.equal(ids["system-unit"].textContent,"1-min load · 8 cores");
-    assert.equal(ids["progress-value"].textContent,"1 / 2");
-    assert.equal(ids["health-progress"].dataset.compact,"true");
-    assert.equal(ids["progress-summary"].hidden,false);
+    assert.equal(ids["unlisted-progress"].hidden,false);
+    assert.match(ids["unlisted-facts"].text(),/two · No advance/);
+    assert.doesNotMatch(ids["unlisted-facts"].text(),/one ·/);
     assert.equal(ids["compounding-value"].textContent,"3 / 4");
     health.system={level:"critical",summary:"Network unreachable",metrics:{failures:3,load:1}};
     health.compounding={level:"unknown",reason:"pending",summary:"Refresh pending"};
@@ -2150,16 +2152,18 @@ test("Briefing cards show real measurements, alerts and explicit gaps between sa
     assert.equal(ids["compounding-level"].textContent,"Pending");
     assert.equal(ids["compounding-value"].textContent,"9");
     assert.equal(ids["compounding-unit"].textContent,"tasks in last report");
-    assert.match(ids["compounding-facts"].text(),/Refresh pending/);
+    assert.match(ids["compounding-summary"].textContent,/Refresh pending/);
     health.system={level:"warning",summary:"Pressure",metrics:{workers_limited:1,load:12}};
     health.progress=[{level:"unknown",reason:"starting",task:"one"}];
     health.compounding={level:"unknown",reason:"no_sample",metrics:{started:0,benefited:0}};
     await h.tick();
     assert.equal(ids["system-unit"].textContent,"worker limited");
-    for (const key of ["progress","compounding"]) {
-        assert.equal(ids[key+"-stat"].hidden,true);
-        assert.equal(ids[key+"-value"].textContent,"");
-    }
+    assert.equal(ids["unlisted-progress"].hidden,true);
+    assert.equal(ids["compounding-stat"].hidden,true);
+    assert.equal(ids["compounding-value"].textContent,"");
+    assert.equal(ids["system-toggle"].dataset.alert,"true");
+    assert.equal(ids["brief-link"].dataset.alert,"false");
+    for(const id of ["task-picker-toggle","toggle"]) assert.equal(ids[id].dataset.alert,"true");
     h.offline=true;
     await h.tick();
     assert.equal(ids["system-stat"].hidden,true);
@@ -2176,7 +2180,7 @@ test("health distinguishes missing, waiting and stalled tasks and keeps disclosu
     await h.tick();
     assert.equal(ids["system-level"].textContent,"Normal");
     assert.match(ids["system-facts"].text(),/16 cores/);
-    assert.equal(ids["progress-summary"].textContent,"No supervised tasks");
+    assert.equal(ids["inactive-alerts"].textContent,"");
     assert.match(ids["compounding-summary"].textContent,/No applicable/);
     health.progress=[{...normal,task:"two",summary:"Waiting for CI"},
         {task:"one",level:"critical",summary:"No new evidence for 45 min",details:["<unsafe>"]}];
@@ -2184,52 +2188,39 @@ test("health distinguishes missing, waiting and stalled tasks and keeps disclosu
     await h.tick();
     assert.equal(ids["health-alerts"].textContent,"2 alerts");
     for(const id of ["brief-link","toggle","task-picker-toggle"]) assert.equal(ids[id].dataset.alert,"true");
-    assert.equal(ids["progress-level"].textContent,"Critical");
-    assert.match(ids["progress-summary"].textContent,/1 of 2/);
-    const facts=ids["progress-facts"], link=facts.children[0];
-    assert.equal(link.textContent,"<sample>");
-    assert.match(facts.text(),/<unsafe>.*Waiting for CI/);
-    ids["health-progress"].open=true;
+    const [first,second]=ids["brief-active"].querySelectorAll("article");
+    const notice=first.querySelector(".brief-alert"),facts=first.querySelector(".brief-monitor");
+    assert.match(notice.text(),/Critical · No new evidence for 45 min/);
+    assert.match(facts.text(),/<unsafe>/);
+    assert.match(second.querySelector(".brief-monitor").text(),/Waiting for CI/);
+    assert.equal(second.querySelector(".brief-alert").hidden,true);
+    assert.equal(ids["unlisted-progress"].hidden,true);
+    const panel=first.firstElementChild;
+    panel.open=true;
+    panel.firstElementChild.focus();
+    const sample=facts.firstElementChild;
     await h.tick();
-    assert.equal(facts.children[0],link);
-    h.window.innerWidth=390;h.listeners.resize();
-    ids["task-picker-toggle"].onclick();
-    assert.equal(ids["task-picker"].open,true);
-    ids["brief-link"].onclick();await settle();
-    assert.equal(ids["task-picker"].open,false);
-    assert.deepEqual(h.endpoints,[]);
-    facts.children.find(item=>item.textContent==="Second").onclick();
-    assert.equal(ids["task-picker"].open,false);
-    assert.equal(ids.briefing.hidden,true);
-    assert.equal(ids["conversation-panel"].hidden,false);
-    assert.equal(ids.sessions.children[1].firstElementChild["aria-current"],"true");
-    assert.equal(h.document.activeElement,ids["conversation-panel"]);
-    assert.deepEqual(h.endpoints,["/api/messages/two"]);
-    ids["task-picker-toggle"].onclick();
-    ids["brief-link"].onclick();await settle();
-    link.focus();
+    assert.equal(facts.firstElementChild,sample);
     health.progress[1].at=1700000001;
     await h.tick();
-    assert.equal(h.document.activeElement,facts.children[0]);
-    facts.children.find(item=>item.textContent==="Second").focus();
-    health.progress.shift();
-    await h.tick();
-    assert.equal(h.document.activeElement,ids["progress-heading"]);
-    assert.equal(ids["health-progress"].open,true);
-    assert.match(ids["progress-summary"].textContent,/45 min/);
+    assert.equal(h.document.activeElement,panel.firstElementChild);
+    assert.equal(panel.open,true);
+    assert.match(facts.text(),/Checked/);
     health.progress=[{...normal,task:"one",summary:"Round 1 · 79/85 to-dos done"}];
     await h.tick();
-    assert.equal(ids["progress-summary"].textContent,"1 task monitored");
-    assert.match(ids["progress-facts"].text(),/79\/85 to-dos/);
+    assert.equal(notice.hidden,true);
+    assert.match(facts.text(),/79\/85 to-dos/);
+    assert.equal(second.querySelector(".brief-monitor").hidden,true);
+    assert.doesNotMatch(second.text(),/Waiting for CI/);
     assert.equal(ids["health-alerts"].textContent,"1 alert");
     h.offline=true; await h.tick();
     assert.equal(ids["system-level"].textContent,"Unknown");
     assert.equal(ids["health-alerts"].textContent,"");
-    assert.deepEqual(h.endpoints,["/api/messages/two"]);
+    assert.deepEqual(h.endpoints,[]);
     for(const id of ["brief-link","toggle","task-picker-toggle"]) assert.equal(ids[id].dataset.alert,"false");
 });
 
-test("health links leave Channels and reports without reading any other conversation",async()=>{
+test("monitored task rows leave Channels and reports without reading any other conversation",async()=>{
     const tab=new Map([["autopilot.desk.two",JSON.stringify({section:"activity",filter:"#300"})]]);
     const h=freshBrief(tab),{ids}=h;await settle();
     const progress=roomTasks.map(task=>({task:task.id,level:"warning",summary:"Check progress"}));
@@ -2237,10 +2228,13 @@ test("health links leave Channels and reports without reading any other conversa
     h.channel=async()=>channelPage("one");
     await h.tick();await ids["open-map"].onclick();await settle();
     ids["brief-link"].onclick();await settle();
-    ids["health-progress"].open=true;
     await h.tick();
     assert.deepEqual(h.endpoints,[]);
-    const [first,second]=ids["progress-facts"].querySelectorAll("button");
+    assert.match(ids["brief-active"].text(),/Check progress/);
+    assert.match(ids["brief-inactive"].text(),/Check progress/);
+    assert.equal(ids["inactive-alerts"].textContent,"1 alert");
+    const first=ids["brief-active"].querySelector(".brief-chat icon-button");
+    const second=ids["brief-inactive"].querySelector(".brief-chat icon-button");
     first.onclick();await settle();
     assert.equal(ids.channels.hidden,true);
     assert.deepEqual(h.endpoints,["/api/messages/one"]);

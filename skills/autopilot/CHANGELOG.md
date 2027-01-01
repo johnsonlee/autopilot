@@ -53,10 +53,10 @@ release workflow turns that section into a version when it is merged, and sets
 - Briefing puts pending decisions first. Show steps adds the current action
   to compact task rows. Expanded rows separate blockers and their causes from
   the execution plan. Keyboard focus follows a task across refreshes.
-  Overview groups three health cards. Expand System,
-  Task progress or Compounding for evidence and the last sample time. If the
-  collector is offline, check the installed version and supervisor inbox.
-  The sidebar’s System resources panel shows only resource usage.
+  Progress alerts appear on task rows. Compounding and Retrospective expand
+  independently. The System resources panel shows health details and puts
+  upload (↑) and download (↓) rates on one line. System alerts remain visible
+  when the panel is collapsed.
 - The supervisor reuses the console at `http://localhost:8765/` across launches.
   Temporary ports remain available on explicit request.
 - Progress separates open tasks from completed and cancelled history. A tracked
