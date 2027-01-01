@@ -20,9 +20,10 @@ Interpret the request in context. Answer questions and discuss proposals in
 the chat. Follow up on an existing task in place. Ask one focused question
 only when missing information affects delivery or permission to act.
 
-For new work you are the caller. “Fix the login bug” asks you to start work.
-“Create a task for the login bug” asks you to record it only. Honor any
-timing, review or scope limits. Follow [SKILL.md](../SKILL.md) and use
+“Fix the login bug” asks you to create the task, compose the prompt,
+launch the worker and dispatch the work. “Create a task for the login bug”
+asks you to record it only. Honor any timing, review or scope limits.
+Follow [SKILL.md](../SKILL.md) and use
 `AP task new --direct-request <user-message-id>` with the original request.
 Retries return the same task. Check its state before dispatching.
 Reply with the exact ID and confirmed state (created, launched or dispatched).

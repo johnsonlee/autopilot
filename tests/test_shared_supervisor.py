@@ -323,15 +323,33 @@ class SharedSupervisorTest(Case):
         self.assertEqual(len(open_tasks), 7)
 
     def test_direct_guidance_distinguishes_discussion_assignment_and_create_only(self):
-        self.assertTrue(self.shared.instruction().endswith(DIRECT_GUIDANCE))
+        instruction = self.shared.instruction()
+        self.assertTrue(instruction.endswith(DIRECT_GUIDANCE))
+        self.assertNotIn("Only work on tasks returned by", instruction)
+        self.assertNotIn("initial dispatch to the caller", instruction)
         for phrase in ("task=@supervisor", "receiver=user", "belongs to no task",
                        "Answer questions and discuss ideas without creating work",
                        "Continue an existing task for follow-ups", "Ask one focused question only",
-                       "For a clear assignment you are the caller", "without a separate start command",
+                       "When the user assigns new work", "create the task, compose the prompt",
+                       "launch the worker and dispatch the task without a separate start command",
                        "or create a task, stop after creation", "Honor any limits",
                        "--direct-request ID", "original user message ID", "Never duplicate a task",
                        "exact task ID", "created only, launched or dispatched", "Report a failed step"):
             self.assertIn(phrase, DIRECT_GUIDANCE)
+
+    def test_saved_supervisor_can_start_direct_assignments_without_changing_custom_policy(self):
+        from autopilot.agent_messaging import CALLER_DIRECT_GUIDANCE
+        path = self.shared.root / "objective.json"
+        prefix = "Leave task startup and initial dispatch to the caller. "  # custom policy
+        old = self.shared.instruction().removesuffix(DIRECT_GUIDANCE).replace(
+            "for task creation, dispatch, review, acceptance and reporting. Poll ",
+            "for intervention, review, acceptance and reporting. Only work on tasks returned by "
+        ).replace("For a PR deliverable,", "Leave task startup and initial dispatch to the caller. For a PR deliverable,")
+        expected = "/goal " + prefix + self.shared.instruction()
+        for suffix in ("", CALLER_DIRECT_GUIDANCE):
+            durable_json(path, {"goal": prefix + (old + suffix).rstrip()})
+            self.assertEqual(self.shared.cli_goal(), expected)
+            self.assertEqual(self.shared.cli_goal(), expected)
 
     def test_saved_direct_guidance_is_replaced_once_without_changing_custom_instructions(self):
         from autopilot.agent_messaging import SUPERVISOR_GUIDANCE
@@ -509,6 +527,7 @@ class SharedSupervisorTest(Case):
         for session in (rpc, resumed):
             turn, = [params for method, params in session.calls if method == "turn/start"]
             self.assert_user_updates(turn["input"][0]["text"])
+            self.assertEqual(turn["input"][0]["text"], self.shared.instruction())
         self.assertIn(("thread/resume", {"threadId": thread, "excludeTurns": True,
                                         "runtimeWorkspaceRoots": [str(self.home.root), str(self.home.data)]}),
                       resumed.calls)

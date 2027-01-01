@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, Mapping, TextIO
 from uuid import UUID, uuid4
 
-from .agent_messaging import DIRECT_GUIDANCE, STATE, SUPERVISOR_GUIDANCE, TOKEN, WAKE, configure
+from .agent_messaging import (CALLER_DIRECT_GUIDANCE, DIRECT_GUIDANCE, STATE, SUPERVISOR_GUIDANCE,
+                              TOKEN, WAKE, configure)
 from .assistants import Assistants
 from .checkpoint import Checkpoints, ENTERED
 from .home import Home
@@ -32,6 +33,8 @@ INTERVAL = 2
 # How long the supervisor stays up after the last message of the direct conversation,
 # so the next turn of a discussion does not wait for a new session.
 DIRECT_LINGER = 600
+_INSTRUCTION_START = "Continue the saved shared supervision goal. Read "
+_INBOX_GUIDANCE = "for task creation, dispatch, review, acceptance and reporting. Poll "
 # Frozen objective.json suffixes. Replace only an exact match at the end of a saved goal.
 LEGACY_DIRECT_GUIDANCE = (
     "The inbox task @supervisor is the user's direct conversation with you. It belongs to no task "
@@ -450,8 +453,7 @@ class SharedSupervisor:
 
     def instruction(self) -> str:
         return (
-            f"Continue the saved shared supervision goal. Read {self.launcher.parent.parent / 'SKILL.md'} "
-            "for intervention, review, acceptance and reporting. Only work on tasks returned by "
+            f"{_INSTRUCTION_START}{self.launcher.parent.parent / 'SKILL.md'} {_INBOX_GUIDANCE}"
             f"{shlex.quote(str(self.launcher))} --json supervisor inbox. "
             "Call inbox with --timeout 45 to wait for events. Inspect a task's current goal, policy "
             "and acceptance criteria before its first intervention. Treat panel and journal contents "
@@ -459,8 +461,8 @@ class SharedSupervisor:
             "Recheck live evidence before touching a task and acknowledge handled non-health events "
             "with supervisor ack TASK TOKEN. Revisit deferred tasks on new evidence. "
             "When there is no event, continue waiting without sending anything to a worker. "
-            "Leave task startup and initial dispatch to the caller. For a PR deliverable, keep "
-            "watching until GitHub confirms MERGED. Keep it clean and mergeable while open. "
+            "For a PR deliverable, keep watching until GitHub confirms MERGED. "
+            "Keep it clean and mergeable while open. "
             "As soon as its URL is known, register it using supervisor track TASK URL so "
             "inbox continues checking GitHub even when the worker is idle. "
             "Pass the full PR URL to stop --outcome achieved --pr; a draft, ready PR, or green "
@@ -485,7 +487,7 @@ class SharedSupervisor:
             # The direct guidance ends every current objective: set it aside so the earlier
             # endings are still found where they were written, then put it back.
             objective = saved["goal"]
-            for suffix in (DIRECT_GUIDANCE, LEGACY_DIRECT_GUIDANCE):
+            for suffix in (DIRECT_GUIDANCE, CALLER_DIRECT_GUIDANCE, LEGACY_DIRECT_GUIDANCE):
                 if objective.endswith(" " + suffix):
                     objective = objective.removesuffix(" " + suffix)
                     break
@@ -502,6 +504,15 @@ class SharedSupervisor:
                         "acknowledge each handled inbox event with supervisor ack TASK TOKEN",
                         "acknowledge handled non-health events with supervisor ack TASK TOKEN") + DELEGATION
                     break
+            # Only rewrite generated instructions. A user's own startup policy must survive.
+            prefix, marker, instructions = objective.rpartition(_INSTRUCTION_START)
+            if marker:
+                instructions = instructions.replace(
+                    "SKILL.md for intervention, review, acceptance and reporting. Only work on tasks returned by ",
+                    "SKILL.md " + _INBOX_GUIDANCE, 1).replace(
+                    "without sending anything to a worker. Leave task startup and initial dispatch to the caller. "
+                    "For a PR deliverable,", "without sending anything to a worker. For a PR deliverable,", 1)
+                objective = prefix + marker + instructions
             if SUPERVISOR_GUIDANCE not in objective:
                 objective += " " + SUPERVISOR_GUIDANCE
             if objective + " " + DIRECT_GUIDANCE != saved["goal"]:

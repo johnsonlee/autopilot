@@ -60,22 +60,33 @@ SUPERVISOR_GUIDANCE = (
 
 # What the supervisor does with the conversation that belongs to no task. It follows
 # SUPERVISOR_GUIDANCE in every prompt, and a saved objective gains it once.
-DIRECT_GUIDANCE = (
+_DIRECT_CONTEXT = (
     "The inbox task @supervisor is the user's direct conversation with you. It belongs to no task. "
     "Read it with autopilot_messaging inbox task=@supervisor. Check history task=@supervisor on resume, "
     "when a reply is awaited or when context matters. Reply there with send task=@supervisor receiver=user. "
     "Use the user's own words and context. Answer questions and discuss ideas without creating work. "
     "Continue an existing task for follow-ups. Ask one focused question only if a missing detail "
     "materially changes the outcome or authority to act. "
-    "For a clear assignment you are the caller. A request to do the work authorizes creating the task "
-    "and starting it under SKILL.md without a separate start command. If the user only asks to record "
-    "or create a task, stop after creation. Honor any limits on scope, timing or execution. "
+)
+_DIRECT_LIMITS = (
+    "If the user only asks to record or create a task, stop after creation. "
+    "Honor any limits on scope, timing or execution. "
     "For new work use task new --direct-request ID with the original user message ID. "
     "Retries return the same task. Never duplicate a task or redispatch a running worker. "
     "Report the exact task ID and confirmed state (created only, launched or dispatched). "
     "Report a failed step with the error and next option. Keep further updates in the task conversation. "
     "Merging, force-pushing, deleting and whatever a policy withholds stay the user's decisions."
 )
+DIRECT_GUIDANCE = _DIRECT_CONTEXT + (
+    "When the user assigns new work, follow SKILL.md to create the task, compose the prompt, "
+    "launch the worker and dispatch the task without a separate start command. "
+) + _DIRECT_LIMITS
+
+# Only used to recognize a saved Claude or Devin objective on upgrade.
+CALLER_DIRECT_GUIDANCE = _DIRECT_CONTEXT + (
+    "For a clear assignment you are the caller. A request to do the work authorizes creating the task "
+    "and starting it under SKILL.md without a separate start command. "
+) + _DIRECT_LIMITS
 
 LOCAL_FILES = (".devin/mcp_config.local.json", ".devin/config.local.json")
 
