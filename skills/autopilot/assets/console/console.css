@@ -234,13 +234,16 @@ body[data-collapsed=true] #conversation-list #settings-toggle {justify-content:c
 @container thread (max-width:800px) {
     .message[data-follow=true]::before {display:none}
 }
+/* The native summary stays first in the DOM. Its control always follows the visible text. */
+.message-detail {--action-height:30px;position:relative}
 .message-detail summary {list-style:none;cursor:pointer;border-radius:var(--control-radius);display:block}
 .message-detail summary::-webkit-details-marker {display:none}
 .message-excerpt {white-space:pre-line;overflow-wrap:anywhere;unicode-bidi:plaintext;
     display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-.message-expand,.message-collapse {display:inline-block;color:var(--accent);font-size:13px;font-weight:550;
-    line-height:24px}
-.message-collapse {margin:0 0 8px}
+.message-expand,.message-collapse {display:block;color:var(--accent);font-size:13px;font-weight:550;
+    line-height:var(--action-height)}
+.message-detail[open] {padding-bottom:var(--action-height)}
+.message-detail[open] summary {position:absolute;bottom:0;inset-inline:0}
 .message-detail:not([open]) .message-collapse,.message-detail[open] :is(.message-excerpt,.message-expand) {display:none}
 .message-detail summary:is(:hover,:focus-visible) :is(.message-expand,.message-collapse) {text-decoration:underline;text-underline-offset:3px}
 .receipt {display:inline-flex}

@@ -699,7 +699,17 @@ function messageDisclosure(body) {
     const preview = Array.from(body.children, excerptText).join("\n").trim();
     const excerpt = preview.match(/^.{0,1024}/su)[0];
     summary.append(node("span", excerpt + (excerpt.length < preview.length ? "…" : ""), "message-excerpt"),
-        node("span", "Show more", "message-expand"), node("span", "Collapse message", "message-collapse"));
+        node("span", "Show more", "message-expand"), node("span", "Show less", "message-collapse"));
+    summary.onclick = () => {
+        if (!disclosure.open) return;
+        // Shrinking a long message must not leave the reader several messages below it.
+        const view = disclosure.closest("#viewport,#channel-view");
+        const bottom = summary.getBoundingClientRect().bottom;
+        window.requestAnimationFrame(() => {
+            if (view && !disclosure.open && view.contains(disclosure))
+                view.scrollTop += summary.getBoundingClientRect().bottom - bottom;
+        });
+    };
     disclosure.append(summary);
     return disclosure;
 }
@@ -958,6 +968,7 @@ function renderMessage(item, thread) {
 
 const activity = el("activity");
 const timeline = el("activity-list");
+// Keep the stored filter key for restored sessions. It is never a message tag.
 const unassigned = "Unassigned";
 // A leading run of topic markers is metadata. Never rewrite Markdown links,
 // fenced examples, inline code or tags quoted later in the message.
@@ -984,12 +995,13 @@ function registerTopic(thread, topic) {
     thread.known.add(topic);
     const option = document.createElement("option");
     option.value = topic;
-    option.textContent = topicLabel(topic);
+    option.textContent = topic === unassigned ? "No topic" : topicLabel(topic);
     el("topic").append(option);
 }
 function topicButtons(container, item, thread) {
     for (const topic of topicNames(item)) {
         registerTopic(thread, topic);
+        if (topic === unassigned) continue;
         const button = document.createElement("button");
         button.className = "topic-tag";
         button.type = "button";

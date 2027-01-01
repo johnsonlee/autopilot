@@ -633,7 +633,14 @@ test("the overview and shared topic follow the selected task without reading hid
     assert.equal(ids.viewport.hidden,false);
     ids["close-details"].onclick();await h.tick();
     assert.equal(ids.messages.children.length,2);
-    ids.messages.children[1].querySelector(".topic-tag").onclick();await settle();
+    assert.equal(ids.messages.children[1].querySelector(".topic-tag"),null);
+    assert.doesNotMatch(ids.messages.text(),/Unassigned|No topic/);
+    ids.details.onclick();await settle();
+    ids["show-activity"].onclick();await settle();
+    const noTopic=ids.topic.children.find(option=>option.textContent==="No topic");
+    assert.ok(noTopic);
+    ids.topic.value=noTopic.value;
+    ids.topic.onchange();await settle();
     assert.equal(ids.topic.value,"Unassigned");
     assert.match(ids["topic-list"].text(),/No references/);
     assert.equal(ids["tag-draft"].hidden,true);
@@ -815,12 +822,37 @@ test("dispatch separates the selected plan, issue snapshot and multi-topic evide
     assert.match(ids["issue-source"].text(),/org\/name/);
     assert.doesNotMatch(work.text(),/Release|\[needs-user\]|\[owner:|\[next\]|\[depends:/);
     assert.equal(ids.subjects,undefined);
-    assert.match(ids.topic.text(),/Filter by topic.*#42.*#99.*Unassigned/);
+    assert.match(ids.topic.text(),/Filter by topic.*#42.*#99.*No topic/);
     assert.doesNotMatch(work.text(),/Other work|<img>|Last report/);
     disclose(ids.issues,false);
     assert.equal(work.children[0].open,true);
     projectTasks(ids).children[1].firstElementChild.onclick();await settle();
     assert.equal(ids.dispatch.hidden,true);assert.equal(work.children.length,0);
+});
+
+test("messages and Activity omit missing topics without inheriting the surrounding PR",async()=>{
+    const h=harness(),{ids}=h;await settle();
+    h.tasks=[{...one,projects:["org/graphite"]}];
+    const notes=[
+        {sender:"user",content:"Check #302",topics:["#302"]},
+        {sender:"user",content:"Is a worker following up?",topics:[]},
+        {sender:"supervisor",content:"[topic:#302] Yes",topics:["#302"]},
+        {sender:"user",content:"How will you avoid this?"},
+        {sender:"supervisor",content:"I will review it.",topics:[]}
+    ].map((note,i)=>({...note,id:i+1,created_at:i+1,status:"read"}));
+    h.chat.one=notes;
+    h.activity=async()=>response({task:"one",more:false,todos:[],obstacles:[],messages:[
+        {id:6,sender:"inner",receiver:"supervisor",at:6,text:"Working",topics:[]},
+        {id:7,sender:"supervisor",receiver:"inner",at:7,text:"Verified",topics:["#302"]}]});
+    await h.tick();await settle();
+    const badges=container=>container.querySelectorAll("button").filter(x=>x.className==="topic-tag").map(x=>x.textContent);
+    assert.deepEqual(badges(ids.messages),["#302","#302"]);
+    for(const i of [1,3,4])assert.equal(ids.messages.children[i].querySelector(".topic-tag"),null);
+    ids.details.onclick();await settle();
+    ids["show-activity"].onclick();await settle();
+    assert.deepEqual(badges(ids["activity-list"]),["#302"]);
+    assert.equal(ids.topic.children.filter(item=>item.textContent==="No topic").length,1);
+    assert.doesNotMatch(ids["activity-list"].text(),/Unassigned|No topic/);
 });
 
 const liveReply = id => ({id,sender:"supervisor",content:"Reply "+id,status:"read",created_at:id});
@@ -3705,6 +3737,27 @@ function messageGeometry(h) {
     };
     return layout;
 }
+
+test("closing long Markdown keeps its footer at the reading position and ignores detached views",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    messageGeometry(h);
+    h.chat.one=[{id:1,sender:"supervisor",content:"Status update. ".repeat(40),created_at:1,status:"read"}];
+    await h.tick();await settle();
+    const detail=ids.messages.querySelector(".message-detail"),summary=detail.firstElementChild;
+    assert.equal(summary.querySelector(".message-expand").textContent,"Show more");
+    assert.equal(summary.querySelector(".message-collapse").textContent,"Show less");
+    let frame;
+    h.window.requestAnimationFrame=fn=>{frame=fn;};
+    const view=ids.messages;
+    detail.closest=()=>view;
+    view.scrollTop=800;
+    summary.getBoundingClientRect=()=>({bottom:detail.open?400:-100});
+    detail.open=false;summary.onclick();assert.equal(frame,undefined);
+    detail.open=true;summary.onclick();detail.open=false;frame();
+    assert.equal(view.scrollTop,300);
+    detail.open=true;summary.onclick();detail.open=false;detail.remove();frame();
+    assert.equal(view.scrollTop,300);
+});
 
 test("message folding follows rendered lines, hidden repeats, column width and font changes",async()=>{
     const h=harness(),{ids}=h;await settle();h.tasks=[one];
