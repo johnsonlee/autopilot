@@ -24,6 +24,26 @@ class TaskDeletionTest(Case):
         self.archive = self.service.archive
         self.record = self.task.dir / "task.json"
 
+    def test_deleting_a_requested_task_preserves_the_direct_conversation_and_prevents_replay(self):
+        from autopilot.messaging import DIRECT
+        asked = self.messages.send(self.user, DIRECT, SUPERVISOR, "Create a task")
+        args = ("--json", "task", "new", "--title", "Direct", "--agent", "claude",
+                "--direct-request", str(asked["id"]))
+        code, output = self.run_cli(*args, "--id", "requested")
+        self.assertEqual((code, json.loads(output)["task"]), (0, "requested"))
+        self.messages.send(self.boss, DIRECT, USER, "Created requested")
+        self.messages.send(self.boss, "requested", USER, "Task notes")
+        self.runner.on(["tmux"], Result(0, "0 autopilot-first $2\t/path\n"))
+        self.service.confirm("requested", "requested")
+        self.assertEqual(self.messages.unread(USER), {DIRECT: (1, 2)})
+        for task_id in ("other", "another"):
+            code, output = self.run_cli(*args, "--id", task_id)
+            self.assertEqual(code, 2)
+            self.assertIn("permanently deleted", json.loads(output)["error"])
+        self.assertEqual(self.home.task_ids(), ["first"])
+        self.assertEqual([m["content"] for m in self.messages.history(self.user, DIRECT)],
+                         ["Created requested", "Create a task"])
+
     def test_inspection_and_confirmation_do_not_touch_any_existing_receipt(self):
         self.messages.send(self.boss, "first", USER, "pending")
         before = self.messages.unread(USER)

@@ -28,6 +28,7 @@ def tools(actor, can_assist=False):
     send = "Send a message inside the assigned task."
     todo = "Add a todo or change its status by item ID."
     if supervisor:
+        send += " Use task=@supervisor with receiver=user for the user's direct conversation."
         send += " Use todo for routine progress. " + USER_NOTIFICATIONS
         todo += " " + TODO_UPDATES
     available = [

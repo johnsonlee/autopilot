@@ -1,5 +1,8 @@
 """Loopback conversations with the supervisor and read-only task reports.
 
+One conversation belongs to no task: the user's direct line to the shared
+supervisor (``/api/supervisor/messages``), there whether or not a task exists.
+
 Whether a task's session is alive is asked of tmux for every frame, and a task
 whose session has ended is listed as that, apart from the ones that run.  The
 console refreshes stale reports, delivers messages and allows explicit deletion
@@ -19,6 +22,7 @@ import threading
 import zlib
 import webbrowser
 from collections import Counter, deque
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -30,7 +34,7 @@ from .shared_supervisor import session_name
 from .console_stats import SystemStatus
 from .archive import Archive, ArchiveError, LEDGER, REPORT
 from .liveness import ORDER, Standing
-from .messaging import Messaging, Principal, SUPERVISOR, TODO_STATES, USER
+from .messaging import DIRECT, Messaging, Principal, SUPERVISOR, TODO_STATES, USER
 from .monitoring import Health
 from .redact import Redactor
 from .report import Report
@@ -43,6 +47,8 @@ from .tmux import ENDED, RUNNING, UNKNOWN, census
 INVALID = (OSError, Preserve, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError, EOFError, tarfile.TarError, zlib.error)
 LIMIT = 64 * 1024 * 1024
 CLOSED_PAGE, CLOSED_LIMIT = 20, 10000  # closed conversations listed at first, and at most
+DIRECT_PATH = "/api/supervisor/messages"  # no task id can spell this path
+UNOBSERVED = {"state": "unknown", "detail": "", "agent": "", "pending": False}
 ASSETS = {"/": ("index.html", "text/html"), "/console.css": ("console.css", "text/css"),
           "/console.js": ("console.js", "text/javascript"), "/channels.js": ("channels.js", "text/javascript"),
           "/deletion.js": ("deletion.js", "text/javascript")}
@@ -79,12 +85,20 @@ def report_version(path):
     return None
 
 
+class LegacySupervisor(Exception):
+    """The running supervisor cannot receive direct messages."""
+
+
 class Console:
-    def __init__(self, home, runner, assets, refresh=None):
+    def __init__(self, home, runner, assets, refresh=None, supervisor=None):
         self.home = home
         self.runner = runner
         self.assets = assets
         self.refresh = refresh  # renders a task's report again; None serves reports as they are
+        # The shared supervisor: says whether a direct message can be answered, and is
+        # woken by one. None serves the conversation without either.
+        self.direct_status = supervisor.direct_status if supervisor else lambda live=None: UNOBSERVED.copy()
+        self.wake = supervisor.wake_direct if supervisor else bool
         self.stated = {}  # task id: (report version, the session state that report states)
         self.archive = Archive(home.supervisor, time.time)
         self.clean = Redactor().redact
@@ -249,8 +263,12 @@ class Console:
             version = report_version(self.home.report(task.id)) or archives.get(task.id, {}).get("files", {}).get(REPORT, {}).get("sha256")
             rows.append(dict(self.standing(task, live), id=task.id, title=self.clean(data["title"]),
                              created=timestamp(data["created"]), session="", attention=False,
+                             projects=projects(task, self.activity_text),
                              unread=unread.get(task.id, (0, 0))[0], report=bool(version), report_version=version))
+        status = self.direct_status(live)
         return {"tasks": rows, "skipped": skipped, "warning": warning, "older": older,
+                "supervisor": dict(status, id=DIRECT, detail=self.clean(status["detail"]),
+                                   unread=unread.get(DIRECT, (0, 0))[0]),
                 "health": Health(self.home, time.time()).snapshot(supervised),
                 "system": self.stats.snapshot(), "retro": self.retrospective()}
 
@@ -324,14 +342,17 @@ class Console:
             messages.append(item)
         return dict(messages=messages)
 
-    def conversation(self, task_id, query):
-        task = self.task(task_id)
-        self.messages.save_task(task.data, import_only=True)
+    @staticmethod
+    def cursor(query):
         cursor = parse_qs(query, strict_parsing=True) if query else {}
         if set(cursor) - {"before", "after"} or any(len(values) != 1 for values in cursor.values()):
             raise ValueError("invalid conversation query")
-        frame = self.messages.conversation(Principal(USER), task_id,
-                                           **{name: int(values[0]) for name, values in cursor.items()})
+        return {name: int(values[0]) for name, values in cursor.items()}
+
+    def conversation(self, task_id, query):
+        task = self.task(task_id)
+        self.messages.save_task(task.data, import_only=True)
+        frame = self.messages.conversation(Principal(USER), task_id, **self.cursor(query))
         for row in frame["messages"]:
             row["topics"] = topics(task, self.clean(row["content"]))
         return frame
@@ -443,6 +464,33 @@ class Console:
         message["topics"] = topics(task, self.clean(message["content"]))
         return message
 
+    def direct_message(self, message, known=()):
+        """A message of the direct conversation as the browser gets it. ``tasks`` are the
+        ids in a supervisor's reply that are tasks on record here, so the browser offers a
+        way into a task only when it exists, whatever the reply claims."""
+        message.pop("request")
+        words = dict.fromkeys(re.findall(r"[a-z0-9][a-z0-9-]*", message["content"]))
+        message["tasks"] = [word for word in words if word in known] if message["sender"] == SUPERVISOR else []
+        return message
+
+    def direct_conversation(self, query):
+        frame = self.messages.conversation(Principal(USER), DIRECT, **self.cursor(query))
+        known = set(self.home.task_ids())
+        for message in frame["messages"]:
+            self.direct_message(message, known)
+        return frame
+
+    def post_direct(self, body):
+        if not isinstance(body, dict) or set(body) - {"content", "priority", "request"}:
+            raise ValueError("only content, priority and a request key can be submitted")
+        status = self.direct_status()
+        if status["state"] == "legacy":
+            raise LegacySupervisor(status["detail"])
+        message = self.messages.send(Principal(USER), DIRECT, SUPERVISOR, **body)
+        with suppress(OSError):  # the message is kept; the console says the supervisor is not up
+            self.wake()
+        return self.direct_message(message)
+
     def route(self, path):
         if path in ASSETS:
             filename, mime = ASSETS[path]
@@ -510,7 +558,7 @@ def handler(console):
             if not origin or not self.conversation_request(origin):
                 return
             match = re.fullmatch(r"/api/(messages|channel|deletion)/([a-z0-9][a-z0-9-]{0,63})", self.path)
-            if not match:
+            if not match and self.path != DIRECT_PATH:
                 self.send_error(404)
                 return
             try:
@@ -521,9 +569,15 @@ def handler(console):
                     raise ValueError("invalid message size")
                 self.connection.settimeout(5)
                 data = json.loads(self.rfile.read(int(sizes[0])))
-                if match[1] == "deletion":
+                if not match:
+                    body = console.post_direct(data)
+                elif match[1] == "deletion":
                     return self.deletion(origin, match[2], data)
-                body = console.post(match[2], data, channel=match[1] == "channel")
+                else:
+                    body = console.post(match[2], data, channel=match[1] == "channel")
+            except LegacySupervisor as error:
+                detail = json.dumps({"error": str(error)}).encode()
+                return self.respond("application/json", detail, POLICY, origin, 409)
             except INVALID:
                 self.send_error(400)
                 return
@@ -542,17 +596,20 @@ def handler(console):
             try:
                 target = urlsplit(self.path)
                 match = re.fullmatch(r"/api/(messages|channel|assistant|activity|summary|topics|dispatch|preview|deletion)/([a-z0-9][a-z0-9-]{0,63})", target.path)
-                if match:
+                if match or target.path == DIRECT_PATH:
                     if not self.conversation_request(origin):
                         return
-                    if match[1] == "deletion":
+                    if not match:
+                        value = console.direct_conversation(target.query)
+                    elif match[1] == "deletion":
                         if target.query not in ("", "check=worktrees"):
                             raise ValueError("unexpected deletion query")
                         return self.deletion(origin, match[2], check=bool(target.query))
-                    read = {"messages": console.conversation, "channel": console.channel, "activity": console.activity,
-                            "assistant": console.assistant, "summary": console.summary, "topics": console.topic_history,
-                            "dispatch": console.dispatch, "preview": console.preview}[match[1]]
-                    value = read(match[2], target.query)
+                    else:
+                        read = {"messages": console.conversation, "channel": console.channel, "activity": console.activity,
+                                "assistant": console.assistant, "summary": console.summary, "topics": console.topic_history,
+                                "dispatch": console.dispatch, "preview": console.preview}[match[1]]
+                        value = read(match[2], target.query)
                     mime, body, policy = "application/json", json.dumps(value).encode(), POLICY
                 else:
                     mime, body, policy = console.route(self.path)

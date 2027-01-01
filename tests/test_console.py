@@ -575,6 +575,9 @@ class ConsoleTest(Case):
                 mock.patch("autopilot.task_worktrees.require_unused") as unused:
             first = json.loads(self.request("/api/tasks?closed=1")[0])
             self.assertTrue(first["older"])
+            self.assertEqual([row["projects"] for row in first["tasks"]], [["local/project"], ["local/project"]])
+            for query in ("?closed=0", "?closed=10001", "?unexpected=2", "?closed=10&closed=11"):
+                self.request("/api/tasks" + query, 404)
             self.assertEqual([(row["id"], row["unread"]) for row in first["tasks"]],
                              [("both", 1), ("other", 0)])
             self.assertCountEqual([row["id"] for row in self.snapshot()["tasks"]], ["both", "other", "silent"])
@@ -693,7 +696,104 @@ class ConsoleTest(Case):
         self.assertIn("`AP serve`", guide)
         self.assertNotIn("AP serve --port 0", guide)
 
+    def test_legacy_supervisor_refuses_direct_post_without_breaking_task_messages(self):
+        from autopilot.lock import locked
+        from autopilot.messaging import DIRECT, USER, Principal
+        shared = self.app().shared_supervisor
+        self.console.direct_status = shared.direct_status
+        self.console.wake = mock.Mock()
+        self.runner.on(["tmux"], Result(0, f"0 {shared.session} $1\t/server"))
+        task = Task.create(self.home, "Project", 12, "example")
+        path = "/api/supervisor/messages"
+        origin = f"http://127.0.0.1:{self.server.server_port}"
+        headers = {"X-Autopilot-Console": "1", "Origin": origin, "Content-Type": "application/json"}
+        data = '{"content":"Please set up a task.","request":"create-1"}'
+        with locked(shared.root / "session.lock"):
+            frame = self.snapshot()["supervisor"]
+            self.assertEqual(frame["state"], "legacy")
+            self.assertIn("too old for direct messages", frame["detail"])
+            response = self.request(path, 409, "POST", headers, data)[0]
+            self.assertEqual(json.loads(response)["error"], frame["detail"])
+            self.console.wake.assert_not_called()
+            self.assertEqual(self.console.messages.history(Principal(USER), DIRECT), [])
+            self.request("/api/messages/" + task.id, 201, "POST", headers, '{"content":"Task update"}')
+            with locked(shared.root / "direct-session.lock"):
+                self.assertEqual(self.snapshot()["supervisor"]["state"], "running")
+                self.request(path, 201, "POST", headers, data)
+                self.console.wake.assert_called_once_with()
+            # A leftover capability file does not prove a later session supports chat.
+            self.assertEqual(self.snapshot()["supervisor"]["state"], "legacy")
+        self.assertEqual(len(self.console.messages.history(Principal(USER), DIRECT)), 1)
+        self.assertEqual(len(self.console.messages.history(Principal(USER), task.id)), 1)
+
+    def test_supervisor_conversation_without_any_task(self):
+        from autopilot.messaging import DIRECT, SUPERVISOR, USER, Principal
+        path = "/api/supervisor/messages"
+        origin = f"http://127.0.0.1:{self.server.server_port}"
+        headers = {"X-Autopilot-Console": "1", "Origin": origin, "Content-Type": "application/json"}
+        frame = self.snapshot()
+        self.assertEqual(frame["tasks"], [])
+        self.assertEqual(frame["supervisor"], {"state": "unknown", "detail": "", "agent": "", "pending": False,
+                                               "id": DIRECT, "unread": 0})
+        shared = self.app().shared_supervisor
+        self.console.direct_status = shared.direct_status
+        self.console.wake = mock.Mock(side_effect=[None, OSError("cannot spawn"), None, None])
+        self.runner.on(["tmux"], Result(1, "", "no server running on /server"))
+        self.assertEqual(json.loads(self.request(path, headers=headers)[0])["messages"], [])
+        # The same guards as a task conversation.
+        self.request(path, 403)
+        self.request(path, 403, "POST", dict(headers, Origin="http://evil.invalid"), '{"content":"hello"}')
+        for body in ("{}", '{"content":"hello","receiver":"inner"}', '{"content":"hello","request":"short"}', "[]"):
+            self.request(path, 400, "POST", headers, body)
+        self.request(path + "/stray", 404, "POST", headers, '{"content":"hello"}')
+        self.request(path + "?unknown=1", 404, headers=headers)
+        self.console.wake.assert_not_called()
+        first = json.dumps({"content": "Can we talk before any task exists?", "request": "retry-key-1"})
+        sent = json.loads(self.request(path, 201, "POST", headers, first)[0])
+        self.assertEqual((sent["task_id"], sent["receiver"], sent["tasks"]), (DIRECT, SUPERVISOR, []))
+        self.assertNotIn("request", sent)
+        # The same submission again, as after a lost answer, and with the supervisor failing to start.
+        self.assertEqual(json.loads(self.request(path, 201, "POST", headers, first)[0])["id"], sent["id"])
+        self.assertEqual(self.console.wake.call_count, 2)
+        store = self.console.messages
+        self.assertEqual(store.direct_state()["unread"], 1)
+        frame = self.snapshot()
+        self.assertEqual((frame["tasks"], frame["supervisor"]["state"], frame["supervisor"]["pending"]),
+                         ([], "waiting", True))
+        self.assertEqual(self.home.task_ids(), [])
+        with store.connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks").fetchone()[0], 0)
+        # A task named like the conversation, and another: neither sees it, nor it them.
+        named = Task.create(self.home, "Named supervisor", 10, "supervisor")
+        other = Task.create(self.home, "Other", 11, "other")
+        self.request("/api/messages/supervisor", 201, "POST", headers, '{"content":"inside the task"}')
+        store.send(Principal(SUPERVISOR), other.id, USER, "task reply")
+        store.receive(Principal(SUPERVISOR), task=DIRECT)
+        store.send(Principal(SUPERVISOR), DIRECT, USER, "Created other; ghost-task and supervisors do not exist.")
+        frame = self.snapshot()
+        self.assertEqual(frame["supervisor"]["unread"], 1)
+        self.assertEqual({row["id"]: row["unread"] for row in frame["tasks"]}, {"other": 1, "supervisor": 0})
+        direct = json.loads(self.request(path, headers=headers)[0])
+        self.assertEqual([(row["sender"], row["status"], row["tasks"]) for row in direct["messages"]],
+                         [(USER, "read", []), (SUPERVISOR, "read", ["other"])])
+        frame = self.snapshot()
+        self.assertEqual(frame["supervisor"]["unread"], 0)
+        self.assertEqual({row["id"]: row["unread"] for row in frame["tasks"]}, {"other": 1, "supervisor": 0})
+        inside = json.loads(self.request("/api/messages/supervisor", headers=headers)[0])
+        self.assertEqual([row["content"] for row in inside["messages"]], ["inside the task"])
+        self.assertEqual(inside["messages"][0]["status"], "unread")  # the supervisor read only the direct one
+        self.assertEqual(json.loads(self.request(path + f"?after={direct['cursor']}", headers=headers)[0])["messages"], [])
+        # Closing every task leaves the conversation open for writing.
+        for task in (named, other):
+            task.close("achieved", 30)
+            task.save()
+        self.request(path, 201, "POST", headers, '{"content":"still here","priority":"high"}')
+        self.assertEqual(len(json.loads(self.request(path, headers=headers)[0])["messages"]), 3)
+
     def test_serve_lifecycle(self):
+        with mock.patch.object(ThreadingHTTPServer, "serve_forever"):
+            self.assertEqual(self.run_cli("serve", "--port", "0", "--supervisor-agent", "claude")[0], 0)
+        self.assertEqual(self.app().shared_supervisor.agent, "claude")
         self.assertEqual(self.run_cli("serve", "--port", "-1")[0], 2)
         code, message = self.run_cli("serve", "--port", str(self.server.server_port))
         self.assertEqual(code, 2)

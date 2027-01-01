@@ -96,7 +96,7 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
         getItem() { if (denied) throw Error(); return stored; },
         setItem(_,value) { if (denied) throw Error(); h.saved=JSON.parse(value); }
     };
-    h.chat = {one:[],two:[]};
+    h.chat = {one:[],two:[],"@supervisor":[]};
     h.lists = [];
     h.sent = [];
     h.endpoints=[];
@@ -104,7 +104,8 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
     const sessionStorage={getItem:key=>tab?.get(key) ?? (!fresh && key==="autopilot.selection" ? '{"briefing":false}' : null),
         setItem:(key,value)=>tab?.set(key,value),removeItem:key=>tab?.delete(key)};
     const fetch = async (url,options) => {
-        if (url.startsWith("/api/messages/") || url.startsWith("/api/preview/")) h.endpoints.push(url);
+        const direct=url.split("?")[0]==="/api/supervisor/messages";
+        if (direct || url.startsWith("/api/messages/") || url.startsWith("/api/preview/")) h.endpoints.push(url);
         if (url.startsWith("/api/deletion/")) return h.deletion(url,options);
         if (url.startsWith("/api/preview/")) return {ok:true,json:async()=>({messages:[]})};
         if (url.startsWith("/api/dispatch/")) return h.dispatch ? h.dispatch(url,options) : {ok:false};
@@ -114,14 +115,15 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
         if (url.startsWith("/api/topics/")) return h.topics(url,options);
         if (url.startsWith("/api/activity/")) return h.activity(url, options);
         if (url.startsWith("/reports/")) return h.report(url, options);
-        if (url.startsWith("/api/messages/")) {
-            const name = url.split("/").at(-1).split("?")[0];
+        if (direct || url.startsWith("/api/messages/")) {
+            const name = direct ? "@supervisor" : url.split("/").at(-1).split("?")[0];
             assert.equal(options.headers["X-Autopilot-Console"], "1");
             if (options.method === "POST") {
                 const body = JSON.parse(options.body);
                 h.sent.push([name,body]);
                 if (h.sendFails) return {ok:false};
-                const message={id:100, content:body.content, sender:"user", status:"unread", created_at:5};
+                if (direct && h.directPost) return h.directPost(body);
+                const message={id:100+h.sent.length,task_id:name,content:body.content.trim(),sender:"user",receiver:"supervisor",status:"unread",created_at:5};
                 h.chat[name].push(message);
                 return {ok:true,json:async()=>message};
             }
@@ -129,7 +131,7 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
         }
         h.lists.push(url);
         const page = typeof h.tasks === "function" ? h.tasks(url) : {tasks:h.tasks};
-        return {ok:!h.offline,json:async()=>({...page,system:h.system})};
+        return {ok:!h.offline,json:async()=>({supervisor:h.supervisor,...page,system:h.system})};
     };
     window.clearTimeout=()=>{};
     window.setTimeout=fn=>{ h.resetCopy=fn; };
@@ -140,10 +142,12 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
     const location={hash,pathname:"/",search:""};
     window.history={replaceState:()=>{ location.hash=""; }};
     vm.runInNewContext(source,{document,window,URL,navigator,AbortController,location,localStorage,sessionStorage,
-        matchMedia:()=>media,fetch,setTimeout(fn) { h.tick=fn; }});
+        crypto:require("node:crypto"),matchMedia:()=>media,fetch,setTimeout(fn) { h.tick=fn; }});
     return h;
 }
 
+const firstProject = ids => ids["project-switcher"].firstElementChild;
+const projectTasks = ids => firstProject(ids).querySelector(".project-tasks");
 const one = {id:"one", title:"<sample>",session:"autopilot-one",report:true,liveness:"running"};
 const two = {...one,id:"two",title:"Second",session:"autopilot-two"};
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -207,7 +211,7 @@ test("report iframe retains scroll across polls and reopening, handles changes, 
     ids["conversation-tab"].onclick();assert.ok(ids["report-panel"].hidden);
     ids["report-tab"].onclick();await h.tick();assert.equal(host.children[0],frame);assert.equal(requests.length,1);
     h.tasks=[{...one,report_version:"two"},two];await h.tick();assert.equal(host.children.length,0);
-    ids.sessions.children[1].firstElementChild.onclick();assert.equal(requests[1].options.signal.aborted,true);
+    projectTasks(ids).children[1].firstElementChild.onclick();assert.equal(requests[1].options.signal.aborted,true);
     requests[1].finish();requests[2].finish(false);await settle();
     assert.equal(host.children.length,0);assert.match(ids["report-message"].textContent,/unavailable/);
     await h.tick();assert.equal(requests.length,3);
@@ -263,9 +267,9 @@ test("settings and rail controls share saved preferences independently of the ta
     assert.equal(ids["system-panel"].hidden,false);
     assert.equal(ids["show-sidebar"].checked,true);
     ids.search.value="sec";ids.search.oninput();await h.tick();
-    assert.equal(ids.sessions.children[0].hidden,true);
-    assert.equal(ids.sessions.children[1].hidden,false);
-    assert.equal(ids.sessions.children[0].firstElementChild["aria-current"],"true");
+    assert.equal(projectTasks(ids).children[0].hidden,true);
+    assert.equal(projectTasks(ids).children[1].hidden,false);
+    assert.equal(projectTasks(ids).children[0].firstElementChild["aria-current"],"true");
 });
 
 test("independent keyboard resizing, responsive details, focus and draft recovery",async()=>{
@@ -288,7 +292,7 @@ test("independent keyboard resizing, responsive details, focus and draft recover
     assert.equal(ids.draft.value,"here");
     assert.equal(ids.sidebar.parent,ids["task-picker"]);
     ids["task-picker-toggle"].onclick();
-    ids.sessions.children[1].firstElementChild.onclick();
+    projectTasks(ids).children[1].firstElementChild.onclick();
     assert.equal(ids["task-picker"].open,false);
     assert.equal(h.document.title,two.title + " · Autopilot");
     h.window.innerWidth=1440;h.listeners.resize();
@@ -320,7 +324,7 @@ test("conversation sends through the supervisor only and renders live messages a
     assert.equal(ids.messages.firstElementChild.firstElementChild.firstElementChild.href,"#i-supervisor");
     assert.equal(ids.messages.children[0].children[2].text().trim(),"<b>safe text</b>");
     assert.equal(ids.messages.children[0].querySelector(".receipt")["aria-label"],"Read");
-    assert.match(ids.sessions.children[1].firstElementChild.title,/1 unread/);
+    assert.match(projectTasks(ids).children[1].firstElementChild.title,/1 unread/);
     ids.draft.value="priority update";
     ids.priority.value="urgent";
     await ids.compose.onsubmit({preventDefault() {}});
@@ -334,7 +338,7 @@ test("conversation sends through the supervisor only and renders live messages a
     assert.equal(ids.messages.children.at(-1).querySelector(".receipt"),receipt);
     assert.equal(receipt["aria-label"],"Read by supervisor");
     assert.equal(receipt.firstElementChild.firstElementChild.href,"#i-read");
-    ids.sessions.children[1].firstElementChild.onclick();
+    projectTasks(ids).children[1].firstElementChild.onclick();
     await settle();
     assert.equal(ids.messages.children.length,0);
     assert.equal(h.document.title,"Second · Autopilot");
@@ -475,29 +479,29 @@ test("activity is opt-in, read-only, paged and discarded on task changes", async
     let finish;
     h.activity=()=>new Promise(resolve=>finish=resolve);
     const pending=ids["show-activity"].onclick();
-    ids.sessions.children[1].firstElementChild.onclick();
+    projectTasks(ids).children[1].firstElementChild.onclick();
     assert.equal(panel.open,false);
     finish({ok:true,json:async()=>frame});await pending;
     assert.equal(list.children.length,0);
     assert.equal(ids["activity-task"].textContent,"");
 });
 
-test("only Active starts open and polling retains group choices and decision totals",async()=>{
-    assert.match(html,/<details [^>]*id="active-group" open hidden>/);
+test("project navigation retains history disclosure and decision totals when a worker ends",async()=>{
+    assert.doesNotMatch(html,/id="active-group"|class="sidebar-title"/);
     assert.match(html,/<details [^>]*id="other-group" hidden>/);
     assert.match(html,/id="other-group"[^>]*>[^]*?id="older-conversations"[^]*?<\/details>/);
     const h=harness(),{ids}=h;await settle();
-    const active=ids["active-group"],other=ids["other-group"];
+    const other=ids["other-group"];
     h.tasks=[one,{...two,liveness:"ended",unread:3,decisions:1}];await h.tick();
     assert.equal(ids["other-count"].textContent,"1");
     assert.equal(ids["other-needs"].textContent,"Needs you · 1");
-    other.open=true;active.open=false;
+    other.open=true;
     ids.other.children[0].firstElementChild.onclick();await settle();
     await h.tick();
-    assert.equal(other.open,true);assert.equal(active.open,false);
+    assert.equal(other.open,true);
     other.open=false;
     h.tasks=[{...two,liveness:"ended",unread:0}];await h.tick();
-    assert.equal(active.hidden,true);assert.equal(other.hidden,false);
+    assert.equal(other.hidden,false);
     assert.equal(other.open,false);assert.equal(ids["other-needs"].textContent,"");
     assert.equal(ids.other.children[0].firstElementChild["aria-current"],"true");
 });
@@ -556,12 +560,12 @@ test("the overview and shared topic follow the selected task without reading hid
     assert.equal(ids.topic.value,"Unassigned");
     assert.match(ids["topic-list"].text(),/No references/);
     assert.equal(ids["tag-draft"].hidden,true);
-    ids.sessions.children[1].firstElementChild.onclick();await settle();
+    projectTasks(ids).children[1].firstElementChild.onclick();await settle();
     assert.equal(ids.topic.value,"");
     assert.equal(ids["topic-list"].children.length,0);
     assert.equal(ids["summary-data"].hidden,true);
     assert.equal(ids.draft.value,"");
-    ids.sessions.children[0].firstElementChild.onclick();
+    projectTasks(ids).children[0].firstElementChild.onclick();
     assert.equal(ids.draft.value,"[topic:#44] follow up");
 });
 
@@ -696,7 +700,7 @@ test("dispatch separates the selected plan, issue snapshot and multi-topic evide
     assert.match(ids.topic.text(),/Filter by topic.*#42.*#99.*Unassigned/);
     assert.doesNotMatch(work.text(),/Other work|<img>|Last report/);
     ids.plan.onclick();assert.equal(work.children[0].open,true);
-    ids.sessions.children[1].firstElementChild.onclick();await settle();
+    projectTasks(ids).children[1].firstElementChild.onclick();await settle();
     assert.equal(ids.dispatch.hidden,true);assert.equal(work.children.length,0);
 });
 
@@ -729,7 +733,7 @@ test("late dispatch, mismatched response and empty restored plan stay within the
     h.topics=async url=>({ok:true,json:async()=>({task:url.split("/").pop(),more:false,messages:[]})});
     await h.tick();
     const delayed=ids.details.onclick();
-    ids.sessions.children[1].firstElementChild.onclick();
+    projectTasks(ids).children[1].firstElementChild.onclick();
     await ids.details.onclick();
     release({ok:true,json:async()=>({...plan("one"),phase:{name:"foreign phase",at:12}})});
     await delayed;
@@ -1107,7 +1111,7 @@ test("switching tasks drops the old paging control and ignores late history even
     };
     const retry=ids["more-notes"].onclick();await settle();
     assert.equal(retryURL,"/api/topics/one?before=5");
-    ids.sessions.children[1].firstElementChild.onclick();await ids.details.onclick();await settle();
+    projectTasks(ids).children[1].firstElementChild.onclick();await ids.details.onclick();await settle();
     assert.equal(ids["more-notes"].hidden,true);
     assert.equal(ids["history-error"].text(),"");
     release({ok:true,json:async()=>({task:"one",messages:[{id:1,at:1,topics:["#99"],text:"Prior work"}],more:false})});
@@ -1128,15 +1132,15 @@ test("pending decisions outrank historical unread activity without reading the i
     h.tasks=[routine,{...two,status:"open",decisions:2},{...two,id:"closed",liveness:"closed",status:"closed",decisions:4}];
     h.dispatch=async url=>response({task:url.split("/").at(-1),blocks:[],todos:[]});
     await h.tick();await settle();
-    assert.equal(ids["active-needs"].textContent,"Needs you · 2");
+    assert.equal(firstProject(ids).querySelector(".project-count").textContent,"Needs you · 2");
     assert.equal(ids["other-needs"].textContent,"");
-    assert.match(ids.sessions.firstElementChild.text(),/Second.*Needs you · 2/);
-    assert.doesNotMatch(ids.sessions.text(),/unread|311/);
-    assert.match(ids.sessions.children[1].firstElementChild.title,/311 unread/);
+    assert.match(projectTasks(ids).firstElementChild.text(),/Second.*Needs you · 2/);
+    assert.doesNotMatch(projectTasks(ids).text(),/unread|311/);
+    assert.match(projectTasks(ids).children[1].firstElementChild.title,/311 unread/);
     h.tasks=[routine,{...two,status:"open",decisions:0}];
     await h.tick();await settle();
-    assert.equal(ids["active-needs"].textContent,"");
-    assert.match(ids.sessions.firstElementChild.text(),/<sample>/);
+    assert.equal(firstProject(ids).querySelector(".project-count").textContent,"2");
+    assert.match(projectTasks(ids).firstElementChild.text(),/<sample>/);
     assert.deepEqual(h.endpoints,[]);
 });
 
@@ -1155,7 +1159,7 @@ test("inactive task deletion needs a fresh exact ID, keeps worktrees by default 
         return response({task:"two",deleted:true});
     };
     await h.tick();await settle();
-    assert.equal(ids.sessions.firstElementChild.children[1].hidden,true);
+    assert.equal(projectTasks(ids).firstElementChild.children[1].hidden,true);
     assert.match(ids["brief-inactive"].text(),/Waiting for a worker/);
     assert.equal(ids["inactive-alerts"].textContent,"1 alert");
     assert.equal(ids.other.children[1].children[1].hidden,true);
@@ -1451,28 +1455,54 @@ test("Briefing dates actual work, previews the current action and folds long des
     assert.deepEqual(h.endpoints,[]);
 });
 
-test("Briefing folds duplicate shortcuts independently, and search reveals matches temporarily",async()=>{
+test("project search temporarily reveals matching tasks and history, respecting saved folds",async()=>{
     const tab=new Map(),h=freshBrief(tab),{ids}=h;await settle();
-    h.tasks=[running,{...two,status:"open",liveness:"ended"}];
+    h.tasks=[running,{...two,status:"closed",liveness:"closed",projects:["Org/Second"]}];
     h.dispatch=async url=>response({task:url.split("/").at(-1),blocks:[],todos:[]});
     await h.tick();await settle();
-    const active=ids["active-group"],other=ids["other-group"];
-    assert.equal(active.open,false);
+    const other=ids["other-group"];
     other.open=false;
-    ids.search.value="Second";ids.search.oninput();
+    assert.equal(projectTasks(ids).hidden,true);
+    ids.search.value="org/second";ids.search.oninput();
     assert.equal(other.open,true);
     assert.equal(ids.other.children[0].hidden,false);
-    ids.search.value="";ids.search.oninput();
-    assert.equal(active.open,false);
+    assert.equal(firstProject(ids).hidden,true);
+    ids.search.value="sample";ids.search.oninput();
+    assert.equal(projectTasks(ids).hidden,false);
+    ids.search.onkeydown({key:"Escape",preventDefault(){}});
+    assert.equal(projectTasks(ids).hidden,true);
     assert.equal(other.open,false);
-    ids["brief-active"].querySelectorAll("button").find(b=>b.dataset.action==="one:read:").onclick();await settle();
-    assert.equal(active.open,true);
-    ids["brief-link"].onclick();await settle();
-    assert.equal(active.open,false);
-    active.open=true;
+    firstProject(ids).querySelector(".project-caret").onclick();
     h.listeners.pagehide();
     const restored=freshBrief(tab);await settle();
-    assert.equal(restored.ids["active-group"].open,true);
+    restored.tasks=[running];await restored.tick();
+    assert.equal(projectTasks(restored.ids).hidden,false);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("50 projects are searchable by repository or task and choosing a team never reads its inbox",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=Array.from({length:50},(_,i)=>({...running,worker_messages:1,id:"task-"+i,title:"Job "+i,
+        projects:["Acme/Repo-"+i],created:60-i}));
+    h.tasks[49].last_exchange={at:500,sender:"inner"};
+    h.dispatch=async url=>response({task:url.split("/").at(-1),blocks:[],todos:[]});
+    await h.tick();await settle();
+    const groups=ids["project-switcher"].children;
+    assert.equal(groups.length,50);
+    assert.match(firstProject(ids).text(),/Repo-49/);
+    for (const query of ["acme/REPO-39","Job 39","task-39"]) {
+        ids.search.value=query;ids.search.oninput();
+        assert.equal(groups.filter(g=>!g.hidden).length,1);
+        assert.match(groups.find(g=>!g.hidden).text(),/Repo-39/);
+    }
+    ids.search.onkeydown({key:"Enter",preventDefault(){}});
+    await settle();
+    assert.equal(ids["project-title"].textContent,"Acme/Repo-39");
+    assert.equal(projectMembers(ids)[0].dataset.task,"task-39");
+    ids.search.value="missing";ids.search.oninput();
+    assert.equal(ids["search-empty"].hidden,false);
+    await h.tick();assert.equal(ids["project-title"].textContent,"Acme/Repo-39");
+    assert.deepEqual(h.endpoints,[]);
 });
 
 test("Briefing keeps step previews opt-in per tab and separates blockers from actual work",async()=>{
@@ -1654,12 +1684,13 @@ test("a fresh briefing lists open work, separates decisions, and never acknowled
     assert.match(list.text(),/1\/3 done.*1 cancelled.*Unrelated blocker.*Ongoing.*<last done>.*0 open issues/);
     assert.doesNotMatch(list.text(),/\[ongoing\]|Ship #9/);
     await h.tick();assert.equal(queries.length,2);
-    ids["active-group"].open=false;
+    firstProject(ids).querySelector(".project-caret").onclick();
     h.listeners.pagehide();
     const restored=freshBrief(tab);await settle();
-    assert.equal(restored.ids["active-group"].open,false);
-    restored.ids["active-group"].open=true;
-    await restored.tick();assert.equal(restored.ids["active-group"].open,true);
+    restored.tasks=[running];await restored.tick();
+    assert.equal(projectTasks(restored.ids).hidden,false);
+    firstProject(restored.ids).querySelector(".project-caret").onclick();
+    await restored.tick();assert.equal(projectTasks(restored.ids).hidden,true);
 });
 
 test("briefing inspection is read-only, explicit conversation exits Details, and Reply keeps drafts",async()=>{
@@ -1723,27 +1754,25 @@ test("time left needs an explicit future UTC estimate, stale and open-ended work
     assert.doesNotMatch(list.text(),/eta:|progress:/);
 });
 
-test("cross-task retrospective and task-local exposure do not invent verified savings",async()=>{
+test("Briefing reports delivery and criterion gaps without equating lesson activity or a merge with acceptance",async()=>{
     const h=freshBrief(),{ids}=h;await settle();
     const retro={sample:10,closed:25,needed:true,at:20,avoided:2,hits:13,repeated:1};
     h.tasks=()=>({tasks:[running],retro});
-    h.dispatch=async()=>response({task:"one",blocks:[],todos:[],compounding:{started:2,applied:1,
-        scripts:3,pending:0,avoided:0,last:10,recent:[{round:1,entries:3,scripts:3,hits:1,avoided:0},
-            {round:2,entries:0,scripts:0,hits:0,avoided:0}]}});
+    const plan={task:"one",blocks:[],todos:[],compounding:{started:2,applied:1,avoided:2},
+        pr:{topic:"#89",state:"MERGED",at:5},acceptance:{round:1,items:[
+            {criterion:"Tests",report:JSON.stringify({scope:"round",status:"met",evidence:"CI passed"})},
+            {criterion:"Release",report:JSON.stringify({scope:"round",status:"unmet",gap:"Publish package"})},
+            {criterion:"Docs",report:JSON.stringify({scope:"round",status:"met"})}]}};
+    h.dispatch=async()=>response(plan);
     await h.tick();await settle();
-    assert.match(ids["review-window"].text(),/Last 10 of 25/);
-    assert.equal(ids["review-status"].textContent,"New evidence awaits analysis");
-    assert.match(ids["review-results"].text(),/2 avoided.*13 obstacle reports.*1 recurring issue/);
-    assert.match(ids["brief-active"].text(),/No lessons in latest prompt.*1 \/ 2.*Scripts in prompts 3.*Confirmed avoidances 0/);
-    retro.needed=false;retro.current=true;retro.pending=true;
-    await h.tick();assert.equal(ids["review-status"].textContent,"Refresh pending");
-    retro.pending=false;retro.incomplete=true;
-    await h.tick();assert.equal(ids["review-status"].textContent,"Incomplete snapshot");
-    retro.incomplete=false;
-    await h.tick();assert.equal(ids["review-status"].textContent,"Analysis up to date");
-    h.tasks=[];await h.tick();await settle();
-    assert.equal(ids["review-status"].textContent,"No snapshot available");
-    assert.doesNotMatch(ids["brief-active"].text(),/Scripts in prompts/);
+    assert.match(ids["brief-active"].text(),/PR #89 merged · 1\/3 criteria met · Publish package/);
+    assert.doesNotMatch(ids["brief-active"].text(),/Retrospective|Compounding|avoided|lessons|Scripts in prompts|All criteria met/i);
+    assert.doesNotMatch(html,/learning-summary|review-results|health-compounding/);
+    plan.acceptance.items=[{criterion:"Release"}];
+    plan.pr=null;
+    h.tasks=()=>({tasks:[{...running,title:"Review changes"}]});
+    await h.tick();await settle();
+    assert.doesNotMatch(ids["brief-active"].text(),/criterion met|criteria met/);
 });
 
 test("a late plan cannot restore a removed task, failed decision history stays visibly incomplete",async()=>{
@@ -2264,7 +2293,7 @@ test("system monitoring stays in resources, with accessible network directions a
         assert.ok(panel.includes('<span class="sr">'+name+'</span><svg aria-hidden="true"><use href="#i-'+key+'"/></svg></dt><dd id="network-'+key+'"'));
     }
     const brief=html.slice(html.indexOf('id="briefing"'),html.indexOf('id="channels"'));
-    assert.match(brief,/id="decisions".*id="health-compounding".*id="learning-summary".*id="brief-active".*id="inactive"/s);
+    assert.match(brief,/id="decisions".*id="brief-active".*id="inactive"/s);
     assert.doesNotMatch(brief,/id="health-(system|progress)"/);
     const h=freshBrief(), {ids}=h;
     await settle();
@@ -2278,14 +2307,13 @@ test("system monitoring stays in resources, with accessible network directions a
     assert.equal(ids["health-alerts"].textContent,"Health collector not running");
     assert.equal(ids["system-toggle"].dataset.alert,"true");
     assert.equal(ids["brief-link"].dataset.alert,"true");
-    assert.equal(ids["system-level"].textContent,"Offline");
-    assert.match(ids["health-note"].textContent,/supervisor inbox/);
-    assert.match(ids["system-alert"].textContent,/Offline/);
-    assert.match(ids["system-facts"].text(),/supervisor inbox/);
-    for (const [reason,label] of [["paused","Paused"],["idle","Idle"],["starting","Starting"]]) {
+    assert.equal(ids["health-system"].textContent,"Monitoring offline");
+    assert.match(ids["health-note"].textContent,/collector not running/);
+    assert.match(ids["system-alert"].textContent,/offline/);
+    for (const reason of ["paused","idle","starting"]) {
         health.system={...missing,reason};
         await h.tick();
-        assert.equal(ids["system-level"].textContent,label);
+        assert.equal(ids["health-system"].hidden,true);
         assert.equal(ids["health-note"].textContent,"");
         assert.equal(ids["system-toggle"].dataset.alert,"false");
         assert.equal(ids["brief-link"].dataset.alert,"false");
@@ -2293,66 +2321,55 @@ test("system monitoring stays in resources, with accessible network directions a
     assert.deepEqual(h.endpoints,[]);
 });
 
-test("resource and compounding measurements preserve unavailable samples and unmatched alerts",async()=>{
-    const h=freshBrief(), {ids}=h;
-    await settle();
-    const health={
-        system:{level:"ok",summary:"Capacity available",metrics:{load:2.64,cpus:8}},
+test("System resources shows only an active impact, distinguishing applied limits from requests",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    const health={system:{level:"ok",summary:"Capacity available",details:["Checked 4:00","TCP probe · 11 ms"]},
         progress:[{task:"one",level:"ok"},{task:"two",level:"warning",summary:"No advance"}],
-        compounding:{level:"ok",summary:"Benefit confirmed",metrics:{started:4,benefited:3}}
-    };
-    h.tasks=()=>({tasks:[running],health,retro:{sample:9,closed:12,pending:true}});
+        compounding:{level:"warning",summary:"No recent benefit"}};
+    h.tasks=()=>({tasks:[running],health});
+    const impact=ids["health-system"];
     await h.tick();
-    assert.equal(ids["system-value"].textContent,"2.6");
-    assert.equal(ids["system-unit"].textContent,"1-min load · 8 cores");
+    assert.equal(impact.hidden,true);
     assert.equal(ids["unlisted-progress"].hidden,false);
     assert.match(ids["unlisted-facts"].text(),/two · No advance/);
-    assert.doesNotMatch(ids["unlisted-facts"].text(),/one ·/);
-    assert.equal(ids["compounding-value"].textContent,"3 / 4");
     health.system={level:"critical",summary:"Network unreachable",metrics:{failures:3,load:1}};
-    health.compounding={level:"unknown",reason:"pending",summary:"Refresh pending"};
-    await h.tick();
-    assert.equal(ids["system-value"].textContent,"3");
-    assert.equal(ids["system-unit"].textContent,"failed probes");
-    assert.equal(ids["system-summary"].hidden,false);
-    assert.equal(ids["compounding-level"].textContent,"Pending");
-    assert.equal(ids["compounding-value"].textContent,"9");
-    assert.equal(ids["compounding-unit"].textContent,"tasks in last report");
-    assert.match(ids["compounding-summary"].textContent,/Refresh pending/);
-    health.system={level:"warning",summary:"Pressure",metrics:{workers_limited:1,load:12}};
-    health.progress=[{level:"unknown",reason:"starting",task:"one"}];
-    health.compounding={level:"unknown",reason:"no_sample",metrics:{started:0,benefited:0}};
-    await h.tick();
-    assert.equal(ids["system-unit"].textContent,"worker limited");
+    await h.tick();assert.equal(impact.textContent,"Network unreachable");
+    health.system={level:"warning",summary:"Worker release pending",metrics:{workers_limited:3,load:12},
+        details:["Load 10 · 16 cores","TCP probe · 11 ms","Checked 4:00"]};
+    health.progress=[];
+    await h.tick();assert.equal(impact.textContent,"Limits requested for 3 workers");
+    health.system.workers=["serial","hold","hold"].map(limit=>({limit,reply:"reported"}));
+    await h.tick();assert.equal(impact.textContent,"Workers · 2 on hold · 1 serial");
     assert.equal(ids["unlisted-progress"].hidden,true);
-    assert.equal(ids["compounding-stat"].hidden,true);
-    assert.equal(ids["compounding-value"].textContent,"");
     assert.equal(ids["system-toggle"].dataset.alert,"true");
     assert.equal(ids["brief-link"].dataset.alert,"false");
     for(const id of ["task-picker-toggle","toggle"]) assert.equal(ids[id].dataset.alert,"true");
-    h.offline=true;
-    await h.tick();
-    assert.equal(ids["system-stat"].hidden,true);
-    assert.equal(ids["system-value"].textContent,"");
+    health.system.workers[1].reply="pending";
+    await h.tick();assert.match(impact.textContent,/Waiting/);
+    health.system.workers[1].reply="blocked";
+    await h.tick();assert.match(impact.textContent,/Could not/);
+    health.system={level:"ok",metrics:{workers_limited:0}};
+    await h.tick();assert.equal(impact.hidden,true);
+    assert.equal(impact.textContent,"");
+    assert.equal(ids["system-toggle"].dataset.alert,"false");
+    assert.doesNotMatch(html,/system-facts|system-stat|compounding-stat|review-signal/);
 });
 
 test("health distinguishes missing, waiting and stalled tasks and keeps disclosure through refresh",async () => {
     const h=freshBrief(), {ids}=h;
     await settle();
-    assert.equal(ids["system-level"].textContent,"Unknown");
+    assert.equal(ids["health-system"].hidden,true);
     const normal={level:"ok",summary:"Capacity available",details:["16 cores"],at:1700000000};
     const health={system:normal,compounding:{level:"unknown",summary:"No applicable situations observed"},progress:[]};
     h.tasks=()=>({tasks:[running,{...two,status:"open"}],health});
     await h.tick();
-    assert.equal(ids["system-level"].textContent,"Normal");
-    assert.match(ids["system-facts"].text(),/16 cores/);
+    assert.equal(ids["health-system"].hidden,true);
     assert.equal(ids["inactive-alerts"].textContent,"");
-    assert.match(ids["compounding-summary"].textContent,/No applicable/);
     health.progress=[{...normal,task:"two",summary:"Waiting for CI"},
         {task:"one",level:"critical",summary:"No new evidence for 45 min",details:["<unsafe>"]}];
     health.compounding={level:"warning",summary:"Repeated obstacles"};
     await h.tick();
-    assert.equal(ids["health-alerts"].textContent,"2 alerts");
+    assert.equal(ids["health-alerts"].textContent,"1 alert");
     for(const id of ["brief-link","toggle","task-picker-toggle"]) assert.equal(ids[id].dataset.alert,"true");
     const [first,second]=ids["brief-active"].querySelectorAll("article");
     const notice=first.querySelector(".brief-alert"),facts=first.querySelector(".brief-monitor");
@@ -2378,9 +2395,9 @@ test("health distinguishes missing, waiting and stalled tasks and keeps disclosu
     assert.match(facts.text(),/79\/85 to-dos/);
     assert.equal(second.querySelector(".brief-monitor").hidden,true);
     assert.doesNotMatch(second.text(),/Waiting for CI/);
-    assert.equal(ids["health-alerts"].textContent,"1 alert");
+    assert.equal(ids["health-alerts"].textContent,"");
     h.offline=true; await h.tick();
-    assert.equal(ids["system-level"].textContent,"Unknown");
+    assert.equal(ids["health-system"].hidden,true);
     assert.equal(ids["health-alerts"].textContent,"");
     assert.deepEqual(h.endpoints,[]);
     for(const id of ["brief-link","toggle","task-picker-toggle"]) assert.equal(ids[id].dataset.alert,"false");
@@ -2516,4 +2533,152 @@ test("Projects disambiguates duplicate task titles and keeps the draft on a mism
     assert.equal(ids["channel-draft"].value,"First task");
     assert.match(ids["channel-send-error"].textContent,/unconfirmed/);
     assert.doesNotMatch(ids["channel-log"].text(),/Wrong receipt/);
+});
+
+test("Supervisor accepts the first task request without a project and only links confirmed task IDs",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.supervisor={state:"idle",unread:2};
+    await h.tick();
+    assert.deepEqual(h.endpoints,[]);
+    assert.match(ids["supervisor-link"]["aria-label"],/2 unread/);
+    h.window.innerWidth=360;h.listeners.resize();
+    ids["task-picker-toggle"].onclick();
+    ids["supervisor-link"].onclick();await settle();
+    assert.equal(ids["task-picker"].open,false);
+    assert.equal(ids["supervisor-link"]["aria-current"],"true");
+    assert.equal(h.document.title,"Supervisor · Autopilot");
+    assert.equal(ids["workspace-tabs"].hidden,true);assert.equal(ids.details.hidden,true);
+    assert.equal(ids["request-task"].hidden,false);
+    assert.equal(ids["project-switcher"].querySelectorAll("button").length+ids.other.children.length,0);
+    assert.deepEqual(h.endpoints,["/api/supervisor/messages"]);
+    assert.match(ids.empty.textContent,/describe a task/);
+    ids["request-task"].onclick();
+    assert.equal(h.document.activeElement,ids.draft);
+    await ids.compose.onsubmit({preventDefault(){}});
+    assert.equal(h.sent.length,0);assert.match(ids["send-error"].textContent,/Describe/);
+    ids.draft.value+="Review the project";ids.draft.oninput();
+    ids["request-task"].onclick();
+    await ids.compose.onsubmit({preventDefault(){}});
+    const [[recipient,body]]=h.sent;
+    assert.equal(recipient,"@supervisor");assert.equal(body.content,"Create a task: Review the project");
+    assert.match(body.request,/^[A-Za-z0-9_-]{8,64}$/);
+    assert.equal(ids.draft.value,"");assert.equal(ids.messages.querySelector(".task-links"),null);
+    h.chat["@supervisor"].push({id:200,sender:"supervisor",created_at:6,content:"Created one and ghost.",tasks:["one"]});
+    await h.tick();
+    const links=ids.messages.querySelector(".task-links");
+    assert.deepEqual(links.children.map(button=>button.textContent),["Open task one"]);
+    h.tasks=[{...one,liveness:"not launched",session:""}];
+    await links.firstElementChild.onclick();await settle();
+    assert.equal(h.document.title,one.title+" · Autopilot");assert.equal(ids["supervisor-link"]["aria-current"],"false");
+    assert.equal(ids.details.hidden,false);assert.equal(ids["workspace-tabs"].hidden,false);
+    assert.equal(ids["request-task"].hidden,true);
+    assert.equal(h.endpoints.at(-1),"/api/messages/one");
+    ids["supervisor-link"].onclick();await settle();
+    h.tasks=[];
+    await h.tick();
+    await ids.messages.querySelector(".task-links").firstElementChild.onclick();
+    assert.match(ids["send-error"].textContent,/not listed/);
+    h.chat["@supervisor"].at(-1).tasks=[];
+    await h.tick();
+    assert.equal(ids.messages.querySelector(".task-links"),null);
+});
+
+test("Supervisor drafts, task inboxes, reports and navigation stay independent across a reload",async()=>{
+    const tab=new Map(),h=freshBrief(tab),{ids}=h;await settle();
+    h.supervisor={state:"running"};
+    h.tasks=[running];h.dispatch=async()=>response({task:"one",blocks:[],todos:[]});
+    h.chat.one=[{id:1,sender:"supervisor",content:"Private task note",created_at:3}];
+    h.chat["@supervisor"]=[{id:1,sender:"supervisor",content:"Direct note",created_at:3}];
+    await h.tick();await settle();
+    const openTask=()=>ids["brief-active"].querySelectorAll("button").find(b=>b.dataset.action==="one:read:").onclick();
+    openTask();await settle();
+    ids.draft.value="For one";ids.draft.oninput();
+    ids["report-tab"].onclick();
+    const before=h.endpoints.length;
+    ids["supervisor-link"].onclick();await settle();
+    assert.deepEqual(h.endpoints.slice(before),["/api/supervisor/messages"]);
+    assert.equal(ids["report-panel"].hidden,true);
+    assert.match(ids.messages.text(),/Direct note/);assert.doesNotMatch(ids.messages.text(),/Private task note/);
+    assert.equal(ids.messages.querySelector(".topic-tag"),null);
+    assert.equal(ids.draft.value,"");ids.draft.value="Direct draft";ids.draft.oninput();
+    ids["brief-link"].onclick();await settle();openTask();await settle();
+    assert.equal(ids.draft.value,"For one");
+    assert.match(ids.messages.text(),/Private task note/);assert.doesNotMatch(ids.messages.text(),/Direct note/);
+    await ids.compose.onsubmit({preventDefault(){}});
+    assert.deepEqual(h.sent,[["one",{content:"For one",priority:"normal"}]]);
+    ids["supervisor-link"].onclick();await settle();h.listeners.pagehide();
+    const restored=freshBrief(tab);await settle();
+    assert.equal(restored.ids["supervisor-link"]["aria-current"],"true");
+    assert.equal(restored.ids.draft.value,"Direct draft");
+    restored.ids["brief-link"].onclick();await settle();
+    const count=restored.endpoints.length;
+    await restored.tick();
+    assert.equal(restored.endpoints.length,count);
+});
+
+test("Supervisor rejects mismatched receipts and retries the same draft with one request ID",async()=>{
+    const tab=new Map(),h=freshBrief(tab),{ids}=h;await settle();
+    h.supervisor={state:"running"};await h.tick();ids["supervisor-link"].onclick();await settle();
+    ids.draft.value="Please create a task";ids.draft.oninput();
+    h.sendFails=true;await ids.compose.onsubmit({preventDefault(){}});
+    h.sendFails=false;
+    h.directPost=async()=>response({id:1,task_id:"one",sender:"user",receiver:"supervisor",content:ids.draft.value});
+    await ids.compose.onsubmit({preventDefault(){}});
+    assert.equal(ids.draft.value,"Please create a task");assert.match(ids["send-error"].textContent,/unconfirmed/);
+    assert.equal(ids.messages.children.length,0);
+    h.listeners.pagehide();
+    const resumed=freshBrief(tab);await settle();
+    resumed.supervisor={state:"running"};await resumed.tick();
+    await resumed.ids.compose.onsubmit({preventDefault(){}});
+    assert.equal(new Set([...h.sent,...resumed.sent].map(([,body])=>body.request)).size,1);
+    assert.equal(resumed.ids.draft.value,"");
+    resumed.ids.draft.value="Please create a task";resumed.ids.draft.oninput();
+    await resumed.ids.compose.onsubmit({preventDefault(){}});
+    assert.notEqual(resumed.sent[1][1].request,h.sent[0][1].request);
+});
+
+test("Supervisor explains stored messages and blocks incompatible sessions without losing drafts",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    ids["supervisor-link"].onclick();await settle();
+    const notice=ids["supervisor-notice"];
+    assert.equal(ids.send.disabled,true);
+    ids.draft.value="Keep my message";ids.draft.oninput();
+    h.supervisor={state:"legacy",detail:"Older session cannot read direct messages."};await h.tick();
+    assert.equal(ids.send.disabled,true);assert.equal(notice.hidden,false);
+    assert.equal(notice.textContent,h.supervisor.detail);
+    await ids.compose.onsubmit({preventDefault(){}});
+    assert.equal(h.sent.length,0);
+    h.supervisor={state:"running"};await h.tick();
+    assert.equal(ids.send.disabled,false);assert.equal(notice.hidden,true);
+    h.directPost=async()=>({ok:false,status:409});
+    await ids.compose.onsubmit({preventDefault(){}});
+    assert.equal(ids.send.disabled,true);assert.match(notice.textContent,/cannot receive/);
+    assert.equal(ids.draft.value,"Keep my message");assert.equal(ids.messages.children.length,0);
+    h.directPost=null;
+    for (const state of ["paused","unavailable","waiting"]) {
+        h.supervisor={state,detail:state+" · Messages are kept."};await h.tick();
+        assert.equal(notice.textContent,h.supervisor.detail);assert.equal(ids.send.disabled,false);
+    }
+    await ids.compose.onsubmit({preventDefault(){}});
+    assert.equal(ids.draft.value,"");assert.match(ids.messages.text(),/Keep my message/);
+    h.offline=true;await h.tick();
+    assert.equal(ids.send.disabled,true);assert.match(notice.textContent,/unknown/);
+});
+
+test("A delayed Supervisor receipt survives navigation and cannot submit the task request twice",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.supervisor={state:"running"};await h.tick();
+    ids["supervisor-link"].onclick();await settle();
+    ids.draft.value="Create a task: inspect the report";ids.draft.oninput();
+    let finish;
+    h.directPost=body=>new Promise(resolve=>finish=()=>resolve(response({id:7,task_id:"@supervisor",
+        sender:"user",receiver:"supervisor",created_at:6,content:body.content})));
+    const sent=ids.compose.onsubmit({preventDefault(){}});
+    ids["brief-link"].onclick();ids["supervisor-link"].onclick();await settle();
+    assert.equal(ids.send.disabled,true);
+    await ids.compose.onsubmit({preventDefault(){}});
+    assert.equal(h.sent.length,1);
+    finish();await sent;
+    assert.equal(ids.send.disabled,false);assert.equal(ids.draft.value,"");
+    assert.equal(ids.messages.querySelector(".receipt").title,"Saved in Supervisor inbox");
 });

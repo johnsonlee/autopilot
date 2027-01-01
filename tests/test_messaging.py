@@ -8,7 +8,7 @@ from unittest import mock
 from .support import Case, SKILL
 from autopilot.agent_messaging import configure, run_worker, TOKEN
 from autopilot.message_mcp import serve_messaging
-from autopilot.messaging import INNER, USER, SUPERVISOR, Messaging, Principal
+from autopilot.messaging import DIRECT, INNER, USER, SUPERVISOR, Messaging, Principal
 from autopilot.runner import Runner
 from autopilot.task import Task
 
@@ -261,6 +261,106 @@ class MessagingTest(Case):
             self.store.history(self.inner, "first", before=-1)
         with self.assertRaises(PermissionError):
             self.store.history(self.inner, "second")
+
+    def test_direct_conversation_needs_no_task_and_shares_nothing_with_one(self):
+        # A task may be called "supervisor": the direct conversation is not a task of any name.
+        Task.create(self.home, "Same name", self.clock(), "supervisor")
+        asked = self.store.send(self.user, DIRECT, SUPERVISOR, "Can we talk first?", request="key-0001")
+        self.assertEqual((asked["task_id"], asked["channel"], asked["status"]), (DIRECT, USER, "unread"))
+        again = self.store.send(self.user, DIRECT, SUPERVISOR, "Can we talk first?", request="key-0001")
+        self.assertEqual(again["id"], asked["id"])
+        for sender, receiver, content, priority in ((self.user, SUPERVISOR, "Something else", "normal"),
+                                                    (self.user, SUPERVISOR, "Can we talk first?", "urgent"),
+                                                    (self.supervisor, USER, "Can we talk first?", "normal")):
+            with self.assertRaisesRegex(ValueError, "already belongs to a different message"):
+                self.store.send(sender, DIRECT, receiver, content, priority, request="key-0001")
+        self.assertEqual(self.store.direct_state()["unread"], 1)
+        named = self.store.send(self.user, "supervisor", SUPERVISOR, "In the task of that name")
+        # The two conversations number their messages apart, so the same number is in both:
+        # reading one leaves the other of that number unread.
+        self.assertEqual(named["id"], asked["id"])
+        self.assertEqual(self.store.unread(SUPERVISOR), {"supervisor": (1, named["id"]), DIRECT: (1, asked["id"])})
+        for bad in ("short", "has space in it", 12345678):
+            with self.assertRaisesRegex(ValueError, "request key"):
+                self.store.send(self.user, DIRECT, SUPERVISOR, "hello", request=bad)
+        with self.assertRaisesRegex(ValueError, "only the direct conversation"):
+            self.store.send(self.user, "first", SUPERVISOR, "hello", request="key-0002")
+        # No worker reaches it, whichever way it asks, and the supervisor cannot route one into it.
+        for attempt in (lambda: self.store.send(self.inner, DIRECT, SUPERVISOR, "let me in"),
+                        lambda: self.store.send(Principal(INNER), DIRECT, SUPERVISOR, "let me in"),
+                        lambda: self.store.receive(self.inner, task=DIRECT),
+                        lambda: self.store.history(self.inner, DIRECT),
+                        lambda: self.store.conversation(self.inner, DIRECT),
+                        lambda: self.store.send(self.supervisor, DIRECT, INNER, "to a worker")):
+            with self.assertRaises(PermissionError):
+                attempt()
+        self.assertEqual(self.store.receive(self.inner), [])
+        for attempt in (lambda: self.store.schedule(self.supervisor, DIRECT),
+                        lambda: self.store.todo(self.supervisor, DIRECT, "plan"),
+                        lambda: self.store.issue(INNER, DIRECT)):
+            with self.assertRaisesRegex(ValueError, "unknown task"):
+                attempt()
+        self.assertEqual(self.store.direct_state(), {"unread": 1, "awaiting": True, "last_at": self.clock()})
+        # A scoped inbox takes one conversation; the unscoped one takes all, urgent first.
+        self.assertEqual([row["id"] for row in self.store.receive(self.supervisor, task="supervisor")], [named["id"]])
+        self.store.send(self.user, "first", SUPERVISOR, "task question")
+        self.store.send(self.user, DIRECT, SUPERVISOR, "urgent direct", "urgent")
+        batch = self.store.receive(self.supervisor)
+        self.assertEqual([(row["task_id"], row["content"]) for row in batch], [
+            (DIRECT, "urgent direct"), (DIRECT, "Can we talk first?"), ("first", "task question")])
+        self.assertEqual({row["status"] for row in batch}, {"read"})
+        self.assertEqual(self.store.direct_state()["unread"], 0)
+        self.assertTrue(self.store.direct_state()["awaiting"])
+        self.store.send(self.user, DIRECT, SUPERVISOR, "only this one")
+        self.assertEqual([row["content"] for row in self.store.receive(self.supervisor, task=DIRECT)], ["only this one"])
+        reply = self.store.send(self.supervisor, DIRECT, USER, "Yes. What is the goal?")
+        self.store.send(self.supervisor, "first", USER, "task reply")
+        self.assertFalse(self.store.direct_state()["awaiting"])
+        self.assertEqual(self.store.unread(USER), {"first": (1, mock.ANY), DIRECT: (1, reply["id"])})
+        seen = self.store.conversation(self.user, DIRECT)
+        self.assertEqual([row["content"] for row in seen["messages"]], [
+            "Can we talk first?", "urgent direct", "only this one", "Yes. What is the goal?"])
+        self.assertEqual(seen["messages"][-1]["status"], "read")
+        self.assertEqual(self.store.unread(USER), {"first": (1, mock.ANY)})  # the task's reply is still unread
+        self.assertEqual([row["content"] for row in self.store.conversation(self.user, "first")["messages"]],
+                         ["task question", "task reply"])
+        self.assertEqual(self.store.conversation(self.user, DIRECT, after=seen["cursor"])["messages"], [])
+        self.assertEqual(len(self.store.history(self.supervisor, DIRECT)), 4)
+        self.assertEqual(len(self.store.history(self.user, DIRECT, limit=2)), 2)
+        with self.store.connect() as db:  # nothing stands in for a task
+            self.assertEqual({row[0] for row in db.execute("SELECT id FROM tasks")}, {"first", "second", "supervisor"})
+
+    def test_a_mixed_inbox_orders_equal_priorities_by_arrival_even_after_a_clock_correction(self):
+        self.store.send(self.user, DIRECT, SUPERVISOR, "first")
+        self.clock.now -= 1
+        self.store.send(self.inner, "first", SUPERVISOR, "second")
+        self.clock.now -= 1
+        self.store.send(self.user, DIRECT, SUPERVISOR, "third")
+        self.assertEqual([row["content"] for row in self.store.receive(self.supervisor)],
+                         ["first", "second", "third"])
+
+    def test_a_direct_request_is_tied_to_one_task(self):
+        asked = self.store.send(self.user, DIRECT, SUPERVISOR, "Create it")
+        reply = self.store.send(self.supervisor, DIRECT, USER, "On it")
+        for unknown in (reply["id"], 999, -1, True, 2**63):
+            with self.assertRaisesRegex(ValueError, "unknown direct request"):
+                self.store.reserve_task(unknown, "new-task")
+        self.assertEqual(self.store.reserve_task(asked["id"], "new-task"), ("new-task", True))
+        self.assertEqual(self.store.reserve_task(asked["id"], "another"), ("new-task", False))
+        self.store.release_task(asked["id"])
+        self.assertEqual(self.store.reserve_task(asked["id"], "another"), ("another", True))
+
+    def test_a_database_of_the_previous_version_gains_the_direct_conversation(self):
+        self.store.send(self.user, "first", SUPERVISOR, "kept")
+        with self.store.connect(write=True) as db:
+            db.execute("DROP TABLE direct_tasks")
+            db.execute("DROP TABLE direct_messages")
+        with self.store.connect() as db:
+            db.execute("PRAGMA user_version = 1")
+        self.store.send(self.user, DIRECT, SUPERVISOR, "after the upgrade")
+        self.assertEqual(self.store.conversation(self.user, "first")["messages"][0]["content"], "kept")
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
 
     def test_unread_filtered_queries_have_indexes(self):
         with self.store.connect() as db:

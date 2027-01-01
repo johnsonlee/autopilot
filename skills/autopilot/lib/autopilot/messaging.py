@@ -1,9 +1,16 @@
-"""Durable task scheduling metadata and role-bound message delivery."""
+"""Durable task scheduling metadata and role-bound message delivery.
+
+A conversation belongs to a task, with one exception: ``DIRECT``, the user's
+conversation with the shared supervisor.  It has no task record, no worker and
+no todo list, so it is kept in a table of its own and never appears among the
+tasks.  Its name cannot be a task id.
+"""
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import re
 import secrets
 import sqlite3
 import time
@@ -12,6 +19,9 @@ from dataclasses import dataclass
 from typing import Optional
 
 USER, SUPERVISOR, INNER = "user", "supervisor", "inner"
+DIRECT = "@supervisor"
+TASK_TABLE, DIRECT_TABLE = "messages", "direct_messages"
+VERSION = 2
 PRIORITIES = {"low": 0, "normal": 1, "high": 2, "urgent": 3}
 TODO_STATES = ("pending", "in_progress", "blocked", "done", "cancelled")
 MAX_CONTENT = 16000
@@ -56,6 +66,21 @@ CREATE INDEX IF NOT EXISTS messages_conversation ON messages(task_id, channel, i
 CREATE INDEX IF NOT EXISTS messages_task_history ON messages(task_id, id DESC);
 CREATE INDEX IF NOT EXISTS messages_changes ON messages(task_id, channel, revision);
 CREATE INDEX IF NOT EXISTS messages_by_revision ON messages(revision);
+CREATE TABLE IF NOT EXISTS direct_messages (
+    id INTEGER PRIMARY KEY, task_id TEXT NOT NULL CHECK(task_id = '@supervisor'),
+    sender TEXT NOT NULL, receiver TEXT NOT NULL, channel TEXT NOT NULL CHECK(channel = 'user'),
+    content TEXT NOT NULL, priority INTEGER NOT NULL CHECK(priority BETWEEN 0 AND 3),
+    status TEXT NOT NULL CHECK(status IN ('unread','read')),
+    created_at REAL NOT NULL, read_at REAL, revision INTEGER NOT NULL, request TEXT UNIQUE,
+    CHECK((sender = 'user' AND receiver = 'supervisor') OR (sender = 'supervisor' AND receiver = 'user'))
+);
+CREATE INDEX IF NOT EXISTS direct_messages_inbox ON direct_messages(receiver, priority DESC, id)
+    WHERE status = 'unread';
+CREATE INDEX IF NOT EXISTS direct_messages_changes ON direct_messages(revision);
+CREATE TABLE IF NOT EXISTS direct_tasks (
+    message_id INTEGER PRIMARY KEY REFERENCES direct_messages(id),
+    task_id TEXT NOT NULL, created_at REAL NOT NULL
+);
 """
 
 # Created by the first explicit share. Old clients continue to use the original
@@ -99,6 +124,12 @@ def _priority(value: str) -> int:
     return PRIORITIES[value]
 
 
+def _request(value) -> Optional[str]:
+    if value is not None and not (isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", value)):
+        raise ValueError("a request key is 8 to 64 letters, digits, hyphens or underscores")
+    return value
+
+
 def _page(limit: int) -> int:
     if type(limit) is not int or not 1 <= limit <= PAGE_SIZE:
         raise ValueError(f"limit must be between 1 and {PAGE_SIZE}")
@@ -127,9 +158,11 @@ class Messaging:
         with closing(sqlite3.connect(self.path, timeout=10, isolation_level=None)) as db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys = ON")
-            if not db.execute("PRAGMA user_version").fetchone()[0]:
+            if db.execute("PRAGMA user_version").fetchone()[0] < VERSION:
+                # Every statement only adds what is missing, so the same script brings an
+                # earlier version up to date, and two processes may both run it.
                 db.execute("PRAGMA journal_mode = WAL")
-                db.executescript("BEGIN IMMEDIATE; " + _SCHEMA + "PRAGMA user_version = 1; COMMIT;")
+                db.executescript("BEGIN IMMEDIATE; " + _SCHEMA + f"PRAGMA user_version = {VERSION}; COMMIT;")
             if write:
                 db.execute("BEGIN IMMEDIATE")
             with db:
@@ -200,6 +233,14 @@ class Messaging:
             raise ValueError("unknown task")
         return row
 
+    def scope(self, db, actor, task):
+        """The table that holds a conversation, and whether it takes new messages."""
+        if task == DIRECT:
+            if actor.role == INNER or actor.task is not None:
+                raise PermissionError("the direct conversation is between the user and the supervisor")
+            return DIRECT_TABLE, True
+        return TASK_TABLE, self.task(db, actor, task)["status"] == "open"
+
     def issue(self, role: str, task: Optional[str] = None) -> str:
         if (role, task is None) not in ((SUPERVISOR, True), (INNER, False)):
             raise PermissionError("invalid agent scope")
@@ -225,29 +266,51 @@ class Messaging:
         db.execute("UPDATE message_clock SET revision = revision + 1 WHERE id = 1")
         return db.execute("SELECT revision FROM message_clock WHERE id = 1").fetchone()[0]
 
-    def send(self, actor, task, receiver, content, priority="normal"):
+    def send(self, actor, task, receiver, content, priority="normal", request=None):
         with self.connect(write=True) as db:
-            return self.send_in(db, actor, task, receiver, content, priority)
+            return self.send_in(db, actor, task, receiver, content, priority, request)
 
-    def send_in(self, db, actor, task, receiver, content, priority):
-        """Queue a message and its scheduling decision in the same write transaction."""
+    def send_in(self, db, actor, task, receiver, content, priority, request=None):
+        """Queue a message and its scheduling decision in the same write transaction.
+
+        ``request`` is a key the sender chose for this one message of the direct
+        conversation: sending it again returns the message already stored, so a
+        retry after a lost answer does not say the same thing twice.
+        """
         channel = USER if USER in (actor.role, receiver) else INNER
         if (actor.role, receiver) not in ((USER, SUPERVISOR), (SUPERVISOR, USER),
                                          (INNER, SUPERVISOR), (SUPERVISOR, INNER)):
             raise PermissionError("this sender cannot message that recipient")
         content, priority = _content(content), _priority(priority)
-        if self.task(db, actor, task)["status"] != "open":
+        table, accepting = self.scope(db, actor, task)
+        if not accepting:
             raise ValueError("task is closed")
-        cursor = db.execute("""INSERT INTO messages(task_id, sender, receiver, channel, content, priority,
-                                 status, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, 'unread', ?, ?)""",
-                            (task, actor.role, receiver, channel, content, priority,
-                             self.clock(), self.revision(db)))
-        return dict(db.execute("SELECT * FROM messages WHERE id = ?", (cursor.lastrowid,)).fetchone())
+        fields = {"task_id": task, "sender": actor.role, "receiver": receiver, "channel": channel,
+                  "content": content, "priority": priority, "status": "unread"}
+        if table == DIRECT_TABLE:
+            if channel != USER:
+                raise PermissionError("the direct conversation is between the user and the supervisor")
+            fields["request"] = _request(request)
+            sent = db.execute("SELECT * FROM direct_messages WHERE request = ?", (request,)).fetchone()
+            if sent:
+                # Only the very same message is a retry. Anything else under a used key is
+                # refused aloud: answering it with the old row would lose the new message.
+                if (sent["sender"], sent["content"], sent["priority"]) != (actor.role, content, priority):
+                    raise ValueError("this request key already belongs to a different message")
+                return dict(sent)
+        elif request is not None:
+            raise ValueError("only the direct conversation takes a request key")
+        fields.update(created_at=self.clock(), revision=self.revision(db))
+        cursor = db.execute(f"INSERT INTO {table}({', '.join(fields)}) VALUES ({', '.join('?' * len(fields))})",
+                            tuple(fields.values()))
+        return dict(db.execute(f"SELECT * FROM {table} WHERE id = ?", (cursor.lastrowid,)).fetchone())
 
     def share(self, actor, task, content, priority="normal"):
         """One user post, addressed to the supervisor and explicitly shared with this task's worker."""
         if actor.role != USER:
             raise PermissionError("only the user can share a post")
+        if task == DIRECT:
+            raise PermissionError("a direct conversation has no worker")
         with self.connect(write=True) as db:
             message = self.send_in(db, actor, task, SUPERVISOR, SHARED_PREFIX + _content(content), priority)
             db.execute(_POSTS)
@@ -261,6 +324,13 @@ class Messaging:
     def _inbox(self, db, actor, task):
         condition, values = self.inbox_filter(actor, task)
         query = f"SELECT * FROM messages WHERE {condition}"
+        if actor.role != INNER and task in (None, DIRECT):
+            # A task and a direct message can have the same numeric id. Keep task_id
+            # with the result, and never expose the user's idempotency key to the inbox.
+            query += f""" UNION ALL SELECT id, task_id, sender, receiver, channel, content,
+                          priority, status, created_at, read_at, revision
+                          FROM direct_messages WHERE {condition}"""
+            values += values
         if actor.role == INNER and _has_posts(db):
             query += f" UNION ALL SELECT m.* {_POST_JOIN} WHERE p.worker_read_at IS NULL"
             if task is not None:
@@ -282,13 +352,20 @@ class Messaging:
                 with self.connect(write=True) as db:
                     # Recheck both queues under the writer lock, including a concurrent first share.
                     query, values = self._inbox(db, actor, scope)
-                    rows = list(db.execute(query + " ORDER BY priority DESC, id LIMIT ?", (*values, limit)))
+                    # The original message id orders a worker's task and shared queue.
+                    # Only the global inbox combines two id sequences. Before a receipt,
+                    # the revision is the insertion order across both tables.
+                    order = "revision" if scope is None and actor.role != INNER else "id"
+                    rows = list(db.execute(query + f" ORDER BY priority DESC, {order} LIMIT ?", (*values, limit)))
                     if rows:
-                        direct = [r["id"] for r in rows if r["receiver"] == actor.role]
+                        private = [r["id"] for r in rows if r["task_id"] == DIRECT]
+                        ordinary = [r["id"] for r in rows if r["task_id"] != DIRECT and r["receiver"] == actor.role]
                         posts = [r["id"] for r in rows if r["receiver"] != actor.role]
                         now = self.clock()
-                        receipt = self.mark_read(db, direct, posts, now)
-                        return [dict(row, status="read", read_at=now, revision=receipt) for row in rows]
+                        receipt = self.mark_read(db, ordinary, posts, now, private)
+                        return [dict(row, status="read", read_at=now,
+                                     revision=row["revision"] if row["task_id"] == DIRECT and actor.role == USER
+                                     else receipt) for row in rows]
             remaining = deadline - self.clock()
             if remaining <= 0:
                 return []
@@ -306,6 +383,46 @@ class Messaging:
             query, values = self._inbox(db, Principal(receiver), None)
             return {row["task_id"]: (row["total"], row["latest"]) for row in db.execute(
                 f"SELECT task_id, count(*) AS total, max(id) AS latest FROM ({query}) GROUP BY task_id", values)}
+
+    def direct_state(self):
+        """What the direct conversation asks of the supervisor: messages it has not read,
+        a user message it has read and not answered (``awaiting``), and when it was last used."""
+        with self.connect() as db:
+            unread = db.execute("""SELECT count(*) FROM direct_messages
+                                   WHERE receiver = 'supervisor' AND status = 'unread'""").fetchone()[0]
+            # A reply only covers messages the supervisor had already read.
+            # A question received during that reply may be read later, then
+            # interrupted. Its receipt must outlive both the reply and its display.
+            awaiting = db.execute("""SELECT EXISTS (
+                SELECT 1 FROM direct_messages WHERE sender='user' AND revision > COALESCE((
+                    SELECT revision FROM direct_messages WHERE sender='supervisor' ORDER BY id DESC LIMIT 1
+                ), 0))""").fetchone()[0]
+            last = db.execute("SELECT created_at FROM direct_messages ORDER BY id DESC LIMIT 1").fetchone()
+        return {"unread": unread, "awaiting": bool(awaiting),
+                "last_at": last["created_at"] if last else None}
+
+    def reserve_task(self, request, task_id):
+        """``(task id, new)``: the task that answers a direct request.
+
+        The first call records ``task_id`` for the user's message ``request``
+        before anything is created; every later call gets that same id back, so
+        creating again after an interruption cannot make a second task.
+        """
+        if type(request) is not int or not 0 < request < 2**63:
+            raise ValueError("unknown direct request")
+        with self.connect(write=True) as db:
+            asked = db.execute("SELECT sender FROM direct_messages WHERE id = ?", (request,)).fetchone()
+            if not asked or asked["sender"] != USER:
+                raise ValueError("unknown direct request: give the id of the user's message that asked for the task")
+            new = db.execute("INSERT OR IGNORE INTO direct_tasks VALUES (?, ?, ?)",
+                             (request, task_id, self.clock())).rowcount == 1
+            reserved = db.execute("SELECT task_id FROM direct_tasks WHERE message_id = ?", (request,)).fetchone()
+            return reserved[0], new
+
+    def release_task(self, request):
+        """Forget the reservation of a task that could not be created, so the request can be tried again."""
+        with self.connect(write=True) as db:
+            db.execute("DELETE FROM direct_tasks WHERE message_id = ?", (request,))
 
     def closed_conversations(self, limit=20, *, with_worktrees=frozenset()):
         """``(records, older)``: closed tasks with a user conversation or a managed worktree.
@@ -333,12 +450,16 @@ class Messaging:
             records = [json.loads(row[0]) for row in rows]
             return [record for record in records if record.get("shared_supervisor")]
 
-    def mark_read(self, db, ids, posts, now):
+    def mark_read(self, db, ids, posts, now, private=()):
         version = self.revision(db)
-        if ids:
-            placeholders = ",".join("?" for _ in ids)
-            db.execute(f"""UPDATE messages SET status='read', read_at=?, revision=?
-                           WHERE status='unread' AND id IN ({placeholders})""", (now, version, *ids))
+        for table, batch in ((TASK_TABLE, ids), (DIRECT_TABLE, private)):
+            if batch:
+                placeholders = ",".join("?" for _ in batch)
+                # A direct reply's revision records when it was sent. Viewing it
+                # changes the receipt, never which user messages it answered.
+                revision = "CASE WHEN receiver='user' THEN revision ELSE ? END" if table == DIRECT_TABLE else "?"
+                db.execute(f"""UPDATE {table} SET status='read', read_at=?, revision={revision}
+                               WHERE status='unread' AND id IN ({placeholders})""", (now, version, *batch))
         if posts:
             placeholders = ",".join("?" for _ in posts)
             db.execute(f"""UPDATE channel_posts SET worker_read_at=?, worker_revision=?
@@ -351,19 +472,19 @@ class Messaging:
             raise PermissionError("the console conversation belongs to the user")
         limit = _window(before, after, limit)
         with self.connect(write=True) as db:
-            self.task(db, actor, task)
+            table, _accepting = self.scope(db, actor, task)
             scope = "task_id = ? AND channel = 'user'"
             if after is None:
-                rows = list(db.execute(f"""SELECT * FROM messages WHERE {scope} AND id < ?
+                rows = list(db.execute(f"""SELECT * FROM {table} WHERE {scope} AND id < ?
                                             ORDER BY id DESC LIMIT ?""", (task, before or 2**63 - 1, limit)))
                 rows.reverse()
             else:
                 # Don't split a revision shared by a batch of receipts.
-                rows = list(db.execute(f"""SELECT * FROM messages WHERE {scope} AND revision > ?
+                rows = list(db.execute(f"""SELECT * FROM {table} WHERE {scope} AND revision > ?
                                             ORDER BY revision, id LIMIT ?""", (task, after, limit)))
                 if rows:
                     last = rows[-1]
-                    rows.extend(db.execute(f"""SELECT * FROM messages WHERE {scope} AND revision = ? AND id > ?
+                    rows.extend(db.execute(f"""SELECT * FROM {table} WHERE {scope} AND revision = ? AND id > ?
                                                ORDER BY id""", (task, last["revision"], last["id"])))
             messages = [dict(row) for row in rows]
             cursor = (db.execute("SELECT revision FROM message_clock WHERE id=1").fetchone()[0]
@@ -371,14 +492,18 @@ class Messaging:
             ids = [row["id"] for row in messages if row["receiver"] == USER and row["status"] == "unread"]
             if ids:
                 now = self.clock()
-                version = self.mark_read(db, ids, (), now)
-                # Read, a closed conversation is listed by recency, no longer for its unread
-                # reply: it is the most recent then, so reading it does not make it vanish.
-                db.execute("UPDATE tasks SET updated_at=? WHERE id=? AND status='closed'",
-                           (self.clock(), task))
+                if table == DIRECT_TABLE:
+                    version = self.mark_read(db, (), (), now, ids)
+                else:
+                    version = self.mark_read(db, ids, (), now)
+                    # Read, a closed conversation is listed by recency, no longer for its unread
+                    # reply: it is the most recent then, so reading it does not make it vanish.
+                    db.execute("UPDATE tasks SET updated_at=? WHERE id=? AND status='closed'",
+                               (self.clock(), task))
                 for row in messages:
                     if row["id"] in ids:
-                        row.update(status="read", revision=version, read_at=now)
+                        row.update(status="read", revision=row["revision"] if table == DIRECT_TABLE else version,
+                                   read_at=now)
                 if after is None:
                     cursor = version
             return {"messages": messages, "cursor": cursor}
@@ -428,14 +553,14 @@ class Messaging:
         if actor.role == INNER:
             return self._channel(actor, task, before, None, limit)
         with self.connect() as db:
-            self.task(db, actor, task)
+            table, _accepting = self.scope(db, actor, task)
             where = "task_id=? AND id < ?"
             values = (task, before or 2**63 - 1)
             if actor.role != SUPERVISOR:
                 where += " AND channel=?"
                 values += (actor.role,)
             return [dict(row) for row in db.execute(
-                f"SELECT * FROM messages WHERE {where} ORDER BY id DESC LIMIT ?", (*values, limit))]
+                f"SELECT * FROM {table} WHERE {where} ORDER BY id DESC LIMIT ?", (*values, limit))]
 
     def todo(self, actor, task, content="", priority="normal", status="pending", item=None):
         if actor.role == USER or status not in TODO_STATES:

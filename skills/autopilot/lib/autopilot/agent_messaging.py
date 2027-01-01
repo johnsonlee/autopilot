@@ -58,6 +58,29 @@ SUPERVISOR_GUIDANCE = (
     "details in task state. Keep monitoring the inbox while idle. " + TOPIC_GUIDANCE
 )
 
+# What the supervisor does with the conversation that belongs to no task. It follows
+# SUPERVISOR_GUIDANCE in every prompt, and a saved objective gains it once.
+DIRECT_GUIDANCE = (
+    "The inbox task @supervisor is the user's direct conversation with you. It belongs to no task "
+    "and has no task record or todo list. Read it with autopilot_messaging inbox task=@supervisor, "
+    "check history task=@supervisor on resume or when the inbox says a reply is awaited, and answer "
+    "every user message there using send with task=@supervisor and receiver=user. Never answer it in "
+    "a task conversation, and never use it for a task's updates. Discussing, asking and planning "
+    "create nothing. Create a task only after the user explicitly asks for one in that conversation. "
+    "When the goal, deliverable, acceptance bar or repositories are unclear, ask one focused question "
+    "first. Then act as the caller and follow SKILL.md steps 1 and 2 only, with the worker chosen by "
+    "the user's stated preference or the agents command, and stop once task new succeeded. A request "
+    "to create a task is not a request to run it. Compose the prompt, launch and dispatch (step 3) "
+    "only when the user also asked in that conversation to start the work. Otherwise say the task is "
+    "created and not started, and ask whether to start it. Pass task new --direct-request ID with the id "
+    "of the user message that asked: repeating it returns the same task, so check history and never "
+    "create a second task for one request. A separate later request is a separate task. Creating "
+    "and starting are different facts. Reply with the exact task ID that task new printed and say "
+    "whether the task is created only, launched or dispatched, as each command reported. Report a "
+    "failed step as failed with its error and the next option. Never announce a task, launch or "
+    "dispatch that no command confirmed. Continue a created task in its own conversation. Merging, "
+    "force-pushing, deleting and whatever a policy withholds stay the user's decisions."
+)
 
 LOCAL_FILES = (".devin/mcp_config.local.json", ".devin/config.local.json")
 

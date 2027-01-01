@@ -1,6 +1,7 @@
 """One resumable supervisor and one external tmux watchdog per Autopilot state root."""
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
@@ -12,12 +13,12 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, Mapping, TextIO
 from uuid import UUID, uuid4
 
-from .agent_messaging import STATE, SUPERVISOR_GUIDANCE, TOKEN, WAKE, configure
+from .agent_messaging import DIRECT_GUIDANCE, STATE, SUPERVISOR_GUIDANCE, TOKEN, WAKE, configure
 from .assistants import Assistants
 from .checkpoint import Checkpoints, ENTERED
 from .home import Home
 from .lock import locked
-from .messaging import INNER, SUPERVISOR, Messaging
+from .messaging import DIRECT, INNER, SUPERVISOR, Messaging
 from .monitoring import GLOBAL, Health, Monitors
 from .observe import Observation
 from .pr import PullRequest
@@ -28,6 +29,9 @@ from .task import Task
 from .tmux import ENDED, RUNNING, TmuxSession, census
 
 INTERVAL = 2
+# How long the supervisor stays up after the last message of the direct conversation,
+# so the next turn of a discussion does not wait for a new session.
+DIRECT_LINGER = 600
 # Frozen objective.json suffixes. Replace only an exact match at the end of a saved goal.
 LEGACY_SUPERVISOR_GUIDANCE = (
     "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
@@ -217,6 +221,62 @@ class SharedSupervisor:
         for record in self.messages.scheduled():
             yield Task(self.home, record)
 
+    def direct_demand(self) -> bool:
+        """Whether the user's direct conversation needs the supervisor now: a message it has
+        not read, one it has not answered (it may have been interrupted between reading and
+        replying), or an exchange recent enough that the next turn is likely."""
+        state = self.messages.direct_state()
+        recent = state["last_at"] is not None and self.clock() - state["last_at"] < DIRECT_LINGER
+        return bool(state["unread"] or state["awaiting"] or recent)
+
+    def demand(self) -> bool:
+        """Work for a supervisor session: an assigned task, or the direct conversation when
+        its CLI can run. Without the CLI a session would only be started to fail."""
+        return any(self.tasks()) or (self.direct_demand() and bool(self.runner.which(self.agent)))
+
+    def wake_direct(self) -> None:
+        """Bring up the watchdog for a direct message. A paused supervisor stays down."""
+        if not self.paused.exists():
+            self.ensure()
+
+    def direct_status(self, live=None) -> Dict[str, Any]:
+        """Whether a direct message can be answered now, in words a user can act on.
+
+        ``waiting`` says the supervisor has work it has not taken up, never that it
+        has: only a read receipt or a reply shows that.
+        """
+        agent, state = self.agent, self.messages.direct_state()
+        pending = bool(state["unread"] or state["awaiting"])
+        session, reason = (live or census(self.runner)).state(self.session)
+        # Check the live owner, never the version on disk or the existence of a
+        # stale file. A pre-upgrade watchdog cannot wake an idle direct chat.
+        try:
+            if session == RUNNING or self._held(self.root / "session.lock"):
+                legacy = not self._held(self.root / "direct-session.lock")
+            else:
+                legacy = self._held(self.root / "watchdog.lock") and not self._held(self.root / "direct-watchdog.lock")
+        except OSError:
+            return {"state": "legacy", "agent": agent, "pending": pending,
+                    "detail": "Cannot verify direct messaging support. Check the supervisor's session locks."}
+        if legacy:
+            name, detail = "legacy", ("The running supervisor is too old for direct messages. "
+                                      "Upgrade the supervisor when current tasks can be interrupted safely.")
+        elif self.paused.exists():
+            name, detail = "paused", ("The supervisor is paused. Messages are kept and answered after "
+                                      "`autopilot supervisor resume`.")
+        elif not self.runner.which(agent):
+            name, detail = "unavailable", (f"The supervisor runs on {agent}, which is not installed on this "
+                                           "machine. Messages are kept until it is.")
+        elif session == RUNNING:
+            name, detail = "running", ""
+        elif session != ENDED:
+            name, detail = "unknown", "The supervisor's session state is unknown: " + reason
+        elif pending:
+            name, detail = "waiting", "The supervisor is starting. Your message is kept until it reads it."
+        else:
+            name, detail = "idle", ""
+        return {"state": name, "detail": detail, "agent": agent, "pending": pending}
+
     def import_legacy_tasks(self) -> None:
         for task_id in self.home.task_ids():
             try:
@@ -228,13 +288,19 @@ class SharedSupervisor:
 
     @staticmethod
     def _held(path: Path) -> bool:
-        if path.exists():
-            try:
-                with locked(path, blocking=False):
-                    pass
-            except BlockingIOError:
-                return True
-        return False
+        # Read-only probes can run concurrently. An exclusive probe would
+        # make another Console tab mistake the first reader for a live owner.
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            return False
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return False
+        except BlockingIOError:
+            return True
+        finally:
+            os.close(fd)
 
     def ensure(self, *, upgrade: bool = False) -> None:
         """Launch on demand. The inbox only supplements an existing legacy watchdog."""
@@ -253,7 +319,7 @@ class SharedSupervisor:
         """Recreate a known-dead pane. An inconclusive census never triggers a restart."""
         status, _reason = census(self.runner).state(self.session)
         pane = TmuxSession(self.runner, self.session)
-        if self.paused.exists() or not any(self.tasks()):
+        if self.paused.exists() or not self.demand():
             if status == RUNNING:
                 pane.kill()
             return "idle"
@@ -288,6 +354,7 @@ class SharedSupervisor:
                         if not any(self.tasks()):
                             return
                     else:
+                        owner.enter_context(locked(self.root / "direct-watchdog.lock"))
                         self.import_legacy_tasks()
                         supervising = True
                 try:
@@ -375,11 +442,13 @@ class SharedSupervisor:
             "inbox continues checking GitHub even when the worker is idle. "
             "Pass the full PR URL to stop --outcome achieved --pr; a draft, ready PR, or green "
             "CI never proves delivery. "
-            + DELEGATION + " " + SUPERVISOR_GUIDANCE
+            + DELEGATION + " " + SUPERVISOR_GUIDANCE + " " + DIRECT_GUIDANCE
         )
 
     def wait_for_dispatch(self) -> None:
-        while not any(task.data.get("shared_dispatched") for task in self.tasks()):
+        """Until there is something to supervise: a dispatched task, or the direct conversation."""
+        while not (any(task.data.get("shared_dispatched") for task in self.tasks())
+                   or self.direct_demand()):
             self.sleep(INTERVAL)
 
     def cli_goal(self) -> str:
@@ -390,7 +459,9 @@ class SharedSupervisor:
             saved = {"goal": GOAL + " " + self.instruction()}
             durable_json(path, saved)
         else:
-            objective = saved["goal"]
+            # The direct guidance ends every current objective: set it aside so the earlier
+            # endings are still found where they were written, then put it back.
+            objective = saved["goal"].removesuffix(" " + DIRECT_GUIDANCE)
             for old in (LEGACY_SUPERVISOR_GUIDANCE, RELEASED_SUPERVISOR_GUIDANCE,
                         TIMED_SUPERVISOR_GUIDANCE, PROGRESS_SUPERVISOR_GUIDANCE):
                 if objective.endswith(" " + old):
@@ -405,7 +476,9 @@ class SharedSupervisor:
                         "acknowledge handled non-health events with supervisor ack TASK TOKEN") + DELEGATION
                     break
             if SUPERVISOR_GUIDANCE not in objective:
-                saved["goal"] = objective + " " + SUPERVISOR_GUIDANCE
+                objective += " " + SUPERVISOR_GUIDANCE
+            if objective + " " + DIRECT_GUIDANCE != saved["goal"]:
+                saved["goal"] = objective + " " + DIRECT_GUIDANCE
                 durable_json(path, saved)
         return "/goal " + saved["goal"]
 
@@ -494,7 +567,7 @@ class SharedSupervisor:
             child.wait()
 
     def run(self, log: Callable[[str], None]) -> None:
-        with locked(self.root / "session.lock", blocking=False):
+        with locked(self.root / "session.lock", blocking=False), locked(self.root / "direct-session.lock"):
             env = {name: value for name, value in self.env.items() if name not in SESSION_ENVIRONMENT}
             env[TOKEN] = self.messages.issue(SUPERVISOR)
             env[STATE] = str(self.home.root.resolve().parent)
@@ -580,7 +653,14 @@ class SharedSupervisor:
             unread = self.messages.unread(SUPERVISOR)
             messages = [{"task": task, "event": "messages", "unread": unread[task][0]}
                         for task in tasks if task in unread]
-            if messages or events or not tasks or self.clock() >= deadline:
+            # The direct conversation is reported until it is answered, not only until it
+            # is read: a supervisor interrupted between the two finds it again.
+            direct = self.messages.direct_state()
+            if direct["unread"] or direct["awaiting"]:
+                messages.insert(0, {"task": DIRECT, "event": "messages", "unread": direct["unread"],
+                                    "awaiting_reply": direct["awaiting"]})
+            idle = not tasks and not self.direct_demand()
+            if messages or events or idle or self.clock() >= deadline:
                 return {"tasks": tasks, "events": messages + sorted(events, key=lambda event: event["event"] == "quiet")}
             self.sleep(min(1, max(0, deadline - self.clock())))
 

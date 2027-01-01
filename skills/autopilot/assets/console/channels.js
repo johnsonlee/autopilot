@@ -10,9 +10,8 @@ function projectTeams() {
     const map = el("channel-map"), view = el("channel-view"), log = el("channel-log");
     const draft = el("channel-draft"), send = el("channel-send"), join = el("channel-join");
     const posting = new Set(), failures = new Map();
-    const switcher = el("project-switcher");
     const saved = readTab("channel");
-    const members = new Map(), projects = new Map();
+    const members = new Map();
     let channel, project = saved.project, preferred = saved.key || saved.id;
     const model = id => ({codex:"Codex",claude:"Claude Code",devin:"Devin"})[id] || id || "";
     const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
@@ -170,13 +169,6 @@ function projectTeams() {
         } finally { current.loading = false; }
     }
 
-    function selectProject(name) {
-        close();
-        preferred = undefined;
-        project = name;
-        writeTab("channel", {project});
-        renderMap();
-    }
     function show(key, focus = false) {
         const member = members.get(key);
         if (!member) return;
@@ -272,9 +264,14 @@ function projectTeams() {
     }
 
     function renderMap() {
-        const group = projects.get(project) || [];
+        const group = (directory.get(project)?.tasks || []).filter(t => Number.isInteger(t.worker_messages));
+        const title = el("project-title");
+        title.textContent = directory.get(project)?.label || "";
+        title.hidden = !title.textContent;
+        title.title = title.textContent;
+        document.title = [title.textContent, "Projects", "Autopilot"].filter(Boolean).join(" · ");
         const signature = JSON.stringify([project,group.map(t => [t.id,t.title,t.liveness,t.agent,t.worker_messages,t.last_exchange,t.assistants])]);
-        for (const button of switcher.children) button.setAttribute("aria-pressed", String(button.dataset.project === project));
+        for (const [name, item] of directory) item.button.setAttribute("aria-current", String(name === project));
         if (map.signature === signature) return;
         map.signature = signature;
         const focus = Array.from(members).find(([,m]) => m.button === document.activeElement)?.[0];
@@ -306,41 +303,23 @@ function projectTeams() {
             plural(group.length,"worker") + " · " + plural(total,"assistant");
         map.replaceChildren(...columns);
         el("channel-none").hidden = Boolean(group.length);
-        if (focus) (members.get(focus)?.button || switcher.firstElementChild)?.focus({preventScroll:true});
+        if (focus) (members.get(focus)?.button || directory.get(project)?.button)?.focus({preventScroll:true});
     }
-    function update(tasks, requested) {
-        const open = tasks.filter(t => t.status === "open" && Number.isInteger(t.worker_messages));
-        projects.clear();
-        const labels = new Map();
-        for (const task of open) {
-            const keys = task.projects?.length ? task.projects : [""];
-            for (const label of keys) {
-                const name = label.toLowerCase();
-                if (!projects.has(name)) {
-                    projects.set(name, []);
-                    labels.set(name, label);
-                }
-                projects.get(name).push(task);
-            }
+    function update(requested, chosen) {
+        if (chosen !== undefined) {
+            close();
+            preferred = undefined;
+            project = chosen;
+            writeTab("channel", {project});
         }
-        const names = [...projects.keys()].sort((a,b) => Number(!a) - Number(!b) || a.localeCompare(b));
-        const existing = new Map(Array.from(switcher.children).map(b => [b.dataset.project,b]));
-        names.forEach((name,i) => {
-            const button = existing.get(name) || node("button");
-            existing.delete(name);
-            if (button.dataset.project !== name) {
-                button.dataset.project = name;
-                button.textContent = labels.get(name) || "Unassigned";
-            }
-            button.onclick = () => selectProject(name);
-            if (button !== switcher.children[i]) switcher.insertBefore(button, switcher.children[i] || null);
-        });
-        for (const old of existing.values()) old.remove();
         const target = requested || channel?.key || preferred;
         const taskId = typeof target === "string" && target.split(":")[0];
-        const task = open.find(t => t.id === taskId);
-        if (task && !projects.get(project)?.includes(task)) project = task.projects?.[0]?.toLowerCase() || "";
-        if (!projects.has(project)) project = open[0]?.projects?.[0]?.toLowerCase() || names[0] || "";
+        const containsTask = item => item?.tasks.some(task => task.id === taskId);
+        if (taskId && !containsTask(directory.get(project))) {
+            const match = [...directory].find(([, item]) => containsTask(item));
+            if (match) project = match[0];
+        }
+        if (!directory.has(project)) project = directory.keys().next().value;
         renderMap();
         if (members.has(target)) return show(target, Boolean(requested));
         if (channel) back();

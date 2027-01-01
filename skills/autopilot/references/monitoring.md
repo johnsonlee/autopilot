@@ -14,15 +14,17 @@ AP supervisor resolve SCOPE TOKEN --evidence "Independent replay passed on uncha
 
 **Briefing** puts pending user decisions first. Choose **Reply** to open the
 matching conversation. Progress alerts appear on the affected task. Expand
-the row to see the evidence and last sample time. **Compounding** and
-**Retrospective** expand independently. Open **System resources** in the
-sidebar for system health details. Alerts remain visible when the panel
-is collapsed. Viewing these summaries leaves the inbox untouched.
+the row to see the evidence and last sample time. Check the tracked PR and the
+number of acceptance criteria met with evidence. Open **System resources** in
+the sidebar for live meters and any limits affecting workers. Alerts remain visible when the panel is
+collapsed. Viewing these summaries leaves the inbox untouched. The supervisor
+still receives compounding alerts in its inbox. Inspect them with
+`AP --json supervisor health`.
 
 Use **Show steps** to compare current work across active tasks. Expand an
 individual row for blockers and their causes, the work plan and evidence.
-**Checked** records when the page last polled. A task’s **Updated** column
-shows the latest timestamp from its todos, blockers or tracked PR. A dash
+**Checked** records the latest health sample time. A task’s **Updated** column
+shows the latest timestamp from its todos, acceptance reports, blockers or tracked PR. A dash
 means there is no dated event. A worker heartbeat alone leaves this time unchanged.
 Open **Details** to compare **Current progress** with the current round’s
 **Acceptance** criteria. Cancelled items and ongoing monitors are excluded from

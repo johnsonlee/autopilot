@@ -2,6 +2,13 @@
 const el = id => document.getElementById(id);
 let tasks = [], selected = "", conversation = null, stopped = false;
 const rows = new Map();
+// This inbox belongs to the shared supervisor, independent of any project or task.
+const DIRECT = "@supervisor";
+const availability = {running:"Available", idle:"Starts on message", waiting:"Starting…",
+    paused:"Paused", unavailable:"Unavailable", legacy:"Older session", unknown:"State unknown"};
+const taskPrefix = "Create a task: ";
+const legacyNotice = "This Supervisor session cannot receive direct messages. Your draft is saved in this tab.";
+let supervisor, directAttempt, directSending = false;
 
 const prefs = {};
 try { Object.assign(prefs, JSON.parse(localStorage.getItem("autopilot.console"))); } catch {}
@@ -81,9 +88,9 @@ function layout() {
     el("task-picker-toggle").hidden = !phone;
     el("inspector-divider").hidden = !side;
     details.setAttribute("aria-expanded", String(Boolean(section)));
-    sidebarToggleState("toggle", "conversation", collapsed);
+    sidebarToggleState("toggle", "navigation", collapsed);
     el("show-sidebar").checked = !collapsed;
-    const showSystem = prefs.systemCollapsed !== true;
+    const showSystem = !(prefs.systemCollapsed ?? phone);
     el("show-system").checked = showSystem;
     el("system-toggle").setAttribute("aria-expanded", String(showSystem));
     el("system-panel").hidden = !showSystem;
@@ -153,30 +160,55 @@ function preference(key, value) {
     save();
 }
 el("toggle").onclick = () => preference("collapsed", !prefs.collapsed);
-el("system-toggle").onclick = () => preference("systemCollapsed", !prefs.systemCollapsed);
+el("system-toggle").onclick = () => preference("systemCollapsed", !el("system-panel").hidden);
 el("show-sidebar").onchange = () => preference("collapsed", !el("show-sidebar").checked);
 el("show-system").onchange = () => preference("systemCollapsed", !el("show-system").checked);
 el("settings-toggle").onclick = () => settings.showModal();
 el("settings-close").onclick = el("done").onclick = () => settings.close();
 el("task-picker-toggle").onclick = () => taskPicker.showModal();
 el("task-picker-close").onclick = () => taskPicker.close();
+// The rail and the team graph share a single project index. Filtering never
+// changes the selected conversation or reads another inbox.
+const directory = new Map();
+const search = el("search");
+let historyBeforeSearch;
 function filterList() {
-    const query = el("search").value.trim().toLowerCase();
-    for (const [id, row] of rows)
-        row.hidden = !row.firstElementChild.title.toLowerCase().includes(query) && !id.toLowerCase().includes(query);
-}
-// Searching should reveal matches even when the duplicate list is folded.
-let beforeSearch;
-el("search").oninput = () => {
-    filterList();
-    const groups = [el("active-group"), el("other-group")];
-    if (el("search").value.trim()) {
-        beforeSearch ??= groups.map(group => group.open);
-        for (const group of groups) group.open = true;
-    } else if (beforeSearch) {
-        groups.forEach((group, i) => { group.open = beforeSearch[i]; });
-        beforeSearch = null;
+    const query = search.value.trim().toLowerCase();
+    const history = el("other-group");
+    let found = false;
+    for (const row of rows.values()) row.hidden = !row.searchText.includes(query);
+    for (const item of directory.values()) {
+        const visible = Array.from(item.list.children).some(row => !row.hidden);
+        item.group.hidden = !visible;
+        if (!visible) continue;
+        found = true;
+        if (!query) item.filteredFold = "";
+        const expanded = query ? item.filteredFold !== query : expandedProjects.has(item.name);
+        item.list.hidden = !expanded;
+        item.caret.setAttribute("aria-expanded", String(expanded));
     }
+    if (query) {
+        historyBeforeSearch ??= history.open;
+        history.open = Array.from(el("other").children).some(row => !row.hidden);
+        found ||= history.open;
+    } else if (historyBeforeSearch !== undefined) {
+        history.open = historyBeforeSearch;
+        historyBeforeSearch = undefined;
+    }
+    el("search-empty").hidden = !query || found;
+}
+search.oninput = filterList;
+search.onkeydown = event => {
+    if (!search.value.trim() || !["Enter","Escape"].includes(event.key) || event.isComposing) return;
+    event.preventDefault();
+    if (event.key === "Escape") {
+        search.value = "";
+        filterList();
+        return;
+    }
+    const first = [...directory.values()].find(item => !item.group.hidden);
+    if (first) first.button.onclick();
+    else Array.from(el("other").children).find(row => !row.hidden)?.firstElementChild.onclick();
 };
 function resizePanel(id, pref, direction) {
     const bar = el(id);
@@ -294,7 +326,74 @@ const viewport = el("viewport");
 const messages = el("messages");
 const drafts = new Map();
 function endpoint(task) {
-    return "/api/messages/" + encodeURIComponent(task);
+    return task === DIRECT ? "/api/supervisor/messages" : "/api/messages/" + encodeURIComponent(task);
+}
+
+function showSupervisor(info) {
+    supervisor = info;
+    const button = el("supervisor-link");
+    const unread = info?.unread || 0;
+    button.title = "Supervisor" + (unread ? " · " + unread + " unread" : "");
+    button.setAttribute("aria-label", button.title);
+    el("supervisor-unread").textContent = String(unread);
+    el("supervisor-unread").hidden = !unread;
+}
+const directBlocked = () => directSending || !supervisor || supervisor.state === "legacy";
+function supervisorStatus() {
+    const state = supervisor?.state || "unknown";
+    el("state-dot").dataset.state = state;
+    el("state-dot").textContent = availability[state] || availability.unknown;
+    const notice = el("supervisor-notice");
+    const detail = supervisor?.detail || (state === "legacy" ? legacyNotice :
+        state === "unknown" ? "Supervisor availability is unknown." : "");
+    if (notice.textContent !== detail) notice.textContent = detail;
+    notice.hidden = !detail;
+    el("send").disabled = directBlocked();
+}
+
+// A failed request keeps its key until confirmed, including a same-tab reload.
+function requestKey(content, priority) {
+    if (directAttempt?.content !== content || directAttempt.priority !== priority)
+        directAttempt = {content, priority, key:crypto.randomUUID()};
+    return directAttempt.key;
+}
+
+el("request-task").onclick = () => {
+    const draft = el("draft");
+    if (!draft.value.startsWith(taskPrefix)) {
+        if (draft.value.length + taskPrefix.length > draft.maxLength) {
+            el("send-error").textContent = "Shorten the draft before adding a task request.";
+            return;
+        }
+        draft.value = taskPrefix + draft.value;
+        draft.oninput();
+    }
+    draft.focus();
+};
+
+// Only the server can confirm a task ID in a reply. The task list can be one
+// poll behind the message, so refresh it before opening a newly created task.
+function updateTaskLinks(article, item) {
+    const ids = item.sender === "supervisor" ? item.tasks || [] : [];
+    const key = ids.join(" ");
+    if ((article.dataset.tasks || "") === key) return;
+    article.dataset.tasks = key;
+    article.querySelector(".task-links")?.remove();
+    if (!ids.length) return;
+    const links = node("div", "", "task-links");
+    for (const id of ids) {
+        const link = node("button", "Open task " + id, "action task-link");
+        link.type = "button";
+        link.onclick = async () => {
+            const thread = conversation;
+            if (!tasks.some(t => t.id === id)) await refreshTasks().catch(() => {});
+            if (conversation !== thread) return;
+            if (tasks.some(t => t.id === id)) openConversation(id, "read");
+            else el("send-error").textContent = "Task " + id + " is not listed. It may be closed or deleted.";
+        };
+        links.append(link);
+    }
+    article.append(links);
 }
 
 const svgNamespace = "http://www.w3.org/2000/svg";
@@ -302,7 +401,7 @@ function updateReceipt(receipt, item) {
     const state = item.status === "read" ? "read" : item.sender === "user" ? "sent" : "unread";
     if (receipt.dataset.state === state) return;
     const label = state === "read" ? (item.sender === "user" ? "Read by supervisor" : "Read")
-        : state === "sent" ? "Sent" : "Unread";
+        : state === "sent" ? (item.task_id === DIRECT ? "Saved in Supervisor inbox" : "Sent") : "Unread";
     receipt.dataset.state = state;
     receipt.title = label;
     receipt.setAttribute("aria-label", label);
@@ -626,6 +725,7 @@ function renderMessage(item, thread) {
     const existing = thread.rows.get(item.id);
     if (existing) {
         updateReceipt(existing.querySelector(".receipt"), item);
+        if (thread.id === DIRECT) updateTaskLinks(existing, item);
         return;
     }
     const article = document.createElement("article");
@@ -652,12 +752,14 @@ function renderMessage(item, thread) {
     meta.prepend(author, time);
     meta.append(receipt);
     repeatSource(article,item.content,item.priority,item.created_at,meta,time,receipt);
-    article.tags = topicNames(item);
-    const content = messageBody(article, topicPrefix(item.content).text, article.tags);
+    const direct = thread.id === DIRECT;
+    article.tags = direct ? [] : topicNames(item);
+    const content = messageBody(article, direct ? item.content : topicPrefix(item.content).text, article.tags);
     article.dataset.related = String(section === "activity" && article.tags.includes(thread.filter));
     const avatar = roleIcon(item.sender);
     article.append(avatar, meta, content, copyAction(item.content));
-    topicButtons(meta, item, thread);
+    if (direct) updateTaskLinks(article, item);
+    else topicButtons(meta, item, thread);
     const index = [...thread.rows.keys()].filter(id => id > item.id).sort((a,b) => a-b)[0];
     messages.insertBefore(article, thread.rows.get(index) || null);
     thread.rows.set(item.id, article);
@@ -1480,7 +1582,8 @@ async function refreshMessages(older = false) {
         if (older || thread.cursor === null) el("older").hidden = frame.messages.length < 50;
         if (preview) thread.previewed = true;
         else if (!older) thread.cursor = frame.cursor;
-        status("Conversation connected", "attached", thread.rows.size ? "" : "Start a conversation with your supervisor.");
+        status("Conversation connected", "attached", thread.rows.size ? "" : thread.id === DIRECT ?
+            "Ask the Supervisor a question or describe a task to create." : "Start a conversation with your supervisor.");
         if (activeTab === "conversation") {
             if (older) viewport.scrollTop = oldOffset + viewport.scrollHeight - oldHeight;
             else if (wasNearBottom) viewport.scrollTop = viewport.scrollHeight;
@@ -1509,33 +1612,55 @@ el("compose").onsubmit = async event => {
     const draft = el("draft");
     const content = draft.value;
     if (!thread || el("compose-fields").hidden || thread.sending || !content.trim()) return;
+    const direct = thread.id === DIRECT;
+    // The user can leave and reopen the direct thread while the POST is in flight.
+    const stillHere = () => conversation === thread || (direct && selected === DIRECT);
+    if (direct && directBlocked()) return;
+    if (direct && content.trim() === taskPrefix.trim()) {
+        el("send-error").textContent = "Describe the task before sending.";
+        draft.focus();
+        return;
+    }
+    if (direct) directSending = true;
     thread.sending = true;
     el("send").disabled = true;
     el("send-error").textContent = "";
     try {
+        const body = {content, priority:el("priority").value};
+        if (direct) body.request = requestKey(content, body.priority);
         const response = await fetch(endpoint(thread.id), {method:"POST",
             headers:{...headers, "Content-Type":"application/json"},
-            body:JSON.stringify({content, priority:el("priority").value})});
+            body:JSON.stringify(body)});
+        if (direct && response.status === 409) {
+            showSupervisor({...supervisor, state:"legacy", detail:legacyNotice});
+            if (selected === DIRECT) supervisorStatus();
+            return;
+        }
         if (!response.ok) throw Error();
         const message = await response.json();
+        if (direct && (message.task_id !== DIRECT || message.sender !== "user" ||
+            message.receiver !== "supervisor" || !Number.isSafeInteger(message.id) || message.content !== content.trim())) throw Error();
+        if (direct) directAttempt = null;
         if (drafts.get(thread.id) === content) {
             drafts.delete(thread.id);
             const reading = readTab("reading."+thread.id);
-            if (reading.draft === content) writeTab("reading."+thread.id, {...reading,draft:""});
+            if (reading.draft === content) writeTab("reading."+thread.id, {...reading,draft:"",request:undefined});
         }
-        if (conversation === thread) {
+        if (stillHere()) {
             if (draft.value === content) draft.value = "";
-            renderMessage(message, thread);
+            renderMessage(message, conversation);
             foldMessages(messages);
             status("Conversation connected", "attached");
             if (activeTab === "conversation") viewport.scrollTop = viewport.scrollHeight;
-            else thread.followLatest = true;
+            else conversation.followLatest = true;
         }
     } catch {
-        if (conversation === thread) el("send-error").textContent = "Message could not be sent. Try again.";
+        if (stillHere()) el("send-error").textContent = direct ?
+            "Delivery unconfirmed. Retry the same message to avoid sending it twice." : "Message could not be sent. Try again.";
     } finally {
         thread.sending = false;
-        if (conversation === thread) el("send").disabled = false;
+        if (direct) directSending = false;
+        if (stillHere()) el("send").disabled = direct && directBlocked();
     }
 };
 el("draft").oninput = () => { if (selected) drafts.set(selected, el("draft").value); };
@@ -1570,12 +1695,7 @@ function writeTab(key, value) {
 }
 const initial = readTab("selection");
 let briefing = initial.briefing ?? !initial.id;
-// The briefing already lists active tasks. Keep the conversation shortcut
-// list folded there by default, independent of the user's thread layout.
-let onBriefing = briefing && !initial.channels;
-const activeGroup = el("active-group");
-let otherViewOpen = initial.otherViewOpen ?? onBriefing;
-activeGroup.open = initial.active ?? !onBriefing;
+const expandedProjects = new Set(Array.isArray(initial.projects) ? initial.projects : []);
 if (typeof initial.other === "boolean") el("other-group").open = initial.other;
 const paneKey = (id, wide) => (wide ? "desk." : "drawer.") + id;
 function remember(thread = conversation) {
@@ -1588,7 +1708,10 @@ function remember(thread = conversation) {
     };
     writeTab(paneKey(thread.id, docked), state);
     writeTab("selection", {id:thread.id, ...sidebarState()});
-    writeTab("reading."+thread.id, {draft:el("draft").value, priority:el("priority").value,
+    const draft = el("draft").value, priority = el("priority").value;
+    const request = thread.id === DIRECT && directAttempt?.content === draft &&
+        directAttempt.priority === priority ? directAttempt.key : undefined;
+    writeTab("reading."+thread.id, {draft, priority, request,
         offset:viewport.scrollTop, bottom:nearBottom(), messages:thread.rows.size});
 }
 function recover(thread, mode) {
@@ -1598,7 +1721,9 @@ function recover(thread, mode) {
     el("draft").value = drafts.get(thread.id) || "";
     el("priority").value = ["low","normal","high","urgent"].includes(reading.priority) ? reading.priority : "normal";
     thread.reading = reading;
-    if (mode === "reply" || mode === "read") return;
+    if (thread.id === DIRECT && reading.request && !directAttempt && reading.draft === el("draft").value)
+        directAttempt = {key:reading.request, content:reading.draft, priority:reading.priority};
+    if (thread.id === DIRECT || mode === "reply" || mode === "read") return;
     if (!["overview","activity"].includes(state.section)) return;
     thread.scope = ["issues","past"].includes(state.scope) ? state.scope : "plan";
     thread.expanded = new Set(Array.isArray(state.expanded) ? state.expanded : []);
@@ -1613,28 +1738,40 @@ function recover(thread, mode) {
 
 function select(id, force = false, mode = "") {
     const task = tasks.find(t => t.id === id);
+    const direct = id === DIRECT;
+    const title = direct ? "Supervisor" : task?.title || "Conversations";
     const changed = selected !== id;
     if (changed) remember();
     selected = id;
-    for (const [key, row] of rows) row.firstElementChild.setAttribute("aria-current", String(key === id));
-    document.title = (task?.title || "Conversations") + " · Autopilot";
+    for (const row of rows.values()) row.firstElementChild.setAttribute("aria-current", String(row.dataset.task === id));
+    el("supervisor-link").setAttribute("aria-current", String(direct));
+    document.title = title + " · Autopilot";
     syncReport(task);
-    const canSend = Boolean(task && task.status !== "closed");
-    el("compose").hidden = !task;
+    const canSend = direct || Boolean(task && task.status !== "closed");
+    el("compose").hidden = !direct && !task;
     el("compose-fields").hidden = !canSend;
     el("compose").dataset.readOnly = String(!canSend);
     if (changed) closePanel();
     details.disabled = !task;
-    el("state-dot").dataset.state = task?.liveness || "unknown";
-    el("state-dot").textContent = task?.status === "closed" ? "Closed" : task?.liveness || "";
-    el("state-dot").hidden = !task;
+    details.hidden = el("workspace-tabs").hidden = direct;
+    el("task-heading").dataset.direct = String(direct);
+    el("request-task").hidden = !direct;
+    el("state-dot").hidden = !direct && !task;
+    if (!direct) {
+        el("supervisor-notice").hidden = true;
+        el("state-dot").dataset.state = task?.liveness || "unknown";
+        el("state-dot").textContent = task?.status === "closed" ? "Closed" : task?.liveness || "";
+    }
     el("detail-name").textContent = task?.title || "";
     el("task-reference").textContent = task?.outcome || "";
     el("detail-name").title = task?.id || "";
-    el("task-name").textContent = task?.title || "Conversations";
+    el("task-name").textContent = title;
     el("task-name").title = task ? task.title + " · " + task.id : "";
     el("tag-draft").hidden = !canSend || changed || !conversation?.filter || conversation.filter === unassigned;
     if (changed) {
+        el("conversation-panel").setAttribute("role", direct ? "region" : "tabpanel");
+        el("conversation-panel").setAttribute("aria-labelledby", direct ? "task-name" : "conversation-tab");
+        el("draft").title = direct ? "Message the Supervisor directly" : "Use [topic:slug] to tag a message";
         el("accept-panel").hidden = el("dispatch").hidden = true;
         el("duration").open = el("pr-status").open = el("met-results").open = false;
         el("fallback-plan").hidden = false;
@@ -1663,7 +1800,7 @@ function select(id, force = false, mode = "") {
         el("activity-status").textContent = "Loading activity…";
         el("activity-older").hidden = true;
         conversation?.controller.abort();
-        conversation = task ? {id, scope:"plan", index:newFeed(), expanded:new Set(), activity:newFeed(), combined:newFeed(), known:new Set(), filter:"", cursor:null,
+        conversation = direct || task ? {id, scope:"plan", index:newFeed(), expanded:new Set(), activity:newFeed(), combined:newFeed(), known:new Set(), filter:"", cursor:null,
             rows:new Map(), controller:new AbortController(), scrollOffset:0, followLatest:true} : null;
         messages.replaceChildren();
         el("older").hidden = true;
@@ -1675,8 +1812,9 @@ function select(id, force = false, mode = "") {
         el("send-error").textContent = "";
         el("send").disabled = false;
     }
-    refreshSummary();
-    if (!task) status("Idle", "idle", "No open conversations");
+    if (direct) supervisorStatus();
+    if (task) refreshSummary();
+    if (!conversation) status("Idle", "idle", "No open conversations");
     else if (changed || force) refreshMessages();
 }
 
@@ -1690,7 +1828,7 @@ const showDeletion = deletionDialog(id => {
         try { sessionStorage.removeItem("autopilot." + key + id); } catch {}
     }
     reconcile(tasks);
-    showHealth(lastHealth, lastRetro);
+    showHealth(lastHealth);
 });
 
 function taskRow(id) {
@@ -1712,36 +1850,48 @@ function taskRow(id) {
     remove.setAttribute("aria-haspopup","dialog");
     remove.onclick = () => showDeletion(tasks.find(t => t.id === id));
     row.append(button, remove);
-    rows.set(id, row);
+    row.dataset.task = id;
     return row;
 }
 
 function pendingCount(task) {
     return task.status === "closed" ? 0 : task.decisions || 0;
 }
-function reconcile(list) {
-    tasks = list.filter(t => !deletedTasks.has(t.id));
-    // Keep unlaunched tasks and uncertain sessions accessible while tmux state is unresolved.
-    const navs = [el("sessions"), el("other")];
-    const groups = [tasks.filter(t => t.liveness === "running"), tasks.filter(t => t.liveness !== "running")];
-    const focused = document.activeElement;
-    const hadNavFocus = navs.some(nav => nav.contains(focused));
-    for (const [id, row] of rows) if (!tasks.some(t => t.id === id)) {
-        row.remove();
-        rows.delete(id);
-    }
-    groups.forEach((group, which) => {
-        const name = which ? "other" : "active";
-        // Prioritize open decisions without changing the conversation selected on refresh.
-        group.sort((a,b) => pendingCount(b) - pendingCount(a));
-        const needs = group.reduce((sum, task) => sum + pendingCount(task), 0);
-        el(name + "-group").hidden = !group.length;
-        el(which ? "other-count" : "count").textContent = String(group.length);
-        el(name + "-needs").textContent = needs ? "Needs you · " + needs : "";
-    });
-    groups.forEach((group, which) => group.forEach((task, index) => {
-        const nav = navs[which];
-        const row = rows.get(task.id) || taskRow(task.id);
+function projectRow(name, label) {
+    const group = node("div", "", "project-group");
+    const head = node("div", "", "project-head");
+    const caret = node("button", "", "project-caret");
+    caret.setAttribute("aria-label", "Tasks in " + label);
+    const button = node("button", "", "project-label");
+    const count = node("span", "", "project-count");
+    button.append(node("span", label), count);
+    button.title = label;
+    button.setAttribute("aria-controls", "channels");
+    const list = node("div", "", "project-tasks");
+    head.append(caret, button);
+    group.append(head, list);
+    const item = {name, group, button, count, caret, label, list, tasks:[]};
+    caret.onclick = () => {
+        const expand = item.list.hidden;
+        const query = search.value.trim().toLowerCase();
+        if (query) item.filteredFold = expand ? "" : query;
+        else if (expand) expandedProjects.add(name);
+        else expandedProjects.delete(name);
+        item.list.hidden = !expand;
+        caret.setAttribute("aria-expanded", String(expand));
+    };
+    button.onclick = () => openHome(true, undefined, name);
+    return item;
+}
+
+function renderTasks(nav, group, name, used) {
+    group.forEach((task, index) => {
+        const key = JSON.stringify([name,task.id]);
+        used.add(key);
+        if (!rows.has(key)) rows.set(key, taskRow(task.id));
+        const row = rows.get(key);
+        row.searchText = [name === null ? (task.projects || []).join(" ") : name || "Unassigned",
+            task.title, task.id].join(" ").toLowerCase();
         const [button, remove] = row.children;
         remove.hidden = !["ended", "not launched", "closed"].includes(task.liveness);
         remove.title = "Delete task · " + task.title;
@@ -1750,30 +1900,81 @@ function reconcile(list) {
         button.dataset.state = task.liveness;
         const opened = Number.isFinite(task.created) ? "Opened " +
             new Date(task.created * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "";
-        const live = task.status === "closed" ? "Closed" : which ? standings[task.liveness] || "Worker exited"
+        const live = task.status === "closed" ? "Closed" : task.liveness !== "running" ? standings[task.liveness] || "Worker exited"
             : task.attention ? "Needs attention" : "Active";
         const unread = task.unread ? task.unread + " unread" : "";
         // An open time says nothing about a session that is gone: its last sighting does.
-        const detail = which && task.liveness !== "not launched" ? lastSeen(task) : opened;
+        const detail = task.liveness !== "running" && task.liveness !== "not launched" ? lastSeen(task) : opened;
         const needs = pendingCount(task);
         button.dataset.needs = String(needs > 0);
         button.dataset.unread = String(!!unread);
-        // The Active group already states this. Keep exceptions and decisions prominent.
         button.children[1].hidden = !needs && live === "Active";
         button.children[1].textContent = needs ? "Needs you · " + needs : live;
         button.title = [task.title, needs ? "Needs you · " + needs : "", live, detail, unread].filter(Boolean).join(" · ");
         button.setAttribute("aria-label",button.title);
         if (nav.children[index] !== row) nav.insertBefore(row, nav.children[index] || null);
-    }));
+    });
+}
+
+function reconcile(list) {
+    tasks = list.filter(t => !deletedTasks.has(t.id));
+    const nav = el("project-switcher"), history = el("other");
+    const focused = document.activeElement;
+    const hadNavFocus = nav.contains(focused) || history.contains(focused);
+    const used = new Set();
+    const previous = new Map(directory);
+    directory.clear();
+    const ended = [];
+    const groups = new Map();
+    for (const task of tasks) {
+        if (task.status === "closed" || !["running","not launched"].includes(task.liveness)) ended.push(task);
+        if (task.status === "closed") continue;
+        for (const label of task.projects?.length ? task.projects : [""]) {
+            const name = label.toLowerCase();
+            if (!groups.has(name)) groups.set(name, {name, label:label || "Unassigned", tasks:[], latest:0, live:false});
+            const group = groups.get(name);
+            if (group.tasks.at(-1) === task) continue;
+            group.tasks.push(task);
+            group.live ||= task.liveness === "running";
+            group.latest = Math.max(group.latest, task.created || 0, task.last_exchange?.at || 0);
+        }
+    }
+    const byDecision = (a,b) => pendingCount(b) - pendingCount(a);
+    const ordered = [...groups.values()].sort((a,b) => Number(b.live) - Number(a.live) ||
+        b.latest - a.latest || a.name.localeCompare(b.name));
+    ordered.forEach(({name, label, tasks:group}, i) => {
+        const item = previous.get(name) || projectRow(name, label);
+        previous.delete(name);
+        directory.set(name, item);
+        item.tasks = group.sort(byDecision);
+        const needs = group.reduce((n,t) => n + pendingCount(t), 0);
+        item.count.textContent = needs ? "Needs you · " + needs : String(group.length);
+        item.count.dataset.needs = String(Boolean(needs));
+        item.button.setAttribute("aria-label", item.label + " · " + group.length +
+            (group.length === 1 ? " task" : " tasks") + (needs ? " · Needs you · " + needs : ""));
+        if (nav.children[i] !== item.group) nav.insertBefore(item.group, nav.children[i] || null);
+        renderTasks(item.list, group, name, used);
+    });
+    for (const item of previous.values()) item.group.remove();
+    el("other-group").hidden = !ended.length;
+    el("other-count").textContent = String(ended.length);
+    const needs = ended.reduce((n,t) => n + pendingCount(t), 0);
+    el("other-needs").textContent = needs ? "Needs you · " + needs : "";
+    renderTasks(history, ended.sort(byDecision), null, used);
+    for (const [key, row] of rows) if (!used.has(key)) {
+        row.remove();
+        rows.delete(key);
+    }
     filterList();
     const preferredId = selected || initial.id;
-    if (channelsOpen) channels.update(tasks);
+    if (channelsOpen) channels.update();
     else if (briefing) refreshBriefing();
+    else if (preferredId === DIRECT) select(DIRECT);
     // A deletion in a different tab must never acknowledge a different inbox.
     else if (preferredId && (selected || tasks.length) && !tasks.some(t => t.id === preferredId)) openHome(false);
     else select(tasks.length ? preferredId || tasks[0].id : "");
     if (hadNavFocus) {
-        const target = navs.some(nav => nav.contains(focused)) ? focused : rows.get(selected)?.firstElementChild || el("toggle");
+        const target = nav.contains(focused) || history.contains(focused) ? focused : el("channels-link");
         if (target !== document.activeElement) target.focus({preventScroll:true});
     }
 }
@@ -1787,12 +1988,9 @@ const showSteps = el("show-steps");
 showSteps.checked = readTab("briefing").steps === true;
 showSteps.onchange = () => writeTab("briefing", {steps:showSteps.checked});
 function displayBriefing(open, map = false) {
-    if (onBriefing !== (open && !map)) {
-        const previous = sidebarState().active;
-        if (beforeSearch) beforeSearch[0] = otherViewOpen;
-        else activeGroup.open = otherViewOpen;
-        otherViewOpen = previous;
-        onBriefing = open && !map;
+    if (!map) {
+        el("project-title").hidden = true;
+        for (const item of directory.values()) item.button.setAttribute("aria-current", "false");
     }
     briefing = open;
     channelsOpen = open && map;
@@ -1805,7 +2003,7 @@ function displayBriefing(open, map = false) {
     el("briefing").hidden = !open || map;
     el("channels").hidden = !channelsOpen;
     el("workspace-title").textContent = map ? "Projects" : "Briefing";
-    el("open-map").hidden = el("brief-time").hidden = map;
+    el("open-map").hidden = map;
     for (const id of ["task-heading", "workspace-tabs", "details"]) el(id).hidden = open;
     for (const tab of workspaceTabs) el(tab + "-panel").hidden = open || tab !== activeTab;
     if (open) document.title = el("workspace-title").textContent + " · Autopilot";
@@ -1816,24 +2014,31 @@ function displayBriefing(open, map = false) {
     }
 }
 function sidebarState() {
-    return {active:beforeSearch?.[0] ?? activeGroup.open, other:beforeSearch?.[1] ?? el("other-group").open, otherViewOpen};
+    return {projects:[...expandedProjects], other:historyBeforeSearch ?? el("other-group").open};
 }
 function saveBriefing() {
     writeTab("selection", {briefing:true, channels:channelsOpen, ...sidebarState()});
 }
-function openHome(map, id) {
+function openHome(map, id, project) {
     if (taskPicker.open) taskPicker.close();
     if (!briefing) select("");
     displayBriefing(true, map);
     saveBriefing();
-    if (map) return channels.update(tasks, id);
+    if (map) return channels.update(id, project);
     el("briefing").focus();
     refreshBriefing();
 }
 el("brief-link").onclick = () => openHome(false);
-el("open-map").onclick = el("channels-link").onclick = () => openHome(true);
+el("supervisor-link").onclick = () => {
+    if (taskPicker.open) taskPicker.close();
+    openConversation(DIRECT);
+};
+el("open-map").onclick = el("channels-link").onclick = () => {
+    if (prefs.collapsed && !taskPicker.open) preference("collapsed", false);
+    return openHome(true);
+};
 function openConversation(id, mode, todo) {
-    if (!tasks.some(t => t.id === id)) return;
+    if (id !== DIRECT && !tasks.some(t => t.id === id)) return;
     displayBriefing(false);
     activateTab("conversation", id);
     if (mode === "read" && id === selected) closePanel();
@@ -1905,61 +2110,25 @@ function briefTodo(todo, now, taskId) {
     }
     return item;
 }
-function drawRetrospective(retro) {
-    const status = el("review-status");
-    const text = !retro ? "No snapshot available" : retro.needed ? "New evidence awaits analysis" :
-        retro.pending ? "Refresh pending" : retro.incomplete ? "Incomplete snapshot" :
-        retro.current ? "Analysis up to date" : "Analysis unverified";
-    const value = !retro ? "" : "Last " + retro.sample + " of " + retro.closed + " closed tasks · " + stamp(retro.at);
-    const key = JSON.stringify(retro || null);
-    if (status.dataset.key === key) return;
-    status.textContent = text;
-    status.dataset.key = key;
-    status.dataset.tone = !retro ? "" : retro.needed || retro.pending || retro.incomplete ? "warn" : retro.current ? "good" : "";
-    const signal = el("review-signal");
-    signal.dataset.tone = status.dataset.tone;
-    signal.textContent = !retro ? "Unknown" : retro.needed ? "Review due" : retro.pending ? "Pending" :
-        retro.incomplete ? "Incomplete" : retro.current ? "Up to date" : "Unverified";
-    el("review-window").textContent = value;
-    el("review-results").textContent = !retro ? "" : [
-        retro.avoided + " avoided", retro.hits + " obstacle reports",
-        retro.repeated + " recurring " + (retro.repeated === 1 ? "issue" : "issues"),
-        retro.needed && retro.pending && "Refresh pending",
-        retro.incomplete && text !== "Incomplete snapshot" && "Incomplete snapshot"
-    ].filter(Boolean).join(" · ");
-}
-function learningLedger(facts) {
-    const box = node("section", "", "learning");
-    box.append(node("h3", "Lessons in this task"));
-    if (!facts || !facts.started) {
-        box.append(node("p", facts ? "No started rounds" : "Evidence unavailable"));
-        return box;
+// Show what shipped and what is left to verify. A merged PR or completed
+// checklist alone does not mean the user's acceptance criteria have been met.
+function deliverySummary(plan) {
+    const parts = [];
+    const pr = plan?.pr;
+    if (pr) {
+        const state = pr.state === "MERGED" ? "merged" : pr.state === "CLOSED" ? "closed without merge" :
+            pr.changes ? "changes requested" : pr.checks?.failing ? "CI failed" : pr.draft ? "draft" :
+            pr.checks?.pending ? "CI pending" : "open";
+        parts.push("PR " + pr.topic + " " + state);
     }
-    const last = facts.recent.at(-1);
-    const signal = facts.pending ? facts.pending + " unresolved obstacle" + (facts.pending === 1 ? "" : "s") :
-        last.avoided ? "Avoidance confirmed" : last.entries ? last.entries + " in latest prompt" : "No lessons in latest prompt";
-    const status = node("strong", signal);
-    status.dataset.tone = facts.pending ? "warn" : last.avoided ? "good" : "";
-    box.append(status);
-    const trend = node("div", "", "rounds");
-    for (const r of facts.recent) {
-        const tick = node("span");
-        tick.dataset.signal = r.hits ? "hit" : r.avoided ? "avoided" : r.entries ? "applied" : "none";
-        tick.title = "Round " + r.round + " · " + r.entries + " entries · " + r.scripts + " scripts · " +
-            r.avoided + " avoided · " + r.hits + " obstacle reports";
-        tick.setAttribute("role","img");
-        tick.setAttribute("aria-label",tick.title);
-        trend.append(tick);
+    const checks = (plan?.acceptance?.items || []).map(assessment);
+    if (checks.some(c => c.status !== "Unverified")) {
+        const met = checks.filter(c => c.status === "Met").length;
+        const gap = checks.find(c => ["Unmet", "Partial"].includes(c.status));
+        parts.push(met + "/" + checks.length + (checks.length === 1 ? " criterion met" : " criteria met"));
+        if (gap) parts.push(gap.field("gap"));
     }
-    if (facts.recent.length > 1)
-        box.append(trend, node("small", "Rounds " + facts.recent[0].round + "–" + last.round + " · latest on right"));
-    const stats = node("dl");
-    for (const [key, value] of [["Rounds with lessons",facts.applied + " / " + facts.started],
-            ["Scripts in prompts",facts.scripts],["Confirmed avoidances",facts.avoided]]) {
-        stats.append(node("dt", key), node("dd", String(value)));
-    }
-    box.append(stats, node("small", facts.last ? "Last evidence · " + stamp(facts.last) : "No evidence recorded"));
-    return box;
+    return parts.join(" · ");
 }
 
 // Only a single outstanding item can supply a finish estimate for the whole task.
@@ -1995,6 +2164,12 @@ function taskBrief(task, plan, work, requests, now) {
     title.title = task.title;
     const name = node("span", "", "brief-subject");
     name.append(title);
+    const result = deliverySummary(plan);
+    if (result) {
+        const outcome = node("span", result, "brief-outcome");
+        outcome.title = result;
+        name.append(outcome);
+    }
     const current = work.find(todo => workState(todo) === "In progress" && !monitoring(todo));
     if (current && brief(current.text) !== task.title && task.liveness === "running") {
         const preview = node("span", brief(current.text), "brief-now");
@@ -2027,7 +2202,7 @@ function taskBrief(task, plan, work, requests, now) {
         activity.append(estimate);
     }
     // A fresh poll or a live worker heartbeat is not progress. Use dated work events.
-    const events = [...(plan?.todos || []), ...(plan?.blocks || []), plan?.pr];
+    const events = [...(plan?.todos || []), ...(plan?.blocks || []), ...(plan?.acceptance?.items || []), plan?.pr];
     const at = events.reduce((latest, event) => Number.isFinite(event?.at) ? Math.max(latest, event.at) : latest, 0);
     const updated = node(at ? "time" : "span", at ? shortStamp(at) : "", "brief-updated");
     if (!at) updated.append(node("span", "Update time unavailable", "sr"));
@@ -2125,15 +2300,13 @@ function taskBrief(task, plan, work, requests, now) {
     }
     if (plan.queue) main.append(node("small", Object.keys(plan.queue.issues).length +
         " open issues · " + plan.queue.repo + " snapshot · " + shortStamp(plan.queue.at)));
-    content.append(main, learningLedger(plan.compounding));
+    content.append(main);
     panel.append(content);
     return row;
 }
 
 function renderBriefing(frames) {
     const now = Date.now() / 1000;
-    el("brief-time").textContent = "Checked " + new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"});
-    el("brief-time").title = stamp(now);
     const snapshot = JSON.stringify([Math.floor(now / 60),frames]);
     if (snapshot === briefSnapshot) return;
     briefSnapshot = snapshot;
@@ -2363,27 +2536,23 @@ function processors(cpu) {
 const healthLabels = {ok:"Normal", warning:"Watch", critical:"Critical", unknown:"Unknown"};
 const needsAttention = item => item?.level === "warning" || item?.level === "critical";
 const sampleLabels = {paused:"Paused", idle:"Idle", collector_stopped:"Offline", starting:"Starting"};
-// Use measured values only. A missing sample must not read as zero.
-function healthStat(name, first, retro) {
-    const m = first.metrics || {};
-    const count = n => Number.isInteger(n) && n >= 0;
-    if (name === "system") {
-        if (count(m.failures) && m.failures) return [m.failures, m.failures === 1 ? "failed probe" : "failed probes"];
-        if (count(m.workers_limited) && m.workers_limited) {
-            return [m.workers_limited, m.workers_limited === 1 ? "worker limited" : "workers limited"];
-        }
-        if (Number.isFinite(m.load) && m.load >= 0) {
-            return [m.load.toFixed(1), "1-min load" + (m.cpus > 0 ? " · " + m.cpus + " cores" : "")];
-        }
+// Only show an impact on delivery. A request to slow down is not a receipt.
+function systemImpact(item) {
+    if (item.reason === "collector_stopped") return "Monitoring offline";
+    const m = item.metrics || {};
+    const workers = item.workers || [];
+    if (m.coordination_failed || m.coordination_blocked || workers.some(w => w.reply === "blocked"))
+        return "Could not limit all workers";
+    if (m.coordination_pending || workers.some(w => w.reply === "pending"))
+        return "Waiting for workers to slow down";
+    if (m.workers_limited > 0 && !m.failures) {
+        const paused = workers.filter(w => w.limit === "hold" && w.reply === "reported").length;
+        const serial = workers.filter(w => w.limit === "serial" && w.reply === "reported").length;
+        if (paused + serial === m.workers_limited)
+            return "Workers · " + [paused && paused + " on hold", serial && serial + " serial"].filter(Boolean).join(" · ");
+        return "Limits requested for " + m.workers_limited + (m.workers_limited === 1 ? " worker" : " workers");
     }
-    if (name === "compounding" && count(m.started) && m.started && count(m.benefited) && m.benefited <= m.started) {
-        return [m.benefited + " / " + m.started, "with confirmed benefit"];
-    }
-    // The previous report's sample size is context, never a current benefit estimate.
-    if (name === "compounding" && first.reason === "pending" && count(retro?.sample)) {
-        return [retro.sample, retro.sample === 1 ? "task in last report" : "tasks in last report"];
-    }
-    return null;
+    return needsAttention(item) ? item.summary : "";
 }
 function healthLabel(item) {
     if (item.level !== "unknown") return healthLabels[item.level];
@@ -2399,7 +2568,7 @@ function evidence(item) {
 // Monitor samples and task plans have different refresh intervals. Only patch
 // the affected row, keeping its open state and focused actions intact.
 const monitorRows = new Map();
-let lastHealth, lastRetro, readings = new Map();
+let lastHealth, readings = new Map();
 function showTaskReadings() {
     let inactive = 0;
     for (const [id, row] of monitorRows) {
@@ -2411,7 +2580,9 @@ function showTaskReadings() {
         row.signature = signature;
         row.notice.hidden = !alert;
         row.notice.dataset.level = item?.level || "";
-        row.notice.textContent = alert ? healthLabel(item) + " · " + item.summary : "";
+        const stalled = item?.reason === "stalled" && Number.isFinite(item.metrics?.seconds);
+        row.notice.textContent = !alert ? "" : stalled ?
+            "No verified progress for " + age(item.metrics.seconds) : healthLabel(item) + " · " + item.summary;
         // The monitor may count open-ended work. Its raw numbers belong in
         // evidence and never replace the finite completion meter.
         row.facts.hidden = !item;
@@ -2426,12 +2597,10 @@ function alertCount(n) {
     return n ? n + (n === 1 ? " alert" : " alerts") : "";
 }
 
-function showHealth(snapshot, retro) {
+function showHealth(snapshot) {
     lastHealth = snapshot;
-    lastRetro = retro;
     const missing = {level:"unknown", summary:"Monitor unavailable"};
     const system = snapshot?.system || missing;
-    const compounding = snapshot?.compounding || missing;
     const progress = (snapshot?.progress || []).filter(item => !deletedTasks.has(item.task));
     readings = new Map(progress.map(item => [item.task, item]));
     showTaskReadings();
@@ -2452,37 +2621,22 @@ function showHealth(snapshot, retro) {
     }
 
     const offline = system.reason === "collector_stopped";
-    const shared = Boolean(sampleLabels[system.reason]) && compounding.reason === system.reason &&
-        progress.every(item => item.reason === system.reason);
-    el("health-note").textContent = shared ? [system.summary, system.details?.[0]].filter(Boolean).join(" · ") : "";
-    for (const [name, item] of [["system",system], ["compounding",compounding]]) {
-        const row = el("health-" + name);
-        const stat = healthStat(name, item, retro);
-        const signature = JSON.stringify([item,stat]);
-        if (row.signature === signature) continue;
-        row.signature = signature;
-        row.dataset.level = item.level;
-        row.dataset.attention = String(item.level === "unknown" && ["pending","incomplete"].includes(item.reason));
-        el(name + "-level").textContent = healthLabel(item);
-        el(name + "-stat").hidden = !stat;
-        el(name + "-value").textContent = stat ? String(stat[0]) : "";
-        el(name + "-unit").textContent = stat ? stat[1] : "";
-        const summary = el(name + "-summary");
-        summary.textContent = item.summary || "";
-        summary.hidden = name === "system" && !needsAttention(item);
-        const lines = evidence(item);
-        if (summary.hidden && item.summary) lines.unshift(node("p", item.summary));
-        el(name + "-facts").replaceChildren(...lines);
-    }
-    const systemAlert = needsAttention(system) || offline;
+    el("health-note").textContent = offline ? system.summary : "";
+    const row = el("health-system");
+    const impact = systemImpact(system);
+    if (row.textContent !== impact) row.textContent = impact;
+    row.hidden = !impact;
+    row.dataset.level = system.level;
+    row.title = impact.startsWith("Workers · ") ? "Limits apply to new heavy jobs. Existing work continues." : "";
+    const systemAlert = Boolean(impact);
     el("system-toggle").dataset.alert = String(systemAlert);
     el("system-toggle").dataset.level = system.level;
-    el("system-alert").textContent = systemAlert ? " · " + healthLabel(system) + " · " + system.summary : "";
-    const count = progress.filter(needsAttention).length + Number(needsAttention(compounding));
+    el("system-alert").textContent = systemAlert ? " · " + impact : "";
+    const count = progress.filter(needsAttention).length;
     const text = offline ? system.summary : alertCount(count);
     if (el("health-alerts").textContent !== text) el("health-alerts").textContent = text;
     for (const id of ["brief-link","task-picker-toggle","toggle"]) {
-        const description = [text, id !== "brief-link" && systemAlert && !offline && system.summary].filter(Boolean).join(" · ");
+        const description = [text, id !== "brief-link" && systemAlert && !offline && impact].filter(Boolean).join(" · ");
         el(id).dataset.alert = String(Boolean(description));
         el(id).setAttribute("aria-description",description ? "Supervisor health · " + description : "");
     }
@@ -2519,9 +2673,9 @@ async function refreshTasks() {
     if (!response.ok) throw Error();
     const frame = await response.json();
     if (stopped) return null;
-    drawRetrospective(frame.retro);
+    showSupervisor(frame.supervisor);
     reconcile(frame.tasks);
-    showHealth(frame.health, frame.retro);
+    showHealth(frame.health);
     el("older-conversations").hidden = !frame.older;
     return frame;
 }
@@ -2538,6 +2692,8 @@ async function poll() {
     } catch {
         meters();
         showHealth();
+        showSupervisor();
+        if (selected === DIRECT) supervisorStatus();
         if (!stopped) {
             if (channelsOpen) channels.offline();
             else if (briefing) el("brief-notice").textContent = "Task list unavailable. These results may be out of date.";

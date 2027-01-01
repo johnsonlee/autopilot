@@ -81,11 +81,12 @@ says which case its CLI is ([agent-clis.md](agent-clis.md#deriving-a-launch-comm
 
 ## Deleting an inactive task
 
-In the console, open **Other** and select the trash icon. Closed tasks with
-a registered worktree appear here even without a user conversation. Check the worker
-directory and worktrees before typing the exact task ID. Copy out any worker
-scripts or other files you want to reuse first. Deleting a task permanently
-removes its local files, both message channels, todos, reports and archive.
+Open **History** in the sidebar and select the trash icon next to the task.
+Closed tasks with a registered worktree appear here even without a user
+conversation. Check the worker directory and worktrees before typing the
+exact task ID. Copy out any worker scripts or other files you want to reuse
+first. Deleting a task permanently removes its local files, both message
+channels, todos, reports and archive.
 The ID stays reserved to prevent stale writers from recreating the task.
 Shared history, other tasks and the supervisor session remain intact.
 

@@ -8,7 +8,8 @@ from unittest import mock
 
 from .support import Case
 from autopilot.message_mcp import serve_messaging
-from autopilot.messaging import INNER, MAX_CONTENT, SHARED_PREFIX, SUPERVISOR, USER, Messaging, Principal
+from autopilot.messaging import (DIRECT, INNER, MAX_CONTENT, SHARED_PREFIX, SUPERVISOR, USER, VERSION,
+                                 Messaging, Principal)
 from autopilot.task import Task
 
 
@@ -25,7 +26,31 @@ class SharedChannelTest(Case):
         self.user, self.boss = Principal(USER), Principal(SUPERVISOR)
         self.worker = Principal(INNER, "first")
 
-    def test_v1_database_and_private_messages_stay_private_even_with_the_same_prefix(self):
+    def test_upgrade_keeps_task_and_direct_receipts_separate_even_with_the_same_message_id(self):
+        store = self.store
+        # A database with shared posts but without private supervisor chat.
+        post = store.share(self.user, "first", "shared")
+        with store.connect(write=True) as db:
+            db.execute("DROP TABLE direct_tasks")
+            db.execute("DROP TABLE direct_messages")
+            db.execute("PRAGMA user_version = 1")
+        message = store.send(self.user, DIRECT, SUPERVISOR, "private", "urgent", request="retry-01")
+        self.assertEqual(message["id"], post["id"])
+        self.assertEqual(store.unread(SUPERVISOR), {"first": (1, post["id"]), DIRECT: (1, message["id"])})
+        read, = store.receive(self.boss, limit=1)
+        self.assertEqual((read["task_id"], read["content"]), (DIRECT, "private"))
+        self.assertNotIn("request", read)
+        self.assertEqual(store.unread(SUPERVISOR), {"first": (1, post["id"])})
+        self.assertEqual(store.unread(INNER), {"first": (1, post["id"])})
+        self.assertEqual(store.receive(self.worker)[0]["content"], post["content"])
+        self.assertEqual(store.receive(self.boss)[0]["content"], post["content"])
+        self.assertEqual(store.channel(self.user, "first"), store.history(self.boss, "first"))
+        self.assertEqual(store.unread(SUPERVISOR), {})
+        self.assertEqual(store.unread(INNER), {})
+        with self.assertRaises(PermissionError):
+            store.share(self.user, DIRECT, "direct messages are private")
+
+    def test_private_messages_stay_private_even_with_the_same_prefix(self):
         store = self.store
         private = store.send(self.user, "first", SUPERVISOR, SHARED_PREFIX + "same text")
         reply = store.send(self.boss, "first", USER, "private")
@@ -33,7 +58,7 @@ class SharedChannelTest(Case):
         self.assertEqual(store.channel(self.user, "first"), [agent])
         self.assertEqual(store.history(self.worker, "first"), [agent])
         with store.connect() as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], VERSION)
             self.assertFalse(db.execute("SELECT 1 FROM sqlite_master WHERE name='channel_posts'").fetchone())
             schema = db.execute("SELECT sql FROM sqlite_master WHERE name='messages'").fetchone()[0]
         shared = store.share(self.user, "first", "same text")
@@ -49,7 +74,7 @@ class SharedChannelTest(Case):
         self.assertEqual(store.unread(SUPERVISOR)["first"], (3, shared["id"]))
         self.assertEqual(ids(store.receive(self.worker)), [shared["id"], direct["id"]])
         with store.connect() as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], VERSION)
             self.assertEqual(db.execute("SELECT sql FROM sqlite_master WHERE name='messages'").fetchone()[0], schema)
             self.assertEqual(db.execute("SELECT count(*) FROM messages").fetchone()[0], 6)
 

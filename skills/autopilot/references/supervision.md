@@ -107,10 +107,10 @@ After worker launch, reuse `http://localhost:8765/` or keep `AP serve` running
 in the background on this fixed port. Verify the console and task ID in `/api/tasks`
 before sharing the URL and task name. If another service owns the port, report the
 conflict. Use a different port only on request.
-Use `autopilot_messaging` for worker guidance and user replies. The main conversation
-is between user and supervisor. **Details** → **Activity** shows worker and supervisor
-messages and the latest 20 todo snapshots without sending receipts. Keep records safe
-for users. Omit secrets, private reasoning and logs. Long, multiline or sensitive notes
+Use `autopilot_messaging` for worker guidance and user replies. For requests outside a
+task, see [the direct conversation](direct-conversation.md). **Details** → **Activity**
+shows worker and supervisor messages and the latest 20 todo snapshots without sending
+receipts. Omit secrets, private reasoning and logs. Long, multiline or sensitive notes
 may be withheld.
 
 Carry the same explicit tag through assignment, decision, feedback and result, e.g.
@@ -122,7 +122,7 @@ Select a chip to browse both channels without sending receipts. **Tag draft** in
 visible tag. **Show all** restores all activity. Close details to resume the conversation.
 Load older messages for more history.
 
-Progress shows open work. History holds completed and cancelled todos.
+In a task’s Progress panel, History holds completed and cancelled todos.
 Completion excludes cancellations and ongoing monitoring. Keep continuous watches
 separate from individual PR checks. Only a sole remaining todo can supply the task ETA.
 Read todos with `task` and update status by item ID with `todo`

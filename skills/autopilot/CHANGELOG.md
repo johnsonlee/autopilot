@@ -8,26 +8,26 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Added
 
-- The sidebar prioritizes pending user decisions. The supervisor records routine
-  progress in todos and reserves proactive messages for decisions, new blockers,
-  key milestones and completion unless the user requests a reporting schedule.
-- Delete an inactive task from Other by confirming its exact ID. Registered or
+- **Supervisor** opens a private conversation without a task. **Create task**
+  drafts a request. The supervisor creates a task only on explicit request,
+  reports its ID and starts work only when asked. The console blocks direct
+  messages while an incompatible supervisor is running.
+- Delete an inactive task from History by confirming its exact ID. Registered or
   running assistants block deletion. Worktrees stay by default. Selecting
   **Also remove worktrees** before confirmation permanently discards all local
   edits, untracked files and ignored files without a backup. The local task
   branch retains its commits, including those that have never been pushed.
 
-- The Projects view groups open tasks by repository and lists unlinked
-  tasks separately. Review assignments and handoffs, then select a worker to
-  read or join the conversation with the supervisor. An assistant’s
-  read-only view shows only the latest assignment and result, with long or
+- Search **Projects** in the sidebar. Expand a project and select a task to
+  open a private conversation. Select the project name to review assignments
+  and handoffs, then a worker to read or join its conversation with the
+  supervisor. Each assistant view shows the latest assignment and result, with long or
   sensitive content hidden. Receipt and acceptance are separate steps.
-- Briefing shows pending decisions and review status above separate Active and
-  Inactive counts. Inactive starts collapsed and keeps its state during polling.
-  Each task shows progress, status, any estimate and the last dated work event.
-  The page shows its last poll separately. Expand a task
-  for the plan, blockers and evidence of lessons applied without marking messages
-  read. Reply opens the right conversation and preserves an unsent draft.
+- Briefing shows pending decisions, tracked PR status and acceptance criteria
+  met with evidence. Active and Inactive have separate counts. Inactive starts
+  collapsed and keeps its state during polling. Expand a task for the plan and
+  blockers without marking messages read. Reply opens the relevant conversation
+  and preserves an unsent draft.
 - The right panel shows Current progress and Acceptance for the selected task,
   with gaps and unverified criteria first. The panel also includes optional issue
   and PR snapshots and read-only evidence from both channels. The supervisor
@@ -38,9 +38,9 @@ release workflow turns that section into a version when it is merged, and sets
 - Conversation renders Markdown headings, lists, code, links, quotes and tables.
   Copy the original message from its header. HTML and embedded images stay text.
 
-- Conversations keeps the transcript and composer in place while you inspect a task
-  or trace a topic beside it. Search loaded conversations and expand system metrics
-  in the left sidebar. Settings saves theme and layout choices in this browser.
+- The transcript and composer stay in place while you inspect a task
+  or trace a topic beside it. Expand system metrics in the left sidebar.
+  Settings saves theme and layout choices in this browser.
 
 - The console shows task-local todo counts, agent sessions, recent sends and measured
   phase durations. Choose a topic to trace both conversation and agent activity together.
@@ -54,8 +54,9 @@ release workflow turns that section into a version when it is merged, and sets
 - Briefing puts pending decisions first. Show steps adds the current action
   to compact task rows. Expanded rows separate blockers and their causes from
   the execution plan. Keyboard focus follows a task across refreshes.
-  Progress alerts appear on task rows. Compounding and Retrospective expand
-  independently. The System resources panel shows health details and puts
+  Progress alerts appear on task rows. The console omits internal learning
+  metrics and retrospective summaries. The supervisor still receives
+  compounding alerts. The System resources panel shows worker limits and puts
   upload (↑) and download (↓) rates on one line. System alerts remain visible
   when the panel is collapsed.
 - The supervisor reuses the console at `http://localhost:8765/` across launches.
@@ -63,8 +64,8 @@ release workflow turns that section into a version when it is merged, and sets
 - Progress separates open tasks from completed and cancelled history. A tracked
   PR keeps its own status. Topic labels stay out of the message body.
 - Conversations separate dates and long pauses, group consecutive updates by
-  topic or event, and let you expand long messages. Conversations and worker
-  channels fold adjacent identical messages from the same sender at the same
+  topic or event, and let you expand long messages. Task and project
+  conversations fold adjacent identical messages from the same sender at the same
   priority. Expand a run to inspect each timestamp and
   receipt. Consecutive withheld entries have a separate count.
 - The supervisor groups related updates and skips unchanged status unless the user
@@ -74,12 +75,11 @@ release workflow turns that section into a version when it is merged, and sets
   Long local plans put decisions, blockers, CI waits, recent work and explicit next
   steps first. Expand the list for all tasks. Issue snapshots stay separate.
 
-- Only Active conversations start expanded. Each group keeps its expansion state during
-  refreshes and shows the number of unread replies even when folded.
+- History groups closed tasks and ended sessions in the sidebar.
 
 ### Fixed
 
-- List closed tasks with registered worktrees in Other even when they have
+- List closed tasks with registered worktrees in History even when they have
   no user messages.
 - Check linked worktrees independently of project directories in the shared
   clone. Verify published history against remote pull request heads when a
