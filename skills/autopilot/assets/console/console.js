@@ -1997,7 +1997,9 @@ function projectRow(name, label) {
     caret.setAttribute("aria-label", "Tasks in " + label);
     const button = node("button", "", "project-label");
     const count = node("span", "", "project-count");
-    button.append(projectMark(label), node("span", label), count);
+    const caption = node("span", label);
+    button.append(projectMark(label), caption, count);
+    button.onpointerenter = () => { button.title = caption.scrollWidth > caption.clientWidth ? label : ""; };
     button.dataset.project = label;
     const list = node("div", "", "project-tasks");
     head.append(caret, button);
@@ -2046,7 +2048,7 @@ function renderTasks(nav, group, name, used) {
         const needs = pendingCount(task);
         button.dataset.needs = String(needs > 0);
         button.dataset.unread = String(!!unread);
-        button.children[1].hidden = !needs && (live === "Active" || task.status === "closed");
+        button.children[1].hidden = !needs;
         button.children[1].textContent = needs ? "Needs you · " + needs : live;
         button.title = [task.title, needs ? "Needs you · " + needs : "", live, detail, unread].filter(Boolean).join(" · ");
         button.setAttribute("aria-label",button.title);
@@ -2285,7 +2287,7 @@ function taskSignal(task, plan, work, needsUser, now) {
     else if (blocks) {
         const count = blocks + (blocks === 1 ? " blocker" : " blockers");
         label = live ? count : task.liveness === "ended" ? "Exited · " + count : label;
-    } else if (!plan) label = "Unavailable";
+    } else if (live && !plan) label = "Unavailable";
     else if (live && ["Blocked","Waiting for CI","Queued"].includes(state)) label = state;
     const estimate = !live || !plan || needsUser || blocked || !work.length ? "" :
         work.every(monitoring) ? "Ongoing" : work.length === 1 ? remaining(work[0], now) : "";
@@ -2412,7 +2414,7 @@ function taskBrief(task, plan, work, requests, now) {
     const notice = node("span", "", "brief-alert");
     const facts = node("div", "", "brief-monitor");
     panel.append(facts);
-    monitorRows.set(task.id, {state, signal, notice, facts, inactive:task.liveness !== "running"});
+    monitorRows.set(task.id, {state, signal, notice, facts});
     if (!plan) {
         panel.append(node("p", "Plan unavailable. Retrying…", "brief-warning"));
         return row;
@@ -2481,7 +2483,7 @@ function renderBriefing(frames) {
     const snapshot = JSON.stringify([Math.floor(now / 60),frames]);
     if (snapshot === briefSnapshot) return;
     briefSnapshot = snapshot;
-    const active = [], inactive = [], decisions = [];
+    const running = [], waiting = [], decisions = [];
     let withheld = false;
     const panels = Array.from(el("briefing").querySelectorAll("details"));
     const expanded = new Set(panels.filter(r => r.open).map(r => r.dataset.key));
@@ -2516,7 +2518,7 @@ function renderBriefing(frames) {
             box.append(prompt, briefAction(task, "Reply", "reply", todo));
             decisions.push(box);
         }
-        const target = task.liveness === "running" ? active : inactive;
+        const target = task.liveness === "running" ? running : waiting;
         target.push(taskBrief(task, plan, work, decisions.slice(before), now));
     }
     const decisionCount = decisions.length;
@@ -2531,15 +2533,10 @@ function renderBriefing(frames) {
     el("decision-list").replaceChildren(...(decisions.length ? decisions : [node("p",
         checking ? "Checking recent decisions…" :
         partial ? "Decision status incomplete" : "No decisions flagged")]));
-    el("following").textContent = "Active · " + active.length;
-    showSteps.disabled = !active.some(row => row.querySelector(".brief-now"));
-    el("inactive-count").textContent = "Inactive · " + inactive.length;
+    showSteps.disabled = !running.some(row => row.querySelector(".brief-now"));
     const priority = (a,b) => a.dataset.priority - b.dataset.priority;
-    active.sort(priority);
-    inactive.sort(priority);
-    el("brief-active").replaceChildren(...(frames.length ? active : [node("p", "No open tasks.")]));
-    el("inactive").hidden = !inactive.length;
-    el("brief-inactive").replaceChildren(...inactive);
+    const list = [...running.sort(priority), ...waiting.sort(priority)];
+    el("brief-tasks").replaceChildren(...(list.length ? list : [node("p", "No open tasks.")]));
     showTaskReadings();
     const next = Array.from(el("briefing").querySelectorAll("details"));
     for (const item of next) item.open = expanded.has(item.dataset.key);
@@ -2550,8 +2547,7 @@ function renderBriefing(frames) {
     const target = focusedSummary ? next.find(item => item.dataset.key === focusedSummary)?.firstElementChild :
         Array.from(el("briefing").querySelectorAll("button")).find(button => button.dataset.action === focusKey);
     const parent = target && next.find(item => !item.open && item.contains(target) && item.firstElementChild !== target);
-    const visible = !inactive.length && focusedSummary === "inactive" ? el("briefing") :
-        parent?.firstElementChild || target || el("briefing");
+    const visible = parent?.firstElementChild || target || el("briefing");
     if (visible !== focus) {
         visible.focus({preventScroll:true});
         visible.scrollIntoView?.({block:"nearest"});
@@ -2708,11 +2704,9 @@ let lastHealth, readings = new Map();
 const waitLabels = {ci:"Waiting for CI", review:"Awaiting review", user:"Awaiting decision",
     resources:"Waiting for resources", build:"Waiting for build", dependency:"Waiting on dependency", external:"Waiting on service"};
 function showTaskReadings() {
-    let inactive = 0;
     for (const [id, row] of monitorRows) {
         const item = readings.get(id);
         const alert = needsAttention(item);
-        if (alert && row.inactive) inactive++;
         const signature = JSON.stringify(item || null);
         if (signature === row.signature) continue;
         row.signature = signature;
@@ -2740,7 +2734,6 @@ function showTaskReadings() {
         lines.unshift(notice);
         row.facts.replaceChildren(...lines);
     }
-    el("inactive-alerts").textContent = alertCount(inactive);
 }
 
 function alertCount(n) {

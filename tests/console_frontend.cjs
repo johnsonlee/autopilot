@@ -53,17 +53,7 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
     }
     document.createTextNode=text=>Object.assign(new Element("#text"),{textContent:text});
     const ids = Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(m => [m[1], new Element("div")]));
-    // Include the parent disclosure in the same capture/restore pass as its task rows.
-    const inactive=html.match(/<details\b[^>]*\bid="inactive"[^>]*>/)?.[0];
-    if (inactive) {
-        ids.inactive=new Element("details");
-        ids.inactive.open=/\sopen(?:\s|=|>)/.test(inactive);
-        ids.inactive.dataset.key=inactive.match(/data-key="([^"]+)"/)?.[1];
-        const summary=new Element("summary");
-        summary.append(ids["inactive-count"]);
-        ids.inactive.append(summary,ids["brief-inactive"]);
-        ids.briefing.append(ids["decision-list"],ids["brief-active"],ids.inactive);
-    }
+    ids.briefing.append(ids["decision-list"],ids["brief-tasks"]);
     for (const dialog of [ids.inspector,ids.settings,ids["task-picker"],ids["delete-dialog"]]) {
         dialog.open=false;
         dialog.showModal=()=>{ dialog.open=true;dialog.modal=true; };
@@ -731,7 +721,9 @@ test("sidebar toggle sits on the divider side, clear of the brand, and details f
     assert.match(toolbar,/<div class="app-brand">\s*<svg[^>]*>.*<\/svg><span>Autopilot<\/span>\s*<\/div>\s*<button id="toggle"/);
     assert.equal([...html.matchAll(/id="toggle"/g)].length,1);
     const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
-    assert.match(css,/\n#toggle\s*\{[^}]*position:absolute[^}]*left:var\(--sidebar-width[^}]*top:var\(--toolbar-height\)/);
+    assert.match(toolbar,/id="toggle"[^>]*>.*href="#i-sidebar"/);
+    assert.match(css,/\.app-brand,#toggle \{grid-area:1 \/ 1\}/);
+    assert.doesNotMatch(css,/#toggle\s*\{[^}]*position:absolute/);
     assert.doesNotMatch(css,/\.app-brand[^{}]*svg[^{]*\{[^}]*display:none/);
 });
 
@@ -1418,8 +1410,8 @@ test("inactive task deletion needs a fresh exact ID, keeps worktrees by default 
     };
     await h.tick();await settle();
     assert.equal(projectTasks(ids).firstElementChild.children[1].hidden,true);
-    assert.match(ids["brief-inactive"].text(),/Waiting for a worker/);
-    assert.equal(ids["inactive-alerts"].textContent,"1 alert");
+    assert.match(ids["brief-tasks"].text(),/Waiting for a worker/);
+    assert.match(ids["health-alerts"].textContent,/1 alert/);
     assert.equal(taskRow(ids,"lost").children[1].hidden,true);
     const button=taskRow(ids,"two").children[1],dialog=ids["delete-dialog"],input=ids["delete-input"];
     const confirm=ids["delete-confirm"],cleanup=ids["delete-worktrees"];
@@ -1435,10 +1427,9 @@ test("inactive task deletion needs a fresh exact ID, keeps worktrees by default 
     input.value="two";input.oninput();assert.equal(confirm.disabled,false);
     tab.set("autopilot.shared.two","old");tab.set("autopilot.reading.one","other");
     await confirm.onclick();
-    assert.equal(ids["inactive-alerts"].textContent,"");
     await h.tick();await settle();
     assert.equal(ids["unlisted-progress"].hidden,true);
-    assert.doesNotMatch(ids["brief-inactive"].text(),/Waiting for a worker/);
+    assert.doesNotMatch(ids["brief-tasks"].text(),/Waiting for a worker/);
     assert.deepEqual(writes,[{confirmation:"two",remove_worktrees:false}]);
     assert.equal(dialog.open,false);
     assert.equal(tab.has("autopilot.shared.two"),false);
@@ -1663,38 +1654,34 @@ test("a removed task never falls through to a different inbox across tabs or rel
     assert.deepEqual(other.endpoints,[]);
 });
 
-test("briefing separates open tasks by live worker and preserves the inactive disclosure across polls",async()=>{
-    assert.match(html,/<details\b[^>]*\bid="inactive"[^>]*>\s*<summary\b[^>]*>[\s\S]*?id="inactive-count"[\s\S]*?<\/summary>\s*<div id="brief-inactive"/);
+test("one Briefing list keeps unstarted and exited work visible when workers change",async()=>{
+    assert.doesNotMatch(html,/id="inactive"|id="following"|id="brief-inactive"/);
     const h=freshBrief(),{ids}=h;await settle();
     const past={...one,id:"old",title:"Closed",status:"closed",liveness:"closed"};
     const waiting={...two,status:"open",liveness:"not launched"};
-    h.dispatch=async url=>response({task:url.split("/").pop(),blocks:[],
-        todos:url.endsWith("two") ? [todo(1,"[needs-user] Resume review?","blocked")] : []});
-    const poll=async(tasks,active,inactive)=>{
-        h.tasks=[...tasks,past];await h.tick();await settle();
-        assert.equal(ids.following.textContent,"Active · "+active);
-        assert.equal(ids["inactive-count"].textContent,"Inactive · "+inactive);
-        assert.equal(ids["brief-active"].querySelectorAll("article").length,active);
-        assert.equal(ids["brief-inactive"].querySelectorAll("article").length,inactive);
-        assert.equal(ids.inactive.hidden,!inactive);
-    };
-    await poll([running,waiting],1,1);
-    assert.equal(ids.inactive.open,false);
-    assert.match(ids["brief-inactive"].text(),/Second/);
-    assert.match(ids["decision-list"].text(),/Resume review\?/);
-    ids.inactive.open=true;
     const exited={...running,liveness:"ended"};
-    await poll([exited,waiting],0,2);
-    assert.equal(ids.inactive.open,true);
-    assert.doesNotMatch(ids["brief-active"].text(),/No open tasks/i);
-    assert.match(ids["brief-inactive"].text(),/<sample>/);
-    ids.inactive.open=false;
-    await poll([exited,{...waiting,liveness:"running"}],1,1);
-    assert.equal(ids.inactive.open,false);
-    assert.match(ids["brief-active"].text(),/Second/);
-    await poll([running],1,0);
-    await poll([],0,0);
-    assert.match(ids["brief-active"].text(),/No open tasks/i);
+    let needs=false;
+    h.dispatch=async url=>response({task:url.split("/").pop(),blocks:[],
+        todos:needs&&url.endsWith("two") ? [todo(1,"[needs-user] Resume review?","blocked")] : []});
+    const rows=async tasks=>{
+        h.tasks=[past,...tasks];await h.tick();await settle();
+        return ids["brief-tasks"].querySelectorAll("article").map(row=>row.firstElementChild.firstElementChild.text());
+    };
+    let list=await rows([waiting,running]);
+    assert.equal(list.length,2);
+    assert.match(list[0],/<sample>.*Running/);
+    assert.match(list[1],/Second.*Not launched/);
+    needs=true;
+    list=await rows([exited,waiting]);
+    assert.equal(list.length,2);
+    assert.match(list[0],/Second.*Needs you/);
+    assert.match(list[1],/<sample>.*Worker exited/);
+    assert.match(ids["decision-list"].text(),/Resume review\?/);
+    list=await rows([exited,{...waiting,liveness:"running"}]);
+    assert.match(list[0],/Second/);
+    assert.equal((await rows([running])).length,1);
+    assert.equal((await rows([])).length,0);
+    assert.match(ids["brief-tasks"].text(),/No open tasks/i);
     assert.deepEqual(h.endpoints,[]);
 });
 
@@ -1705,7 +1692,7 @@ test("Briefing dates actual work, previews the current action and folds long des
     const todos=[todo(1,long),...Array.from({length:7},(_,i)=>todo(i+2,"Later "+i,"pending"))];
     h.dispatch=async()=>response({task:"one",todos,blocks:[]});
     await h.tick();await settle();
-    const list=ids["brief-active"];
+    const list=ids["brief-tasks"];
     assert.equal(list.querySelectorAll("time")[0].getAttribute("datetime"),new Date(8000).toISOString());
     assert.match(list.querySelectorAll("summary")[0].text(),/Investigate/);
     const folds=list.querySelectorAll("details");
@@ -1798,7 +1785,7 @@ test("task rings exclude ongoing and cancelled work and never round an open step
         todo(4,"Retired","cancelled")];
     h.dispatch=async url=>response({task:url.split("/").at(-1),todos:url.endsWith("one")?steps:[],blocks:[]});
     await h.tick();await settle();
-    const rows=()=>ids["brief-active"].querySelectorAll("article");
+    const rows=()=>ids["brief-tasks"].querySelectorAll("article");
     const ring=()=>rows()[0].querySelector(".brief-progress");
     const squares=()=>ring().firstElementChild.children;
     const lit=()=>squares().filter(block=>block.fill==="currentColor").length;
@@ -1823,6 +1810,32 @@ test("task rings exclude ongoing and cancelled work and never round an open step
     h.tasks[0].worker_messages=3;await h.tick();await settle();
     assert.notEqual(ring().firstElementChild["class"],"step-ring");
     assert.doesNotMatch(ring().text().trim(),/%/);
+});
+
+test("primary navigation and footer actions reach both edges without inheriting rounded navigation highlights",()=>{
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    assert.match(css,/#brief-link,#supervisor-link,#system-toggle,#settings-toggle \{[^}]*margin-inline:calc\(-1 \* var\(--inset\)\)[^}]*border-radius:0/);
+    assert.match(css,/:is\(#brief-link,#supervisor-link,#system-toggle,#settings-toggle\):is\(:hover,:focus-visible\) \{background:var\(--hover\)/);
+    assert.match(css,/:is\(#brief-link,#supervisor-link\)\[aria-current=true\] \{[^}]*background:var\(--current\)/);
+    assert.doesNotMatch(css,/#sidebar > button[^{]*\{[^}]*border-radius/);
+});
+
+test("long sidebar labels stay on one line without shortening names in search or accessible text",async()=>{
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    assert.match(css,/nav button strong,\.project-label span:first-of-type\s*\{[^}]*white-space:nowrap;[^}]*text-overflow:ellipsis/);
+    const h=freshBrief(),{ids}=h;await settle();
+    const title="重审 report 通用标准，隔离场景用例并逐轮独立盲测";
+    const project="example/release-engineering-and-regression-testing";
+    h.tasks=[{...two,status:"closed",liveness:"closed",title,projects:[project]}];
+    await h.tick();
+    ids.search.value="逐轮独立盲测";ids.search.oninput();
+    const label=firstProject(ids).querySelector(".project-label"), row=taskRow(ids,"two");
+    assert.equal(row.hidden,false);
+    assert.equal(row.firstElementChild.firstElementChild.textContent,title);
+    assert.ok(row.firstElementChild["aria-label"].startsWith(title));
+    assert.ok(row.firstElementChild.title.startsWith(title));
+    assert.ok(label["aria-label"].startsWith(project));
+    assert.deepEqual(h.endpoints,[]);
 });
 
 test("50 projects are searchable by repository or task and choosing a team never reads its inbox",async()=>{
@@ -1860,7 +1873,7 @@ test("Briefing keeps step previews opt-in per tab and separates blockers from ac
     await h.tick();await settle();
     assert.equal(ids.decisions.hidden,true);
     assert.equal(steps.disabled,false);
-    const list=ids["brief-active"];
+    const list=ids["brief-tasks"];
     const blocks=list.querySelector(".brief-blocks");
     assert.match(blocks.text(),/Missing approval.*Review <pending>.*Wait for permission/);
     assert.doesNotMatch(blocks.text(),/Compile|Deploy/);
@@ -1873,12 +1886,12 @@ test("Briefing keeps step previews opt-in per tab and separates blockers from ac
     assert.deepEqual(h.endpoints,[]);
 });
 
-test("Briefing keeps focus on the same task across duplicate titles, then its collapsed group",async()=>{
+test("Briefing keeps focus on the same task across duplicate titles, including when a worker exits",async()=>{
     const h=freshBrief(),{ids,document}=h;await settle();
     const other={...running,id:"other"};
     h.tasks=[running,other];
     h.dispatch=async url=>response({task:url.split("/").at(-1),blocks:[],todos:[]});
-    const chat=()=>ids["brief-active"].querySelectorAll("button").find(b=>b.dataset.action==="other:read:");
+    const chat=()=>ids["brief-tasks"].querySelectorAll("button").find(b=>b.dataset.action==="other:read:");
     await h.tick();await settle();
     chat().focus();
     h.tasks=[running,{...other,worker_messages:1}];
@@ -1886,8 +1899,7 @@ test("Briefing keeps focus on the same task across duplicate titles, then its co
     assert.equal(document.activeElement,chat());
     h.tasks=[running,{...other,liveness:"ended"}];
     await h.tick();await settle();
-    assert.equal(document.activeElement,ids.inactive.firstElementChild);
-    assert.equal(ids.inactive.open,false);
+    assert.equal(document.activeElement,chat());
     h.tasks=[running];await h.tick();await settle();
     assert.equal(document.activeElement,ids.briefing);
     assert.equal(ids["show-steps"].disabled,true);
@@ -1903,7 +1915,7 @@ test("a task jumps directly to its decision without opening a conversation or se
     const list=ids["decision-list"];
     assert.equal(ids.decisions.hidden,false);
     assert.equal(ids["decision-count"].textContent,"Needs you · 3");
-    const row=ids["brief-active"].querySelectorAll("article")[1];
+    const row=ids["brief-tasks"].querySelectorAll("article")[1];
     assert.doesNotMatch(row.text(),/No other work/);
     assert.equal(list.querySelectorAll("details").length,0);
     row.querySelectorAll("button").find(b=>b.dataset.action==="two:decisions").onclick();
@@ -1917,7 +1929,7 @@ test("a task jumps directly to its decision without opening a conversation or se
 
 test("briefing rows keep work and evidence behind a stable, keyboard-accessible summary",async()=>{
     const h=freshBrief(),{ids}=h;await settle();
-    const active=ids["brief-active"];
+    const active=ids["brief-tasks"];
     h.tasks=[running,{...two,status:"open",liveness:"ended"}];
     h.dispatch=async url=>url.endsWith("one") ? response({task:"one",blocks:[],todos:[
         todo(1,"[ongoing] Monitor feed"),todo(2,"Latest result","done")],
@@ -1926,13 +1938,12 @@ test("briefing rows keep work and evidence behind a stable, keyboard-accessible 
     await h.tick();await settle();
     const panel=()=>active.querySelectorAll("details")[0];
     const summary=()=>panel().firstElementChild;
-    assert.equal(ids.following.textContent,"Active · 1");
-    assert.equal(ids["inactive-count"].textContent,"Inactive · 1");
+    assert.equal(active.querySelectorAll("article").length,2);
     assert.equal(panel().open,false);
     assert.match(summary().text(),/<sample>.*1 done.*Running.*Ongoing/);
     assert.doesNotMatch(summary().text(),/Monitor feed|Latest result|sample\/repo|lessons/i);
     assert.match(panel().text(),/Monitor feed.*Latest result.*sample\/repo/);
-    assert.match(ids["brief-inactive"].querySelectorAll("summary")[0].text(),/Exited · 1 block/);
+    assert.match(active.querySelectorAll("summary")[1].text(),/Exited · 1 block/);
     const previous=panel();
     previous.open=true;summary().focus();
     h.tasks=[{...running,worker_messages:3}];
@@ -1958,7 +1969,7 @@ test("briefing shows all decisions and full questions without hiding any reply a
     assert.ok(list.firstElementChild.text().includes(question));
     assert.match(list.text(),/Proceed.*When/);
     assert.equal(list.querySelectorAll("button").length,4);
-    const top=ids["brief-active"].querySelectorAll("summary")[0].text();
+    const top=ids["brief-tasks"].querySelectorAll("summary")[0].text();
     assert.match(top,/Second.*Needs you/);
     assert.doesNotMatch(top,/Approve|Proceed|Which branch/);
     assert.deepEqual(h.endpoints,[]);
@@ -1995,7 +2006,7 @@ test("only a sole outstanding item can supply the task estimate",async()=>{
         return response({task,blocks:[],todos:plans[task]});
     };
     await h.tick();await settle();
-    const rows=ids["brief-active"].querySelectorAll("summary").map(row=>row.text());
+    const rows=ids["brief-tasks"].querySelectorAll("summary").map(row=>row.text());
     assert.match(rows[0],/~1h \d+m left/);
     assert.doesNotMatch(rows[1],/No estimate|left/);
     assert.match(rows[2],/Estimate expired/);
@@ -2019,8 +2030,8 @@ test("a fresh briefing lists open work, separates decisions, and never acknowled
     assert.deepEqual(h.endpoints,[]);
     assert.match(ids["decision-list"].text(),/Ship #9/);
     assert.doesNotMatch(ids["decision-list"].text(),/Unrelated blocker|External dependency/);
-    assert.match(ids["brief-inactive"].text(),/1 unresolved block.*External dependency/);
-    const list=ids["brief-active"];
+    assert.match(ids["brief-tasks"].text(),/1 unresolved block.*External dependency/);
+    const list=ids["brief-tasks"];
     assert.match(list.text(),/1\/3 done.*1 cancelled.*Unrelated blocker.*Ongoing.*<last done>.*0 open issues/);
     assert.doesNotMatch(list.text(),/\[ongoing\]|Ship #9/);
     await h.tick();assert.equal(queries.length,2);
@@ -2040,7 +2051,7 @@ test("briefing inspection is read-only, explicit conversation exits Details, and
     h.dispatch=async()=>response(plan);
     h.topics=async()=>response({task:"one",messages:[],more:false});
     await h.tick();await settle();
-    const buttons=()=>ids["brief-active"].querySelectorAll("button");
+    const buttons=()=>ids["brief-tasks"].querySelectorAll("button");
     buttons()[0].onclick();await settle();
     assert.equal(ids.inspector.open,true);
     assert.deepEqual(h.endpoints,["/api/preview/one"]);
@@ -2063,17 +2074,17 @@ test("briefing hides ratios for multiple monitors, inactive sessions and cancell
     const todos=[todo(1,"Last change","done"),todo(2,"[ongoing] Watch issues"),
         {...todo(3,"Watch builds"),ongoing:true}];
     h.dispatch=async()=>response({task:"one",blocks:[],todos});
-    const title=id=>ids["brief-"+id].querySelectorAll("summary")[0].text();
+    const title=()=>ids["brief-tasks"].querySelectorAll("summary")[0].text();
     await h.tick();await settle();
-    assert.match(title("active"),/1 done.*Ongoing/);
+    assert.match(title(),/1 done.*Ongoing/);
     h.tasks=[{...running,liveness:"ended"}];
     await h.tick();await settle();
-    assert.match(title("inactive"),/1 done · 2 ongoing/);
+    assert.match(title(),/1 done · 2 ongoing/);
     todos[1].status=todos[2].status="cancelled";
     h.tasks=[{...running,liveness:"ended",worker_messages:1}];
     await h.tick();await settle();
-    assert.match(title("inactive"),/1 done · 2 cancelled/);
-    assert.doesNotMatch(title("inactive"),/1\/3/);
+    assert.match(title(),/1 done · 2 cancelled/);
+    assert.doesNotMatch(title(),/1\/3/);
 });
 
 test("time left needs an explicit future UTC estimate, stale and open-ended work remain distinct",async()=>{
@@ -2084,7 +2095,7 @@ test("time left needs an explicit future UTC estimate, stale and open-ended work
         todo(2,"[eta:2020-01-01T07:00Z] Old"),todo(3,"[eta:2032-02-31T02:00Z] Invalid"),
         todo(4,"[wait-ci] Check","blocked"),todo(5,"[ongoing] Watch"),todo(6,"Waiting","pending")]});
     await h.tick();await settle();
-    const list=ids["brief-active"];
+    const list=ids["brief-tasks"];
     assert.match(list.text(),/2\/3.*~1h \d+m left/);
     assert.match(list.text(),/Old.*Estimate expired/);
     assert.match(list.text(),/Invalid/);
@@ -2105,14 +2116,14 @@ test("Briefing reports delivery and criterion gaps without equating lesson activ
             {criterion:"Docs",report:JSON.stringify({scope:"round",status:"met"})}]}};
     h.dispatch=async()=>response(plan);
     await h.tick();await settle();
-    assert.match(ids["brief-active"].text(),/PR #89 merged · 1\/3 criteria met · Publish package/);
-    assert.doesNotMatch(ids["brief-active"].text(),/Retrospective|Compounding|avoided|lessons|Scripts in prompts|All criteria met/i);
+    assert.match(ids["brief-tasks"].text(),/PR #89 merged · 1\/3 criteria met · Publish package/);
+    assert.doesNotMatch(ids["brief-tasks"].text(),/Retrospective|Compounding|avoided|lessons|Scripts in prompts|All criteria met/i);
     assert.doesNotMatch(html,/learning-summary|review-results|health-compounding/);
     plan.acceptance.items=[{criterion:"Release"}];
     plan.pr=null;
     h.tasks=()=>({tasks:[{...running,title:"Review changes"}]});
     await h.tick();await settle();
-    assert.doesNotMatch(ids["brief-active"].text(),/criterion met|criteria met/);
+    assert.doesNotMatch(ids["brief-tasks"].text(),/criterion met|criteria met/);
 });
 
 test("a late plan cannot restore a removed task, failed decision history stays visibly incomplete",async()=>{
@@ -2126,7 +2137,7 @@ test("a late plan cannot restore a removed task, failed decision history stays v
     finish(response({task:"one",blocks:[],todos:[todo(1,"[needs-user] Old","blocked")]}));await settle();
     assert.match(ids["brief-notice"].text(),/unavailable/);
     assert.match(ids["decision-list"].text(),/incomplete/);
-    assert.match(ids["brief-active"].text(),/Second.*External block/);
+    assert.match(ids["brief-tasks"].text(),/Second.*External block/);
     assert.doesNotMatch(ids["decision-list"].text(),/Old/);
     assert.deepEqual(h.endpoints,[]);
 });
@@ -2139,7 +2150,7 @@ test("a slow legacy decision lookup never holds up progress or explicit decision
     let finish;
     h.topics=async()=>new Promise(resolve=>finish=resolve);
     await h.tick();await settle();
-    assert.match(ids["brief-active"].text(),/1\/3 done.*Format #42/);
+    assert.match(ids["brief-tasks"].text(),/1\/3 done.*Format #42/);
     assert.match(ids["decision-list"].text(),/Choose size/);
     const note=(id,text)=>({id,text,sender:"supervisor",receiver:"user",topics:["#42"]});
     finish(response({task:"one",messages:[note(1,"Do you approve the format for #42?"),
@@ -2679,7 +2690,7 @@ test("resources keep accessible network directions and an offline collector is r
         assert.ok(panel.includes('<span class="sr">'+name+'</span><svg aria-hidden="true"><use href="#i-'+key+'"/></svg></dt><dd id="network-'+key+'"'));
     }
     const brief=html.slice(html.indexOf('id="briefing"'),html.indexOf('id="channels"'));
-    assert.match(brief,/id="decisions".*id="brief-active".*id="inactive"/s);
+    assert.match(brief,/id="decisions".*id="brief-tasks"/s);
     assert.doesNotMatch(brief,/id="health-(system|progress)"/);
     const h=freshBrief(), {ids}=h;
     await settle();
@@ -2720,11 +2731,11 @@ test("worker throttling is not a machine fault or a task wait",async()=>{
         assert.equal(ids["system-toggle"].dataset.level,undefined);
         assert.equal(ids["unlisted-progress"].hidden,true);
         for(const id of ["brief-link","task-picker-toggle"]) assert.equal(ids[id].dataset.alert,"false");
-        assert.equal(ids["brief-active"].querySelector(".brief-state").textContent,"Running");
+        assert.equal(ids["brief-tasks"].querySelector(".brief-state").textContent,"Running");
     }
     health.progress=[{task:"one",level:"ok",wait_reason:"resources"}];
     await h.tick();
-    assert.equal(ids["brief-active"].querySelector(".brief-state").textContent,"Waiting for resources");
+    assert.equal(ids["brief-tasks"].querySelector(".brief-state").textContent,"Waiting for resources");
 });
 
 test("one task status keeps blockers ahead of waiting and progress samples",async()=>{
@@ -2736,7 +2747,7 @@ test("one task status keeps blockers ahead of waiting and progress samples",asyn
     const sample={level:"critical",reason:"stalled",metrics:{seconds:9420}};
     health.progress=["one","two"].map(task=>({...sample,task}));
     await h.tick();await settle();
-    const [blocked,active]=ids["brief-active"].querySelectorAll("article");
+    const [blocked,active]=ids["brief-tasks"].querySelectorAll("article");
     const state=row=>row.querySelector(".brief-state");
     assert.equal(state(blocked).textContent,"1 blocker");
     assert.equal(state(active).textContent,"No progress seen");
@@ -2762,14 +2773,13 @@ test("health distinguishes missing, waiting and stalled tasks and keeps disclosu
     const health={system:normal,compounding:{level:"unknown",summary:"No applicable situations observed"},progress:[]};
     h.tasks=()=>({tasks:[running,{...two,status:"open"}],health});
     await h.tick();
-    assert.equal(ids["inactive-alerts"].textContent,"");
     health.progress=[{...normal,task:"two",summary:"Waiting for CI"},
         {task:"one",level:"critical",summary:"No new evidence for 45 min",details:["<unsafe>"]}];
     health.compounding={level:"warning",summary:"Repeated obstacles"};
     await h.tick();
     assert.equal(ids["health-alerts"].textContent,"1 alert");
     for(const id of ["brief-link","task-picker-toggle"]) assert.equal(ids[id].dataset.alert,"true");
-    const [first,second]=ids["brief-active"].querySelectorAll("article");
+    const [first,second]=ids["brief-tasks"].querySelectorAll("article");
     const notice=first.querySelector(".brief-alert"),facts=first.querySelector(".brief-monitor");
     assert.match(notice.text(),/Critical · No new evidence for 45 min/);
     assert.match(facts.text(),/<unsafe>/);
@@ -2810,11 +2820,11 @@ test("monitored task rows leave Projects and reports without reading any other c
     ids["brief-link"].onclick();await settle();
     await h.tick();
     assert.deepEqual(h.endpoints,[]);
-    assert.match(ids["brief-active"].text(),/Check progress/);
-    assert.match(ids["brief-inactive"].text(),/Check progress/);
-    assert.equal(ids["inactive-alerts"].textContent,"1 alert");
-    const first=ids["brief-active"].querySelector(".brief-chat icon-button");
-    const second=ids["brief-inactive"].querySelector(".brief-chat icon-button");
+    const chats=ids["brief-tasks"].querySelectorAll("article").map(row=>{
+        assert.match(row.text(),/Check progress/);
+        return row.querySelector(".brief-chat icon-button");
+    });
+    const [first,second]=chats;
     first.onclick();await settle();
     assert.equal(ids.channels.hidden,true);
     assert.deepEqual(h.endpoints,["/api/messages/one"]);
@@ -2981,7 +2991,7 @@ test("Supervisor drafts, task inboxes, reports and navigation stay independent a
     h.chat.one=[{id:1,sender:"supervisor",content:"Private task note",created_at:3}];
     h.chat["@supervisor"]=[{id:1,sender:"supervisor",content:"Direct note",created_at:3}];
     await h.tick();await settle();
-    const openTask=()=>ids["brief-active"].querySelectorAll("button").find(b=>b.dataset.action==="one:read:").onclick();
+    const openTask=()=>ids["brief-tasks"].querySelectorAll("button").find(b=>b.dataset.action==="one:read:").onclick();
     openTask();await settle();
     ids.draft.value="For one";ids.draft.oninput();
     ids["report-tab"].onclick();

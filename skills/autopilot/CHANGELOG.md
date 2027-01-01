@@ -33,9 +33,9 @@ release workflow turns that section into a version when it is merged, and sets
   Long or sensitive content stays hidden. The supervisor acknowledges receipt
   and verifies the result separately.
 - Briefing shows every pending decision with its full question and reply action,
-  tracked PR status and acceptance criteria met with evidence. Running tasks
-  appear in one column at every screen width. **Inactive** shows a count, starts
-  collapsed and keeps its state during polling. Expand a task for the plan and
+  tracked PR status and acceptance criteria met with evidence. All open tasks
+  appear in one column, with running tasks first. Rows indicate when a worker
+  has yet to start or has exited. Expand a task for the plan and
   blockers without marking messages read. Reply opens the relevant conversation
   and preserves an unsent draft.
 - The right panel shows Current progress and Acceptance for the selected task,
@@ -44,8 +44,10 @@ release workflow turns that section into a version when it is merged, and sets
   and PR snapshots and read-only evidence from both channels. The supervisor
   uses a control tower icon. All four README headers use the Autopilot logo.
   Reloading restores the inspector and draft in the same tab.
-  Sidebar rows share a rounded, translucent highlight on hover. The logo stays
-  visible when the sidebar collapses. The toggle sits on the divider.
+  Briefing, Supervisor, System resources and Settings highlight the full width
+  of the sidebar. Project and task names stay on one line. The logo stays
+  visible when the sidebar collapses. The toggle sits at the top right of the
+  sidebar, next to the divider.
   Dark settings have a stronger backdrop.
 - Conversation renders Markdown headings, lists, code, links, quotes and tables.
   Short messages stay visible at the current reading width. Questions, priority

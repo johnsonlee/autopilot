@@ -5,6 +5,7 @@
     --green:#55e1bc; --amber:#ffc277; --red:#ff8d95; --violet:#b899ff; --cyan:#64deff;
     --primary:#386bf6; --meter-start:#6578ff; --meter-end:#5cd8ff;
     --hover:color-mix(in srgb,var(--accent) 7%,transparent); --hover-radius:6px;
+    --current:color-mix(in srgb,var(--accent) 12%,transparent);
     --toolbar-height:72px; --thread-gutter:clamp(16px,2.6vw,44px);
     --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-6:24px;
     --caption:13px; --body-copy:15px; --section-title:16px; --control-radius:3px; --dialog-radius:5px;
@@ -34,10 +35,11 @@ button:hover {--control-radius:var(--hover-radius)}
 h2 {font-size:12px;letter-spacing:.025em;font-weight:600;color:var(--muted)}
 nav {flex:none}
 nav button {width:100%;position:relative;display:block;text-align:left;border-radius:var(--hover-radius)}
-nav button strong {color:var(--muted);font-size:var(--body-copy);line-height:1.4;font-weight:580;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-nav button small {display:block;font-size:var(--caption);color:var(--muted);margin-top:6px}
+nav button strong,.project-label span:first-of-type {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+nav button strong {color:var(--muted);line-height:1.4}
+nav button small {flex:none;font-size:var(--caption);color:var(--muted);white-space:nowrap}
 nav button[data-needs=true] small {color:var(--amber);font-weight:600}
-.task-row[data-closed=false] button[data-unread=true] strong::before {content:"";position:absolute;left:9px;top:18px;
+.task-row[data-closed=false] button[data-unread=true] strong::before {content:"";position:absolute;left:9px;top:50%;translate:0 -50%;
     width:5px;height:5px;border-radius:50%;background:var(--accent)}
 nav button[aria-current=true] strong {color:var(--accent)}
 #older-conversations.action {white-space:normal;flex:none;margin-block:4px}
@@ -105,7 +107,7 @@ main {container-type:inline-size;min-width:0;min-height:0;display:flex;flex-dire
 #workspace {display:grid;flex:1;min-height:0;grid-template-columns:var(--sidebar-width,268px) var(--left-divider,6px) minmax(0,1fr)}
 .thread,.workspace-panel {flex:1;min-height:0;min-width:0;display:flex;flex-direction:column}
 .toolbar {position:relative;height:var(--toolbar-height);flex:none;display:grid;align-items:center;gap:10px;padding-right:16px;
-    grid-template-columns:calc(var(--sidebar-width,268px) + var(--left-divider,6px)) minmax(0,1fr) auto auto;
+    grid-template-columns:calc(var(--sidebar-width,268px) + var(--left-divider,6px) + var(--expand-space,0px)) minmax(0,1fr) auto auto;
     border-bottom:1px solid var(--edge)}
 .app-brand {height:100%;display:flex;align-items:center;gap:10px;padding-left:10px;font-size:20px;font-weight:650;letter-spacing:-.027em;background:var(--rail)}
 svg:not(.icons) {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -116,12 +118,16 @@ svg:not(.icons) {width:18px;height:18px;fill:none;stroke:currentColor;stroke-wid
     #show-steps::after {transition:transform .14s}
 }
 
-/* The button sits across the two rules, outside both the brand and the resize target. */
-#toggle {position:absolute;z-index:2;left:var(--sidebar-width,268px);top:var(--toolbar-height);
-    translate:-50% -50%;width:30px;min-height:30px;padding:0;border:1px solid var(--off);background:var(--rail)}
-#toggle:hover {background:linear-gradient(var(--hover),var(--hover)),var(--rail);border-color:var(--accent);color:var(--accent)}
-#toggle svg {transform:rotate(90deg)}
-#toggle[aria-expanded=false] svg {transform:rotate(-90deg)}
+/* Keep the toggle in the toolbar. In the compact rail the logo owns the
+   entire first 52px, so the toggle sits just beyond the divider. */
+@media (min-width:701px) {
+    .app-brand,#toggle {grid-area:1 / 1}
+    #toggle {justify-self:end;width:40px;min-height:40px;padding:0;margin-right:calc(8px + var(--left-divider,6px));
+        border-radius:var(--hover-radius)}
+    body[data-collapsed=true] .toolbar {--expand-space:48px}
+    body[data-collapsed=true] .toolbar :is(.workspace-heading,.task-heading) {padding-left:0}
+    #toggle[aria-expanded=false] {margin-right:0}
+}
 .task-heading,.workspace-tabs,#details,.inspector-head,.sections,.actions,.icon-button,.action,.compose-actions {display:flex;align-items:center}
 .task-heading {container:heading / inline-size;min-width:0;gap:12px;padding-left:14px}
 #task-name {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:650;font-size:20px;letter-spacing:-.25px}
@@ -146,13 +152,14 @@ svg:not(.icons) {width:18px;height:18px;fill:none;stroke:currentColor;stroke-wid
 .search input {min-width:0;width:100%;font:14px var(--sans);color:var(--text);border:none;background:transparent}
 .search:focus-within {border-color:var(--accent);outline:1px solid var(--accent)}
 .search input:focus-visible {outline:none}
-/* Keep the full-width separators outside the inset navigation highlights. */
-#system-toggle,#settings-toggle {
-    min-height:44px;position:relative;margin-block:4px;padding:0 12px;
+/* These top-level rows meet the rail edges. Only the project tree is inset. */
+#brief-link,#supervisor-link,#system-toggle,#settings-toggle {
+    min-height:52px;margin-inline:calc(-1 * var(--inset));padding:0 calc(var(--inset) + 12px);border-radius:0;
 }
-#system-toggle::before,#settings-toggle::before {
-    content:"";position:absolute;inset:-4px calc(-1 * var(--inset)) auto;height:1px;
-    background:var(--edge);pointer-events:none;
+#system-toggle,#settings-toggle {border-top:1px solid var(--edge)}
+:is(#brief-link,#supervisor-link,#system-toggle,#settings-toggle):is(:hover,:focus-visible) {background:var(--hover)}
+:is(#brief-link,#supervisor-link)[aria-current=true] {
+    color:var(--accent);background:var(--current)
 }
 #system-toggle svg:first-child,#settings-toggle svg {color:var(--accent)}
 #system-toggle {gap:7px;font-size:14px;text-align:left}
@@ -290,17 +297,18 @@ dialog>header {display:flex;align-items:center;justify-content:space-between;gap
     padding:0 18px;border-bottom:1px solid var(--edge)}
 dialog h2 {font-size:17px;color:var(--text);letter-spacing:-.3px}
 .task-row {display:flex;align-items:center;min-width:0;margin-bottom:2px}
-.task-row>button:first-child {flex:1;min-width:0;min-height:40px;padding:8px 4px 8px 24px}
+.task-row>button:first-child {flex:1;min-width:0;min-height:40px;padding:8px 4px 8px 24px;
+    display:flex;align-items:center;justify-content:space-between;gap:6px}
 .task-row[data-closed=false] button:not([aria-current=true]) strong {color:var(--text)}
 .task-row[data-closed=true] button:first-child svg {
-    display:block;position:absolute;top:13px;left:5px;width:14px;height:14px;color:var(--muted)
+    display:block;position:absolute;top:50%;translate:0 -50%;left:5px;width:14px;height:14px;color:var(--muted)
 }
 .task-row[data-closed=true] button[data-unread=true] svg {color:var(--accent)}
 .task-row button[data-unread=true] strong {font-weight:600}
 .task-row .delete-task:hover {background:none}
 .task-row .delete-task {padding:0;flex:none;width:36px;min-height:40px;display:grid;place-items:center}
 @media(hover:hover) and (pointer:fine) {
-    .task-row:not(:hover,:focus-within) .delete-task {opacity:0;pointer-events:none}
+    .task-row:not(:hover,:focus-within) .delete-task {width:0;overflow:hidden;opacity:0;pointer-events:none}
 }
 @media(pointer:coarse) {
     .task-row .delete-task {width:44px;min-height:44px}
@@ -647,15 +655,15 @@ body[data-docked=true] #activity-task {display:none}
 .markdown th {background:var(--rail)}
 
 /* Sidebar navigation and the shared workspace heading. */
-#brief-link {margin:18px 0 4px}
 :is(#brief-link,#supervisor-link,#find-project) {display:flex;align-items:center;gap:10px;flex:none;
-    min-height:44px;padding:10px 12px;font-size:15px;font-weight:600;text-align:left}
+    font-size:15px;font-weight:600;text-align:left}
+#find-project {min-height:44px}
 /* One surface per row, including the caret and any trailing action. */
-#sidebar > button,#sidebar :is(.project-head,.task-row,#older-conversations) {
+#sidebar :is(#find-project,.project-head,.task-row,#older-conversations) {
     border-radius:var(--hover-radius);
     &:is(:hover,:focus-visible,:has(:focus-visible)) {background:var(--hover)}
     &:is([aria-current=true],:has([aria-current=true])) {
-        color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)
+        color:var(--accent);background:var(--current)
     }
 }
 .index-label {font-size:12px;font-weight:600;letter-spacing:.095em;text-transform:uppercase;color:var(--muted)}
@@ -674,10 +682,11 @@ body[data-collapsed=true] #conversation-list :is(#brief-link,#supervisor-link) :
 #workspace-title {min-width:0;font-size:26px;letter-spacing:-.027em;font-weight:660;line-height:1.25;
     margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #briefing {container:briefing / inline-size;overflow:auto;overscroll-behavior:contain;background:var(--base)}
-.brief-page {width:100%;padding:clamp(16px,2cqi,32px) clamp(14px,3cqi,64px) 36px;
+.brief-page {width:100%;padding:6px clamp(14px,3cqi,64px) 36px;
     overflow-wrap:anywhere;font-size:16px}
+.brief-page:has(#decisions:not([hidden]),#brief-notice:not(:empty),#health-note:not(:empty),#unlisted-progress:not([hidden])) {padding-top:clamp(16px,2cqi,32px)}
 .brief-page h2 {color:var(--text);font-size:18px;letter-spacing:-.015em;font-weight:630}
-.brief-page small,#brief-active>p,.brief-work>p {display:block;color:var(--muted);font-size:14px;line-height:1.5}
+.brief-page small,#brief-tasks>p,.brief-work>p {display:block;color:var(--muted);font-size:14px;line-height:1.5}
 .brief-page :is(button,summary) {scroll-margin-block:12px}
 .brief-page summary::-webkit-details-marker {display:none}
 .brief-page summary {cursor:pointer;list-style:none}
@@ -718,11 +727,9 @@ body[data-collapsed=true] #conversation-list :is(#brief-link,#supervisor-link) :
 }
 main:has(#briefing[hidden]) .step-control,.step-control:has(:disabled),
 main:not(:has(#show-steps:checked)) .brief-now {display:none}
-#inactive>summary {display:flex;align-items:center;min-height:52px;list-style:none;cursor:pointer;margin-top:12px}
-#inactive>summary:hover h2 {color:var(--accent)}
-#inactive-count {position:relative;padding-left:22px;color:var(--muted)}
-#brief-active>p {padding:24px 0}
-.brief-task {position:relative;isolation:isolate;min-width:0;border-top:1px solid var(--edge)}
+#brief-tasks>p {padding:24px 0}
+.brief-task {position:relative;isolation:isolate;min-width:0}
+.brief-task + .brief-task {border-top:1px solid var(--edge)}
 /* Round the highlight independently of the straight list dividers and decision marker. */
 .brief-task::before {content:"";position:absolute;inset:3px 0;z-index:-1;pointer-events:none;border-radius:var(--hover-radius)}
 .brief-task>details>summary {position:relative;display:grid;align-items:center;
@@ -749,11 +756,9 @@ main:not(:has(#show-steps:checked)) .brief-now {display:none}
     border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
 .brief-queue[open]>summary::before {transform:rotate(45deg)}
 .brief-name {display:block;font-size:clamp(17px,1.6cqi,20px);line-height:1.4;font-weight:610;letter-spacing:-.018em}
-.brief-task>details>summary::after,#inactive-count::before {content:"";position:absolute;width:7px;height:7px;
+.brief-task>details>summary::after {content:"";position:absolute;width:7px;height:7px;
     top:calc(50% - 6px);right:3px;transform:rotate(45deg);border:solid var(--muted);border-width:0 1.7px 1.7px 0}
-#inactive-count::before {left:2px;top:calc(50% - 4px);transform:rotate(-45deg)}
 .brief-task>details[open]>summary::after {transform:rotate(225deg);top:calc(50% - 2px)}
-#inactive[open] #inactive-count::before {transform:rotate(45deg)}
 .brief-task:not(:has(>details[open])) .brief-chat {top:50%;translate:0 -50%}
 .brief-chat {position:absolute;right:var(--inset);top:36px;width:44px;min-height:44px;color:var(--accent)}
 .brief-chat svg {width:20px;height:20px}
@@ -855,7 +860,7 @@ main:not(:has(#show-steps:checked)) .brief-now {display:none}
 .project-caret::before {content:"";width:6px;height:6px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
 .project-caret[aria-expanded=true]::before {transform:rotate(135deg)}
 .project-head .project-label {min-width:0;display:flex;align-items:center;justify-content:space-between;font-weight:560;gap:8px;padding-inline:3px 8px;line-height:1.45;font-size:14px}
-.project-label span:first-of-type {min-width:0;margin-right:auto;overflow-wrap:anywhere;text-wrap:balance}
+.project-label span:first-of-type {margin-right:auto}
 #project-switcher {container:directory / inline-size}
 @container directory (max-width:213px) {
     .project-head .project-label {gap:5px;padding-inline:0 5px;font-size:13px}
@@ -1001,7 +1006,6 @@ body[data-collapsed=true] #conversation-list .groups {visibility:hidden}
 #health-note,#unlisted-progress {margin-bottom:12px;color:var(--amber)}
 #unlisted-progress summary {list-style:disclosure-closed;list-style-position:inside}
 #unlisted-progress[open] summary {list-style-type:disclosure-open}
-#inactive-alerts {margin-left:12px;color:var(--amber);font-weight:550}
 .brief-alert {display:block;font-size:14px;color:var(--amber);overflow-wrap:anywhere}
 .brief-alert[data-level=critical],.brief-state[data-tone=critical] {color:var(--red)}
 .signal-facts,.brief-monitor {font-size:14px;color:var(--muted);overflow-wrap:anywhere;padding-block:4px 12px}
@@ -1009,7 +1013,8 @@ body[data-collapsed=true] #conversation-list .groups {visibility:hidden}
 .sample-time {font-size:13px}
 :is(#brief-link,#task-picker-toggle)[data-alert=true] {position:relative}
 :is(#brief-link,#task-picker-toggle)[data-alert=true]::after {content:"";position:absolute;right:3px;top:3px;width:7px;height:7px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 2px var(--rail)}
-body[data-collapsed=false] #brief-link[data-alert=true]::after {top:calc(50% - 3px);right:12px}
+body[data-collapsed=false] #brief-link[data-alert=true]::after,#task-picker #brief-link[data-alert=true]::after {top:calc(50% - 3px);right:calc(var(--inset) + 12px)}
+body[data-collapsed=true] #conversation-list #brief-link[data-alert=true]::after {top:9px;right:8px}
 
 
 /* Task inspector: one scroll surface, current round before work history. */

@@ -58,10 +58,10 @@
     <div class="app-brand">
       <svg aria-hidden="true"><use href="#i-autopilot"/></svg><span>Autopilot</span>
     </div>
-    <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse navigation sidebar" aria-label="Collapse navigation sidebar"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+    <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse navigation sidebar" aria-label="Collapse navigation sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
     <div class="workspace-heading">
       <h1 id="workspace-title" hidden>Briefing</h1>
-      <label class="step-control"><input id="show-steps" type="checkbox" aria-controls="brief-active" disabled>Show steps</label>
+      <label class="step-control"><input id="show-steps" type="checkbox" aria-controls="brief-tasks" disabled>Show steps</label>
     </div>
     <div class="task-heading" id="task-heading">
       <strong id="task-name">Conversations</strong><span id="state-dot"></span>
@@ -157,16 +157,7 @@
             <summary id="unlisted-label"></summary>
             <div id="unlisted-facts" class="signal-facts"></div>
           </details>
-          <div class="brief-list">
-            <section aria-labelledby="following">
-              <h2 id="following" class="sr">Active</h2>
-              <div id="brief-active"></div>
-            </section>
-            <details id="inactive" data-key="inactive" hidden>
-              <summary><h2 id="inactive-count">Inactive</h2><span id="inactive-alerts"></span></summary>
-              <div id="brief-inactive"></div>
-            </details>
-          </div>
+          <section class="brief-list" aria-label="Open tasks" id="brief-tasks"></section>
         </div>
       </section>
       <section id="channels" class="workspace-panel" aria-label="Projects" hidden>
