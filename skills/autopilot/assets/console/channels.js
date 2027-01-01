@@ -42,6 +42,7 @@ function projectTeams() {
     }
     join.onclick = () => { if (channel && !channel.slot) { compose(true); draft.focus(); } };
     el("channel-cancel").onclick = () => { compose(false); join.focus(); };
+    bindSendKeys(draft, send);
     draft.oninput = () => writeTab("shared." + channel.id, {text:draft.value});
 
     function insert(thread, messages, older = false) {

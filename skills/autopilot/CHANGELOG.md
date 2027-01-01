@@ -8,6 +8,10 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Added
 
+- Press Enter to send a message in a task, the Supervisor chat or a shared
+  project conversation. Shift+Enter inserts a new line. Command+Enter and
+  Ctrl+Enter also send.
+
 - **Supervisor** opens a private conversation without a task. **Create task**
   drafts a request. The supervisor creates a task only on explicit request,
   reports its ID and starts work only when asked. The console blocks direct
@@ -19,9 +23,11 @@ release workflow turns that section into a version when it is merged, and sets
   branch retains its commits, including those that have never been pushed.
 
 - Search **Projects** in the sidebar. Expand a project and select a task to
-  open a private conversation. The project view groups tasks under the
-  supervisor. Each task lists its worker and assistants as peers and shows
-  who assigned each assistant. Select a worker to read or join its conversation
+  open a private conversation. For tasks without a repository, Projects can
+  identify a standalone skill when the current acceptance check and the
+  task’s own skill manifest agree on its name. The project view groups tasks
+  under the supervisor. Each task lists its worker and assistants as peers and
+  shows who assigned each assistant. Select a worker to read or join its conversation
   with the supervisor, or an assistant to see its latest assignment and result.
   Long or sensitive content stays hidden. The supervisor acknowledges receipt
   and verifies the result separately.

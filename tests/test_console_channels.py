@@ -84,6 +84,60 @@ class ChannelTest(Case):
         for value in (first, second, "Prior private turns", "Tests passed", "Review the fix", "d"*32):
             self.assertNotIn(value, json.dumps(rows))
 
+    def test_standalone_skill_uses_the_dispatched_artifact_and_task_local_manifest(self):
+        from autopilot.acceptance import frozen_bar
+        from autopilot.console_context import projects
+
+        task = self.task
+        task.data["rounds"] = [{"n": 1}]
+        source = "/elsewhere/another-checkout/export-data/SKILL.md"
+        plan = dict(minimum="Check", comparison="Verify", deliverable=source,
+                    sources=[dict(kind="brief", reference="Brief", observation="Private draft")],
+                    check=dict(artifact=source))
+        task.data["local_quality_plans"] = {"1": plan}
+
+        def freeze():
+            task.data["quality_bars"] = {"1": frozen_bar({"contract": plan})[1]}
+
+        def labels():
+            return projects(task, self.console.activity_text)
+
+        freeze()
+        self.assertEqual(labels(), [])
+        skill = task.work_dir / "export-data" / "SKILL.md"
+        skill.parent.mkdir()
+        skill.write_text('---\nname: "export-data"\n---\nPrivate draft')
+        task.save()
+        before = (task.dir / "task.json").read_bytes()
+        rows = self.request(path="/api/tasks")["tasks"]
+        self.assertEqual(next(row["projects"] for row in rows if row["id"] == "work"), ["export-data"])
+        self.assertNotIn("another-checkout", json.dumps(rows))
+        self.assertNotIn("Private draft", json.dumps(rows))
+        self.assertEqual((task.dir / "task.json").read_bytes(), before)
+        task.data["repos"] = [{"slug": "org/project"}]
+        self.assertEqual(labels(), ["org/project"])
+        task.data["repos"] = []
+        task.data["rounds"].append({"n": 2})
+        self.assertEqual(labels(), [])
+        task.data["rounds"].pop()
+        plan["minimum"] = "Changed"
+        self.assertEqual(labels(), [])
+        for path in ["../export-data/SKILL.md", "export-data/file.txt", "secret/SKILL.md", 12]:
+            plan["check"]["artifact"] = path
+            freeze()
+            self.assertEqual(labels(), [])
+        plan["check"]["artifact"] = source
+        freeze()
+        for text in ["name: export-data", "---\nname: another\n---\nname: export-data",
+                     "---\nname: export-data\nname: export-data\n---"]:
+            skill.write_text(text)
+            self.assertEqual(labels(), [])
+        skill.unlink()
+        elsewhere = task.dir / "external"
+        elsewhere.write_text("---\nname: export-data\n---\n")
+        skill.symlink_to(elsewhere)
+        self.assertEqual(labels(), [])
+
     def test_assistant_detail_is_a_single_read_only_turn_and_never_consumes_an_event(self):
         path, session = self.helper()
         initial = path.read_bytes()

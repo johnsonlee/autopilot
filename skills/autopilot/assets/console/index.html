@@ -206,10 +206,12 @@
             <form id="channel-compose" hidden>
               <label for="channel-draft">Share as yourself with the supervisor and this worker</label>
               <small>Workers on older versions can read shared posts after updating.</small>
-              <textarea id="channel-draft" placeholder="Write to both…" maxlength="15970" required rows="2"></textarea>
+              <textarea id="channel-draft" enterkeyhint="send" aria-description="Enter to send. Shift+Enter for a new line."
+                         placeholder="Write to both…" maxlength="15970" required rows="2"></textarea>
               <div>
                 <button type="button" id="channel-cancel">Cancel</button>
-                <button type="submit" id="channel-send">Send to both</button>
+                <button type="submit" id="channel-send" title="Send to both (Enter) · Shift+Enter for a new line"
+                       aria-keyshortcuts="Enter Control+Enter Meta+Enter">Send to both</button>
               </div>
             </form>
             <p id="channel-send-error" role="alert"></p>
@@ -226,13 +228,15 @@
           <p id="supervisor-notice" role="status" hidden></p>
           <div id="compose-fields">
             <label class="sr" for="draft">Message to supervisor</label>
-            <textarea id="draft" rows="1" maxlength="16000" placeholder="Message supervisor…" title="Use [topic:slug] to tag a message" required></textarea>
+            <textarea id="draft" enterkeyhint="send" aria-description="Enter to send. Shift+Enter for a new line."
+                       rows="1" maxlength="16000" placeholder="Message supervisor…" title="Use [topic:slug] to tag a message" required></textarea>
             <div class="compose-actions">
               <button id="request-task" class="action" type="button" title="Draft a task request" hidden>Create task</button>
               <label class="select-control">Priority <select id="priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select>
                 <svg aria-hidden="true" viewBox="0 0 12 8"><path d="m1 1.5 5 5 5-5"/></svg>
               </label>
-              <button id="send" type="submit"><span class="sr">Send</span><svg aria-hidden="true"><use href="#i-send"/></svg></button>
+              <button id="send" title="Send (Enter) · Shift+Enter for a new line"
+                     aria-keyshortcuts="Enter Control+Enter Meta+Enter" type="submit"><span class="sr">Send</span><svg aria-hidden="true"><use href="#i-send"/></svg></button>
             </div>
           </div>
           <output id="status" class="sr" role="status" aria-live="polite" data-state="connecting">Connecting to conversation</output>

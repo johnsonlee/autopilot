@@ -314,6 +314,70 @@ test("the README carries the console brand and Supervisor has its own shared mar
     }
 });
 
+function composerKey(ids, prefix="") {
+    const draft=ids[prefix+"draft"], form=ids[prefix+"compose"];
+    draft.form=form;
+    form.requestSubmit=submitter=>{
+        assert.equal(submitter,ids[prefix+"send"]);
+        form.onsubmit({preventDefault(){}});
+    };
+    return (props={})=>{
+        let prevented=false;
+        draft.onkeydown({key:"Enter",preventDefault(){prevented=true;},...props});
+        return prevented;
+    };
+}
+
+test("keyboard send preserves newlines and IME confirmation and submits each draft once",async()=>{
+    const h=harness(),{ids}=h;await settle();
+    h.tasks=[one];await h.tick();await settle();
+    const key=composerKey(ids);
+    ids.draft.value=" \n ";key();
+    ids.draft.value="第一行\n第二行";ids.draft.oninput();ids.priority.value="high";
+    for(const props of [{key:"a"},{shiftKey:true},{altKey:true},{metaKey:true,shiftKey:true},
+        {isComposing:true},{keyCode:229},{defaultPrevented:true}]) assert.equal(key(props),false);
+    assert.equal(key({repeat:true}),true);
+    assert.deepEqual(h.sent,[]);
+    assert.equal(key(),true);
+    assert.equal(ids.send.disabled,true);
+    ids.draft.value="next";ids.draft.oninput();key();
+    await settle();
+    assert.deepEqual(h.sent,[["one",{content:"第一行\n第二行",priority:"high"}]]);
+    assert.equal(ids.draft.value,"next");
+    h.sendFails=true;key({ctrlKey:true});await settle();
+    assert.equal(ids.draft.value,"next");
+    h.sendFails=false;key({metaKey:true});await settle();
+    assert.equal(h.sent.length,3);assert.equal(ids.draft.value,"");
+});
+
+test("Enter respects supervisor availability and the explicit project join boundary",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.supervisor={state:"legacy"};h.tasks=roomTasks;await h.tick();
+    ids["supervisor-link"].onclick();await settle();
+    const key=composerKey(ids);
+    ids.draft.value="Question";ids.draft.oninput();key();await settle();
+    assert.deepEqual(h.sent,[]);assert.equal(ids.draft.value,"Question");
+    h.supervisor={state:"running"};await h.tick();await settle();
+    key();await settle();
+    assert.equal(h.sent[0][0],"@supervisor");assert.ok(h.sent[0][1].request);
+    const posts=[];
+    h.channel=async(url,options)=>{
+        if(options.method!=="POST")return channelPage("one");
+        posts.push([url,JSON.parse(options.body)]);
+        return response({task:"one",...channelNote(7,"Shared","user")});
+    };
+    await ids["channels-link"].onclick();await projectMember(ids).onclick();await settle();
+    const shared=composerKey(ids,"channel-");
+    ids["channel-draft"].value="Shared";shared();
+    ids["channel-join"].onclick();
+    assert.equal(shared({shiftKey:true}),false);
+    assert.equal(shared({isComposing:true}),false);
+    assert.deepEqual(posts,[]);
+    shared();await settle();
+    assert.deepEqual(posts,[["/api/channel/one",{content:"Shared"}]]);
+    assert.equal(h.sent.length,1);
+});
+
 test("conversation sends through the supervisor only and renders live messages as text",async () => {
     const h=harness(), {ids}=h;
     await settle();

@@ -2,12 +2,14 @@
 import json
 import math
 import re
+from pathlib import Path
 
 from .acceptance import frozen_bar
 from .console_compounding import compounding
 from .messaging import TODO_STATES
 from .pr import PullRequest
 from .storage import Preserve, read_regular
+from .task import check_task_id
 
 _REPO = r"[a-z0-9_.-]{1,100}/[a-z0-9_.-]{1,100}"
 _NUMBER = r"[1-9][0-9]{0,14}"
@@ -20,10 +22,45 @@ _REFERENCE = re.compile(
     rf"|(?<![a-z0-9_/#&])#({_NUMBER})(?![a-z0-9_])", re.I)
 
 
+def _dispatched_plan(task, number):
+    """Return only the contract frozen at dispatch for this round."""
+    try:
+        plan = task.data["local_quality_plans"][number]
+        floor, fingerprint = frozen_bar({"contract": plan})
+        if task.data["quality_bars"][number] == fingerprint:
+            return floor
+    except (KeyError, TypeError, ValueError):
+        pass
+    return {}
+
+
+def _skill_project(task, clean):
+    # The check path may refer to the dispatcher's checkout. Never access it
+    # or expose its parents. Confirm the skill against the task's own copy.
+    try:
+        plan = _dispatched_plan(task, str(task.round))
+        artifact = Path(plan["check"]["artifact"])
+        name = artifact.parent.name
+        if (artifact.name != "SKILL.md" or ".." in artifact.parts
+                or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name) or clean(name) != name):
+            return []
+        root = task.home.task_dir(check_task_id(task.id))
+        data = read_regular(root / name / "SKILL.md", 65536).decode("utf-8").replace("\r\n", "\n")
+    except (KeyError, TypeError, ValueError, OSError, Preserve):
+        return []
+    front = re.match(r"\A---\n(.*?)\n---(?:\n|$)", data, re.S)
+    names = re.findall(r"^name:[ \t]*(.*)$", front[1], re.M) if front else []
+    if len(names) == 1 and names[0].strip() in (name, '"' + name + '"', "'" + name + "'"):
+        return [name]
+    return []
+
+
 def projects(task, clean):
-    """Only recorded repository slugs identify projects. Never infer one from a title or path."""
+    """Prefer recorded repositories. A standalone skill can be a project in its own right."""
     names = {}
     repos = task.data.get("repos")
+    if repos == []:
+        return _skill_project(task, clean)
     for repo in repos if isinstance(repos, list) else []:
         slug = repo.get("slug") if isinstance(repo, dict) else None
         if (isinstance(slug, str) and re.fullmatch(_REPO, slug, re.ASCII | re.I)
@@ -154,15 +191,9 @@ def pr_snapshot(task, root):
 
 def acceptance(task, db, clean):
     """Only the current dispatched contract. Never surface a prompt, command or draft plan."""
-    try:
-        number = str(task.round)
-        plan = task.data["local_quality_plans"][number]
-        floor, fingerprint = frozen_bar({"contract": plan})
-        criteria = floor.get("criteria")
-        if (task.data["quality_bars"][number] != fingerprint or not isinstance(criteria, list)
-                or not criteria or not all(isinstance(c, str) and c.strip() for c in criteria)):
-            return None
-    except (KeyError, TypeError, ValueError):
+    number = str(task.round)
+    criteria = _dispatched_plan(task, number).get("criteria")
+    if not isinstance(criteria, list) or not criteria or not all(isinstance(c, str) and c.strip() for c in criteria):
         return None
     items = [{"criterion": clean(text)} for text in criteria]
     # A dated supervisor assessment is not an independent acceptance receipt.

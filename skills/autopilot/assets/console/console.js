@@ -1651,6 +1651,18 @@ async function refreshMessages(older = false) {
     }
 }
 
+// Only the active composer handles Enter. Pass through line breaks and IME
+// confirmation, including the 229 keydown some browsers emit at composition end.
+function bindSendKeys(draft, send) {
+    draft.onkeydown = event => {
+        if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey || event.altKey ||
+            event.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        if (!event.repeat && !send.disabled && draft.value.trim()) draft.form.requestSubmit(send);
+    };
+}
+
+bindSendKeys(el("draft"), el("send"));
 el("older").onclick = () => refreshMessages(true);
 el("compose").onsubmit = async event => {
     event.preventDefault();

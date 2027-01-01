@@ -393,7 +393,9 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 打开 **Supervisor** 即可私聊，无需先选任务。点击 **Create task** 起草请求，明确写出要创建的任务再发送。如果希望立即开工，请一并说明。回复会给出任务 ID 和实际状态。发送消息需要[支持直聊的 Supervisor](skills/autopilot/references/direct-conversation.md)。如果旧版会话仍在运行，控制台会阻止发送直聊消息。
 
-在侧栏 **Projects** 中搜索项目。展开项目、选择任务，即可与 Supervisor 私聊该任务。点击项目名可查看 Supervisor 跟进的任务。每个任务下并列显示 Worker 和助理，并标明各助理的派工方。未关联仓库的任务单独列出。点击助理可查看最近一次派工和结果，过长或敏感的内容会隐藏。Supervisor 确认收到结果和验收结果是两个独立步骤。点击 Worker 可查看其与 Supervisor 的对话，不会替双方标记已读。点击 **Join conversation** 起草消息，再选 **Send to both**，仅将这条消息以你的身份发给双方。旧版 Worker 需要更新消息服务才能收到共享消息。
+在侧栏 **Projects** 中搜索项目。展开项目、选择任务，即可与 Supervisor 私聊该任务。点击项目名可查看 Supervisor 跟进的任务。每个任务下并列显示 Worker 和助理，并标明各助理的派工方。没有登记仓库的独立技能任务，如果当前验收目标和任务工作副本中的技能名一致，就按技能名分组。点击助理可查看最近一次派工和结果，过长或敏感的内容会隐藏。Supervisor 确认收到结果和验收结果是两个独立步骤。点击 Worker 可查看其与 Supervisor 的对话，不会替双方标记已读。点击 **Join conversation** 起草消息，再选 **Send to both**，仅将这条消息以你的身份发给双方。旧版 Worker 需要更新消息服务才能收到共享消息。
+
+在任意消息框中按 Enter 发送，按 Shift+Enter 换行。也可以按 Command+Enter 或 Ctrl+Enter 发送。
 
 任务对话显示回复和已读回执。每个 Worker 有独立的收件箱，只能收取自己任务的消息。日常进展记在待办里。Supervisor 会在需要决策、出现新阻塞、达到关键里程碑或任务完成时通知你，也会遵守你指定的汇报频率。
 
