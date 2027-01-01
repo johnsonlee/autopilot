@@ -55,6 +55,7 @@ function projectTeams() {
         send.disabled = posting.has(channel.id);
         el("channel-send-error").textContent = failures.get(channel.id) || "";
     }
+    el("channel-prompt").onclick = () => channel && showPrompt(channel.id);
     join.onclick = () => {
         if (!channel || channel.slot) return;
         const follow = nearBottom(view);

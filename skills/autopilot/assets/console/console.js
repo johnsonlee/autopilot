@@ -41,6 +41,7 @@ function separatorRange(id, min, max, now) {
 const settings = el("settings");
 const taskPicker = el("task-picker");
 const deleteDialog = el("delete-dialog");
+const promptDialog = el("prompt-dialog");
 const taskList = el("sidebar");
 const inspector = el("inspector");
 const details = el("details");
@@ -156,7 +157,7 @@ for (const id of ["show-overview","show-activity"]) el(id).onkeydown = event => 
 };
 inspector.oncancel = event => { event.preventDefault(); closePanel(); };
 window.addEventListener("keydown", event => {
-    if (event.key === "Escape" && section && docked && !settings.open && !deleteDialog.open && !event.defaultPrevented) closePanel();
+    if (event.key === "Escape" && section && docked && !settings.open && !deleteDialog.open && !promptDialog.open && !event.defaultPrevented) closePanel();
 });
 window.addEventListener("resize", layout);
 function preference(key, value) {
@@ -172,8 +173,7 @@ el("settings-toggle").onclick = () => settings.showModal();
 el("settings-close").onclick = el("done").onclick = () => settings.close();
 el("task-picker-toggle").onclick = () => taskPicker.showModal();
 el("task-picker-close").onclick = () => taskPicker.close();
-// The rail and the team graph share a single project index. Filtering never
-// changes the selected conversation or reads another inbox.
+// Filtering the project tree never changes the selected conversation or reads an inbox.
 const directory = new Map();
 const search = el("search");
 function filterList() {
@@ -547,10 +547,10 @@ function markdown(source) {
     return content;
 }
 
-function copyAction(source) {
+function copyAction(source, label = "Copy original Markdown") {
     const action = node("button","","copy-source");
     action.type = "button";
-    action.title = "Copy original Markdown";
+    action.title = label;
     action.setAttribute("aria-label", action.title);
     const icon = document.createElementNS(svgNamespace,"svg");
     icon.setAttribute("aria-hidden","true");
@@ -574,7 +574,7 @@ function copyAction(source) {
         clear = window.setTimeout(()=>{
             feedback.textContent = "";
             use.setAttribute("href","#i-copy");
-            action.title = "Copy original Markdown";
+            action.title = label;
         },1800);
     };
     return action;
@@ -1430,6 +1430,51 @@ async function readOverview(thread, path) {
     return result;
 }
 
+// Fetch only on request. Never add a prompt to the timeline, drafts or browser storage.
+let promptRequest;
+function clearPrompt() {
+    promptRequest?.controller.abort();
+    promptRequest = null;
+    el("prompt-copy").replaceChildren();
+    for (const id of ["prompt-text","prompt-task","prompt-status"]) el(id).textContent = "";
+}
+function closePrompt() {
+    if (promptDialog.open) promptDialog.close();
+    clearPrompt();
+}
+el("prompt-close").onclick = closePrompt;
+promptDialog.onclose = () => { if (!promptDialog.open) clearPrompt(); };
+el("task-prompt").onclick = () => showPrompt(selected);
+async function showPrompt(id) {
+    const task = tasks.find(item => item.id === id);
+    if (!task) return;
+    clearPrompt();
+    const request = promptRequest = {id, controller:new AbortController()};
+    const status = el("prompt-status");
+    el("prompt-task").textContent = task.title;
+    status.textContent = "Loading initial prompt…";
+    if (!promptDialog.open) promptDialog.showModal();
+    el("prompt-reader").scrollTop = 0;
+    try {
+        const record = await readOverview(request, "prompt/" + encodeURIComponent(id));
+        if (request !== promptRequest || !promptDialog.open) return;
+        if (record.text === null) {
+            status.textContent = "No initial prompt recorded for this task.";
+            return;
+        }
+        if (typeof record.text !== "string" || !record.text.trim() || typeof record.command !== "string" ||
+            typeof record.file_backed !== "boolean" || typeof record.submitted !== "boolean") throw Error();
+        const prefix = record.command && !record.file_backed ? record.command + " " : "";
+        const text = prefix + record.text;
+        const source = record.file_backed ? "Round 1 · Full brief from file" : "Worker · Round 1";
+        status.textContent = source + (record.submitted ? "" : " · Submission unconfirmed") + " · Sensitive values masked";
+        el("prompt-text").textContent = text;
+        el("prompt-copy").append(copyAction(text, "Copy initial prompt"));
+    } catch {
+        if (request === promptRequest) status.textContent = "Initial prompt unavailable. Close and reopen to retry.";
+    }
+}
+
 function paintOverview(thread) {
     if (!thread.plan || thread !== conversation || section !== "overview") return;
     const feed = thread.index;
@@ -1719,7 +1764,7 @@ const latest = latestMessages(viewport, el("new-messages"));
 async function refreshMessages(older = false) {
     const thread = conversation;
     if (!thread || thread.pending || stopped || document.hidden || activeTab !== "conversation" ||
-        settings.open || taskPicker.open || deleteDialog.open) return;
+        settings.open || taskPicker.open || deleteDialog.open || promptDialog.open) return;
 
     // Inspecting Details must not acknowledge replies. Track the read-only
     // revision separately so returning to the conversation can still mark them.
@@ -1946,6 +1991,7 @@ function select(id, force = false, mode = "") {
     const direct = id === DIRECT;
     const title = direct ? "Supervisor" : task?.title || "Conversations";
     const changed = selected !== id;
+    if (changed && promptRequest) closePrompt();
     if (changed) remember();
     selected = id;
     for (const row of rows.values()) row.firstElementChild.setAttribute("aria-current", String(row.dataset.task === id));
@@ -2153,6 +2199,7 @@ function renderTasks(nav, group, name, used) {
 
 function reconcile(list) {
     tasks = list.filter(t => !deletedTasks.has(t.id));
+    if (promptRequest && !tasks.some(t => t.id === promptRequest.id)) closePrompt();
     const nav = el("project-switcher");
     const focused = document.activeElement;
     const hadNavFocus = nav.contains(focused);
@@ -2217,6 +2264,7 @@ const channels = projectTeams();
 let channelsOpen = false;
 let briefRequest, briefKey, briefMembers, briefRefresh = 0, briefSnapshot = "";
 function displayBriefing(open, map = false) {
+    if (promptRequest) closePrompt();
     if (!map) {
         for (const item of directory.values()) item.button.setAttribute("aria-current", "false");
     }
@@ -2272,7 +2320,7 @@ function findProject() {
 el("find-project").onclick = findProject;
 window.addEventListener("keydown", event => {
     if (event.key !== "/" || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
-        event.isComposing || event.repeat || settings.open || deleteDialog.open || (inspector.open && !docked) ||
+        event.isComposing || event.repeat || settings.open || deleteDialog.open || promptDialog.open || (inspector.open && !docked) ||
         event.target?.isContentEditable || ["TEXTAREA","INPUT","SELECT"].includes(event.target?.tagName)) return;
     event.preventDefault();
     findProject();
@@ -2500,6 +2548,11 @@ function taskBrief(task, plan, work, requests, now) {
         link.onclick = () => openHome(true, task.id);
         status.append(link);
     }
+    const prompt = node("button", "Initial prompt", "brief-prompt");
+    prompt.dataset.action = task.id + ":prompt";
+    prompt.setAttribute("aria-haspopup", "dialog");
+    prompt.onclick = () => showPrompt(task.id);
+    status.append(prompt);
     header.append(status, briefAction(task, "Details", "inspect"));
     const notice = node("span", "", "brief-alert");
     const facts = node("div", "", "brief-monitor");
@@ -2939,6 +2992,7 @@ async function poll() {
 }
 el("retry").onclick = () => select(selected, true);
 window.addEventListener("pagehide", () => {
+    if (promptRequest) closePrompt();
     if (briefing) saveBriefing();
     else remember();
     channels.close();

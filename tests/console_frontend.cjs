@@ -59,11 +59,12 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
     document.createTextNode=text=>Object.assign(new Element("#text"),{textContent:text});
     const ids = Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(m => [m[1], new Element("div")]));
     ids.briefing.append(ids["decision-list"],ids["brief-tasks"]);
-    for (const dialog of [ids.inspector,ids.settings,ids["task-picker"],ids["delete-dialog"]]) {
+    for (const [,id] of html.matchAll(/<dialog\b[^>]*\bid="([^"]+)"/g)) {
+        const dialog = ids[id];
         dialog.open=false;
         dialog.showModal=()=>{ dialog.open=true;dialog.modal=true; };
         dialog.show=()=>{ dialog.open=true;dialog.modal=false; };
-        dialog.close=()=>{ dialog.open=false; };
+        dialog.close=()=>{ dialog.open=false;dialog.onclose?.(); };
     }
     ids["conversation-list"].append(ids.sidebar);
     document.body = new Element("body");
@@ -107,6 +108,7 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
         if (url.startsWith("/api/preview/")) return h.preview ? h.preview(url,options) :
             {ok:true,json:async()=>({messages:[],cursor:0})};
         if (url.startsWith("/api/dispatch/")) return h.dispatch ? h.dispatch(url,options) : {ok:false};
+        if (url.startsWith("/api/prompt/")) return h.prompt(url,options);
         if (url.startsWith("/api/channel/")) return h.channel(url,options);
         if (url.startsWith("/api/assistant/")) return h.assistant(url,options);
         if (url.startsWith("/api/summary/")) return h.summary ? h.summary(url,options) : {ok:false};
@@ -2155,7 +2157,7 @@ test("briefing inspection is read-only, explicit conversation exits Details, and
     h.topics=async()=>response({task:"one",messages:[],more:false});
     await h.tick();await settle();
     const buttons=()=>ids["brief-tasks"].querySelectorAll("button");
-    buttons()[0].onclick();await settle();
+    buttons().find(button=>button.dataset.action==="one:inspect:").onclick();await settle();
     assert.equal(ids.inspector.open,true);
     assert.deepEqual(h.endpoints,["/api/preview/one"]);
     ids["brief-link"].onclick();await settle();
@@ -2281,6 +2283,109 @@ function projectMember(ids,task="one",slot="") {
     assert.equal(found.length,1,"Expected one member for "+task+" / "+(slot||"worker"));
     return found[0];
 }
+
+const promptPage=(task,text,options={})=>response({task,text,command:"/goal",file_backed:false,submitted:true,...options});
+
+test("Briefing and Details load the initial prompt on demand, as plain text without a read receipt",async()=>{
+    const tab=new Map(),h=freshBrief(tab),{ids}=h,reads=[];await settle();
+    const source="**Initial** <img src=x>\n  [link](https://example.org)";
+    h.tasks=[{...running,unread:3}];
+    h.dispatch=async()=>response({task:"one",blocks:[],todos:[]});
+    h.topics=async()=>response({task:"one",messages:[],more:false});
+    h.prompt=async(url,options)=>{
+        reads.push([url,options.method||"GET",options.headers["X-Autopilot-Console"],options.cache]);
+        return promptPage("one",source,{command:reads.length===1?"/goal":""});
+    };
+    await h.tick();await settle();
+    const panel=ids["brief-tasks"].querySelectorAll("details").find(d=>d.dataset.key==="task:one");
+    panel.open=true;
+    assert.deepEqual(reads,[]);
+    const dialog=ids["prompt-dialog"],text=ids["prompt-text"],copy=ids["prompt-copy"];
+    await panel.querySelector(".brief-prompt").onclick();await settle();
+    const request=["/api/prompt/one","GET","1","no-store"];
+    assert.deepEqual(reads,[request]);
+    assert.ok(dialog.open && dialog.modal);
+    assert.equal(text.textContent,"/goal "+source);
+    assert.equal(text.children.length,0);
+    assert.equal(copy.querySelector(".copy-source")["aria-label"],"Copy initial prompt");
+    await copy.querySelector(".copy-source").onclick();
+    assert.equal(h.copied,"/goal "+source);
+    await h.tick();await settle();
+    assert.deepEqual(reads,[request]);
+    assert.deepEqual(h.endpoints,[]);
+    ids["prompt-close"].onclick();await settle();
+    assert.equal(dialog.open,false);
+    assert.equal(text.textContent,"");
+    assert.equal(copy.children.length,0);
+    ids["brief-tasks"].querySelectorAll("button").find(b=>b.dataset.action==="one:inspect:").onclick();await settle();
+    assert.equal(ids.inspector.open,true);
+    assert.deepEqual(reads,[request]);
+    const overview=html.slice(html.indexOf('id="overview"'),html.indexOf('id="topic-bar"'));
+    assert.match(overview,/<button [^>]*id="task-prompt"/);
+    await ids["task-prompt"].onclick();await settle();
+    assert.deepEqual(reads,[request,request]);
+    assert.equal(text.textContent,source);
+    assert.deepEqual(h.endpoints,["/api/preview/one"]);
+    assert.deepEqual(h.sent,[]);
+    h.listeners.pagehide();
+    assert.equal(dialog.open,false);
+    assert.equal(text.textContent,"");
+    assert.equal(copy.children.length,0);
+    assert.doesNotMatch(JSON.stringify([...tab,h.saved]),/\*\*Initial\*\*/);
+});
+
+test("a late shared prompt cannot replace another task's file-backed, unconfirmed dispatch",async()=>{
+    const h=freshBrief(),{ids}=h,paths=[];await settle();
+    h.tasks=roomTasks;
+    h.channel=async url=>channelPage(url.split("/").at(-1));
+    let release,signal;
+    h.prompt=(url,options)=>{
+        paths.push(url);
+        if (url.endsWith("one")) {
+            signal=options.signal;
+            return new Promise(resolve=>release=resolve);
+        }
+        return promptPage("two","Full second brief",{file_backed:true,submitted:false});
+    };
+    await h.tick();await openProject(ids);await settle();
+    assert.deepEqual(paths,[]);
+    const pending=ids["channel-prompt"].onclick();
+    assert.equal(ids["prompt-dialog"].open,true);
+    await projectMember(ids,"two").onclick();await settle();
+    assert.equal(signal.aborted,true);
+    assert.equal(ids["prompt-dialog"].open,false);
+    await ids["channel-prompt"].onclick();await settle();
+    assert.deepEqual(paths,["/api/prompt/one","/api/prompt/two"]);
+    release(promptPage("one","Obsolete first brief"));await pending;await settle();
+    assert.equal(ids["prompt-text"].textContent,"Full second brief");
+    assert.match(ids["prompt-status"].text(),/file/i);
+    assert.match(ids["prompt-status"].text(),/unconfirmed/i);
+    await ids["prompt-copy"].querySelector(".copy-source").onclick();
+    assert.equal(h.copied,"Full second brief");
+    ids["prompt-dialog"].close();await settle();
+    assert.equal(ids["prompt-text"].textContent,"");
+    assert.equal(ids["prompt-copy"].children.length,0);
+    assert.deepEqual(h.endpoints,[]);
+    assert.deepEqual(h.sent,[]);
+});
+
+test("missing, mismatched and failed prompt reads expose neither prompt text nor copy actions",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[roomTasks[0]];
+    h.channel=async()=>channelPage("one");
+    await h.tick();await openProject(ids);await settle();
+    for(const [result,status] of [[promptPage("one",null),/no initial prompt/i],
+        [promptPage("two","Wrong task"),/unavailable/i],[promptPage("one",{}),/unavailable/i],
+        [{ok:false},/unavailable/i]]) {
+        h.prompt=async()=>result;
+        await ids["channel-prompt"].onclick();await settle();
+        assert.match(ids["prompt-status"].text(),status);
+        assert.equal(ids["prompt-text"].textContent,"");
+        assert.equal(ids["prompt-copy"].children.length,0);
+        ids["prompt-close"].onclick();await settle();
+    }
+    assert.deepEqual(h.endpoints,[]);
+});
 
 test("a project without a worker channel only toggles its tasks and never reads a private inbox",async()=>{
     const h=freshBrief(),{ids}=h,requests=[];await settle();

@@ -3,9 +3,11 @@ import json
 import threading
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
+from unittest.mock import patch
 
 from .support import Case, Result, SKILL
 from autopilot.console import Console, handler
+from autopilot.ledger import Ledger, _digest
 from autopilot.messaging import INNER, SUPERVISOR, USER, Principal
 from autopilot.task import Task
 
@@ -199,6 +201,110 @@ class ChannelTest(Case):
         self.task.close("partial", 20)
         self.task.save()
         self.request(404, path=url)
+
+    def test_prompt_is_private_read_only_and_never_returns_a_draft(self):
+        path = "/api/prompt/work"
+        self.request(403, path=path, headers={})
+        self.request(403, path=path, headers=dict(self.headers, Origin="https://example.org"))
+        self.request(403, path=path, headers=dict(self.headers, Host="example.org"))
+        self.request(404, path=path, data={"content": "No writes"})
+        self.request(404, path=path + "?round=1")
+        self.request(404, path="/api/prompt/missing")
+        self.assertEqual(self.request(path=path), dict(task="work", text=None))
+        draft = self.task.prompt_path(1)
+        draft.parent.mkdir()
+        draft.write_text("Not dispatched")
+        ledger = Ledger(self.task.dir, self.clock)
+        ledger.append("prompt", {"round": 1}, evidence="Prepared only")
+        ledger.append("refused", {"action": "dispatch"})
+        self.assertEqual(self.request(path=path), dict(task="work", text=None))
+        ledger.path.unlink()
+        self.request(404, path=path)
+        ledger.head.unlink()
+        self.task.close("partial", 20)
+        self.task.save()
+        self.console.archive.store("work", {})
+        self.assertEqual(self.request(path=path), dict(task="work", text=None))
+
+    def test_prompt_uses_the_first_dispatch_and_its_launch_without_reading_inboxes(self):
+        ledger = Ledger(self.task.dir, self.clock)
+        self.store.send(self.boss, "work", USER, "Unread reply")
+        self.store.send(self.boss, "work", INNER, "Unread assignment")
+        before = self.store.history(self.boss, "work")
+        ledger.append("launch", {"goal_command": "/superseded"})
+        ledger.append("launch", {"command": "Never show the full invocation", "goal_command": "/goal"})
+        ledger.append("prompt", {"round": 1}, evidence="Unfinished draft")
+        body = "First dispatch\n" + "测试内容 " * 1000 + "\n## Acceptance criteria\nCheck token=sensitive"
+        # A legacy record can predate current redaction rules.
+        with patch.object(ledger.redactor, "redact", side_effect=lambda value: value):
+            ledger.append("dispatch", {"round": 1, "goal_file": "/worker/goals/round-1.md", "submitted": False},
+                          evidence=body)
+        ledger.append("launch", {"goal_command": "/later"})
+        later = ledger.append("dispatch", {"round": 2, "submitted": True}, evidence="Later brief")
+        (self.task.dir / later["evidence"]["file"]).unlink()  # unrelated evidence is never needed
+        self.task.data.update(goal="Current goal", goal_command="/now")
+        self.task.start_round("one", 11)
+        self.task.start_round("two", 12)
+        self.task.save()
+        self.task.prompt_path(1).parent.mkdir()
+        self.task.prompt_path(1).write_text("Edited after dispatch")
+        result = self.request(path="/api/prompt/work")
+        self.assertEqual(result, dict(task="work", text=body.replace("sensitive", "[REDACTED]"),
+                                      command="/goal", submitted=False, file_backed=True))
+        self.assertEqual(self.store.history(self.boss, "work"), before)
+
+    def test_prompt_never_substitutes_a_later_round_for_missing_initial_evidence(self):
+        ledger = Ledger(self.task.dir, self.clock)
+        ledger.append("dispatch", {"round": 2, "submitted": True}, evidence="Second dispatch")
+        self.request(404, path="/api/prompt/work")
+
+    def test_prompt_verifies_ledger_head_chain_binding_and_regular_evidence(self):
+        path = "/api/prompt/work"
+        ledger = Ledger(self.task.dir, self.clock)
+        entry = ledger.append("dispatch", {"round": 1, "submitted": True}, evidence="Original")
+        evidence = self.task.dir / entry["evidence"]["file"]
+        original = ledger.path.read_bytes()
+        ledger.path.write_bytes(original.replace(b'"submitted": true', b'"submitted": false'))
+        self.request(404, path=path)
+        ledger.path.write_bytes(original)
+        evidence.write_text("Changed")
+        self.request(404, path=path)
+        evidence.unlink()
+        self.request(404, path=path)
+        other = self.task.dir / "another.txt"
+        other.write_text("Original")
+        evidence.symlink_to(other)
+        self.request(404, path=path)
+        evidence.unlink()
+        evidence.write_text("Original")
+        ledger.append("note", {})
+        ledger.path.write_bytes(original)
+        self.request(404, path=path)
+        # Even a self-consistent record cannot select another event's evidence.
+        entry["evidence"]["file"] = "another.txt"
+        entry["hash"] = _digest(entry)
+        ledger.path.write_text(json.dumps(entry) + "\n")
+        ledger.head.write_text(json.dumps(dict(seq=1, hash=entry["hash"])))
+        self.request(404, path=path)
+
+    def test_prompt_reads_inline_and_archived_evidence_without_reviving_or_bypassing_expiry(self):
+        path = "/api/prompt/work"
+        ledger = Ledger(self.task.dir, self.clock)
+        ledger.append("dispatch", {"round": 1, "submitted": True}, evidence="Inline")
+        expected = dict(task="work", text="Inline", command="", file_backed=False, submitted=True)
+        self.assertEqual(self.request(path=path), expected)
+        self.task.start_round("one", 11)
+        self.task.close("partial", 20)
+        self.task.save()
+        archive = self.console.archive
+        archive.store("work", {})
+        self.assertEqual(self.request(path=path), expected)
+        self.assertFalse(ledger.path.exists())
+        self.assertFalse((self.task.dir / "evidence").exists())
+        with patch.object(archive, "expiry", return_value={"expired_at": 30}):
+            self.request(404, path=path)
+        (archive.root / archive.entry("work")["archive"]).write_bytes(b"corrupt")
+        self.request(404, path=path)
 
     def test_channel_contains_only_agent_messages_and_explicit_user_posts(self):
         store = self.store

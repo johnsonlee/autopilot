@@ -10,6 +10,7 @@ of an inactive task after a separate preview and confirmation.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -33,7 +34,8 @@ from .coordination import workload_fields
 from .console_context import dispatch, projects, snapshot, summary, topics
 from .shared_supervisor import session_name
 from .console_stats import SystemStatus
-from .archive import Archive, ArchiveError, LEDGER, REPORT
+from .archive import Archive, ArchiveError, HEAD, LEDGER, REPORT
+from .ledger import GENESIS, _digest
 from .liveness import ORDER, Standing
 from .messaging import DIRECT, Messaging, Principal, SUPERVISOR, TODO_STATES, USER
 from .monitoring import Health
@@ -328,6 +330,63 @@ class Console:
         with self.messages.connect() as db:
             return dispatch(task, db, self.home.root / "shared-supervisor", self.activity_text)
 
+    def prompt(self, task_id, query):
+        """The first dispatched brief, never a draft, current goal or terminal capture."""
+        if query:
+            raise ValueError("unexpected prompt query")
+        task = self.task(task_id)
+        self.archive.require_unexpired(task_id)
+        archives, warning = self.archives()
+        # Use one verified snapshot throughout, without reviving an archived task.
+        members = self.archive.verified_members(task_id, archives[task_id]) if task_id in archives else None
+
+        def read(name):
+            if members is not None:
+                return members.get(name)
+            try:
+                return read_regular(task.dir / name, LIMIT)
+            except FileNotFoundError:
+                return None
+
+        empty = dict(task=task_id, text=None)
+        raw, head = read(LEDGER), read(HEAD)
+        if raw is None or head is None:
+            if raw is not None or head is not None or warning or task.round:
+                raise ValueError("incomplete ledger")
+            return empty
+
+        # Verify the chain against its committed head without opening any unrelated
+        # evidence. A concurrent append can invalidate this snapshot, never mix rounds.
+        previous, seq = GENESIS, 0
+        command, first = "", None
+        for line in raw.splitlines():
+            entry = json.loads(line)
+            seq += 1
+            if (type(entry["seq"]) is not int or entry["seq"] != seq
+                    or entry["prev"] != previous or entry["hash"] != _digest(entry)):
+                raise ValueError("invalid ledger chain")
+            previous = entry["hash"]
+            if first is None and entry["kind"] == "launch":
+                command = entry["data"].get("goal_command", "")
+            if first is None and entry["kind"] == "dispatch":
+                first = entry
+        head = json.loads(head)
+        if not seq or type(head["seq"]) is not int or head["seq"] != seq or head["hash"] != previous:
+            raise ValueError("ledger head mismatch")
+        if first is None:
+            return empty
+        data, evidence = first["data"], first["evidence"]
+        name = "evidence/%05d-dispatch.txt" % first["seq"]
+        goal_file = data.get("goal_file", "")
+        if (type(data["round"]) is not int or data["round"] != 1 or evidence["file"] != name
+                or not isinstance(command, str) or not isinstance(goal_file, str) or type(data["submitted"]) is not bool):
+            raise ValueError("invalid initial dispatch")
+        body = read(name)
+        if not body or hashlib.sha256(body).hexdigest() != evidence["sha256"]:
+            raise ValueError("invalid dispatch evidence")
+        return dict(task=task_id, text=self.clean(body.decode()), command=self.clean(command),
+                    file_backed=bool(goal_file), submitted=data["submitted"])
+
     def preview(self, task_id, query):
         """Keep the visible transcript live during inspection without sending receipts."""
         task = self.task(task_id)
@@ -596,7 +655,7 @@ def handler(console):
                 return
             try:
                 target = urlsplit(self.path)
-                match = re.fullmatch(r"/api/(messages|channel|assistant|activity|summary|topics|dispatch|preview|deletion)/([a-z0-9][a-z0-9-]{0,63})", target.path)
+                match = re.fullmatch(r"/api/(messages|channel|assistant|activity|summary|topics|dispatch|prompt|preview|deletion)/([a-z0-9][a-z0-9-]{0,63})", target.path)
                 if match or target.path == DIRECT_PATH:
                     if not self.conversation_request(origin):
                         return
@@ -609,12 +668,12 @@ def handler(console):
                     else:
                         read = {"messages": console.conversation, "channel": console.channel, "activity": console.activity,
                                 "assistant": console.assistant, "summary": console.summary, "topics": console.topic_history,
-                                "dispatch": console.dispatch, "preview": console.preview}[match[1]]
+                                "dispatch": console.dispatch, "prompt": console.prompt, "preview": console.preview}[match[1]]
                         value = read(match[2], target.query)
                     mime, body, policy = "application/json", json.dumps(value).encode(), POLICY
                 else:
                     mime, body, policy = console.route(self.path)
-            except INVALID + (sqlite3.Error,):
+            except INVALID + (ArchiveError, sqlite3.Error):
                 self.send_error(404)
                 return
             self.respond(mime, body, policy, origin)

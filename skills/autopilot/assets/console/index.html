@@ -163,7 +163,10 @@
         <section id="channel-thread" aria-labelledby="channel-title" hidden>
           <header>
             <h2 id="channel-title" tabindex="-1" aria-describedby="channel-detail"></h2>
-            <p id="channel-detail"></p>
+            <div class="channel-meta">
+              <p id="channel-detail"></p>
+              <button type="button" class="prompt-link" id="channel-prompt" aria-haspopup="dialog">Initial prompt</button>
+            </div>
           </header>
           <div id="channel-view" tabindex="0" aria-label="Shared conversation">
             <button id="channel-older" class="action" hidden>Load earlier messages</button>
@@ -248,6 +251,7 @@
   </header>
   <section id="overview" aria-label="Task overview" tabindex="0">
     <h3 id="detail-name"></h3>
+    <button type="button" class="prompt-link" id="task-prompt" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-report"/></svg>Initial prompt</button>
     <p id="dispatch-error" role="status"></p>
     <p id="summary-error" role="status"></p>
     <div id="dispatch" hidden>
@@ -315,6 +319,18 @@
     <p id="topic-status" role="status"></p>
     <ol id="topic-list" class="timeline"></ol>
     <button id="topic-older" class="action" hidden>Search older messages</button>
+  </section>
+</dialog>
+<dialog id="prompt-dialog" aria-labelledby="prompt-title" aria-describedby="prompt-task prompt-status">
+  <header>
+    <h2 id="prompt-title">Initial prompt</h2>
+    <span id="prompt-copy"></span>
+    <button type="button" class="icon-button" id="prompt-close" aria-label="Close initial prompt" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </header>
+  <section id="prompt-reader" tabindex="0" aria-label="First worker dispatch">
+    <h3 id="prompt-task"></h3>
+    <p id="prompt-status" role="status"></p>
+    <pre id="prompt-text" dir="auto"></pre>
   </section>
 </dialog>
 <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-name delete-impact">

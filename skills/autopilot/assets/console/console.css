@@ -899,7 +899,27 @@ body[data-collapsed=true] #conversation-list .groups {visibility:hidden}
 #channel-thread {display:flex;flex-direction:column;min-width:0;min-height:0;overflow:auto}
 #channel-thread>header {padding:20px var(--channel-inset) 16px;border-bottom:1px solid var(--edge)}
 #channel-title {overflow-wrap:anywhere;line-height:1.35;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-#channel-detail {margin-top:5px;overflow-wrap:anywhere}
+.channel-meta {display:flex;gap:16px;align-items:center;margin-top:3px}
+#channel-detail {min-width:0;overflow-wrap:anywhere}
+#channel-prompt {flex:none}
+.prompt-link,.brief-prompt {display:inline-flex;align-items:center;gap:7px;min-height:30px;color:var(--accent);
+    font-size:14px;font-weight:550;white-space:nowrap;padding:2px 0;text-decoration:underline;text-underline-offset:3px}
+#task-prompt {min-height:40px}
+#task-prompt svg {width:16px;height:16px}
+#prompt-dialog {width:min(880px,100%);height:min(840px,90dvh);background:var(--base);border:1px solid var(--edge)}
+#prompt-dialog>header {padding-inline:22px 12px;gap:6px;min-height:56px;flex:none}
+#prompt-copy {margin-left:auto}
+#prompt-dialog .copy-source,#prompt-close {position:static;opacity:1;width:42px;height:42px}
+#prompt-reader {min-height:0;overflow:auto;overscroll-behavior:contain;padding:clamp(18px,3vw,36px);overflow-wrap:anywhere}
+#prompt-task {font-size:18px;line-height:1.4;letter-spacing:-.01em}
+#prompt-status {margin:6px 0 0;color:var(--muted);font-size:14px;line-height:1.5}
+#prompt-text {white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;margin:20px 0 0;font:15px/1.65 var(--sans)}
+@media(max-width:680px) {
+    #prompt-dialog {height:100dvh;border:0}
+    #prompt-dialog>header {padding-inline:18px 6px}
+    #prompt-close,#prompt-dialog .copy-source {width:44px;height:44px}
+    #prompt-text {font-size:16px}
+}
 #channel-view {flex:1;min-height:min(96px,22dvh);overflow:auto;overscroll-behavior:contain;overflow-anchor:none;padding:20px var(--channel-inset)}
 #channel-older {display:block;margin:0 auto 16px}
 #channel-log {display:flex;flex-direction:column;gap:22px}

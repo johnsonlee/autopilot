@@ -42,6 +42,10 @@ release workflow turns that section into a version when it is merged, and sets
   has yet to start or has exited. Expand a task for the plan and
   blockers without marking messages read. Reply opens the relevant conversation
   and preserves an unsent draft.
+- **Initial prompt** lets you view and copy the worker’s redacted first-round
+  instructions from an expanded Briefing row, **Details → Overview** or a shared
+  project conversation. The console shows the full brief for file-based prompts
+  and flags missing records.
 - The task header shows progress once. Details lists open steps and every
   acceptance criterion, including verified results, gaps and pending checks.
   Expand a criterion for supporting evidence. The panel also includes optional issue

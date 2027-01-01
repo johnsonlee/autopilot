@@ -608,6 +608,8 @@ When a decision is pending, **Needs you** comes first. Choose **Reply** to open 
 
 Check the status of a tracked PR and how many acceptance criteria have passed with evidence. All open tasks appear in one column, with running tasks first. Each row shows progress, status and any estimate. You can see when a worker has yet to start or has exited. **Updated** shows the latest timestamp from a todo, blocker or tracked pull request. **Checked** shows the time of the latest health sample.
 
+Select **Initial prompt** in an expanded **Briefing** row, under **Details → Overview**, or in a shared project conversation to view and copy the worker’s redacted first-round instructions. For file-based prompts, the console shows the full brief. If the record is missing, the console says so.
+
 Open **Supervisor** to chat privately without selecting a task. Questions and discussion don’t create tasks. “Fix the login bug” asks the supervisor to start work. “Just log a task for the login bug” creates the task without starting it. The supervisor asks for clarification only when missing details affect delivery. Once it creates a task, it replies with the task ID and status.
 
 The console checks [direct messaging support](skills/autopilot/references/direct-conversation.md) in the current supervisor session or, if none is running, in the watchdog. If support is unavailable or unverified, **Draft only** lets you read saved messages and keep a draft. Sending is disabled.
