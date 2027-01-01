@@ -48,10 +48,11 @@ def session_slot(task: str, session: str) -> Optional[int]:
     return int(match[1] or 1) if match else None
 
 
-class Assistants:
-    def __init__(self, shared):
-        self.shared = shared
-        self.root = shared.root / "assistants"
+class AssistantRecords:
+    """Read validated slot snapshots without launching, observing or acknowledging helpers."""
+
+    def __init__(self, supervisor_root: Path):
+        self.root = supervisor_root / "assistants"
 
     def path(self, task: str, slot: int = 1) -> Path:
         if type(slot) is not int or slot < 1:
@@ -91,6 +92,12 @@ class Assistants:
             if quiet:
                 return {}
             raise ValueError(f"invalid assistant record for {path.stem}") from None
+
+
+class Assistants(AssistantRecords):
+    def __init__(self, shared):
+        super().__init__(shared.root)
+        self.shared = shared
 
     @staticmethod
     def limit(task: Task) -> int:

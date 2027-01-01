@@ -17,10 +17,11 @@ release workflow turns that section into a version when it is merged, and sets
   edits, untracked files and ignored files without a backup. The local task
   branch retains its commits, including those that have never been pushed.
 
-- Channels maps the supervisor to each open task's worker. Each connection shows
-  the full agent message count and opens a conversation with earlier messages.
-  A user can join under their own name. Only explicitly shared posts reach both
-  inboxes. Each agent reads them independently.
+- The Projects view groups open tasks by repository and lists unlinked
+  tasks separately. Review assignments and handoffs, then select a worker to
+  read or join the conversation with the supervisor. An assistant’s
+  read-only view shows only the latest assignment and result, with long or
+  sensitive content hidden. Receipt and acceptance are separate steps.
 - Briefing shows pending decisions and review status above separate Active and
   Inactive counts. Inactive starts collapsed and keeps its state during polling.
   Each task shows progress, status, any estimate and the last dated work event.

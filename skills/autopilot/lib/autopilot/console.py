@@ -22,8 +22,10 @@ from collections import Counter, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+from .agent_messaging import AGENTS
+from .assistants import AssistantRecords
 from .console_compounding import retro_summary
-from .console_context import dispatch, snapshot, summary, topics
+from .console_context import dispatch, projects, snapshot, summary, topics
 from .shared_supervisor import session_name
 from .console_stats import SystemStatus
 from .archive import Archive, ArchiveError, LEDGER, REPORT
@@ -36,7 +38,7 @@ from .storage import Preserve, open_directory, read_regular
 from .task import REOPENED, RESOLVED, STATUSES, Task, check_task_id
 from .task_deletion import TaskDeletion
 from .task_worktrees import task_worktrees
-from .tmux import RUNNING, census
+from .tmux import ENDED, RUNNING, UNKNOWN, census
 
 INVALID = (OSError, Preserve, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError, EOFError, tarfile.TarError, zlib.error)
 LIMIT = 64 * 1024 * 1024
@@ -91,6 +93,7 @@ class Console:
         self._retro = (None, None)  # versions of state and facts, aggregate only
         self.messages = Messaging(home)
         self.deletion = TaskDeletion(home, runner, time.time)
+        self.assistants = AssistantRecords(home.root / "shared-supervisor")
 
     def task(self, name):
         check_task_id(name)
@@ -199,9 +202,14 @@ class Console:
                    AND instr(lower(content), '[needs-user]') > 0
                    AND task_id IN (SELECT id FROM tasks WHERE status='open')""")
                 if "[needs-user]" in self.activity_text(text).lower())
-            workers = dict(db.execute("""SELECT task_id, count(*) FROM messages
-                                         WHERE channel='inner' AND task_id IN
-                                         (SELECT id FROM tasks WHERE status='open') GROUP BY task_id"""))
+            # The last exchange is the last inserted agent message, independent
+            # of the system clock, urgency, shared user posts and read receipts.
+            workers = {row["task_id"]: row for row in db.execute("""
+                SELECT t.task_id, t.total, m.sender, m.created_at FROM (
+                    SELECT task_id, count(*) AS total, max(id) AS latest FROM messages
+                    WHERE channel='inner' AND task_id IN (SELECT id FROM tasks WHERE status='open')
+                    GROUP BY task_id
+                ) AS t JOIN messages AS m ON m.id=t.latest""")}
         rows, skipped = [], 0
         supervised = []
         with_worktrees = set()
@@ -216,11 +224,17 @@ class Console:
                     running = standing["liveness"] == RUNNING
                     self.agree(name, standing["liveness"])
                     version = report_version(self.home.report(name)) or archives.get(name, {}).get("files", {}).get(REPORT, {}).get("sha256")
+                    exchange = workers.get(name)
                     # A prompt reported while the session ran says nothing once it is gone.
                     rows.append(dict(standing, id=name, title=self.clean(d["title"]), created=timestamp(d["created"]),
                                      session=d["session"] if running and self.target(task, live) else "",
-                                     unread=unread.get(name, (0, 0))[0], worker_messages=workers.get(name, 0),
-                                     decisions=decisions[name],
+                                     unread=unread.get(name, (0, 0))[0],
+                                     worker_messages=exchange["total"] if exchange else 0,
+                                     last_exchange=dict(sender=exchange["sender"], at=timestamp(exchange["created_at"]))
+                                     if exchange else None,
+                                     decisions=decisions[name], projects=projects(task, self.activity_text),
+                                     agent=d["agent"] if d.get("agent") in AGENTS else "",
+                                     assistants=self.roster(name, live),
                                      attention=running and bool(d.get("reported")), report=bool(version), report_version=version))
                 elif task.data.get("repos"):
                     # Use only registered paths. Git and process checks belong to explicit preview.
@@ -348,6 +362,36 @@ class Console:
         return dict(task=task.id, more=len(rows) > 30,
                     messages=[self.channel_message(row) for row in rows[:30]])
 
+    @staticmethod
+    def assistant_summary(record, live):
+        # The Console may observe a missing pane but must not change the record
+        # or publish an exit event. Only the supervisor can confirm transitions.
+        summary = {key: record[key] for key in ("slot", "owner", "agent", "state", "turn", "updated")}
+        # The supervisor acknowledging the event says nothing about acceptance.
+        summary["pending_ack"] = bool(record["token"])
+        if summary["state"] != "exited":
+            state = live.state(record["session"])[0]
+            if state != RUNNING:
+                summary["turn_state"] = summary["state"]
+                summary["state"] = "exited" if state == ENDED else UNKNOWN
+        return summary
+
+    def roster(self, task_id, live):
+        members = [self.assistant_summary(record, live) for path in self.assistants.paths(task_id)
+                   if (record := self.assistants.read(path, quiet=True))]
+        return sorted(members, key=lambda member: member["slot"])
+
+    def assistant(self, task_id, query):
+        """Only the selected slot's latest brief and result. Never parse the truncated prompt history."""
+        slot = re.fullmatch(r"slot=([1-9][0-9]{0,15})", query)
+        if not slot or self.task(task_id).data["status"] != "open":
+            raise ValueError("invalid assistant request")
+        record = self.assistants.read(self.assistants.path(task_id, int(slot[1])))
+        if not record:
+            raise ValueError("assistant unavailable")
+        return dict(self.assistant_summary(record, census(self.runner)), task=task_id,
+                    brief=self.activity_text(record["brief"]), answer=self.activity_text(record["answer"]))
+
     def topic_history(self, task_id, query):
         return self.activity(task_id, query, combined=True)
 
@@ -393,7 +437,8 @@ class Console:
             raise ValueError("task is closed")
         self.messages.save_task(task.data, import_only=True)
         if channel:
-            return self.channel_message(self.messages.share(Principal(USER), task.id, **body))
+            posted = self.messages.share(Principal(USER), task.id, **body)
+            return dict(self.channel_message(posted), task=task.id)
         message = self.messages.send(Principal(USER), task_id, SUPERVISOR, **body)
         message["topics"] = topics(task, self.clean(message["content"]))
         return message
@@ -496,7 +541,7 @@ def handler(console):
                 return
             try:
                 target = urlsplit(self.path)
-                match = re.fullmatch(r"/api/(messages|channel|activity|summary|topics|dispatch|preview|deletion)/([a-z0-9][a-z0-9-]{0,63})", target.path)
+                match = re.fullmatch(r"/api/(messages|channel|assistant|activity|summary|topics|dispatch|preview|deletion)/([a-z0-9][a-z0-9-]{0,63})", target.path)
                 if match:
                     if not self.conversation_request(origin):
                         return
@@ -505,7 +550,7 @@ def handler(console):
                             raise ValueError("unexpected deletion query")
                         return self.deletion(origin, match[2], check=bool(target.query))
                     read = {"messages": console.conversation, "channel": console.channel, "activity": console.activity,
-                            "summary": console.summary, "topics": console.topic_history,
+                            "assistant": console.assistant, "summary": console.summary, "topics": console.topic_history,
                             "dispatch": console.dispatch, "preview": console.preview}[match[1]]
                     value = read(match[2], target.query)
                     mime, body, policy = "application/json", json.dumps(value).encode(), POLICY

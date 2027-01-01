@@ -314,7 +314,7 @@ function roleIcon(role) {
     icon.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(svgNamespace, "use");
     if (role === "supervisor") icon.setAttribute("class", "supervisor-mark");
-    const names = {inner:"code", user:"user", supervisor:"supervisor", Todo:"report", Obstacle:"alert", Conversation:"chat", Delete:"trash"};
+    const names = {assistant:"agents", inner:"code", user:"user", supervisor:"supervisor", Todo:"report", Obstacle:"alert", Conversation:"chat", Delete:"trash"};
     use.setAttribute("href", "#i-" + names[role]);
     icon.append(use);
     return icon;
@@ -1780,7 +1780,7 @@ function reconcile(list) {
 
 // The supervisor view reads plans, not inboxes. Only opening a conversation
 // should acknowledge replies, including when restoring a tab after a reload.
-const channels = workerChannels();
+const channels = projectTeams();
 let channelsOpen = false;
 let briefRequest, briefKey, briefMembers, briefRefresh = 0, briefSnapshot = "";
 const showSteps = el("show-steps");
@@ -1796,7 +1796,7 @@ function displayBriefing(open, map = false) {
     }
     briefing = open;
     channelsOpen = open && map;
-    if (!channelsOpen && location.hash === "#channels")
+    if (!channelsOpen && isProjectsLink())
         window.history.replaceState(null, "", location.pathname + location.search);
     if (!channelsOpen) channels.close();
     el("brief-link").setAttribute("aria-current", String(open && !map));
@@ -1804,7 +1804,7 @@ function displayBriefing(open, map = false) {
     el("brief-heading").hidden = !open;
     el("briefing").hidden = !open || map;
     el("channels").hidden = !channelsOpen;
-    el("workspace-title").textContent = map ? "Worker channels" : "Briefing";
+    el("workspace-title").textContent = map ? "Projects" : "Briefing";
     el("open-map").hidden = el("brief-time").hidden = map;
     for (const id of ["task-heading", "workspace-tabs", "details"]) el(id).hidden = open;
     for (const tab of workspaceTabs) el(tab + "-panel").hidden = open || tab !== activeTab;
@@ -2052,7 +2052,7 @@ function taskBrief(task, plan, work, requests, now) {
     if (Number.isInteger(task.worker_messages)) {
         const link = node("button", agentCount(task.worker_messages), "brief-channel");
         link.dataset.action = task.id + ":channel";
-        link.setAttribute("aria-label", "Open worker channel · " + task.title);
+        link.setAttribute("aria-label", "Open project conversation · " + task.title);
         link.onclick = () => openHome(true, task.id);
         status.append(link);
     }
@@ -2557,10 +2557,11 @@ window.addEventListener("pagehide", () => {
     briefRequest?.abort();
     conversation?.controller.abort();
 });
-const channelLink = location.hash === "#channels";
+function isProjectsLink() { return ["#projects","#channels"].includes(location.hash); }
+const channelLink = isProjectsLink();
 displayBriefing(briefing || channelLink, channelLink || initial.channels === true);
 window.addEventListener("hashchange", () => {
-    if (location.hash === "#channels") openHome(true);
+    if (isProjectsLink()) openHome(true);
 });
 layout();
 window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });

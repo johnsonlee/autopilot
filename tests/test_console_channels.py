@@ -4,7 +4,7 @@ import threading
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 
-from .support import Case, SKILL
+from .support import Case, Result, SKILL
 from autopilot.console import Console, handler
 from autopilot.messaging import INNER, SUPERVISOR, USER, Principal
 from autopilot.task import Task
@@ -46,6 +46,106 @@ class ChannelTest(Case):
         finally:
             conn.close()
 
+    def helper(self, task="work", number=1, **overrides):
+        path = self.console.assistants.path(task, number)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        suffix = "" if number == 1 else "-" + str(number)
+        session = f"autopilot-assistant-{task}-" + "a" * 32 + suffix
+        record = dict(task=task, agent="codex", state="ready", session=session,
+                      turn=2, updated=12.75, token="d" * 32, history="Prior private turns",
+                      brief="Review the fix", answer="Tests passed")
+        if number != 1:
+            record.update(slot=number, owner="worker")
+        record.update(overrides)
+        path.write_text(json.dumps(record))
+        return path, session
+
+    def test_team_lists_recorded_projects_and_slots_without_prompts_or_extra_tmux_calls(self):
+        self.task.data.update(agent="claude", repos=[{"slug": "Org/Repo"}, {"slug": "org/repo"},
+                              {"slug": "other/repo"}, {"slug": "https://secret@host/owner/repo"},
+                              {"slug": "../path"}, {"slug": "owner/.."}, {"slug": "sk-" + "a"*20 + "/repo"},
+                              {"path": "/home/user/repo"}, {"slug": 42}, "other"])
+        self.task.save()
+        _, second = self.helper(number=2, state="busy", answer="", token="")
+        _, first = self.helper()
+        self.helper(number=3, slot=2)
+        self.helper(number=4, slot=4, state="exited")
+        self.runner.on(["tmux"], Result(0, f"0 {first} $5\t/server\n0 {second} $7\t/server"))
+        rows = {row["id"]: row for row in self.request(path="/api/tasks")["tasks"]}
+        self.assertEqual(len(self.runner.argvs("tmux")), 1)
+        self.assertEqual((rows["other"]["agent"], rows["other"]["projects"], rows["other"]["assistants"]),
+                         ("", [], []))
+        self.assertEqual(rows["work"]["agent"], "claude")
+        self.assertEqual(rows["work"]["projects"], ["Org/Repo", "other/repo"])
+        self.assertEqual(rows["work"]["assistants"], [
+            dict(slot=1, owner="supervisor", agent="codex", state="ready", turn=2, updated=12.75, pending_ack=True),
+            dict(slot=2, owner="worker", agent="codex", state="busy", turn=2, updated=12.75, pending_ack=False),
+            dict(slot=4, owner="worker", agent="codex", state="exited", turn=2, updated=12.75, pending_ack=True)])
+        for value in (first, second, "Prior private turns", "Tests passed", "Review the fix", "d"*32):
+            self.assertNotIn(value, json.dumps(rows))
+
+    def test_assistant_detail_is_a_single_read_only_turn_and_never_consumes_an_event(self):
+        path, session = self.helper()
+        initial = path.read_bytes()
+        self.helper(number=2, brief="email reviewer@example.test", answer="Line one\nLine two")
+        self.helper(number=3, state="failed", brief="x"*1201, answer="Bearer confidential")
+        self.runner.on(["tmux"], Result(0, f"0 {session} $5\t/server"))
+        self.store.send(self.boss, "work", USER, "Private reply")
+        self.store.send(self.boss, "work", INNER, "Worker only")
+        url = "/api/assistant/work?slot="
+        self.assertEqual(self.request(path=url+"1"),
+                         dict(task="work", slot=1, owner="supervisor", agent="codex", state="ready",
+                              turn=2, updated=12.75, pending_ack=True, brief="Review the fix", answer="Tests passed"))
+        second = self.request(path=url+"2")
+        self.assertEqual((second["owner"], second["state"], second["brief"], second["answer"]),
+                         ("worker", "exited", "email [REDACTED:email]", "Content withheld"))
+        third = self.request(path=url+"3")
+        self.assertEqual((third["state"], third["turn_state"]), ("exited", "failed"))
+        self.assertEqual((third["brief"], third["answer"]), ("Content withheld", "Content withheld"))
+        self.runner.on(["tmux"], Result(1, "", "tmux unavailable"))
+        self.assertEqual(self.request(path=url+"1")["state"], "unknown")
+        self.runner.on(["tmux"], Result(0, f"1 {session} $5\t/server"))
+        self.assertEqual(self.request(path=url+"1")["state"], "exited")
+        self.assertEqual(path.read_bytes(), initial)
+        self.assertEqual(self.store.unread(USER)["work"][0], 1)
+        self.assertEqual(self.store.unread(INNER)["work"][0], 1)
+
+    def test_ack_changes_the_indicator_without_changing_the_assistant_turn(self):
+        path, session = self.helper()
+        self.runner.on(["tmux"], Result(0, f"0 {session} $5\t/server"))
+
+        def frame():
+            row = next(t for t in self.request(path="/api/tasks")["tasks"] if t["id"] == "work")
+            detail = self.request(path="/api/assistant/work?slot=1")
+            self.assertEqual(row["assistants"][0], {k: detail[k] for k in row["assistants"][0]})
+            return detail
+
+        before = frame()
+        self.assertTrue(before["pending_ack"])
+        path.write_text(json.dumps(dict(json.loads(path.read_bytes()), token="")))
+        self.assertEqual(frame(), dict(before, pending_ack=False))
+
+    def test_assistant_request_requires_an_open_task_an_exact_slot_and_local_headers(self):
+        path, _ = self.helper()
+        url = "/api/assistant/work?slot=1"
+        self.request(403, path=url, headers={})
+        self.request(403, path=url, headers=dict(self.headers, Origin="https://example.test"))
+        self.request(403, path=url, headers=dict(self.headers, Host="example.test"))
+        self.request(404, path=url, data={"content": "Do not send"})
+        for query in ("", "?slot=", "?slot=01", "?slot=0", "?slot=-1", "?slot=1&slot=1",
+                      "?slot=2", "?slot=1&other=2", "?slot=999999999999999999999"):
+            self.request(404, path="/api/assistant/work"+query)
+        self.request(404, path="/api/assistant/missing?slot=1")
+        other = self.console.assistants.path("other")
+        other.write_bytes(path.read_bytes())
+        self.request(404, path="/api/assistant/other?slot=1")
+        other.unlink()
+        other.symlink_to(path)
+        self.request(404, path="/api/assistant/other?slot=1")
+        self.task.close("partial", 20)
+        self.task.save()
+        self.request(404, path=url)
+
     def test_channel_contains_only_agent_messages_and_explicit_user_posts(self):
         store = self.store
         store.send(self.user, "work", SUPERVISOR, "[shared with worker] ordinary private message")
@@ -56,6 +156,7 @@ class ChannelTest(Case):
         store.send(self.boss, "work", INNER, "Check tests")
         store.send(self.worker, "work", SUPERVISOR, "Private analysis")
         posted = self.request(201, data={"content": "Check token=hidden", "priority": "high"})
+        self.assertEqual(posted.pop("task"), "work")
         self.assertEqual(set(posted), {"id", "sender", "at", "priority", "text"})
         self.assertEqual(posted["sender"], USER)
         self.assertIn("Check token=[REDACTED]", posted["text"])
@@ -78,7 +179,27 @@ class ChannelTest(Case):
         normal = self.request(201, data={"content": "Check tests"})
         urgent = self.request(201, data={"content": "Check tests", "priority": "urgent"})
         self.assertEqual((normal["priority"], urgent["priority"]), (1, 3))
+        self.assertEqual((urgent.pop("task"), normal.pop("task")), ("work", "work"))
         self.assertEqual(self.request()["messages"], [urgent, normal])
+
+    def test_last_exchange_uses_message_order_and_excludes_user_posts_and_receipts(self):
+        def exchanges():
+            return {t["id"]: t["last_exchange"] for t in self.request(path="/api/tasks")["tasks"]}
+
+        self.assertEqual(exchanges(), {"work": None, "other": None})
+        self.store.clock = lambda: 99
+        self.store.send(self.boss, "work", INNER, "Start", "urgent")
+        self.store.send(self.boss, "other", INNER, "Other assignment")
+        self.store.clock = lambda: 71.5
+        self.store.send(self.worker, "work", SUPERVISOR, "Initial findings")
+        self.store.share(self.user, "work", "Public user post")
+        self.store.send(self.user, "other", SUPERVISOR, "Private request")
+        expected = {"work": dict(sender=INNER, at=71.5), "other": dict(sender=SUPERVISOR, at=99)}
+        unread = self.store.unread(INNER)
+        self.assertEqual(exchanges(), expected)
+        self.assertEqual(self.store.unread(INNER), unread)
+        self.store.receive(self.worker)
+        self.assertEqual(exchanges(), expected)
 
     def test_overview_counts_all_agent_messages_and_paging_has_no_gaps(self):
         def counts():

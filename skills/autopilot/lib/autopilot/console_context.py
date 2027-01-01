@@ -20,6 +20,18 @@ _REFERENCE = re.compile(
     rf"|(?<![a-z0-9_/#&])#({_NUMBER})(?![a-z0-9_])", re.I)
 
 
+def projects(task, clean):
+    """Only recorded repository slugs identify projects. Never infer one from a title or path."""
+    names = {}
+    repos = task.data.get("repos")
+    for repo in repos if isinstance(repos, list) else []:
+        slug = repo.get("slug") if isinstance(repo, dict) else None
+        if (isinstance(slug, str) and re.fullmatch(_REPO, slug, re.ASCII | re.I)
+                and not {".", ".."}.intersection(slug.split("/")) and clean(slug) == slug):
+            names.setdefault(slug.lower(), slug)
+    return list(names.values())
+
+
 def topics(task, text):
     """Explicit tags take precedence over references mentioned incidentally."""
     repos = {str(repo.get("slug", "")).lower() for repo in task.data["repos"]}
