@@ -12,10 +12,11 @@ release workflow turns that section into a version when it is merged, and sets
   project conversation. Shift+Enter inserts a new line. Command+Enter and
   Ctrl+Enter also send.
 
-- **Supervisor** opens a private conversation without a task. **Create task**
-  drafts a request. The supervisor creates a task only on explicit request,
-  reports its ID and starts work only when asked. The console blocks direct
-  messages while an incompatible supervisor is running.
+- **Supervisor** opens a private conversation without a task. Switch between
+  **Message** and **Create task** without changing your draft. Send a task
+  description to request creation. The supervisor reports the task ID and
+  starts work only when asked. If direct messaging is unavailable or unverified,
+  **Draft only** keeps drafts editable and disables sending.
 - Delete an inactive task from its project by confirming its exact ID. Registered or
   running assistants block deletion. Worktrees stay by default. Selecting
   **Also remove worktrees** before confirmation permanently discards all local
@@ -44,8 +45,8 @@ release workflow turns that section into a version when it is merged, and sets
   and PR snapshots and read-only evidence from both channels. The supervisor
   uses a control tower icon. All four README headers use the Autopilot logo.
   Reloading restores the inspector and draft in the same tab.
-  Briefing, Supervisor, System resources and Settings highlight the full width
-  of the sidebar. Project and task names stay on one line. The logo stays
+  All sidebar rows highlight edge to edge. Both the light and graphite themes
+  use teal accents. Project and task names stay on one line. The logo stays
   visible when the sidebar collapses. The toggle sits at the top right of the
   sidebar, next to the divider.
   Dark settings have a stronger backdrop.

@@ -11,7 +11,7 @@ function chatLimit() {
     // Older APIs did not distinguish missing support from a failed probe.
     return supervisor?.state === "legacy" ? "unverified" : "";
 }
-let supervisor, directAttempt, directSending = false;
+let supervisor, directAttempt, directTaskMode, directSending = false;
 
 const prefs = {};
 try { Object.assign(prefs, JSON.parse(localStorage.getItem("autopilot.console"))); } catch {}
@@ -366,6 +366,12 @@ function supervisorStatus() {
     if (notice.textContent !== detail) notice.textContent = detail;
     notice.hidden = !detail;
     el("send").disabled = directBlocked();
+    const restricted = !supervisor || Boolean(limit);
+    el("draft-only").hidden = !restricted;
+    el("draft-only").title = restricted ? detail : "";
+    el("priority-control").hidden = el("send").hidden = restricted;
+    if (restricted) el("draft").setAttribute("aria-describedby","supervisor-notice");
+    else el("draft").removeAttribute("aria-describedby");
 }
 
 // A failed request keeps its key until confirmed, including a same-tab reload.
@@ -375,17 +381,29 @@ function requestKey(content, priority) {
     return directAttempt.key;
 }
 
-el("request-task").onclick = () => {
-    const draft = el("draft");
-    if (!draft.value.startsWith(taskPrefix)) {
-        if (draft.value.length + taskPrefix.length > draft.maxLength) {
-            el("send-error").textContent = "Shorten the draft before adding a task request.";
-            return;
-        }
-        draft.value = taskPrefix + draft.value;
-        draft.oninput();
+// Only the wire message needs the explicit request. Editing or changing
+// modes must never insert instructions into the user's text.
+const messageKind = el("message-kind");
+function outgoing(draft, task) {
+    return task && !draft.trimStart().startsWith(taskPrefix) ? taskPrefix + draft : draft;
+}
+function setComposerMode(direct, task) {
+    if (direct) directTaskMode = task;
+    const draft = el("draft"), send = el("send");
+    messageKind.value = task ? "task" : "message";
+    draft.placeholder = task ? "Describe the task…" : "Message supervisor…";
+    draft.setAttribute("aria-label",task ? "Task description" : "Message to supervisor");
+    send.setAttribute("aria-label",task ? "Send task request" : "Send");
+    send.title = (task ? "Send task request" : "Send") + " (Enter) · Shift+Enter for a new line";
+    if (!direct) {
+        el("draft-only").hidden = true;
+        el("priority-control").hidden = send.hidden = false;
+        draft.removeAttribute("aria-describedby");
     }
-    draft.focus();
+}
+messageKind.onchange = () => {
+    setComposerMode(true, messageKind.value === "task");
+    el("draft").focus();
 };
 
 // Only the server can confirm a task ID in a reply. The task list can be one
@@ -1730,14 +1748,22 @@ el("compose").onsubmit = async event => {
     event.preventDefault();
     const thread = conversation;
     const draft = el("draft");
-    const content = draft.value;
-    if (!thread || el("compose-fields").hidden || thread.sending || !content.trim()) return;
+    const text = draft.value;
+    if (!thread || el("compose-fields").hidden || thread.sending) return;
     const direct = thread.id === DIRECT;
+    const task = direct && messageKind.value === "task";
+    const content = outgoing(text, task);
     // The user can leave and reopen the direct thread while the POST is in flight.
     const stillHere = () => conversation === thread || (direct && selected === DIRECT);
     if (direct && directBlocked()) return;
-    if (direct && content.trim() === taskPrefix.trim()) {
+    if (direct && ((task && !text.trim()) || text.trim() === taskPrefix.trim())) {
         el("send-error").textContent = "Describe the task before sending.";
+        draft.focus();
+        return;
+    }
+    if (!text.trim()) return;
+    if (task && content.length > draft.maxLength) {
+        el("send-error").textContent = "Shorten the task description by " + (content.length - draft.maxLength) + " characters.";
         draft.focus();
         return;
     }
@@ -1764,13 +1790,18 @@ el("compose").onsubmit = async event => {
         if (direct && (message.task_id !== DIRECT || message.sender !== "user" ||
             message.receiver !== "supervisor" || !Number.isSafeInteger(message.id) || message.content !== content.trim())) throw Error();
         if (direct) directAttempt = null;
-        if (drafts.get(thread.id) === content) {
+        const reading = readTab("reading."+thread.id);
+        const sameMode = !direct || directTaskMode === task;
+        if (sameMode && drafts.get(thread.id) === text) {
+            if (direct) directTaskMode = false;
             drafts.delete(thread.id);
-            const reading = readTab("reading."+thread.id);
-            if (reading.draft === content) writeTab("reading."+thread.id, {...reading,draft:"",request:undefined});
+            if (reading.draft === text) writeTab("reading."+thread.id, {...reading,draft:"",taskRequest:false,request:undefined});
         }
         if (stillHere()) {
-            if (draft.value === content) draft.value = "";
+            if (sameMode && draft.value === text) {
+                draft.value = "";
+                if (task) setComposerMode(true, false);
+            }
             renderMessage(message, conversation);
             foldMessages(messages);
             status("Conversation connected", "attached");
@@ -1832,20 +1863,32 @@ function remember(thread = conversation) {
     writeTab(paneKey(thread.id, docked), state);
     writeTab("selection", {id:thread.id, ...sidebarState()});
     const draft = el("draft").value, priority = el("priority").value;
-    const request = thread.id === DIRECT && directAttempt?.content === draft &&
-        directAttempt.priority === priority ? directAttempt.key : undefined;
-    writeTab("reading."+thread.id, {draft, priority, request,
+    const taskRequest = thread.id === DIRECT && messageKind.value === "task";
+    // Keep an unconfirmed request tied to its original payload, even when
+    // the mode or priority was changed before leaving this view.
+    const attempt = thread.id === DIRECT && directAttempt;
+    const request = attempt && (attempt.content === draft || attempt.content === outgoing(draft,true)) ? attempt.key : undefined;
+    writeTab("reading."+thread.id, {draft, priority, taskRequest, request,
+        requestTask:request ? attempt.content !== draft : undefined, requestPriority:request ? attempt.priority : undefined,
         offset:viewport.scrollTop, bottom:nearBottom(), messages:thread.rows.size});
 }
 function recover(thread, mode) {
     const state = readTab(paneKey(thread.id, window.innerWidth >= 1100));
     const reading = readTab("reading."+thread.id);
+    // Earlier versions persisted the task prompt as part of the draft.
+    const direct = thread.id === DIRECT;
+    if (direct && reading.taskRequest === undefined && typeof reading.draft === "string" && reading.draft.startsWith(taskPrefix)) {
+        reading.draft = reading.draft.slice(taskPrefix.length);
+        reading.taskRequest = true;
+    }
+    setComposerMode(direct, direct && (directTaskMode ?? (reading.taskRequest === true)));
     if (typeof reading.draft === "string" && !drafts.has(thread.id)) drafts.set(thread.id, reading.draft);
     el("draft").value = drafts.get(thread.id) || "";
     el("priority").value = ["low","normal","high","urgent"].includes(reading.priority) ? reading.priority : "normal";
     thread.reading = reading;
     if (thread.id === DIRECT && reading.request && !directAttempt && reading.draft === el("draft").value)
-        directAttempt = {key:reading.request, content:reading.draft, priority:reading.priority};
+        directAttempt = {key:reading.request, content:outgoing(reading.draft,reading.requestTask ?? reading.taskRequest),
+            priority:reading.requestPriority ?? reading.priority};
     if (thread.id === DIRECT || mode === "reply" || mode === "read") return;
     if (!["overview","activity"].includes(state.section)) return;
     thread.scope = ["issues","past"].includes(state.scope) ? state.scope : "plan";

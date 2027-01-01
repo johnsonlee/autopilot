@@ -1107,9 +1107,9 @@ test("ordinary blocks are distinct from explicitly outstanding user decisions",a
     assert.doesNotMatch(ids["work-list"].text(),/Needs you/);
 });
 
-test("both native selects reserve a non-interactive trailing chevron",()=>{
-    assert.equal(html.match(/<select /g).length,2);
-    for(const id of ["priority","topic"]) assert.match(html,new RegExp('class="[^"]*select-control">[^<]*<select id="'+id+'"[^]*?</select>\\s*<svg aria-hidden="true"'));
+test("all native selects reserve a non-interactive trailing chevron",()=>{
+    assert.equal(html.match(/<select /g).length,3);
+    for(const id of ["priority","topic","message-kind"]) assert.match(html,new RegExp('class="[^"]*select-control"[^>]*>[^<]*<select id="'+id+'"[^]*?</select>\\s*<svg aria-hidden="true"'));
     const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
     assert.match(css,/\.select-control > svg \{[^}]*right:12px[^}]*pointer-events:none/);
     assert.match(css,/\.topic-select > svg \{right:13px/);
@@ -1812,12 +1812,13 @@ test("task rings exclude ongoing and cancelled work and never round an open step
     assert.doesNotMatch(ring().text().trim(),/%/);
 });
 
-test("primary navigation and footer actions reach both edges without inheriting rounded navigation highlights",()=>{
+test("primary navigation, projects, tasks and footer actions highlight the entire sidebar width",()=>{
     const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
-    assert.match(css,/#brief-link,#supervisor-link,#system-toggle,#settings-toggle \{[^}]*margin-inline:calc\(-1 \* var\(--inset\)\)[^}]*border-radius:0/);
-    assert.match(css,/:is\(#brief-link,#supervisor-link,#system-toggle,#settings-toggle\):is\(:hover,:focus-visible\) \{background:var\(--hover\)/);
-    assert.match(css,/:is\(#brief-link,#supervisor-link\)\[aria-current=true\] \{[^}]*background:var\(--current\)/);
-    assert.doesNotMatch(css,/#sidebar > button[^{]*\{[^}]*border-radius/);
+    assert.match(css,/#brief-link,#supervisor-link,#system-toggle,#settings-toggle,#find-project \{[^}]*margin-inline:calc\(-1 \* var\(--inset\)\)[^}]*border-radius:0/);
+    assert.match(css,/\.groups \{[^}]*margin:8px calc\(-1 \* var\(--inset\)\) 0/);
+    assert.match(css,/#sidebar > button,#sidebar :is\(\.project-head,\.task-row,#older-conversations\) \{\s*border-radius:0;/);
+    assert.match(css,/&:is\(:hover,:focus-visible,:has\(:focus-visible\)\) \{background:var\(--hover\)/);
+    assert.match(css,/&:is\(\[aria-current=true\],:has\(\[aria-current=true\]\)\) \{[^}]*background:var\(--current\)/);
 });
 
 test("long sidebar labels stay on one line without shortening names in search or accessible text",async()=>{
@@ -2953,16 +2954,18 @@ test("Supervisor accepts the first task request without a project and only links
     assert.equal(ids["project-switcher"].querySelectorAll("button").length,0);
     assert.deepEqual(h.endpoints,["/api/supervisor/messages"]);
     assert.match(ids.empty.textContent,/describe a task/);
-    ids["request-task"].onclick();
+    ids["message-kind"].value="task";ids["message-kind"].onchange();
+    assert.equal(ids.draft.value,"");
     assert.equal(h.document.activeElement,ids.draft);
     await ids.compose.onsubmit({preventDefault(){}});
     assert.equal(h.sent.length,0);assert.match(ids["send-error"].textContent,/Describe/);
     ids.draft.value+="Review the project";ids.draft.oninput();
-    ids["request-task"].onclick();
+    assert.equal(ids.draft.value,"Review the project");
     await ids.compose.onsubmit({preventDefault(){}});
     const [[recipient,body]]=h.sent;
     assert.equal(recipient,"@supervisor");assert.equal(body.content,"Create a task: Review the project");
     assert.match(body.request,/^[A-Za-z0-9_-]{8,64}$/);
+    assert.equal(ids["message-kind"].value,"message");
     assert.equal(ids.draft.value,"");assert.equal(ids.messages.querySelector(".task-links"),null);
     h.chat["@supervisor"].push({id:200,sender:"supervisor",created_at:6,content:"Created one and ghost.",tasks:["one"]});
     await h.tick();
@@ -3017,6 +3020,45 @@ test("Supervisor drafts, task inboxes, reports and navigation stay independent a
     assert.equal(restored.endpoints.length,count);
 });
 
+test("task request retries preserve the original ID after a mode change and reload",async()=>{
+    const tab=new Map(),h=freshBrief(tab),{ids}=h;await settle();
+    h.supervisor={state:"running"};await h.tick();ids["supervisor-link"].onclick();await settle();
+    ids.draft.value="Build something cool";ids.draft.oninput();
+    ids["message-kind"].value="task";ids["message-kind"].onchange();
+    h.sendFails=true;await ids.compose.onsubmit({preventDefault(){}});
+    ids["message-kind"].value="message";ids["message-kind"].onchange();
+    ids.priority.value="high";h.listeners.pagehide();
+    const resumed=freshBrief(tab);await settle();
+    resumed.supervisor={state:"running"};await resumed.tick();
+    assert.equal(resumed.ids.draft.value,"Build something cool");
+    assert.equal(resumed.ids["message-kind"].value,"message");
+    assert.equal(resumed.ids.priority.value,"high");
+    resumed.ids["message-kind"].value="task";resumed.ids["message-kind"].onchange();
+    resumed.ids.priority.value="normal";
+    await resumed.ids.compose.onsubmit({preventDefault(){}});
+    assert.equal(resumed.sent[0][1].content,"Create a task: Build something cool");
+    assert.equal(resumed.sent[0][1].request,h.sent[0][1].request);
+});
+
+test("task drafts keep their mode without tab storage and migrate the old task prefix once",async()=>{
+    const h=harness(null,true,null,true),{ids}=h;await settle();
+    ids["supervisor-link"].onclick();await settle();
+    ids["message-kind"].value="task";ids["message-kind"].onchange();
+    ids.draft.value="Review changes";ids.draft.oninput();
+    ids["brief-link"].onclick();await settle();
+    ids["supervisor-link"].onclick();await settle();
+    assert.equal(ids["message-kind"].value,"task");assert.equal(ids.draft.value,"Review changes");
+    const tab=new Map([["autopilot.reading.@supervisor",JSON.stringify({
+        draft:"Create a task: Review changes",priority:"normal",request:"task-request-1"})]]);
+    const resumed=freshBrief(tab);await settle();
+    resumed.supervisor={state:"running"};await resumed.tick();
+    resumed.ids["supervisor-link"].onclick();await settle();
+    assert.equal(resumed.ids.draft.value,"Review changes");assert.equal(resumed.ids["message-kind"].value,"task");
+    await resumed.ids.compose.onsubmit({preventDefault(){}});
+    assert.equal(resumed.sent[0][1].content,"Create a task: Review changes");
+    assert.equal(resumed.sent[0][1].request,"task-request-1");
+});
+
 test("Supervisor rejects mismatched receipts and retries the same draft with one request ID",async()=>{
     const tab=new Map(),h=freshBrief(tab),{ids}=h;await settle();
     h.supervisor={state:"running"};await h.tick();ids["supervisor-link"].onclick();await settle();
@@ -3050,12 +3092,14 @@ test("Supervisor explains stored messages and blocks incompatible sessions witho
     assert.equal(ids["task-heading"].hidden,true);
     assert.equal(ids.empty.hidden,true);
     assert.equal(ids.send.disabled,true);assert.equal(notice.hidden,false);
+    assert.equal(ids["draft-only"].hidden,false);assert.equal(ids.send.hidden,true);
     assert.equal(notice.textContent,h.supervisor.detail);
     assert.equal(notice.parentNode,ids["chat-prompt"]);
     await ids.compose.onsubmit({preventDefault(){}});
     assert.equal(h.sent.length,0);
     h.supervisor={state:"running"};await h.tick();
     assert.equal(ids.send.disabled,false);assert.equal(notice.hidden,true);
+    assert.equal(ids["draft-only"].hidden,true);assert.equal(ids.send.hidden,false);
     assert.equal(notice.parentNode,ids.compose);
     h.directPost=async()=>({ok:false,status:409,json:async()=>({
         direct_capability:"unverified",error:"Cannot verify direct messaging."})});
@@ -3074,6 +3118,7 @@ test("Supervisor explains stored messages and blocks incompatible sessions witho
     h.directPost=null;
     for (const state of ["paused","unavailable","waiting"]) {
         h.supervisor={state,detail:state+" · Messages are kept."};await h.tick();
+        assert.equal(ids["draft-only"].hidden,true);assert.equal(ids.send.hidden,false);
         assert.equal(notice.textContent,h.supervisor.detail);assert.equal(ids.send.disabled,false);
     }
     await ids.compose.onsubmit({preventDefault(){}});
