@@ -210,10 +210,6 @@ body[data-collapsed=true] #conversation-list #settings-toggle {justify-content:c
     font-size:13px;line-height:20px;font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
 .message-break span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .message[data-continued=true] {margin-top:-8px}
-.workload summary {cursor:pointer}
-.workload summary::marker {color:var(--muted);font-size:.8em}
-.workload summary:hover {color:var(--accent)}
-.workload p {margin-top:6px;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
 .assessment {overflow-wrap:anywhere;white-space:pre-wrap}
 .assessment > strong {font-size:14px;font-weight:570;color:var(--amber)}
 .assessment[data-result=Met] > strong {color:var(--accent)}
@@ -940,6 +936,20 @@ body[data-collapsed=true] #conversation-list .groups {visibility:hidden}
 #channel-log .message {font-size:15px;line-height:1.6;overflow-wrap:anywhere}
 #channel-log .message header strong {font-size:15px}
 #channel-log .withheld {color:var(--muted);font-size:14px}
+#channel-log .message[data-workload] {
+    display:grid;grid-template-columns:46px minmax(0,1fr);align-items:baseline;column-gap:12px;
+    padding-inline:0 42px;min-height:32px;color:var(--muted);
+    & > svg {display:none}
+    & > header {flex:none;min-width:46px;padding:0;margin:0;min-height:0;font-variant-numeric:tabular-nums}
+    & > p {font-size:14px;line-height:24px}
+    & > .copy-source {top:-4px}
+    &::before {display:none}
+    & + [data-workload]:not(:has(.message-break)) {margin-top:-12px}
+    & > .workload-history {grid-column:2;justify-self:start;text-align:start;padding:0;font:550 13px/30px var(--sans);color:var(--accent)}
+    & > .workload-history:hover {text-decoration:underline;text-underline-offset:3px}
+}
+.timeline li[data-workload] {padding-right:40px}
+.timeline li[data-workload]:is(:hover,:focus-within) .copy-source {opacity:1}
 
 #channel-error,#channel-send-error {color:var(--red);padding:8px var(--thread-gutter);font-size:13px}
 .channel-foot {border-top:1px solid var(--edge);padding:16px var(--channel-inset);background:var(--rail)}
@@ -962,6 +972,8 @@ body[data-collapsed=true] #conversation-list .groups {visibility:hidden}
     #channel-log .message > svg {width:30px;height:30px;padding:6px}
     #channel-log .message > svg.supervisor-mark {padding:0}
     #channel-log .message header {padding-left:38px;min-height:30px}
+    #channel-log .message[data-workload] {grid-template-columns:38px minmax(0,1fr)}
+    #channel-log .message[data-workload] > header {min-width:0}
 }
 .thread {container:thread / inline-size}
 @media(max-height:560px) {

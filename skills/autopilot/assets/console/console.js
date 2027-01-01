@@ -607,8 +607,11 @@ function updateText(sender, source, event) {
         const reply = /^(applied|blocked) jobs=(\d+)\b\s*(.*)$/s.exec(request);
         if (sender === "inner" && reply) {
             const tail = topicPrefix(reply[3]);
-            return {label:"Workload",text:[reply[1] === "blocked" ? "Blocked" : "Limit applied",
-                reply[2] + " heavy job" + (reply[2] === "1" ? "" : "s"),...tail.topics,tail.text].filter(Boolean).join(" · ")};
+            const count = reply[2] + " heavy job" + (reply[2] === "1" ? "" : "s");
+            const text = [reply[1] === "blocked" ? "Blocked" : "Limit applied",count,...tail.topics,tail.text]
+                .filter(Boolean).join(" · ");
+            const report = /^applied jobs=\d{1,5}$/.test(request);
+            return {label:"Workload", text, summary:report ? "Confirmed · " + count : undefined};
         }
         const text = request.replaceAll("[capacity:" + id + "]", "the request ID");
         return {label:"Workload", text, summary:sender === "supervisor" && workloadSummary(event)};
@@ -626,13 +629,7 @@ function workloadSummary(event) {
     if (event?.workload === "hold") return "Pause new heavy jobs";
     if (event?.workload === "serial") return "One heavy job at a time, single-threaded";
     if (event?.workload === "release" && Number.isSafeInteger(event.delay) && event.delay >= 0)
-        return event.delay ? "Resume gradually after " + event.delay + "s" : "Resume gradually";
-}
-
-function workloadBody(update) {
-    const body = node("details", "", "workload");
-    body.append(node("summary", update.summary), node("p", update.text));
-    return body;
+        return "Resume heavy work gradually" + (event.delay ? " after " + event.delay + "s" : "");
 }
 
 // An assessment is a numbered part of a round. Keep the original message
@@ -678,11 +675,17 @@ function messageBody(row, text, topics, event) {
         row.reviewRound = review.round;
         return assessmentBody(review);
     }
+    // Routine scheduling events belong on one line. Keep alerts, custom
+    // directions and worker replies with additional context as messages.
+    if (update.summary && event && event.priority !== 3 && !topics.length) {
+        row.dataset.workload = "true";
+        row.repeat.header.replaceChildren(row.repeat.time);
+        return node("p", roles[event.sender] + " · " + update.summary, "workload");
+    }
     const topic = topics.find(name => name !== unassigned);
     row.eventTopic = topic;
     row.eventLabel = topic || update.label;
     if (update.label) row.repeat.header.append(node("span", update.label, "update-label"));
-    if (update.summary) return workloadBody(update);
     const body = markdown(update.text);
     // Keep assignments, decisions, results and priority alerts in full.
     const important = /\[(?:decision|needs-user|blocked|blocker|result|verification|acceptance(?::\d+:\d+)?|high|urgent)\]/i.test(text) ||
@@ -835,7 +838,7 @@ function groupMessages(runs) {
         const label = [];
         if (!previous || first.day !== previous.day)
             label.push(new Date(first.at * 1000).toLocaleDateString([], {weekday:"short", month:"short", day:"numeric", year:"numeric"}));
-        else if (first.at - previous.at >= 45 * 60) label.push(age(first.at - previous.at) + " later");
+        else if (!row.dataset.workload && first.at - previous.at >= 45 * 60) label.push(age(first.at - previous.at) + " later");
         const start = i;
         let last;
         do {
@@ -860,16 +863,52 @@ function groupMessages(runs) {
     }
 }
 
+// Keep the latest scheduling event in place. An ordinary post, a blocker,
+// a custom instruction or a date change always ends the sequence.
+function foldWorkload(group, list) {
+    const latest = group.at(-1), first = group[0];
+    const divider = first.repeat.divider;
+    for (const row of group) {
+        row.hidden = false;
+        if (row !== latest || group.length < 3) {
+            row.historyButton?.remove();
+            row.historyButton = null;
+        }
+    }
+    if (group.length < 3) return;
+    const button = latest.historyButton ??= node("button","","workload-history");
+    if (!button.parentNode) latest.append(button);
+    const toggle = open => {
+        for (const row of group) {
+            row.historyOpen = open;
+            row.hidden = !open && row !== latest;
+        }
+        if (divider) (open ? first : latest).repeat.header.prepend(divider);
+        button.setAttribute("aria-expanded",String(open));
+        button.textContent = open ? "Show less" : "Show " + (group.length - 1) + " earlier workload updates";
+    };
+    button.onclick = () => {
+        const view = list.parentNode;
+        const before = button.getBoundingClientRect().bottom;
+        toggle(!latest.historyOpen);
+        if (view) view.scrollTop += button.getBoundingClientRect().bottom - before;
+    };
+    toggle(group.some(row => row.historyOpen || (row !== latest && row.contains(document.activeElement))));
+}
+
 function foldMessages(list) {
     const groups = [];
     for (const row of list.children) {
         const prev = groups.at(-1)?.[0];
         const {text, priority} = row.repeat;
-        if (text && prev && row.dataset.sender === prev.dataset.sender &&
+        if (row.dataset.workload && prev?.dataset.workload && prev.repeat.day === row.repeat.day)
+            groups.at(-1).push(row);
+        else if (text && prev && !row.dataset.workload && !prev.dataset.workload && row.dataset.sender === prev.dataset.sender &&
                 priority === prev.repeat.priority && text === prev.repeat.text) groups.at(-1).push(row);
         else groups.push([row]);
     }
     for (const group of groups) {
+        if (group[0].dataset.workload) continue;
         const first = group[0].repeat;
         const count = group.length;
         for (const row of group) {
@@ -916,6 +955,7 @@ function foldMessages(list) {
             (row.contains(document.activeElement) || row.querySelector(".message-detail")?.open))));
     }
     groupMessages(groups);
+    for (const group of groups) if (group[0].dataset.workload) foldWorkload(group, list);
     fitMessages(list);
 }
 
@@ -1766,9 +1806,8 @@ function renderActivity(feed, frame, older) {
             row.dataset.tone !== "alert" && event.sender !== "user";
         if (review) row.append(assessmentBody(review, eventKey));
         else if (update.summary && !repeat) {
-            const instruction = workloadBody(update);
-            rememberToggle(instruction, conversation.expanded, eventKey);
-            row.append(instruction);
+            row.dataset.workload = "true";
+            row.append(node("p", update.summary, "workload"), copyAction(event.text, "Copy original message"));
         } else row.append(inline(body, update.summary || (long ? text.slice(0,175) + "…" : text)));
         if (repeat || long) {
             const original = node("details", "", "evidence full-update");

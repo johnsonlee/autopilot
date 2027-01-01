@@ -2624,7 +2624,7 @@ test("direct chat presents tagged assessments without granting a PR or malformed
     assert.equal(h.copied,scoped);
 });
 
-test("only Supervisor capacity directives collapse into workload summaries and copy verbatim",async()=>{
+test("routine capacity directives are compact events with an exact copy source and no disclosures",async()=>{
     const h=freshBrief(),{ids}=h;await settle();h.tasks=[roomTasks[0]];
     const order=(id,workload,delay,sender="supervisor")=>({
         ...channelNote(id,"[capacity:123456789012345678901234567890ab] Workload instruction "+id,sender),
@@ -2636,19 +2636,15 @@ test("only Supervisor capacity directives collapse into workload summaries and c
     await h.tick();await openProject(ids);await settle();
     const rows=ids["channel-log"].children;
     assert.equal(rows.length,notes.length);
-    const summaries=["Pause new heavy jobs","One heavy job at a time","Resume gradually after 60s"];
+    const summaries=["Pause new heavy jobs","One heavy job at a time, single-threaded","Resume heavy work gradually after 60s"];
     for (const [i,row] of rows.entries()) {
         const detail=row.querySelector(".workload");
         if (i<summaries.length) {
-            assert.equal(detail?.tagName,"DETAILS");
-            assert.ok(!detail.open);
-            const summary=detail.firstElementChild;
-            assert.equal(summary.tagName,"SUMMARY");
-            assert.ok(summary.text().includes(summaries[i]));
-            assert.doesNotMatch(summary.text(),/\[capacity:|Drain your inbox|AP progress/);
-            detail.open=true;
-            const body=detail.querySelectorAll("p")[0].text();
-            assert.equal(body,"Workload instruction "+(i+1));
+            assert.equal(detail?.tagName,"P");
+            assert.equal(detail.text(),"Supervisor · "+summaries[i]);
+            assert.equal(row.querySelectorAll("details").length,0);
+            assert.equal(row.querySelectorAll("time").length,1);
+            assert.doesNotMatch(row.text(),/\[capacity:|Workload instruction|Drain your inbox|AP progress/);
         } else {
             assert.equal(detail,null);
             assert.match(row.text(),/Workload instruction/);
@@ -2656,22 +2652,62 @@ test("only Supervisor capacity directives collapse into workload summaries and c
         await row.querySelector(".copy-source").onclick();
         assert.equal(h.copied,notes[i].text);
     }
-    // A new directive in Activity must leave the inspected one open, not inherit its state.
+    // The same event in Activity never exposes the machine instructions inline.
     let messages=[{...notes[0],receiver:"inner"}];
     h.activity=async()=>response({task:"one",messages,todos:[],obstacles:[],more:false});
     await taskRow(ids,"one").firstElementChild.onclick();await settle();
     await ids["show-activity"].onclick();
     const list=ids["activity-list"],pause=list.querySelector(".workload");
-    assert.equal(pause.open,false);
-    assert.match(pause.firstElementChild.text(),/Pause new heavy jobs/);
-    pause.open=true;
+    assert.match(pause.text(),/Pause new heavy jobs/);
     messages=[{...notes[2],receiver:"inner"}];
     await h.tick();await settle();
-    const [newest,previous]=list.querySelectorAll("details");
-    assert.match(newest.firstElementChild.text(),/Resume gradually after 60s/);
-    assert.equal(newest.open,false);
-    assert.equal(previous.open,true);
-    assert.match(previous.text(),/Workload instruction 1/);
+    assert.match(list.text(),/Resume heavy work gradually after 60s.*Pause new heavy jobs/s);
+    assert.equal(list.querySelectorAll("details").length,0);
+    assert.doesNotMatch(list.text(),/Workload instruction/);
+    await list.querySelector(".copy-source").onclick();
+    assert.equal(h.copied,notes[2].text);
+});
+
+test("workload history keeps the latest visible, survives a prepend and stops at real messages",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.tasks=[roomTasks[0]];
+    const prefix="[capacity:123456789012345678901234567890ab] ";
+    const order=id=>({...channelNote(id,prefix+"Standard instruction "+id,"supervisor"),workload:"hold"});
+    const reply=id=>channelNote(id,prefix+"applied jobs=0");
+    const pages=[channelPage("one",[order(2),reply(3),order(4),channelNote(5,prefix+"blocked jobs=0 Reason"),
+        order(6),reply(7),order(8)],true),channelPage("one",[order(1)])];
+    h.channel=async()=>pages.shift();
+    await h.tick();await openProject(ids);await settle();
+    const log=ids["channel-log"],visible=()=>log.children.filter(row=>!row.hidden).map(row=>row.dataset.message);
+    assert.deepEqual(visible(),[4,5,8]);
+    assert.match(log.children[3].text(),/Reason/);
+    const button=log.children[2].querySelector(".workload-history");
+    button.onclick();
+    assert.deepEqual(visible(),[2,3,4,5,8]);
+    await ids["channel-older"].onclick();
+    assert.deepEqual(visible(),[1,2,3,4,5,8]);
+    assert.equal(log.children[3].querySelector(".workload-history"),button);
+    button.onclick();
+    assert.deepEqual(visible(),[4,5,8]);
+    assert.match(button.text(),/Show 3 earlier/);
+    assert.equal(log.children[3].querySelector(".message-break").getAttribute("role"),"heading");
+});
+
+test("only bare worker confirmations become events, preserving blockers and additional updates",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.tasks=[roomTasks[0]];
+    const prefix="[capacity:123456789012345678901234567890ab] ";
+    const messages=["applied jobs=0","applied jobs=1 [topic:#302] CI failed","blocked jobs=0 Waiting for review",
+        "applied jobs=1","applied jobs=0"].map((text,i)=>({...channelNote(i+1,prefix+text,i===4?"user":"inner"),
+        priority:i===3?3:1}));
+    h.channel=async()=>channelPage("one",messages);
+    await h.tick();await openProject(ids);await settle();
+    const rows=ids["channel-log"].children;
+    assert.equal(rows[0].querySelector(".workload").text(),"Worker · Confirmed · 0 heavy jobs");
+    await rows[0].querySelector(".copy-source").onclick();
+    assert.equal(h.copied,prefix+"applied jobs=0");
+    assert.match(rows[1].text(),/#302.*CI failed/s);
+    assert.match(rows[2].text(),/Blocked.*Waiting for review/s);
+    assert.match(rows[3].text(),/Urgent/);
+    for(const row of rows.slice(1)) assert.equal(row.querySelector(".workload"),null);
 });
 
 test("a worker capacity report keeps its outcome, load, topic and exact copy source",async()=>{
