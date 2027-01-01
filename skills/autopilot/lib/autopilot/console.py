@@ -47,6 +47,7 @@ from .task import REOPENED, RESOLVED, STATUSES, Task, check_task_id
 from .task_deletion import TaskDeletion
 from .task_worktrees import task_worktrees
 from .telegram import Telegram
+from .telegram_files import conversation_files, download_by_key
 from .tmux import ENDED, RUNNING, UNKNOWN, census
 
 INVALID = (OSError, Preserve, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError, EOFError, tarfile.TarError, zlib.error)
@@ -411,9 +412,12 @@ class Console:
         task = self.task(task_id)
         frame = self.messages.conversation(Principal(USER), task.id, acknowledge=False,
                                            **feed_cursor(query, allow_empty=True))
+        conversation_files(self.messages, task.id, frame["messages"])
         messages = []
         for row in frame["messages"]:
             item = {k: row[k] for k in ("id", "sender", "priority", "status", "created_at")}
+            if "attachment" in row:
+                item["attachment"] = row["attachment"]
             item["content"] = self.clean(row["content"])
             item["topics"] = topics(task, item["content"])
             messages.append(item)
@@ -430,6 +434,7 @@ class Console:
         task = self.task(task_id)
         self.messages.save_task(task.data, import_only=True)
         frame = self.messages.conversation(Principal(USER), task_id, **self.cursor(query))
+        conversation_files(self.messages, task_id, frame["messages"])
         for row in frame["messages"]:
             row["topics"] = topics(task, self.clean(row["content"]))
         return frame
@@ -515,10 +520,15 @@ class Console:
                 if status in (*STATUSES, RESOLVED, REOPENED):
                     obstacles.append(dict(at=timestamp(event["at"]), status=status, text=title))
         obstacles.sort(key=lambda event: event["at"], reverse=True)
+        if combined:
+            rows = [dict(row) for row in rows]
+            conversation_files(self.messages, task.id, rows)
         messages = []
         for row in rows[:30]:
             clean = self.clean if row["channel"] == USER else agent_message
             text = clean(row["content"])
+            if combined and "attachment" in row:
+                text = (text + "\n" + row["attachment"]["name"]).strip()
             messages.append(dict(id=row["id"], sender=row["sender"], receiver=row["receiver"],
                                  at=timestamp(row["created_at"]), text=text, **workload_fields(row, text)))
         items = [dict(id=r["id"], status=r["status"], at=timestamp(r["updated_at"]),
@@ -554,6 +564,7 @@ class Console:
 
     def direct_conversation(self, query):
         frame = self.messages.conversation(Principal(USER), DIRECT, **self.cursor(query))
+        conversation_files(self.messages, DIRECT, frame["messages"])
         known = set(self.home.task_ids())
         for message in frame["messages"]:
             self.direct_message(message, known)
@@ -678,6 +689,12 @@ def handler(console):
                 return
             try:
                 target = urlsplit(self.path)
+                file = re.fullmatch(r"/api/telegram/files/([0-9a-f]{32})", self.path)
+                if file:
+                    if not self.conversation_request(origin):
+                        return
+                    return self.respond("application/octet-stream", download_by_key(console.messages, file[1]),
+                                        POLICY, origin)
                 match = re.fullmatch(r"/api/(messages|channel|assistant|activity|summary|topics|dispatch|prompt|preview|deletion)/([a-z0-9][a-z0-9-]{0,63})", target.path)
                 if match or target.path == DIRECT_PATH:
                     if not self.conversation_request(origin):
@@ -703,7 +720,11 @@ def handler(console):
 
         def respond(self, mime, body, policy, origin, code=200):
             self.send_response(code)
-            self.send_header("Content-Type", mime + "; charset=utf-8")
+            if mime == "application/octet-stream":
+                self.send_header("Content-Disposition", "attachment")
+                self.send_header("Content-Type", mime)
+            else:
+                self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Content-Security-Policy", policy.replace("{origin}", origin))
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.send_header("X-Content-Type-Options", "nosniff")

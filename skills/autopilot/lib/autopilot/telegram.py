@@ -26,8 +26,8 @@ def private_message(update):
     owner = sender.get("id")
     if (type(owner) is int and owner > 0 and sender.get("is_bot") is False
             and chat.get("type") == "private" and chat.get("id") == owner
-            and not any(k in message for k in ("forward_origin", "via_bot", "sender_chat", "sender_business_bot"))
-            and isinstance(message.get("text"), str)):
+            and all(isinstance(message.get(k, ""), str) for k in ("text", "caption"))
+            and not any(k in message for k in ("forward_origin", "via_bot", "sender_chat", "sender_business_bot"))):
         return message
     return None
 
@@ -104,7 +104,7 @@ class Telegram:
             for update in bot.call("getUpdates", offset=pending["offset"], allowed_updates=["message"]):
                 pending["offset"] = update["update_id"] + 1
                 message = private_message(update)
-                if message and message["text"] == "/start " + pending["nonce"]:
+                if message and message.get("text") == "/start " + pending["nonce"]:
                     user = message["from"]
                     account = "@" + user["username"] if user.get("username") else user.get("first_name", "")
                     pending.update(owner=user["id"], account=account[:100])

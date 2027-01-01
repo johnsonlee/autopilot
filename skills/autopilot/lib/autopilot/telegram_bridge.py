@@ -1,4 +1,5 @@
 """Private Bot API long polling. No webhooks and no inbox reads or acknowledgements."""
+import re
 import sqlite3
 from contextlib import suppress
 
@@ -8,6 +9,7 @@ from .rsi_review import read_record
 from .storage import durable_json
 from .telegram import private_message
 from .telegram_api import Bot, TelegramError, chunks
+from .telegram_files import body, caption, download, media, read_attachment, snapshot
 from .telegram_keychain import Keychain
 from .telegram_store import TelegramStore
 
@@ -22,6 +24,7 @@ class Bridge:
         self.owner, self.topics = config["owner"], config["topics"]
         self.clean = Redactor().redact
         self.bot = None
+        self.failed_file = (None, 0)
         self.review = self.root / "review.json"
         last = read_record(self.review)
         self.seen = last.get("token") if last.get("binding") == self.binding else config.get("review")
@@ -39,8 +42,11 @@ class Bridge:
     def receive(self, update):
         number = update["update_id"]
         message = private_message(update)
-        if (not message or message["from"]["id"] != self.owner or
-                message["text"].strip().startswith("/start") or not message["text"].strip()):
+        if not message or message["from"]["id"] != self.owner:
+            self.store.skip(number)
+            return
+        text = message.get("text", "").strip()
+        if re.fullmatch(r"/start(?:@\w+)?(?:\s.*)?", text, re.S):
             self.store.skip(number)
             return
         target = self.target(message)
@@ -51,7 +57,12 @@ class Bridge:
                 self.send("Supervisor messaging is unavailable. Check the console and resend.")
                 return
         try:
-            accepted = self.store.accept(number, target, self.clean(message["text"]))
+            if not target:
+                raise ValueError("Unknown conversation.")
+            if text:
+                accepted = self.store.accept(number, target, self.clean(text))
+            else:
+                accepted = self.receive_file(number, target, message)
         except ValueError:
             self.store.skip(number)
             self.send("Cannot route this reply. Check the task in the console or start a new direct message.")
@@ -60,8 +71,43 @@ class Bridge:
             with suppress(OSError):
                 self.shared.wake_direct()
 
-    def send(self, text, scope=DIRECT, title=""):
+    def receive_file(self, number, target, message):
+        if number < self.store.offset():
+            return False
+        try:
+            selection = media(message)
+            if not selection:
+                self.store.skip(number)
+                # Don't reply to service updates (e.g. a topic created by this bot).
+                if message.keys() & {"sticker", "contact", "location", "venue", "poll", "dice", "paid_media"}:
+                    self.send("Unsupported message. Send text, a photo or a file instead.")
+                return False
+            if target != DIRECT:
+                # Skip stale tasks before transferring bytes. accept() rechecks under lock.
+                with self.shared.messages.connect() as db:
+                    self.store.check_task(db, target)
+            name, data, photo = download(self.bot, selection)
+        except TelegramError as error:
+            previous, count = self.failed_file
+            count = count + 1 if previous == number else 1
+            self.failed_file = number, count
+            if error.code == 429 or (count < 3 and (not error.code or error.code >= 500)):
+                raise
+            self.store.skip(number)
+            self.send("File too large. Send a file up to 20 MB." if error.code == 413 else
+                      "Could not download the file. Please resend it.")
+            return False
+        try:
+            with snapshot(self.shared.home, target, name, data, photo) as meta:
+                content = body(self.shared.home, target, meta, self.clean(message.get("caption", "")))
+                return self.store.accept(number, target, content, attachment=meta)
+        except FileNotFoundError as error:
+            raise ValueError("Conversation removed during download.") from error
+
+    def send(self, text, scope=DIRECT, title="", attachment=None, *, queued=None, sent_parts=0):
         options = {}
+        if attachment:
+            text = caption(self.shared.home, scope, attachment, text)
         if scope != DIRECT:
             name = self.clean(title).strip() or scope
             if self.topics:
@@ -73,12 +119,48 @@ class Bridge:
                 options["message_thread_id"] = thread
             else:
                 text = name + "\n\n" + text
-        for part in chunks(self.clean(text)):
-            if part.strip():
+        text = self.clean(text)
+        if attachment and not sent_parts:
+            try:
+                data = read_attachment(self.shared.home, scope, attachment)
+            except (OSError, RuntimeError, ValueError):
+                text = "Attachment unavailable. Check the original file in Autopilot.\n\n" + text
+            else:
+                # Keep a long message intact instead of truncating it to a caption.
+                label = text if len(text.encode("utf-16-le")) <= 2048 else ""
+                try:
+                    result = self.upload(attachment, data, label, options)
+                except TelegramError as error:
+                    if error.code not in (400, 413):
+                        raise
+                    text = "Telegram rejected the attachment. Download it in Autopilot.\n\n" + text
+                else:
+                    # Part one is the file. A later caption failure must not resend it.
+                    if queued is not None and not label and text:
+                        sent_parts = 1
+                        self.store.uploaded(queued, sent_parts, scope, None if options else result["message_id"])
+                    elif not options:
+                        self.store.bind_reply(result["message_id"], scope)
+                    if label or not text:
+                        return
+        for index, part in enumerate(chunks(text), 1):
+            if index >= sent_parts and part.strip():
                 result = self.bot.call("sendMessage", chat_id=self.owner, text=part,
                                        link_preview_options={"is_disabled": True}, **options)
-                if not options:
+                if sent_parts:
+                    self.store.uploaded(queued, index + 1, scope, None if options else result["message_id"])
+                elif not options:
                     self.store.bind_reply(result["message_id"], scope)
+
+    def upload(self, meta, data, label, options):
+        params = dict(options, chat_id=self.owner, caption=label)
+        if meta["photo"]:
+            try:
+                return self.bot.upload("sendPhoto", meta["name"], data, **params)
+            except TelegramError as error:
+                if error.code != 400:  # image geometry may be unsupported
+                    raise
+        return self.bot.upload("sendDocument", meta["name"], data, **params)
 
     def tick(self, active):
         if self.bot is None:
@@ -93,7 +175,8 @@ class Bridge:
         if not active():
             return
         if queued:
-            self.send(queued["text"], queued["scope"], queued["title"])
+            self.send(queued["text"], queued["scope"], queued["title"], queued.get("attachment"),
+                      queued=queued["id"], sent_parts=queued.get("sent_parts", 0))
             self.store.delivered(queued["scope"], queued["id"])
         proposal = self.shared.rsi.event()
         if proposal and "proposal" in proposal and proposal["token"] != self.seen:

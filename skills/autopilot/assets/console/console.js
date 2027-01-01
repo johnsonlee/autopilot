@@ -215,6 +215,7 @@ function telegramSettings() {
         routing.textContent = routing.hidden ? "" : topics
             ? "Each task has its own topic. Use the main chat for Supervisor."
             : "Reply to a task update to message that task. Other messages go to Supervisor.";
+        if (!routing.hidden) routing.textContent += " Send photos and files up to 20 MB.";
         error.textContent = data.error || data.detail || "";
         if (connected) {
             const label = {error:"Connection error",stopped:"Stopped",connected:"Connected"}[state];
@@ -554,7 +555,7 @@ function roleIcon(role) {
     icon.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(svgNamespace, "use");
     if (role === "supervisor") icon.setAttribute("class", "supervisor-mark");
-    const names = {monitor:"metrics", project:"project", assistant:"agents", inner:"code", user:"user", supervisor:"supervisor", Todo:"report", Obstacle:"alert", Conversation:"chat", Delete:"trash", Closed:"archive"};
+    const names = {monitor:"metrics", project:"project", assistant:"agents", inner:"code", user:"user", supervisor:"supervisor", Todo:"report", Obstacle:"alert", Conversation:"chat", Delete:"trash", Closed:"archive", Download:"download"};
     use.setAttribute("href", "#i-" + names[role]);
     icon.append(use);
     return icon;
@@ -1099,6 +1100,52 @@ function messageReceipt(item) {
     return receipt;
 }
 
+function attachmentAction({key, name, size, photo}) {
+    if (typeof key !== "string" || !/^[a-f0-9]{32}$/.test(key) || typeof name !== "string" ||
+        !Number.isSafeInteger(size) || size < 0) return null;
+    const filename = name.split(/[\\/]/).at(-1).replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069<>:"|?*]/g, "")
+        .trim().replace(/^\.+|[. ]+$/g, "") || (photo ? "photo.jpg" : "attachment");
+    const button = node("button", "", "message-file");
+    const label = node("bdi"), detail = node("small", bytes(size));
+    // Keep the actual extension visible even when the stem needs an ellipsis.
+    const suffix = filename.match(/\.[a-z0-9]{1,12}$/i)?.[0] || "";
+    label.append(node("span", filename.slice(0, filename.length - suffix.length)), document.createTextNode(suffix));
+    button.type = "button";
+    button.title = "Download " + filename + " (" + bytes(size) + ")";
+    button.setAttribute("aria-label", button.title);
+    detail.setAttribute("role", "status");
+    button.append(roleIcon("Download"), label, detail);
+    button.onclick = async () => {
+        button.disabled = true;
+        button.dataset.failed = "false";
+        detail.textContent = "Downloading…";
+        try {
+            const response = await fetch("/api/telegram/files/" + key,
+                {headers, mode:"same-origin", redirect:"error", cache:"no-store"});
+            if (!response.ok) throw Error();
+            // Never navigate to an attachment or let its supplied MIME type create active content.
+            const file = new Blob([await response.arrayBuffer()], {type:"application/octet-stream"});
+            if (file.size !== size) throw Error();
+            const link = node("a");
+            link.download = filename;
+            const url = URL.createObjectURL(file);
+            try {
+                link.href = url;
+                link.click();
+            } finally {
+                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }
+            detail.textContent = bytes(size);
+        } catch {
+            button.dataset.failed = "true";
+            detail.textContent = "Failed · Retry";
+        } finally {
+            button.disabled = false;
+        }
+    };
+    return button;
+}
+
 // Both transcripts use the same rows. Only the private inbox has receipts,
 // and only task conversations offer a filter into the topic history.
 function renderMessage(item, thread, list = messages) {
@@ -1125,10 +1172,13 @@ function renderMessage(item, thread, list = messages) {
     if (priority >= 2) head.append(node("span", priority === 3 ? "Urgent" : "High", "urgency"));
     const receipt = channel ? null : messageReceipt(item);
     if (receipt) head.append(receipt);
-    repeatSource(row, source, priority, channel ? item.at : item.created_at, head, time, receipt);
+    // Identical captions do not mean identical files.
+    repeatSource(row, item.attachment ? "" : source, priority, channel ? item.at : item.created_at, head, time, receipt);
     const body = messageBody(row, parts.text, tags, channel ? item : undefined);
     topicTags(head, tags, filter);
-    row.append(roleIcon(sender), head, body, copyAction(text));
+    row.append(roleIcon(sender), head, body);
+    if (item.attachment) row.append(attachmentAction(item.attachment) || node("span", "File unavailable", "update-label"));
+    if (text) row.append(copyAction(text));
     if (direct) updateTaskLinks(row, item);
 
     // A successful post can precede an in-flight poll for earlier replies.

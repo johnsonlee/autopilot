@@ -147,6 +147,7 @@ def _window(before, after, limit):
 
 class Messaging:
     def __init__(self, home, clock=time.time, sleep=time.sleep):
+        self.home = home
         self.path = home.root / "autopilot.sqlite3"
         self.clock, self.sleep = clock, sleep
 

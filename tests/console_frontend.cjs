@@ -102,6 +102,7 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
     const sessionStorage={getItem:key=>tab?.get(key) ?? (!fresh && key==="autopilot.selection" ? '{"briefing":false}' : null),
         setItem:(key,value)=>tab?.set(key,value),removeItem:key=>tab?.delete(key)};
     const fetch = async (url,options) => {
+        if (url.startsWith("/api/telegram/files/")) return h.file(url,options);
         if (url === "/api/telegram") return h.telegram ? h.telegram(options) :
             {ok:true,json:async()=>({state:"disconnected"})};
         const direct=url.split("?")[0]==="/api/supervisor/messages";
@@ -145,7 +146,8 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
     }}};
     const location={hash,pathname:"/",search:""};
     window.history={replaceState:()=>{ location.hash=""; }};
-    vm.runInNewContext(source,{document,window,URL,navigator,AbortController,location,localStorage,sessionStorage,
+    h.URL = class extends URL {};
+    vm.runInNewContext(source,{document,window,URL:h.URL,Blob,navigator,AbortController,location,localStorage,sessionStorage,
         crypto:require("node:crypto"),matchMedia:()=>media,fetch,setTimeout(fn) { h.tick=fn; }});
     return h;
 }
@@ -308,6 +310,7 @@ test("Telegram pairs through Settings and requires approval for the specific acc
     assert.match(ids["telegram-status"].text(),/<img> @tester .*12345.*My_TestBot/);
     assert.equal(ids["telegram-status"].querySelectorAll("bdi")[0].textContent,approval.account);
     assert.match(ids["telegram-routing"].textContent,/own topic/);
+    assert.match(ids["telegram-routing"].textContent,/photos and files up to 20 MB/);
     assert.equal(h.document.activeElement,ids["telegram-status"]);
     await ids["telegram-confirm"].onclick();
     assert.equal(ids["telegram-disconnect"].hidden,false);
@@ -3384,6 +3387,97 @@ test("agent channel grouping keeps sender changes and an open message while load
     await rows[1].querySelector(".copy-source").onclick();
     assert.equal(h.copied,text);
     assert.deepEqual(h.endpoints,[]);
+});
+
+test("task files stay separate under identical captions and survive receipt updates",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const content="[topic:#302] **Review** this file";
+    const attachment={key:"a".repeat(32),name:"报告.pdf",size:1536,photo:false};
+    const message={sender:"supervisor",content,status:"unread",created_at:10};
+    h.chat.one=[{id:1,...message,attachment},{id:2,...message,attachment:{...attachment,key:"b".repeat(32)}},
+        {id:3,...message},{id:4,...message,attachment:{...attachment,key:"../invalid"}}];
+    h.file=mockDownload();
+    await h.tick();await settle();
+    const rows=ids.messages.children;
+    assert.equal(rows.length,4);
+    assert.ok(rows.every(row=>!row.hidden && !row.querySelector(".repeat-toggle")));
+    assert.equal(rows[1].dataset.follow,"true");
+    const button=rows[0].querySelector(".message-file");
+    assert.equal(button["aria-label"],"Download 报告.pdf (1.5 KiB)");
+    assert.equal(button.querySelectorAll("use")[0].href,"#i-download");
+    assert.match(rows[0].querySelector(".markdown").text(),/Review.*this file/);
+    await rows[0].querySelector(".copy-source").onclick();
+    assert.equal(h.copied,content);
+    assert.equal(rows[2].querySelector(".message-file"),null);
+    assert.equal(rows[3].querySelector(".message-file"),null);
+    assert.match(rows[3].text(),/File unavailable/);
+    h.chat.one[0].status="read";
+    await h.tick();await settle();
+    assert.equal(rows[0].querySelector(".receipt").dataset.state,"read");
+    assert.equal(rows[0].querySelector(".message-file"),button);
+    assert.equal(ids.messages.querySelectorAll("bdi").length,2);
+    assert.equal(h.file.calls.length,0);
+});
+
+function mockDownload(...replies) {
+    const fetch=async(url,options)=>{
+        fetch.calls.push([url,options]);
+        return replies.shift();
+    };
+    fetch.calls=[];
+    return fetch;
+}
+
+test("direct attachments are downloaded on demand as inert files, with visible retry on failure",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.supervisor={state:"running"};
+    const key="abc12345".repeat(4), payload=Buffer.from("<svg onload=alert(1)></svg>");
+    const attachment={key,name:"/private/folder\\report\u202e.svg",size:payload.length,photo:false};
+    h.chat["@supervisor"]=[{id:1,sender:"user",created_at:9,content:"",attachment},
+        {id:2,sender:"supervisor",created_at:10,content:"Photo",attachment:{...attachment,name:"..",photo:true}}];
+    const clicks=[],created=[],revoked=[];
+    h.URL.createObjectURL=file=>{created.push(file);return "blob:test";};
+    h.URL.revokeObjectURL=url=>revoked.push(url);
+    const make=h.document.createElement;
+    h.document.createElement=tag=>{
+        const el=make(tag);
+        if(tag==="a") el.click=()=>clicks.push([el.href,el.download]);
+        return el;
+    };
+    h.file=mockDownload({ok:false},{ok:true,arrayBuffer:async()=>new ArrayBuffer(0)},
+                        {ok:true,arrayBuffer:async()=>Uint8Array.from(payload).buffer});
+    await h.tick();await ids["supervisor-link"].onclick();await settle();
+    const [row,photo]=ids.messages.children,button=row.querySelector(".message-file");
+    assert.equal(row.querySelector(".copy-source"),null);
+    const filename=button.querySelectorAll("bdi")[0];
+    assert.deepEqual(filename.children.map(child=>child.textContent),["report",".svg"]);
+    assert.match(photo.querySelector(".message-file")["aria-label"],/photo\.jpg/);
+    assert.doesNotMatch(row.text(),/private|folder/);
+    assert.equal(ids.messages.querySelectorAll("img").length,0);
+    assert.equal(h.file.calls.length,0);
+    for(let i=0;i<2;i++) {
+        const pending=button.onclick();
+        assert.equal(button.disabled,true);
+        await pending;
+        assert.equal(button.disabled,false);
+        assert.match(button.text(),/Failed.*Retry/);
+        assert.equal(created.length,0);
+    }
+    let release;
+    h.window.setTimeout=fn=>{release=fn;};
+    await button.onclick();
+    assert.equal(h.file.calls.length,3);
+    const [url,options]=h.file.calls[2];
+    assert.equal(url,"/api/telegram/files/"+key);
+    assert.equal(options.headers["X-Autopilot-Console"],"1");
+    assert.equal(options.mode,"same-origin");
+    assert.equal(options.cache,"no-store");
+    assert.equal(options.redirect,"error");
+    assert.equal(created[0].type,"application/octet-stream");
+    assert.deepEqual(Buffer.from(await created[0].arrayBuffer()),payload);
+    assert.deepEqual(clicks,[["blob:test","report.svg"]]);
+    assert.doesNotMatch(button.text(),/Failed/);
+    release();
+    assert.deepEqual(revoked,["blob:test"]);
 });
 
 test("adjacent private replies fold by exact source, sender and priority with independent receipts",async()=>{

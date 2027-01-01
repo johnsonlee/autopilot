@@ -654,6 +654,15 @@ body[data-docked=true] #activity-task {display:none}
 .copy-source:is(:hover,:focus-visible) {color:var(--accent);background:var(--hover)}
 .copy-source[title="Copied"] {color:var(--accent);background:var(--selection)}
 .copy-source[title="Copy failed"] {color:var(--red);background:var(--muted-surface)}
+.message-file {display:flex;align-items:center;gap:8px;max-width:100%;min-height:40px;padding:7px 11px;
+    color:var(--accent);background:var(--rail);border:1px solid var(--edge);border-radius:var(--control-radius);font-size:14px}
+:is(.markdown:not(:empty),.message-detail,.assessment) + .message-file {margin-top:8px}
+.message-file bdi {display:flex;min-width:0;max-width:36ch;white-space:nowrap;font-weight:550}
+.message-file bdi span {text-overflow:ellipsis;overflow:hidden}
+.message-file small {font-size:var(--caption);white-space:nowrap;color:var(--muted)}
+.message-file:is(:hover,:focus-visible) {background:var(--hover);border-color:var(--accent)}
+.message-file:disabled {cursor:progress}
+.message-file[data-failed=true] small {color:var(--red)}
 @media (hover:none),(pointer:coarse) {
     .copy-source {opacity:1;width:40px;height:40px;top:-4px}
 }

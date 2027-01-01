@@ -4,7 +4,11 @@ from unittest import mock
 
 from .support import Case, Task
 from autopilot.messaging import DIRECT, INNER, MAX_CONTENT, SUPERVISOR, USER, VERSION, Principal
-from autopilot.telegram_store import TelegramStore
+from autopilot.telegram_store import TelegramStore, attach_metadata, attachment_by_key
+
+
+PHOTO = dict(key="1" * 32, name="图片.jpg", size=23, photo=True)
+REPORT = dict(key="2" * 32, name="report.pdf", size=1400, photo=False)
 
 
 class TelegramStoreTest(Case):
@@ -81,6 +85,103 @@ class TelegramStoreTest(Case):
         with self.assertRaises(ValueError):
             self.store.accept(1, "orphan", "missing")
         self.assertEqual(self.messages.receive(self.boss), [])
+
+    def test_incoming_attachments_are_scoped_and_survive_disconnect(self):
+        self.store.initialize(6)
+        self.assertIsNone(attachment_by_key(self.messages, PHOTO["key"]))
+        attach_metadata(self.messages, DIRECT, [])
+        page = [{"id": 1}]
+        attach_metadata(self.messages, DIRECT, page)
+        self.assertEqual(page, [{"id": 1}])
+        with self.messages.connect() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='telegram_attachments'").fetchone())
+        self.assertTrue(self.store.accept(6, DIRECT, "Look", attachment=PHOTO))
+        self.assertFalse(self.store.accept(6, DIRECT, "Retry", attachment=REPORT))
+        self.assertTrue(self.store.accept(7, "first", "Read", attachment=REPORT))
+        self.assertEqual(self.store.offset(), 8)
+        self.assertIsNone(self.store.next_message())
+        self.assertEqual(self.messages.unread(SUPERVISOR)["first"][0], 1)
+        self.store.disconnect()
+        for scope, expected in ((DIRECT, PHOTO), ("first", REPORT)):
+            rows = self.messages.conversation(Principal(USER), scope, acknowledge=False)["messages"]
+            self.assertEqual([row["id"] for row in rows], [1])
+            attach_metadata(self.messages, scope, rows)
+            self.assertEqual(rows[0]["attachment"], expected)
+            self.assertIs(rows[0]["attachment"]["photo"], expected["photo"])
+            self.assertEqual(attachment_by_key(self.messages, expected["key"]), (scope, expected))
+        self.assertEqual(self.messages.unread(SUPERVISOR)["first"][0], 1)
+        self.assertIsNone(attachment_by_key(self.messages, "bad"))
+        self.assertIsNone(attachment_by_key(self.messages, "3" * 32))
+        self.assertEqual(self.messages.direct_state()["unread"], 1)
+
+    def test_outbound_file_queue_uses_source_message_id_not_queue_id(self):
+        self.store.initialize(5)
+        self.store.accept(5, DIRECT, "A question")
+        self.store.accept(6, "first", "Another")
+        reply = self.store.send_file(DIRECT, "Result", REPORT, priority="high")
+        self.assertEqual((reply["sender"], reply["receiver"], reply["id"], reply["priority"]),
+                         (SUPERVISOR, USER, 2, 2))
+        self.assertEqual(reply["attachment"], REPORT)
+        self.store.send_file("first", "Photo", PHOTO)
+        self.messages.send(self.boss, DIRECT, USER, "Plain")
+        self.task.close("achieved", self.clock())
+        self.task.save()
+        for scope, expected in ((DIRECT, REPORT), ("first", PHOTO)):
+            queued = self.store.next_message()
+            self.assertEqual((queued["scope"], queued["attachment"]), (scope, expected))
+            self.store.delivered(scope, queued["id"])
+        self.assertNotIn("attachment", self.store.next_message())
+        page = [{"id": i} for i in range(4, 1004)] + [{"id": 2}, {"id": 2, "task_id": "first"}]
+        attach_metadata(self.messages, DIRECT, page)
+        self.assertEqual([row["attachment"] for row in page if "attachment" in row], [REPORT])
+        self.assertEqual(self.messages.unread(USER)["first"][0], 1)
+        self.assertEqual(attachment_by_key(self.messages, PHOTO["key"]), ("first", PHOTO))
+        self.store.initialize(10)
+        self.assertEqual(attachment_by_key(self.messages, REPORT["key"]), (DIRECT, REPORT))
+        self.assertIsNone(self.store.next_message())
+
+    def test_file_validation_and_key_conflicts_rollback_inbox_outbox_and_offset(self):
+        self.store.initialize(7)
+        for change in ({"photo": 1}, {"key": "A" * 32}, {"key": 1}, {"size": 0}, {"size": 2**63},
+                       {"size": True}, {"size": -1}, {"path": "/tmp/test"}, {"name": None},
+                       *({"name": name} for name in ("", " ", ".", "..", "/file", "dir\\file", "x\ny"))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.store.accept(7, DIRECT, "Bad upload", attachment=dict(PHOTO, **change))
+        self.assertTrue(self.store.accept(7, "first", "Valid upload", attachment=REPORT))
+        with self.assertRaises(ValueError):
+            self.store.accept(8, DIRECT, "Bad upload", attachment=REPORT)
+        for invalid in (REPORT, {}, None):
+            with self.assertRaises(ValueError):
+                self.store.send_file(DIRECT, "Bad file", invalid)
+        self.assertEqual(self.store.offset(), 8)
+        self.assertEqual(self.messages.history(self.boss, DIRECT), [])
+        self.assertIsNone(self.store.next_message())
+        self.assertEqual(attachment_by_key(self.messages, REPORT["key"]), ("first", REPORT))
+        self.assertIsNone(attachment_by_key(self.messages, PHOTO["key"]))
+
+    def test_file_routing_requires_binding_and_active_task_and_cascades_with_message(self):
+        self.store.initialize(1)
+        other = Task.create(self.home, "Other", self.clock(), "other")
+        with self.assertRaises(ValueError):
+            self.store.send_file(other.id, "Private", REPORT)
+        with self.assertRaises(ValueError):
+            TelegramStore(self.shared, "b" * 32).send_file(DIRECT, "Wrong binding", REPORT)
+        self.store.send_file("first", "Photos", PHOTO)
+        self.store.accept(1, "first", "Report", attachment=REPORT)
+        self.task.close("achieved", self.clock())
+        self.task.save()
+        with self.assertRaises(ValueError):
+            self.store.send_file("first", "Closed", dict(PHOTO, key="3" * 32))
+        page = [{"id": 1}, {"id": 2}]
+        attach_metadata(self.messages, other.id, page)
+        self.assertEqual(page, [{"id": 1}, {"id": 2}])
+        with self.messages.deleting(self.task.data):
+            pass
+        self.assertIsNone(attachment_by_key(self.messages, REPORT["key"]))
+        self.assertIsNone(attachment_by_key(self.messages, PHOTO["key"]))
+        self.assertIsNone(self.store.next_message())
+        self.assertEqual(self.messages.send(self.boss, other.id, USER, "Plain")["id"], 1)
+        self.assertNotIn("attachment", self.store.next_message())
 
     def test_only_new_user_facing_replies_in_insertion_order_across_reads_and_close(self):
         with self.messages.connect() as db:
