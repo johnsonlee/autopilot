@@ -39,7 +39,7 @@ from .archive import Archive, ArchiveError, HEAD, LEDGER, REPORT
 from .ledger import GENESIS, _digest
 from .liveness import ORDER, Standing
 from .messaging import DIRECT, Messaging, Principal, SUPERVISOR, TODO_STATES, USER
-from .monitoring import Health
+from .monitoring import Health, Monitors
 from .redact import Redactor
 from .report import Report
 from .storage import Preserve, open_directory, read_regular
@@ -105,6 +105,7 @@ class Console:
         self.refresh = refresh  # renders a task's report again; None serves reports as they are
         # The shared supervisor: says whether a direct message can be answered, and is
         # woken by one. None serves the conversation without either.
+        self.supervisor = supervisor
         self.direct_status = supervisor.direct_status if supervisor else lambda live=None: UNOBSERVED.copy()
         self.wake = supervisor.wake_direct if supervisor else bool
         self.stated = {}  # task id: (report version, the session state that report states)
@@ -116,6 +117,16 @@ class Console:
         self.messages = Messaging(home)
         self.deletion = TaskDeletion(home, runner, time.time)
         self.assistants = AssistantRecords(home.root / "shared-supervisor")
+
+    def recover_watchdog(self):
+        """Restore supervision independently of browser visits. Leave a fresh home untouched."""
+        shared = self.supervisor
+        if shared.paused.exists() or shared._held(shared.root / "watchdog.lock"):
+            return
+        # Checking demand opens the message database. Never create it just to poll.
+        if (shared.keepalive.exists() or shared.rsi.config.exists()
+                or (shared.messages.path.exists() and shared.demand())):
+            shared.ensure()
 
     def task(self, name):
         check_task_id(name)
@@ -701,6 +712,10 @@ def serve(console, port, launch_browser, out):
     with ThreadingHTTPServer(("127.0.0.1", port), handler(console)) as server:
         url = "http://127.0.0.1:%d/" % server.server_port
         print(url, file=out, flush=True)
+        if console.supervisor is not None:
+            # serve_forever calls this even when idle. Run disk and SQLite checks off the HTTP thread.
+            checks = Monitors(console.supervisor, lambda message: print(message, file=out, flush=True))
+            server.service_actions = lambda: checks.schedule("watchdog", 15, console.recover_watchdog)
         if launch_browser:
             webbrowser.open(url)
         try:

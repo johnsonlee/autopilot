@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import platform
 import re
 import shlex
 from pathlib import Path
@@ -98,6 +99,7 @@ class AssistantRecords:
                     or session_slot(item["task"], item["session"]) != slot
                     or not re.fullmatch("(?:[0-9a-f]{32})?", item["token"])
                     or type(item["turn"]) is not int or not math.isfinite(item["updated"])
+                    or not math.isfinite(item.get("retry_at", 0)) or not 1 <= item.get("backoff", 15) <= 300
                     or not isinstance(item.get("history", ""), str)
                     or not isinstance(item["brief"], str) or not isinstance(item["answer"], str)):
                 raise ValueError()
@@ -125,7 +127,7 @@ class Assistants(AssistantRecords):
     def team(self, task: str) -> Dict[str, Any]:
         """Unassigned slot numbers up to limit are free. Never expose another owner's context."""
         limit = self.limit(Task.load(self.shared.home, task))
-        self.observe(task, census(self.shared.runner))
+        self.observe(task, census(self.shared.runner), workers_only=True)
         records = [self.summary(item) for path in self.paths(task) if (item := self.read(path))]
         return dict(task=task, limit=limit, available=limit - len(records),
                     assistants=sorted(records, key=lambda item: item["slot"]))
@@ -200,7 +202,11 @@ class Assistants(AssistantRecords):
                     record = {"task": task, "slot": slot, "owner": owner, "session": session,
                               "agent": agent, "turn": 0, "answer": ""}
                 elif not record or record["session"] not in observed.panes:
+                    if record and owner == SUPERVISOR and record["state"] != "exited":
+                        raise RuntimeError("assistant awaiting recovery, retry send later")
                     raise RuntimeError("no running assistant, use start")
+                record.pop("retry_at", None)
+                record.pop("backoff", None)
                 record.update(state="busy", answer="", brief=Redactor().redact(brief), turn=record["turn"] + 1,
                               updated=shared.clock(), token="")
                 durable_json(path, record)
@@ -260,27 +266,84 @@ class Assistants(AssistantRecords):
                     raise RuntimeError("assistant could not be stopped, retry stop")
                 path.unlink()
 
-    def observe(self, task: str, observed: Census) -> None:
-        """Reuse the watchdog census. Uncertainty never signals an exit."""
+    def _missing(self, task: str, observed: Census):
         for path in self.paths(task):
             record = self.read(path, quiet=True)
             if record and record["state"] != "exited" and observed.state(record["session"])[0] == ENDED:
-                with locked(path.with_suffix(".lock")):
-                    # A launch can fall between the census and our first read.
-                    pane = TmuxSession(self.shared.runner, record["session"]).status()
-                    if pane.known and not pane.alive and self.read(path) == record:
-                        record.update(state="exited", token=uuid4().hex, updated=self.shared.clock())
-                        durable_json(path, record)
+                yield path, record
+
+    def observe(self, task: str, observed: Census, *, workers_only=False) -> None:
+        """Status queries leave managed slots for the watchdog to reconcile."""
+        for path, record in self._missing(task, observed):
+            if not workers_only or record["owner"] == "worker":
+                self._exited(path, record)
+
+    def _exited(self, path, record):
+        with locked(path.with_suffix(".lock")):
+            # A launch can fall between the census and our first read.
+            pane = TmuxSession(self.shared.runner, record["session"]).status()
+            if pane.known and not pane.alive and self.read(path) == record:
+                record.update(state="exited", token=uuid4().hex, updated=self.shared.clock())
+                durable_json(path, record)
+
+    def recover(self, task: str, observed: Census) -> None:
+        """Only the owning watchdog may restore a supervisor's assigned slots."""
+        for path, record in self._missing(task, observed):
+            if record["owner"] != SUPERVISOR:
+                self._exited(path, record)
+                continue
+            if self.shared.clock() < record.get("retry_at", 0):
+                continue
+            try:
+                with lease(self.shared.home, "launch:" + task, blocking=False), \
+                        locked(self.root / ".admission.lock", blocking=False), locked(path.with_suffix(".lock")):
+                    if self.read(path) != record or self.shared._held(path.with_suffix(".run")):
+                        continue
+                    if record["slot"] <= self.limit(self.active_task(task)):
+                        self._restore(path, record)
+            except (OSError, RuntimeError, ValueError):
+                continue  # Paused, closing, admission in progress or launch failed.
+
+    def _restore(self, path, record):
+        shared = self.shared
+        name = record["session"]
+        # Recheck under the admission lock, including helpers just restored.
+        live = census(shared.runner)
+        if live.state(name)[0] != ENDED:
+            return
+        now = shared.clock()
+        # Persist the interruption before launching. The new process must
+        # never submit a possibly completed model turn a second time.
+        if record["state"] == "busy":
+            record.update(state="failed", answer="Assistant interrupted. Send a new brief to retry.",
+                          token=uuid4().hex, updated=now)
+        delay = min(300, 2 * record.get("backoff", 15))
+        record.update(backoff=delay, retry_at=now + delay)
+        durable_json(path, record)
+        cwd = self.root / name
+        if not shared.runner.which(record["agent"]) or cwd.is_symlink() or not cwd.is_dir():
+            return
+        probe = ResourceProbe(shared.runner, system=platform.system(), sleep=shared.sleep)
+        capacity = Capacity.of(probe.snapshot(str(shared.home.root), sample=0, inventory=False))
+        if (capacity.level != GREEN or sum(key.startswith(PREFIX) for key in live.panes) >= capacity.slots
+                or shared.paused.exists()):
+            return
+        if name in live.kept:
+            TmuxSession(shared.runner, name).kill()
+        launch_helper(shared, cwd, name, record["agent"], "assistant", "run",
+                      record["task"], "--slot", str(record["slot"]))
 
     def status(self, task: str, slot: int = 1, *, worker: bool = False) -> Dict[str, Any]:
         path = self.path(task, slot)
-        self.observe(task, census(self.shared.runner))
+        self.observe(task, census(self.shared.runner), workers_only=True)
         record = self.read(path)
         if worker:
             if record and record["owner"] != "worker":
                 raise PermissionError("assistant slot belongs to another owner")
             record.pop("token", None)
         record.pop("history", None)
+        record.pop("retry_at", None)
+        record.pop("backoff", None)
         return record or {"task": task, "slot": slot, "state": "stopped"}
 
     def events(self, tasks: List[str]) -> List[Dict[str, Any]]:

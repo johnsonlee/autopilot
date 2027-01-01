@@ -220,6 +220,7 @@ class SharedSupervisor:
         self.state = self.root / "thread.json"
         self.config = self.root / "config.json"
         self.paused = self.root / "paused"
+        self.keepalive = self.root / "keepalive"
         self.pending = self.root / "pending"
         self.tracked = self.root / "tracked-prs"
         self.messages = Messaging(home, clock, sleep)
@@ -648,7 +649,7 @@ class SharedSupervisor:
         for task in self.tasks():
             if not task.data.get("shared_dispatched"):
                 continue  # the launcher owns initial dialogs and dispatch
-            Assistants(self).observe(task.id, observed)
+            Assistants(self).recover(task.id, observed)
             state, _reason = observed.state(task.data["session"])
             session = TmuxSession(self.runner, task.data["session"])
             screen = session.capture() if state == RUNNING else ""

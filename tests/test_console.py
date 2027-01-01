@@ -7,8 +7,64 @@ from unittest import mock
 
 from .support import Case, Result, SKILL
 from autopilot.cli import build_parser
-from autopilot.console import Console, handler
+from autopilot.console import Console, handler, serve
+from autopilot.lock import locked
+from autopilot.monitoring import Monitors
 from autopilot.task import Task
+
+
+class ConsoleWatchdogTest(Case):
+    @mock.patch("autopilot.shared_supervisor.subprocess.Popen")
+    def test_recover_only_for_unpaused_existing_work_or_enabled_sessions(self, spawn):
+        shared = self.app().shared_supervisor
+        console = Console(self.home, self.runner, SKILL / "assets" / "console", supervisor=shared)
+        console.recover_watchdog()
+        self.assertFalse(self.home.root.exists())
+        task = Task.create(self.home, "Unassigned", self.clock(), "work")
+        console.recover_watchdog()
+        spawn.assert_not_called()
+        task.data.update(shared_supervisor=True, shared_dispatched=True)
+        task.save()
+        console.recover_watchdog()
+        spawn.assert_called_once()
+        self.assertEqual(spawn.call_args.args[0][-2:], ["supervisor", "watchdog"])
+        task.close("partial", self.clock())
+        task.save()
+        spawn.reset_mock()
+        console.recover_watchdog()
+        spawn.assert_not_called()
+        for marker in (shared.keepalive, shared.rsi.config):
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+            shared.paused.touch()
+            console.recover_watchdog()
+            shared.paused.unlink()
+            with locked(shared.root / "watchdog.lock"):
+                console.recover_watchdog()
+            spawn.assert_not_called()
+            console.recover_watchdog()
+            spawn.assert_called_once()
+            spawn.reset_mock()
+            marker.unlink()
+
+    @mock.patch("autopilot.console.ThreadingHTTPServer")
+    def test_periodic_recovery_without_requests_and_after_a_failed_check(self, http):
+        shared = self.app().shared_supervisor
+        listener = http.return_value.__enter__.return_value
+        serve(Console(self.home, self.runner, None), 0, False, self.out)
+        self.assertNotIn("service_actions", vars(listener))
+        console = Console(self.home, self.runner, None, supervisor=shared)
+        console.recover_watchdog = mock.Mock(side_effect=[OSError("private"), None])
+        serve(console, 0, False, self.out)
+        with mock.patch.object(Monitors, "schedule", autospec=True, side_effect=Monitors.schedule) as schedule:
+            for elapsed, calls in ((0, 1), (14, 1), (1, 2)):
+                self.clock.sleep(elapsed)
+                listener.service_actions()
+                checks = schedule.call_args.args[0]
+                checks.jobs["watchdog"][0].join(2)
+                self.assertEqual(console.recover_watchdog.call_count, calls)
+        self.assertIn("OSError", self.out.getvalue())
+        self.assertNotIn("private", self.out.getvalue())
 
 
 class ConsoleTest(Case):

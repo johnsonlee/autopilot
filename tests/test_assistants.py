@@ -7,9 +7,10 @@ from .support import Case, Result, TmuxSim
 
 from autopilot.agent_messaging import SUPERVISOR_GUIDANCE, TOKEN
 from autopilot.assistants import MARKER, PREFIX, Assistants
+from autopilot.lock import locked
 from autopilot.messaging import INNER, SUPERVISOR, USER, Principal
 from autopilot.shared_supervisor import DELEGATION, LEGACY_SUPERVISOR_GUIDANCE
-from autopilot.storage import durable_json
+from autopilot.storage import durable_json, lease
 from autopilot.task import Task
 from autopilot.tmux import Census
 
@@ -20,6 +21,9 @@ class AssistantTest(Case):
         self.machine()
         self.sim = TmuxSim(self.runner)
         self.shared = self.app().shared_supervisor
+        probe = mock.patch("autopilot.assistants.ResourceProbe", return_value=self.app().probe)
+        probe.start()
+        self.addCleanup(probe.stop)
         self.shared.root.mkdir(parents=True)
         self.helpers = Assistants(self.shared)
         self.task = Task.create(self.home, "review", self.clock(), "review")
@@ -97,7 +101,7 @@ class AssistantTest(Case):
         self.assertEqual(self.command("status")["brief"], "First")
         self.command("start", "--slot", "2", text="New")
         self.shared.ack("review", events[1]["token"])
-        self.command("start", text="New first")
+        self.assertEqual(self.command("send", text="New first")["session"], first["session"])
         self.assertEqual(self.run_cli("stop", "review", "--outcome", "partial")[0], 0)
         self.assertFalse(self.sim.sessions)
         self.assertFalse(list(self.helpers.root.glob("review*.json")))
@@ -105,6 +109,7 @@ class AssistantTest(Case):
     def test_an_ack_racing_with_a_new_event_cannot_consume_it(self):
         started = self.command("start", "--slot", "2", text="Inspect")
         self.sim.sessions.pop(started["session"])
+        self.shared.collect({})
         token = self.command("status", "--slot", "2")["token"]
         path = self.helpers.path("review", 2)
         read = self.helpers.read
@@ -202,7 +207,7 @@ class AssistantTest(Case):
         self.assertEqual(self.command("status")["state"], "stopped")
         self.assertFalse(self.task.data["allow_subagents"])
 
-    def test_exit_during_follow_up_does_not_report_the_previous_answer(self):
+    def test_exit_during_follow_up_restores_the_slot_without_replaying_the_brief(self):
         started = self.command("start", text="First")
         self.runner.on(["codex", "exec"], Result(0, "First answer"))
         def inspect(_seconds):
@@ -210,10 +215,103 @@ class AssistantTest(Case):
             self.command("send", text="Follow-up")
             self.assertFalse(self.command("status")["answer"])
             self.sim.sessions.pop(started["session"])
-            status = self.command("status")
-            self.assertEqual((status["turn"], status["state"], status["answer"]), (2, "exited", ""))
+            raise InterruptedError
 
-        self.command("run", env=dict(self.env, **{MARKER: started["session"]}), sleep=inspect)
+        self.shared.env[MARKER] = started["session"]
+        self.shared.sleep = inspect
+        with self.assertRaises(InterruptedError):
+            self.helpers.run("review")
+        self.command("status")
+        self.command("list")
+        self.assertFalse(self.events())
+        self.shared.collect({})
+        status = self.command("status")
+        self.assertEqual((status["turn"], status["state"], status["session"]), (2, "failed", started["session"]))
+        self.assertIn("new brief", status["answer"])
+        self.assertNotIn("First answer", status["answer"])
+        self.assertEqual(status["token"], self.events()[0]["token"])
+        self.assertIn("First answer", self.helpers.read(self.helpers.path("review"))["history"])
+        self.command("run", env={**self.env, MARKER: started["session"]}, sleep=lambda _: self.command("stop"))
+        self.assertEqual(len(self.runner.argvs("codex", "exec")), 1)
+
+    def test_restore_preserves_unread_results_and_limits_repeated_restarts(self):
+        started = self.command("start", text="Inspect")
+        name = started["session"]
+        self.runner.on(["codex", "exec"], Result(0, "Evidence"))
+        self.shared.env[MARKER] = name
+        self.shared.sleep = mock.Mock(side_effect=InterruptedError)
+        with self.assertRaises(InterruptedError):
+            self.helpers.run("review")
+        event, = self.events()
+        self.sim.dead = 1
+        self.helpers.recover("review", Census(True, {}))
+        self.sim.dead = None
+        self.assertIn(name, self.sim.sessions)
+        self.assertEqual(self.runner.argvs("tmux", "kill-session"), [["tmux", "kill-session", "-t", "=" + name]])
+        for delay in (30, 60, 120, 240, 300, 300):
+            self.sim.sessions.pop(name)
+            self.clock.sleep(delay - 1)
+            self.helpers.recover("review", Census(True, {}))
+            self.assertNotIn(name, self.sim.sessions)
+            self.clock.sleep(1)
+            self.helpers.recover("review", Census(True, {}))
+            self.assertIn(name, self.sim.sessions)
+            self.assertEqual(self.events(), [event])
+        status = self.command("status")
+        self.assertEqual((status["state"], status["token"], status["answer"]), ("ready", event["token"], "Evidence"))
+        self.assertEqual(len(self.runner.argvs("codex", "exec")), 1)
+
+    def test_recovery_respects_pause_locks_capacity_ownership_and_stop(self):
+        name = self.command("start", text="Check")["session"]
+        missing = Census(True, {})
+        self.helpers.recover("review", Census(False, {}))
+        self.helpers.recover("review", missing)  # stale census before launch
+        self.sim.sessions.pop(name)
+        self.shared.paused.touch()
+        self.helpers.recover("review", missing)
+        self.shared.paused.unlink()
+        with lease(self.home, "launch:review", exclusive=True):
+            self.helpers.recover("review", missing)
+        with locked(self.helpers.path("review").with_suffix(".run")):
+            self.helpers.recover("review", missing)
+        with mock.patch.object(self.helpers, "limit", return_value=0):
+            self.helpers.recover("review", missing)
+        self.machine(load=25)
+        self.helpers.recover("review", missing)
+        self.machine()
+        self.assertNotIn(name, self.sim.sessions)
+        self.command("stop")
+        self.command("stop")
+        self.clock.sleep(30)
+        self.helpers.recover("review", missing)
+        self.assertNotIn(name, self.sim.sessions)
+        other = self.helpers.submit("review", "Worker brief", self.app().probe, start=None, worker=True)
+        self.sim.sessions.pop(other["session"])
+        self.helpers.recover("review", missing)
+        self.assertEqual(self.events()[0]["state"], "exited")
+        self.assertEqual(len(self.runner.argvs("tmux", "new-session")), 2)
+
+    def test_failed_restart_is_reported_once(self):
+        name = self.command("start", text="Inspect")["session"]
+        self.sim.sessions.pop(name)
+        self.runner.on(["tmux", "new-session"], Result(1, "", "failed"))
+        self.shared.collect({})
+        self.shared.collect({})
+        event, = self.events()
+        self.assertEqual(event["state"], "failed")
+        self.shared.ack("review", event["token"])
+        self.command("send", text="Later", error="awaiting recovery")
+        self.assertEqual(len(self.runner.argvs("tmux", "new-session")), 2)
+        self.runner.missing.add("codex")
+        self.clock.sleep(30)
+        self.helpers.recover("review", Census(True, {}))
+        self.assertNotIn(name, self.sim.sessions)
+        self.runner.missing.clear()
+        self.runner.on(["tmux", "new-session"], self.sim._new)
+        self.clock.sleep(60)
+        self.helpers.recover("review", Census(True, {}))
+        self.assertIn(name, self.sim.sessions)
+        self.assertFalse(self.events())
 
     def test_stop_while_working_fences_late_response(self):
         started = self.command("start", text="Check")
@@ -232,7 +330,7 @@ class AssistantTest(Case):
         self.shared.collect({})
         self.assertFalse(self.events())
         self.sim.sessions.pop(started["session"])
-        self.shared.collect({})
+        self.helpers.observe("review", Census(True, {}))  # legacy monitoring only
         event, = self.events()
         self.assertEqual(event["state"], "exited")
         self.shared.ack("review", event["token"])

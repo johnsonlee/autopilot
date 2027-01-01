@@ -58,6 +58,14 @@ limit starts no sessions. Tell the worker the decision and any constraints.
   turn and clears its record. Closing the task stops all its assistants. Restarting
   the supervisor leaves assistants running.
 
+The watchdog restores supervisor-owned sessions after confirmed exits, keeping
+their history and any unread result. An interrupted brief produces one `failed`
+event. The assistant waits for a new brief so it cannot repeat a model request.
+The first recovery attempt is immediate. Repeated attempts start 30 seconds apart
+and double up to five minutes. A new brief resets the delay. Recovery waits for
+available capacity and respects `supervisor pause`, `assistant stop` and task
+closure. Worker-owned slots still report exits for manual review.
+
 ## Session boundaries
 
 A detached tmux session uses the supervisor's configured CLI in its own directory.
