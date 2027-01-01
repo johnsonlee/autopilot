@@ -95,7 +95,10 @@ kinds of changes it contains. Inspect the files with `git status --short --ignor
 and save anything you need before entering the exact task ID and choosing
 **Delete task**. **Autopilot permanently deletes each listed worktree without
 a backup.** This includes staged and unstaged changes, untracked files and ignored
-files. The shared clone and Git branches remain.
+files. The shared clone and Git branches remain. The recorded task branch
+keeps all commits reachable from its tip, including unpushed commits. A commit
+left only in the worktree's private reflog after a reset or amend still needs
+proof of publication. The same remote check applies to `FETCH_HEAD` entries.
 
 Confirmation rechecks ownership, worker exit, active use and Git metadata.
 Busy worktrees, nested Git repositories and unverifiable history block cleanup.

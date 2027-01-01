@@ -1303,7 +1303,7 @@ test("reopening, unchecking or a late response cannot carry discard consent into
     finish(response({task:"two",worktrees:[local]}));await stale;
     assert.ok(warning.hidden);assert.equal(ids["delete-discard-list"].children.length,0);
     input.value="two";input.oninput();await ids["delete-confirm"].onclick();
-    assert.deepEqual(writes,[{confirmation:"two",remove_worktrees:true}]);
+    assert.deepEqual(writes,[{confirmation:"two",remove_worktrees:true,discard_local:false}]);
 });
 
 test("mixed blockers and unknown change categories never authorize discarding files",async()=>{
@@ -1344,7 +1344,7 @@ test("worktree refusal keeps task, prevents double submit and exposes a post-del
     let finish,count=0;
     h.deletion=async(url,options)=>{
         if(!options.method)return response({task:"two",worktrees:[{path:"git",state:"ready"}]});
-        assert.deepEqual(JSON.parse(options.body),{confirmation:"two",remove_worktrees:true});
+        assert.deepEqual(JSON.parse(options.body),{confirmation:"two",remove_worktrees:true,discard_local:false});
         if(++count===1)return new Promise(resolve=>finish=resolve);
         return response({task:"two",deleted:true,warning:"Check staging folder"});
     };

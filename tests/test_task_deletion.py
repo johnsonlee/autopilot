@@ -239,7 +239,7 @@ class TaskDeletionTest(Case):
             clean.assert_not_called()
             self.assertTrue(self.record.exists())
             self.service.confirm("first", "first", True)
-            clean.assert_called_once_with(self.home, mock.ANY, remove=True, discard_local=False)
+            clean.assert_called_once_with(self.home, mock.ANY, remove=True, discard_local=None)
 
     def test_worktree_cleanup_is_opt_in_and_a_refusal_keeps_the_task(self):
         outside = self.root / "source"

@@ -660,12 +660,18 @@ class ConsoleTest(Case):
             clean.assert_called_once_with(self.home, mock.ANY, remove=True, discard_local=True)
             self.assertEqual(clean.call_args.args[1].id, task.id)
 
+            clean.reset_mock()
+            Task.create(self.home, "Reviewed", 10, "reviewed")
+            reviewed = json.dumps(dict(confirmation="reviewed", remove_worktrees=True, discard_local=False))
+            self.request("/api/deletion/reviewed", 200, "POST", headers, reviewed)
+            clean.assert_called_once_with(self.home, mock.ANY, remove=True, discard_local=False)
+
             # The original request still authorizes clean worktrees only.
             clean.reset_mock()
             Task.create(self.home, "Clean", 10, "clean")
             legacy = json.dumps(dict(confirmation="clean", remove_worktrees=True))
             self.request("/api/deletion/clean", 200, "POST", headers, legacy)
-            clean.assert_called_once_with(self.home, mock.ANY, remove=True, discard_local=False)
+            clean.assert_called_once_with(self.home, mock.ANY, remove=True, discard_local=None)
 
     def test_monitoring_is_separate_from_finished_and_finite_work(self):
         from autopilot.messaging import Principal, SUPERVISOR

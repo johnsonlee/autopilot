@@ -266,7 +266,9 @@ class GitProof:
                 or read_regular(admin / "commondir").rstrip(b"\n") != b"../.."):
             raise Preserve("worktree metadata does not match its checkout")
         seen = set(heads) | self.reflogs(admin / "logs")
-        return seen, fetched, self.clean(target, discard_local=discard_local)
+        # HEAD can move between two commits already in the reflog without
+        # changing the set. Compare the exact tip again before removal.
+        return seen, fetched, self.clean(target, discard_local=discard_local), heads[0]
 
     @staticmethod
     def _inventory(target: Path, discard_local: bool) -> Inventory:
@@ -276,7 +278,7 @@ class GitProof:
         return inventory
 
     def inspect_worktree(self, target: Path, expected_branch: str = "") -> None:
-        """Local preflight only. Confirmation must still prove remote publication."""
+        """Local preflight only. Confirmation also verifies retained history."""
         protocols = self.env["GIT_ALLOW_PROTOCOL"]
         self.env["GIT_ALLOW_PROTOCOL"] = ""
         try:
@@ -287,11 +289,22 @@ class GitProof:
         finally:
             self.env["GIT_ALLOW_PROTOCOL"] = protocols
 
-    def verify_worktree(self, target: Path, expected_branch: str = "", *, discard_local: bool = False) -> Inventory:
+    def verify_worktree(self, target: Path, expected_branch: str = "", *, discard_local: bool = False,
+                        retain_branch: bool = False) -> Inventory:
         metadata = self.layout(linked=True)
-        inventory = self._inventory(target, discard_local)
-        seen, fetched, status = self.worktree_state(target, metadata, expected_branch, discard_local=discard_local)
+        inventory = self._inventory(target, discard_local or retain_branch)
+        evidence = self.worktree_state(target, metadata, expected_branch, discard_local=discard_local)
+        seen, fetched, _, head = evidence
         _, objects = self.published()
+        # Removing a linked worktree leaves the recorded branch in the shared
+        # clone. Only its reachable commits survive by that guarantee. Private
+        # reflog entries after reset/amend still need independent remote proof.
+        if retain_branch and not seen.issubset(objects):
+            tip = self.git("show-ref", "--verify", "--hash", "refs/heads/" + expected_branch).strip()
+            if tip != head:
+                raise Preserve("recorded branch tip changed during inspection")
+            history = self.git("rev-list", "--max-count=25000", os.fsdecode(tip), "--")
+            seen = seen.difference(history.splitlines())
         fetch_ids = {row.partition(b"\t")[0] for row in (fetched or b"").splitlines()}
         if not (seen | fetch_ids).issubset(objects):
             objects = objects | self._pull_commits()
@@ -299,16 +312,17 @@ class GitProof:
             raise Preserve("worktree has unpublished HEAD or reflog history")
         if not fetch_ids.issubset(objects):
             raise Preserve("worktree FETCH_HEAD includes history not verified on origin")
-        self.worktree_evidence = seen, fetched, status
+        self.worktree_evidence = evidence
         return inventory
 
     def remove_worktree(self, target: Path, *, dry: bool = False, expected_branch: str = "",
-                        discard_local: bool = False) -> int:
+                        discard_local: bool = False, retain_branch: bool = False) -> int:
         from .storage import require_unused
 
         identity = target.lstat()
         require_unused(target)
-        inventory = self.verify_worktree(target, expected_branch, discard_local=discard_local)
+        inventory = self.verify_worktree(target, expected_branch, discard_local=discard_local,
+                                         retain_branch=retain_branch)
         require_unused(target)
         if not dry:
             current = target.lstat()
@@ -318,7 +332,7 @@ class GitProof:
                                            discard_local=discard_local)
             if evidence != self.worktree_evidence:
                 raise Preserve("worktree status, HEAD, FETCH_HEAD or private reflogs changed during inspection")
-            if discard_local and self._inventory(target, True) != inventory:
+            if (discard_local or retain_branch) and self._inventory(target, True) != inventory:
                 raise Preserve("worktree files changed during inspection")
             # A single --force discards local changes but cannot remove a locked
             # worktree. Never pass it for a clean checkout or automatic cleanup.

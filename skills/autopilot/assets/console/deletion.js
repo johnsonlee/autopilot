@@ -141,7 +141,9 @@ function deletionDialog(onDeleted) {
         if (confirm.disabled) return;
         const item = current;
         const payload = {confirmation:input.value, remove_worktrees:cleanup.checked && !cleanup.disabled};
-        if (payload.remove_worktrees && item.check === "discard") payload.discard_local = true;
+        // Explicit false identifies a reviewed clean checkout without authorizing
+        // discard if new local changes appear before confirmation.
+        if (payload.remove_worktrees) payload.discard_local = item.check === "discard";
         let result;
         busy = input.disabled = cleanup.disabled = cancel.disabled = confirm.disabled = true;
         error.textContent = "";

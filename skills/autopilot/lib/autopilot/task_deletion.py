@@ -20,6 +20,7 @@ from .task import Task, check_task_id
 from .task_worktrees import task_worktrees
 from .tmux import ENDED, census
 
+_LEGACY = object()
 LIMIT = 64 * 1024 * 1024  # same metadata budget as the console
 
 
@@ -97,10 +98,14 @@ class TaskDeletion:
             changes[state] = data
         return changes
 
-    def confirm(self, task_id, confirmation, remove_worktrees=False, *, discard_local=False):
+    def confirm(self, task_id, confirmation, remove_worktrees=False, *, discard_local=_LEGACY):
         if not isinstance(task_id, str) or confirmation != task_id or type(remove_worktrees) is not bool:
             raise ValueError("confirm deletion with the exact task ID and a boolean cleanup choice")
-        if type(discard_local) is not bool or (discard_local and not remove_worktrees):
+        # A pre-upgrade tab never offered to keep unpushed commits on a
+        # local branch. Preserve its stricter checks and never infer consent.
+        if discard_local is _LEGACY:
+            discard_local = None
+        elif type(discard_local) is not bool or (discard_local and not remove_worktrees):
             raise ValueError("discarding local changes requires explicit worktree removal")
         task = self._inactive(task_id)
         with lease(self.home, "task-creation:" + task_id, exclusive=True, blocking=False), \

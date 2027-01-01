@@ -14,7 +14,8 @@ release workflow turns that section into a version when it is merged, and sets
 - Delete an inactive task from Other by confirming its exact ID. Registered or
   running assistants block deletion. Worktrees stay by default. Selecting
   **Also remove worktrees** before confirmation permanently discards all local
-  edits, untracked files and ignored files without a backup. Git branches remain.
+  edits, untracked files and ignored files without a backup. The local task
+  branch retains its commits, including those that have never been pushed.
 
 - Channels maps the supervisor to each open task's worker. Each connection shows
   the full agent message count and opens a conversation with earlier messages.

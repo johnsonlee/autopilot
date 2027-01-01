@@ -35,11 +35,11 @@ class TaskWorktreeTest(Case):
         (source / ".gitignore").write_text("ignored\n")
         self.git(source, "add", ".")
         self.git(source, "commit", "-m", "Initial")
-        self.git(self.root, "clone", source, clone)
+        self.git(self.root, "clone", "--no-hardlinks", source, clone)
         self.git(clone, "worktree", "add", "-b", "review", path)
         return path
 
-    def remove(self, *, discard_local=False):
+    def remove(self, *, discard_local=None):
         with lease(self.home, "launch:" + self.task.id, exclusive=True, blocking=False), \
                 lease(self.home, "retro-membership", exclusive=True, blocking=False):
             return task_worktrees(self.home, self.task, remove=True, discard_local=discard_local)
@@ -190,6 +190,63 @@ class TaskWorktreeTest(Case):
         clone = self.home.repository("local", "source")
         self.assertEqual(self.git(clone, "show", "review:tracked"), "published")
 
+    def test_reviewed_removal_keeps_all_unpushed_commits_and_external_link_targets(self):
+        checkout = self.checkout()
+        clone = self.home.repository("local", "source")
+        for i in range(3):
+            (checkout / "tracked").write_text(str(i))
+            self.git(checkout, "commit", "-am", "Local " + str(i))
+        tip = self.git(checkout, "rev-parse", "HEAD")
+        external = self.root / "python"
+        external.write_text("outside")
+        binaries = checkout / "ignored" / "bin"
+        binaries.mkdir(parents=True)
+        for name in ("python", "python3", "python3.15"):
+            (binaries / name).symlink_to(external)
+        self.task.close("partial", self.clock())
+        self.task.save()
+        service = TaskDeletion(self.home, self.runner, self.clock)
+        row, = service.preview(self.task.id, check=True)["worktrees"]
+        self.assertEqual(row["discard"], ["ignored"])
+        with self.assertRaisesRegex(ValueError, "Reload the Console"):
+            service.confirm(self.task.id, self.task.id, True)
+        with self.assertRaisesRegex(ValueError, "local files"):
+            service.confirm(self.task.id, self.task.id, True, discard_local=False)
+        self.assertTrue((binaries / "python").is_symlink())
+        service.confirm(self.task.id, self.task.id, True, discard_local=True)
+        self.assertFalse(checkout.exists() or self.task.dir.exists())
+        self.assertEqual(external.read_text(), "outside")
+        self.assertEqual(self.git(clone, "rev-parse", "refs/heads/review"), tip)
+        self.assertEqual(self.git(clone, "rev-list", "--count", "main..review").strip(), "3")
+        self.assertEqual(self.git(clone, "show", "review:tracked"), "2")
+        with self.assertRaisesRegex(Preserve, "local-only or changed ref"):
+            GitProof(clone).verify_clone()
+
+    def test_reviewed_clean_checkout_keeps_unpushed_tip_without_discard(self):
+        checkout = self.checkout()
+        (checkout / "link").symlink_to("tracked")
+        self.git(checkout, "add", "link")
+        self.git(checkout, "commit", "-m", "Local link")
+        tip = self.git(checkout, "rev-parse", "HEAD")
+        self.assertNotIn("discard", task_worktrees(self.home, self.task, check=True)[0])
+        self.assertEqual(self.remove(discard_local=False)[0]["state"], "removed")
+        clone = self.home.repository("local", "source")
+        self.assertEqual(self.git(clone, "rev-parse", "review"), tip)
+
+    def test_moving_recorded_branch_during_proof_prevents_removal(self):
+        checkout = self.checkout()
+        self.git(checkout, "commit", "--allow-empty", "-m", "Local")
+        published = GitProof.published
+
+        def move(proof):
+            result = published(proof)
+            self.git(checkout, "reset", "--hard", "HEAD~")
+            return result
+
+        with mock.patch.object(GitProof, "published", move), self.assertRaisesRegex(ValueError, "branch tip changed"):
+            self.remove(discard_local=True)
+        self.assertTrue(checkout.exists())
+
     def test_discard_unlinks_large_ignored_trees_without_following_external_links(self):
         checkout = self.checkout()
         ignored = checkout / "ignored"
@@ -254,6 +311,7 @@ class TaskWorktreeTest(Case):
             self.remove(discard_local=True)
         self.git(second, "update-index", "--no-skip-worktree", "tracked")
         self.git(second, "commit", "--allow-empty", "-m", "unpublished")
+        self.git(second, "reset", "--hard", "HEAD~")  # only the private reflog remembers this commit
         with self.assertRaisesRegex(ValueError, "unpublished"):
             self.remove(discard_local=True)
         self.assertEqual((first / "ignored").read_text(), "keep")
@@ -380,7 +438,7 @@ class TaskWorktreeTest(Case):
         first.mkdir(parents=True)
         second.mkdir()
 
-        def race(path, *, dry, expected_branch, discard_local):
+        def race(path, *, dry, expected_branch, discard_local, retain_branch):
             self.assertFalse(discard_local)
             if not dry:
                 if path == second:
@@ -398,8 +456,8 @@ class TaskWorktreeTest(Case):
         first.mkdir(parents=True)
         second.mkdir()
 
-        def preflight(path, *, dry, expected_branch, discard_local):
-            self.assertTrue(dry and discard_local)
+        def preflight(path, *, dry, expected_branch, discard_local, retain_branch):
+            self.assertTrue(dry and discard_local and retain_branch)
             if path == second:
                 first.rename(first.with_name("previous"))
                 first.mkdir()

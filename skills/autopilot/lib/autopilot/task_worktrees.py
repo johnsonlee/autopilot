@@ -5,6 +5,7 @@ import os
 import stat
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Optional
 
 from .git_storage import GitProof, LocalChanges
 from .home import Home
@@ -27,7 +28,7 @@ def _managed(home: Home, task_id: str, repo: dict) -> Path:
 
 
 def task_worktrees(home: Home, task: Task, *, check: bool = False, remove: bool = False,
-                   discard_local: bool = False) -> list:
+                   discard_local: Optional[bool] = None) -> list:
     """Preview paths by default. Only check local Git state when requested.
 
     For removal the caller holds the task launch and retrospective locks and
@@ -86,7 +87,7 @@ def task_worktrees(home: Home, task: Task, *, check: bool = False, remove: bool 
     return rows
 
 
-def _remove(home: Home, targets: list, discard_local: bool) -> None:
+def _remove(home: Home, targets: list, discard_local: Optional[bool]) -> None:
     """Hold all clone leases and preflight every checkout before removing any."""
     context = "maintenance policy"
     removed = []
@@ -107,7 +108,7 @@ def _remove(home: Home, targets: list, discard_local: bool) -> None:
                     slug = repo["slug"]
                     proof = GitProof(home.repository(*slug.split("/")), expected_slug=slug)
                     proof.remove_worktree(path, dry=dry, expected_branch=repo["branch"],
-                                          discard_local=discard_local)
+                                          discard_local=bool(discard_local), retain_branch=discard_local is not None)
                     if not dry:
                         row.update(state="removed", reason="")
                         removed.append(path.name)
@@ -115,6 +116,8 @@ def _remove(home: Home, targets: list, discard_local: bool) -> None:
         # A checkout can change after preflight. Retain the task and tell
         # the caller which removals succeeded so a retry can skip them.
         detail = "Worktree cleanup blocked (%s). %s" % (context, error)
+        if discard_local is None:
+            detail += ". Reload the Console and review the worktree changes before confirming again"
         if removed:
             detail += ". Already removed " + ", ".join(removed)
         raise ValueError(detail) from error
