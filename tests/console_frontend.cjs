@@ -3738,6 +3738,16 @@ test("RSI updates in the task poll without marking private messages read or rese
     assert.match(ids["rsi-detail"].textContent,/confirmed receipt.*verification/);
     assert.equal(ids["rsi-phase"].textContent,"Acknowledged");
     assert.equal(ids["rsi-result"].firstElementChild,rendered);
+    h.offline=true;await h.tick();await h.tick();
+    assert.equal(dialog.open,true);
+    assert.match(ids["rsi-current"].textContent,/Reconnecting/);
+    assert.equal(ids["rsi-result"].firstElementChild,rendered);
+    assert.equal(ids.send.disabled,true);
+    h.offline=false;await h.tick();
+    assert.equal(dialog.open,true);
+    assert.match(ids["rsi-current"].textContent,/Acknowledged/);
+    assert.equal(ids.send.disabled,false);
+    assert.deepEqual(h.endpoints,reads);
     rsi.phase="reviewing";rsi.signals={repeated:0,relapsed:0,validated:1};await h.tick();
     assert.equal(ids["rsi-signals"].textContent,"1 validated lesson");
     assert.match(ids["rsi-result-meta"].textContent,/Receipt acknowledged · 2 recurring obstacles/);

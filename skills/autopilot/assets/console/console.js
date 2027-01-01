@@ -355,9 +355,15 @@ function endpoint(task) {
     return task === DIRECT ? "/api/supervisor/messages" : "/api/messages/" + encodeURIComponent(task);
 }
 
-function showSupervisor(info) {
+function showSupervisor(info, retrying = false) {
     supervisor = info;
-    showRsi();
+    // Keep the review in place and private inbox polling suspended during a reconnect.
+    if (retrying && rsiDialog.open) {
+        el("rsi-status").hidden = true;
+        el("rsi-current").textContent = "Reconnecting…";
+        el("rsi-detail").textContent = "Showing the last available review.";
+        el("rsi-start").hidden = true;
+    } else showRsi();
     const button = el("supervisor-link");
     const unread = info?.unread || 0;
     button.setAttribute("aria-label", "Supervisor" + (unread ? " · " + unread + " unread" : ""));
@@ -3184,7 +3190,7 @@ async function poll() {
     } catch {
         meters();
         showHealth();
-        showSupervisor();
+        showSupervisor(undefined, true);
         if (selected === DIRECT) supervisorStatus();
         if (!stopped) {
             if (channelsOpen) channels.offline();
