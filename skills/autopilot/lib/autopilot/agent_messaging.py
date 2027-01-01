@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from .messaging import INNER, Messaging
+from .prompt import DECISION_POLICY
 from .runner import Runner
 from .storage import durable_json, durable_write, lease, read_regular
 
@@ -46,7 +47,7 @@ TODO_UPDATES = (
     "Add only distinct work. For each decision the user must make, create one blocked todo with "
     "[needs-user] and the question. Mark it done or cancelled once resolved."
 )
-SUPERVISOR_GUIDANCE = (
+SUPERVISOR_UPDATES = (
     "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
     "Read urgent messages first and change task plans when warranted. Use send for worker guidance. "
     "Users can see worker messages and todos in Agent Activity. Keep them safe for users. "
@@ -57,6 +58,7 @@ SUPERVISOR_GUIDANCE = (
     f"for user messages. {USER_NOTIFICATIONS} Keep routine PR checks, plan changes and verification "
     "details in task state. Keep monitoring the inbox while idle. " + TOPIC_GUIDANCE
 )
+SUPERVISOR_GUIDANCE = SUPERVISOR_UPDATES + " " + DECISION_POLICY
 
 # What the supervisor does with the conversation that belongs to no task. It follows
 # SUPERVISOR_GUIDANCE in every prompt, and a saved objective gains it once.

@@ -39,3 +39,24 @@ partial and use a checked follow-up. Legacy protected reviews continue to work f
 rounds dispatched under the old mechanism. Current rounds require no service, system
 configuration or review JSON. The check's coverage determines the strength of the
 claim; local records and the CLI remain writable by the local account.
+
+## Decision evidence
+
+For every decision, including a request for authority, show the following in the same
+message. Keep routine decisions brief.
+
+- Name the criterion, its source and the scope it governs.
+- Compare the observed result with that criterion. Cite a checkable source such as a
+  revision, test log or measured baseline and candidate. Include contrary evidence.
+- State what passes, fails or remains unknown, the impact, your recommendation and the
+  next action. Obtain missing evidence and fix in-scope failures without waiting for
+  the user. Keep working on independent steps while a real dependency is outstanding.
+
+Distinguish readiness for review, technical readiness to merge and authority to merge.
+For example, if CI verifies correctness but the brief also requires latency at or below
+the baseline, report both results. A passing suite and missing latency data call for
+running the comparison. A result of 120 ms against a 100 ms limit calls for investigation
+and revalidation. Neither warrants asking the user to certify readiness. Once the
+requirements hold, show the evidence and request only any outstanding authorization.
+For an earlier choice only the user can make, explain the feasible options, tradeoffs,
+recommendation and what the decision would unblock. Surface it promptly.

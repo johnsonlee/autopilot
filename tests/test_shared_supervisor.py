@@ -435,9 +435,14 @@ class SharedSupervisorTest(Case):
 
     def assert_user_updates(self, prompt):
         from autopilot.agent_messaging import SUPERVISOR_GUIDANCE
+        from autopilot.prompt import DECISION_POLICY
         self.assertEqual(prompt.count(SUPERVISOR_GUIDANCE), 1)
         self.assertEqual(prompt.count("Check autopilot_messaging inbox"), 1)
         self.assertEqual(prompt.count("Reply to user messages in their task conversation"), 1)
+        self.assertEqual(prompt.count(DECISION_POLICY), 1)
+        for phrase in ("criterion", "observed evidence", "gaps", "recommendation",
+                       "Keep working", "only the user"):
+            self.assertIn(phrase, SUPERVISOR_GUIDANCE)
         for phrase in ("Read urgent messages first",
                        "autopilot_messaging send with task", "receiver=user",
                        "Keep routine progress in todos", "create one blocked todo with [needs-user]",
@@ -451,6 +456,16 @@ class SharedSupervisorTest(Case):
         self.assertNotIn("Report meaningful progress without being asked", SUPERVISOR_GUIDANCE)
         self.assertNotIn("every five minutes", SUPERVISOR_GUIDANCE)
         self.assertNotIn("even without a new event", SUPERVISOR_GUIDANCE)
+
+    def test_adds_decision_guidance_to_existing_supervision_once(self):
+        from autopilot.agent_messaging import SUPERVISOR_GUIDANCE, SUPERVISOR_UPDATES
+        path = self.shared.root / "objective.json"
+        expected = "/goal Keep this objective. " + SUPERVISOR_GUIDANCE + " " + DIRECT_GUIDANCE
+        for suffix in ("", " " + DIRECT_GUIDANCE):
+            durable_json(path, {"goal": "Keep this objective. " + SUPERVISOR_UPDATES + suffix})
+            self.assertEqual(self.shared.cli_goal(), expected)
+            self.assert_user_updates(expected)
+            self.assertEqual(self.shared.cli_goal(), expected)
 
     def test_upgrades_saved_messaging_guidance_once(self):
         old = (

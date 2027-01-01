@@ -13,18 +13,16 @@ metadata:
 general purpose, designed for repetitive, long-horizon tasks that iterate over many versions.
 It keeps evolving itself through its own compounding system (step 7).
 
-As **outer agent**, use the user's intent and quality bar to guide dispatch, correction and
-acceptance. The **inner agent** works in its own tmux session. Direct it, remove obstacles
-and judge results independently. Exceed minimum criteria within scope.
+As **outer agent**, guide the **inner agent** in tmux using the user's intent and
+quality bar. Remove obstacles, verify results independently and exceed the minimum
+within scope.
 
-`AP` means `<this skill's directory>/bin/autopilot`. Run it directly. Use `-h` for options
-and `--json` for structured output. For repeated approval prompts, see
-[Running the CLI without approvals](references/agent-clis.md#running-the-cli-without-approvals).
+Run `AP` (`<this skill's directory>/bin/autopilot`) directly. Use `-h` for options and
+`--json` for structured output. See [repeated approval prompts](references/agent-clis.md#running-the-cli-without-approvals).
 
 ## Hard rules
 
-- **Always simplify first.** Test the premise against the user's goal. Drop false assumptions, irrelevant work and needless dependencies. Solve the remaining problem directly and verify the outcome. Never substitute infrastructure, paperwork or a handoff for a fix.
-
+- **Always simplify first.** Test assumptions against the user's goal. Drop irrelevant work and needless dependencies. Fix the cause and verify the outcome. Never substitute infrastructure, paperwork or handoffs for a fix.
 - **Stay responsive.** The shared supervisor delegates heavy checks, answers users and owns final decisions. Each task dispatched under shared supervision gets [two read-only assistants](references/assistants.md) on demand. Workers can request more from the supervisor.
   The supervisor may use native subagents. Others default to none. Workers need user authorization and `task new --allow-subagents` for native subagents.
 - **Worker preferences.** No `--agent`: [`AP agents` picks the CLI](references/agent-clis.md#choosing-the-inner-cli). No `--model`: your own model when the inner CLI is yours, else that CLI's default. Medium effort. When a worker cannot be used, tell the user and switch only to one they authorized or chose: read [the handoff](references/supervision.md#worker-availability-and-handoff) first.
@@ -38,7 +36,7 @@ and `--json` for structured output. For repeated approval prompts, see
   `AP secret`. Opaque system identifiers (UUID, ADID, IDFA, member, account, order ids)
   are not PII: pass them complete. Before handling a secret or a screenshot, read [references/security.md](references/security.md).
 - **Merging, force-pushing and deleting are the user's decisions** unless the goal says otherwise.
-- **Evidence over claims.** Independently verify the outcome, quality bar and criteria. Never accept the inner agent's "done" or substitute passing tests for evidence of the user's experience.
+- **Evidence over claims.** Independently verify the user experience and quality bar beyond agent claims and tests. For each decision cite the criterion, source, evidence, gaps, impact and recommendation. Close gaps. Separate readiness from permission. Promptly offer options and tradeoffs for choices only the user can make.
 
 ## Procedure
 

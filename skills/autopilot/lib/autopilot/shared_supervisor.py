@@ -14,7 +14,7 @@ from typing import Any, Callable, Dict, Iterator, Mapping, TextIO
 from uuid import UUID, uuid4
 
 from .agent_messaging import (CALLER_DIRECT_GUIDANCE, DIRECT_GUIDANCE, STATE, SUPERVISOR_GUIDANCE,
-                              TOKEN, WAKE, configure)
+                              SUPERVISOR_UPDATES, TOKEN, WAKE, configure)
 from .assistants import Assistants
 from .checkpoint import Checkpoints, ENTERED
 from .home import Home
@@ -537,7 +537,7 @@ class SharedSupervisor:
                     objective = objective.removesuffix(" " + suffix)
                     break
             for old in (LEGACY_SUPERVISOR_GUIDANCE, RELEASED_SUPERVISOR_GUIDANCE,
-                        TIMED_SUPERVISOR_GUIDANCE, PROGRESS_SUPERVISOR_GUIDANCE):
+                        TIMED_SUPERVISOR_GUIDANCE, PROGRESS_SUPERVISOR_GUIDANCE, SUPERVISOR_UPDATES):
                 if objective.endswith(" " + old):
                     objective = objective.removesuffix(" " + old)
                     break

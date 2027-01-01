@@ -92,14 +92,16 @@ Automated checks support these reviews; they do not replace them. If required ev
 unavailable, state the gap and keep the outcome partial rather than calling it verified or
 quietly lowering the bar. Do not shift routine quality assurance to the user.
 
-Before dispatch, record the minimum in the brief and how an independent observer will tell
-that the delivered result clears it. Revisit it when the user corrects the brief. If the
-result only meets the minimum, continue within scope and repeat the review.
+Back [each decision](acceptance-authority.md#decision-evidence) with evidence.
+Distinguish readiness from permission.
 
-The supervisor prepares and runs the [local replay check](acceptance-authority.md).
-Include `--check` and `--artifact` when preparing the brief. Both achieved commands
-run the check directly against the actual revision. Own routine
-setup and repairs. Bring the user a concrete decision only when their input is essential.
+Before dispatch, record the minimum and how an independent observer can verify that the
+result exceeds it. Revise the brief when corrected. If the result only meets the minimum,
+continue within scope and repeat the review.
+
+The supervisor prepares the [local replay check](acceptance-authority.md) with `--check`
+and `--artifact` in the brief. Both achieved commands run it against the actual revision.
+Handle routine setup and repairs. Ask only for decisions that require the user.
 
 ## Start the live console
 

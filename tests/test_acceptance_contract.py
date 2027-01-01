@@ -33,6 +33,20 @@ class AcceptanceContractTest(Case):
                            "Solve problems directly", "Never hide an unresolved problem"):
                 self.assertIn(method, brief)
 
+    def test_decision_policy_survives_a_file_backed_worker_goal(self):
+        from autopilot.prompt import GoalPrompt, file_backed_goal, validate_goal_brief
+        body = GoalPrompt.compose("deliver", journal="journal", scripts="scripts", autopilot="ap",
+                                  tips=["long background " * 400], pull_request=True,
+                                  acceptance=["check the result"]).render()
+        goal, sections = validate_goal_brief(body)
+        inline = file_backed_goal(goal, sections, "brief.md", 4000)
+        self.assertNotIn("long background", inline)
+        for brief in (body, inline):
+            policy = validate_goal_brief(brief)[1][0]
+            for requirement in ("criterion", "observed evidence", "gaps", "recommendation",
+                                "Keep working", "only the user"):
+                self.assertIn(requirement, policy)
+
     def test_floor_distinguishes_user_evidence_from_an_industry_benchmark(self):
         self.assertEqual(contract(self.raw), self.floor)
         for missing in ("adoption", "comparable_because", "observation", "reference"):
