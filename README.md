@@ -646,7 +646,7 @@ The segmented indicator in the task header tracks completion, excluding cancelle
 
 Closed tasks and ended sessions stay under their projects. Select **Show older tasks** to load more. To delete an inactive task, choose the trash icon and review the paths before confirming with the exact task ID. This permanently removes both conversations, todos, reports and task files, including worker scripts. The ID stays retired.
 
-The same confirmation removes the listed worktrees. **Tracked edits, untracked files and ignored files are permanently deleted without a backup.** Local branches retain their commits. Autopilot keeps otherwise unreachable fetched commits in the shared clone. [Safety checks](skills/autopilot/references/layout.md#deleting-an-inactive-task) block removal of busy worktrees or unverified history. Automatic maintenance still requires a clean worktree.
+The same confirmation removes the listed worktrees. **Tracked edits, untracked files and ignored files are permanently deleted without a backup.** Local branches retain their commits. The shared clone retains commits referenced only by `FETCH_HEAD`. [Safety checks](skills/autopilot/references/layout.md#deleting-an-inactive-task) block removal of busy worktrees or unverified history. Automatic maintenance still requires a clean worktree.
 
 Press `/` outside a text field to find a project or task. The Console opens in dark mode unless you saved another theme. A ring of squares shows the percentage of completed steps, excluding cancelled steps and ongoing monitoring. Acceptance is tracked separately.
 
