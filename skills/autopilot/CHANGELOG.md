@@ -16,14 +16,15 @@ release workflow turns that section into a version when it is merged, and sets
   drafts a request. The supervisor creates a task only on explicit request,
   reports its ID and starts work only when asked. The console blocks direct
   messages while an incompatible supervisor is running.
-- Delete an inactive task from History by confirming its exact ID. Registered or
+- Delete an inactive task from its project by confirming its exact ID. Registered or
   running assistants block deletion. Worktrees stay by default. Selecting
   **Also remove worktrees** before confirmation permanently discards all local
   edits, untracked files and ignored files without a backup. The local task
   branch retains its commits, including those that have never been pushed.
 
-- Select a project name in the sidebar for its team. Expand a project and select a task to
-  open a private conversation. For tasks without a repository, Projects can
+- Select a project name in the sidebar to see its team. If all tasks are
+  closed, the task list opens directly. Expand a project and select a task
+  for a private conversation. For tasks without a repository, Projects can
   identify a standalone skill when the current acceptance check and the
   task’s own skill manifest agree on its name. The project view groups tasks
   under the supervisor. Each task lists its worker and assistants as peers and
@@ -32,7 +33,8 @@ release workflow turns that section into a version when it is merged, and sets
   Long or sensitive content stays hidden. The supervisor acknowledges receipt
   and verifies the result separately.
 - Briefing shows every pending decision with its full question and reply action,
-  tracked PR status and acceptance criteria met with evidence. Active and Inactive have separate counts. Inactive starts
+  tracked PR status and acceptance criteria met with evidence. Running tasks
+  appear in one column at every screen width. **Inactive** shows a count, starts
   collapsed and keeps its state during polling. Expand a task for the plan and
   blockers without marking messages read. Reply opens the relevant conversation
   and preserves an unsent draft.
@@ -42,8 +44,9 @@ release workflow turns that section into a version when it is merged, and sets
   and PR snapshots and read-only evidence from both channels. The supervisor
   uses a control tower icon. All four README headers use the Autopilot logo.
   Reloading restores the inspector and draft in the same tab.
-  Sidebar rules meet at the rail edge and dark settings have a stronger backdrop.
-  The dark palette uses near-black surfaces with pine accents.
+  Sidebar rows share a rounded, translucent highlight on hover. The logo stays
+  visible when the sidebar collapses. The toggle sits on the divider.
+  Dark settings have a stronger backdrop.
 - Conversation renders Markdown headings, lists, code, links, quotes and tables.
   Short messages stay visible at the current reading width. Questions, priority
   alerts and marked decisions, blockers, results and assessments stay visible
@@ -69,18 +72,18 @@ release workflow turns that section into a version when it is merged, and sets
   Phone headers keep the Autopilot logo on the left and navigation on the
   right. Briefing and task details use dividers to separate rows and sections.
   Press `/` outside an editor to search the sidebar.
-- Briefing shows the project and finite step count with each task. Progress
-  rings exclude ongoing and cancelled steps. Tasks without a finite plan
-  have no percentage. Acceptance remains a separate assessment.
+- Briefing shows the project and finite step count with each task. A ring of
+  squares shows progress, excluding ongoing and cancelled steps. Tasks without
+  a finite plan have no percentage. Acceptance remains a separate assessment.
 - Briefing puts pending decisions first. Show steps adds the current action
   to compact task rows. Expanded rows separate blockers and their causes from
   the execution plan. Keyboard focus follows a task across refreshes.
   Status prioritizes decisions, blockers, waits and progress alerts over worker
   liveness. Expand a task for the evidence. The console omits internal learning
   metrics and retrospective summaries. The supervisor still receives
-  compounding alerts. The System resources panel shows worker limits and puts
-  upload (↑) and download (↓) rates on one line. System alerts remain visible
-  when the panel is collapsed.
+  compounding alerts. **System resources** shows only CPU, memory, disk and
+  network usage, with upload (↑) and download (↓) rates on one line. Briefing
+  shows resource waits on the affected tasks.
 - The supervisor reuses the console at `http://localhost:8765/` across launches.
   Temporary ports remain available on explicit request.
 - Progress separates open tasks from completed and cancelled history. A tracked
@@ -97,7 +100,8 @@ release workflow turns that section into a version when it is merged, and sets
   Long local plans put decisions, blockers, CI waits, recent work and explicit next
   steps first. Expand the list for all tasks. Issue snapshots stay separate.
 
-- History groups closed tasks and ended sessions in the sidebar.
+- Closed tasks and ended sessions stay under their projects in the sidebar.
+  **Show older tasks** loads the next page.
 
 ### Fixed
 
@@ -106,7 +110,7 @@ release workflow turns that section into a version when it is merged, and sets
   readers who have scrolled up.
 - Check direct messaging support on the current Supervisor session or watchdog.
   Report unavailable or unverified support without guessing the release.
-- List closed tasks with registered worktrees in History even when they have
+- List closed tasks with registered worktrees in the sidebar even when they have
   no user messages.
 - Check linked worktrees independently of project directories in the shared
   clone. Verify published history against remote pull request heads when a

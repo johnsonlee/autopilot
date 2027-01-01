@@ -18,7 +18,7 @@
     <path d="m2 9.3 9.1 5v8L2 17Z" fill="currentColor" fill-opacity=".62" stroke="none"/>
     <path d="m22 9.3-9.1 5v8L22 17Z" fill="currentColor" fill-opacity=".85" stroke="none"/>
   </symbol>
-  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9-1h7"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><path d="M3 4h18v5H3zM5 9v11h14V9m-9 4h4"/></symbol>
   <symbol id="i-report" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8m-8 4h6"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
   <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 10a7 7 0 1 0-1 7m2-13v6h-6"/></symbol>
@@ -57,9 +57,12 @@
   <header class="toolbar">
     <div class="app-brand">
       <svg aria-hidden="true"><use href="#i-autopilot"/></svg><span>Autopilot</span>
-      <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse navigation sidebar" aria-label="Collapse navigation sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
     </div>
-    <h1 id="workspace-title" hidden>Briefing</h1>
+    <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse navigation sidebar" aria-label="Collapse navigation sidebar"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+    <div class="workspace-heading">
+      <h1 id="workspace-title" hidden>Briefing</h1>
+      <label class="step-control"><input id="show-steps" type="checkbox" aria-controls="brief-active" disabled>Show steps</label>
+    </div>
     <div class="task-heading" id="task-heading">
       <strong id="task-name">Conversations</strong><span id="state-dot"></span>
       <span id="quick-status"></span>
@@ -78,31 +81,26 @@
   <div id="workspace">
     <div id="conversation-list">
       <aside id="sidebar" class="sidebar">
-        <button id="brief-link" aria-label="Supervisor briefing" title="Supervisor briefing" aria-controls="briefing">
+        <button id="brief-link" aria-label="Supervisor briefing" aria-controls="briefing">
           <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="8" rx="1.5"/><rect x="14" y="3" width="7" height="4" rx="1.5"/><rect x="3" y="15" width="7" height="6" rx="1.5"/><rect x="14" y="11" width="7" height="10" rx="1.5"/></svg>
           <span>Briefing</span>
         </button>
-        <button id="supervisor-link" aria-label="Supervisor" title="Supervisor" aria-controls="conversation-panel">
+        <button id="supervisor-link" aria-label="Supervisor" aria-controls="conversation-panel">
           <svg aria-hidden="true"><use href="#i-chat"/></svg><span>Supervisor</span><small id="supervisor-unread" hidden></small>
         </button>
         <button id="find-project" aria-label="Find project or task" title="Find project or task" aria-controls="project-switcher">
           <svg aria-hidden="true"><use href="#i-search"/></svg>
         </button>
         <span class="index-label" aria-hidden="true">Projects</span>
-        <label class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="Search…" aria-keyshortcuts="/" aria-label="Search projects, tasks and loaded history"><kbd aria-hidden="true">/</kbd></label>
+        <label class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="Search…" aria-keyshortcuts="/" aria-label="Search projects and tasks"><kbd aria-hidden="true">/</kbd></label>
         <div class="groups">
           <nav id="project-switcher" aria-label="Projects and tasks"></nav>
           <p id="search-empty" role="status" hidden>No matching projects or tasks</p>
-          <details class="conversation-group" id="other-group" hidden>
-            <summary class="rail-title"><span>History</span><span id="other-needs"></span><span id="other-count">0</span></summary>
-            <nav id="other" aria-label="Task history"></nav>
-            <button id="older-conversations" class="action" type="button" hidden>Show older tasks</button>
-          </details>
+          <button id="older-conversations" class="action" type="button" hidden>Show older tasks</button>
           <p id="warning" role="status"></p>
         </div>
-        <button id="system-toggle" aria-controls="system-panel" aria-expanded="true"><svg aria-hidden="true"><use href="#i-metrics"/></svg><svg aria-hidden="true" class="resource-alert"><use href="#i-alert"/></svg>System resources<span id="system-alert" class="sr"></span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+        <button id="system-toggle" aria-controls="system-panel" aria-expanded="true"><svg aria-hidden="true"><use href="#i-metrics"/></svg>System resources<svg aria-hidden="true"><use href="#i-down"/></svg></button>
         <section id="system-panel" class="system" role="region" aria-labelledby="system-toggle" tabindex="0">
-          <p id="health-system" role="status" hidden></p>
           <section class="system-section" aria-labelledby="cpu-title">
             <header class="metric-heading">
               <h3 id="cpu-title">CPU</h3>
@@ -161,10 +159,7 @@
           </details>
           <div class="brief-list">
             <section aria-labelledby="following">
-              <div class="brief-heading-row">
-                <h2 id="following" tabindex="-1">Active</h2>
-                <label><input id="show-steps" type="checkbox" aria-controls="brief-active">Show steps</label>
-              </div>
+              <h2 id="following" class="sr">Active</h2>
               <div id="brief-active"></div>
             </section>
             <details id="inactive" data-key="inactive" hidden>
@@ -399,7 +394,7 @@
     </div>
     <h3 class="layout">Layout</h3>
     <label class="setting">
-      <span><strong>Navigation sidebar</strong><small>Show projects and task history on the left.</small></span>
+      <span><strong>Navigation sidebar</strong><small>Show projects and tasks on the left.</small></span>
       <input type="checkbox" role="switch" id="show-sidebar">
     </label>
     <label class="setting">

@@ -92,6 +92,8 @@ function layout() {
     el("inspector-divider").hidden = !side;
     details.setAttribute("aria-expanded", String(Boolean(section)));
     sidebarToggleState("toggle", "navigation", collapsed);
+    for (const [id, label] of [["brief-link","Briefing"],["supervisor-link","Supervisor"],["settings-toggle","Settings"]])
+        el(id).title = collapsed && !phone ? label : "";
     el("show-sidebar").checked = !collapsed;
     const showSystem = !(prefs.systemCollapsed ?? phone);
     el("show-system").checked = showSystem;
@@ -175,10 +177,8 @@ el("task-picker-close").onclick = () => taskPicker.close();
 // changes the selected conversation or reads another inbox.
 const directory = new Map();
 const search = el("search");
-let historyBeforeSearch;
 function filterList() {
     const query = search.value.trim().toLowerCase();
-    const history = el("other-group");
     let found = false;
     for (const row of rows.values()) row.hidden = !row.searchText.includes(query);
     for (const item of directory.values()) {
@@ -188,16 +188,7 @@ function filterList() {
         found = true;
         if (!query) item.filteredFold = "";
         const expanded = query ? item.filteredFold !== query : expandedProjects.has(item.name);
-        item.list.hidden = !expanded;
-        item.caret.setAttribute("aria-expanded", String(expanded));
-    }
-    if (query) {
-        historyBeforeSearch ??= history.open;
-        history.open = Array.from(el("other").children).some(row => !row.hidden);
-        found ||= history.open;
-    } else if (historyBeforeSearch !== undefined) {
-        history.open = historyBeforeSearch;
-        historyBeforeSearch = undefined;
+        item.setExpanded(expanded);
     }
     el("search-empty").hidden = !query || found;
 }
@@ -211,8 +202,13 @@ search.onkeydown = event => {
         return;
     }
     const first = [...directory.values()].find(item => !item.group.hidden);
-    if (first) first.button.onclick();
-    else Array.from(el("other").children).find(row => !row.hidden)?.firstElementChild.onclick();
+    if (!first) return;
+    const match = Array.from(first.list.children).find(row => !row.hidden);
+    if (match?.dataset.closed === "true") {
+        first.filteredFold = "";
+        first.setExpanded(true);
+        match.firstElementChild.focus();
+    } else first.button.onclick();
 };
 function resizePanel(id, pref, direction) {
     const bar = el(id);
@@ -353,8 +349,7 @@ function showSupervisor(info) {
     supervisor = info;
     const button = el("supervisor-link");
     const unread = info?.unread || 0;
-    button.title = "Supervisor" + (unread ? " · " + unread + " unread" : "");
-    button.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-label", "Supervisor" + (unread ? " · " + unread + " unread" : ""));
     el("supervisor-unread").textContent = String(unread);
     el("supervisor-unread").hidden = !unread;
 }
@@ -435,7 +430,7 @@ function roleIcon(role) {
     icon.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(svgNamespace, "use");
     if (role === "supervisor") icon.setAttribute("class", "supervisor-mark");
-    const names = {monitor:"metrics", project:"project", assistant:"agents", inner:"code", user:"user", supervisor:"supervisor", Todo:"report", Obstacle:"alert", Conversation:"chat", Delete:"trash"};
+    const names = {monitor:"metrics", project:"project", assistant:"agents", inner:"code", user:"user", supervisor:"supervisor", Todo:"report", Obstacle:"alert", Conversation:"chat", Delete:"trash", Closed:"archive"};
     use.setAttribute("href", "#i-" + names[role]);
     icon.append(use);
     return icon;
@@ -1825,7 +1820,6 @@ function writeTab(key, value) {
 const initial = readTab("selection");
 let briefing = initial.briefing ?? !initial.id;
 const expandedProjects = new Set(Array.isArray(initial.projects) ? initial.projects : []);
-if (typeof initial.other === "boolean") el("other-group").open = initial.other;
 const paneKey = (id, wide) => (wide ? "desk." : "drawer.") + id;
 function remember(thread = conversation) {
     if (!thread) return;
@@ -1968,12 +1962,7 @@ const showDeletion = deletionDialog(id => {
 function taskRow(id) {
     const row = node("div", "", "task-row");
     const button = node("button");
-    const icon = document.createElementNS(svgNamespace,"svg");
-    const use = document.createElementNS(svgNamespace,"use");
-    use.setAttribute("href","#i-terminal");
-    icon.setAttribute("aria-hidden","true");
-    icon.append(use);
-    button.append(node("strong"), node("small"), icon);
+    button.append(node("strong"), node("small"), roleIcon("Closed"));
     button.onclick = () => {
         if (taskPicker.open) taskPicker.close();
         if (briefing) openConversation(id);
@@ -2009,22 +1998,27 @@ function projectRow(name, label) {
     const button = node("button", "", "project-label");
     const count = node("span", "", "project-count");
     button.append(projectMark(label), node("span", label), count);
-    button.title = label;
-    button.setAttribute("aria-controls", "channels");
+    button.dataset.project = label;
     const list = node("div", "", "project-tasks");
     head.append(caret, button);
     group.append(head, list);
-    const item = {name, group, button, count, caret, label, list, tasks:[]};
+    const item = {name, group, button, count, label, list, tasks:[], setExpanded};
+    function setExpanded(expand) {
+        list.hidden = !expand;
+        caret.setAttribute("aria-expanded", String(expand));
+        if (item.tasks.length) button.removeAttribute("aria-expanded");
+        else button.setAttribute("aria-expanded", String(expand));
+    }
     caret.onclick = () => {
         const expand = item.list.hidden;
         const query = search.value.trim().toLowerCase();
         if (query) item.filteredFold = expand ? "" : query;
         else if (expand) expandedProjects.add(name);
         else expandedProjects.delete(name);
-        item.list.hidden = !expand;
-        caret.setAttribute("aria-expanded", String(expand));
+        setExpanded(expand);
     };
-    button.onclick = () => openHome(true, undefined, name);
+    // Closed tasks have transcripts but no team map.
+    button.onclick = () => item.tasks.length ? openHome(true, undefined, name) : caret.onclick();
     return item;
 }
 
@@ -2034,8 +2028,8 @@ function renderTasks(nav, group, name, used) {
         used.add(key);
         if (!rows.has(key)) rows.set(key, taskRow(task.id));
         const row = rows.get(key);
-        row.searchText = [name === null ? (task.projects || []).join(" ") : name || "Unassigned",
-            task.title, task.id].join(" ").toLowerCase();
+        row.dataset.closed = String(task.status === "closed");
+        row.searchText = [name || "Unassigned", task.title, task.id].join(" ").toLowerCase();
         const [button, remove] = row.children;
         remove.hidden = !["ended", "not launched", "closed"].includes(task.liveness);
         remove.title = "Delete task · " + task.title;
@@ -2052,7 +2046,7 @@ function renderTasks(nav, group, name, used) {
         const needs = pendingCount(task);
         button.dataset.needs = String(needs > 0);
         button.dataset.unread = String(!!unread);
-        button.children[1].hidden = !needs && live === "Active";
+        button.children[1].hidden = !needs && (live === "Active" || task.status === "closed");
         button.children[1].textContent = needs ? "Needs you · " + needs : live;
         button.title = [task.title, needs ? "Needs you · " + needs : "", live, detail, unread].filter(Boolean).join(" · ");
         button.setAttribute("aria-label",button.title);
@@ -2062,35 +2056,36 @@ function renderTasks(nav, group, name, used) {
 
 function reconcile(list) {
     tasks = list.filter(t => !deletedTasks.has(t.id));
-    const nav = el("project-switcher"), history = el("other");
+    const nav = el("project-switcher");
     const focused = document.activeElement;
-    const hadNavFocus = nav.contains(focused) || history.contains(focused);
+    const hadNavFocus = nav.contains(focused);
     const used = new Set();
     const previous = new Map(directory);
     directory.clear();
-    const ended = [];
     const groups = new Map();
     for (const task of tasks) {
-        if (task.status === "closed" || !["running","not launched"].includes(task.liveness)) ended.push(task);
-        if (task.status === "closed") continue;
         for (const label of task.projects?.length ? task.projects : [""]) {
             const name = label.toLowerCase();
             if (!groups.has(name)) groups.set(name, {name, label:label || "Unassigned", tasks:[], latest:0, live:false});
             const group = groups.get(name);
             if (group.tasks.at(-1) === task) continue;
             group.tasks.push(task);
-            group.live ||= task.liveness === "running";
+            group.live ||= task.status !== "closed" && task.liveness === "running";
             group.latest = Math.max(group.latest, task.created || 0, task.last_exchange?.at || 0);
         }
     }
-    const byDecision = (a,b) => pendingCount(b) - pendingCount(a);
+    const byDecision = (a,b) => pendingCount(b) - pendingCount(a) ||
+        Number(a.status === "closed") - Number(b.status === "closed");
     const ordered = [...groups.values()].sort((a,b) => Number(b.live) - Number(a.live) ||
         b.latest - a.latest || a.name.localeCompare(b.name));
     ordered.forEach(({name, label, tasks:group}, i) => {
         const item = previous.get(name) || projectRow(name, label);
         previous.delete(name);
         directory.set(name, item);
-        item.tasks = group.sort(byDecision);
+        group.sort(byDecision);
+        item.tasks = group.filter(t => t.status !== "closed");
+        if (item.tasks.length) item.button.setAttribute("aria-controls", "channels");
+        else item.button.removeAttribute("aria-controls");
         const needs = group.reduce((n,t) => n + pendingCount(t), 0);
         item.count.textContent = String(needs || group.length);
         item.count.title = needs ? "Needs you · " + needs : group.length + (group.length === 1 ? " task" : " tasks");
@@ -2101,11 +2096,6 @@ function reconcile(list) {
         renderTasks(item.list, group, name, used);
     });
     for (const item of previous.values()) item.group.remove();
-    el("other-group").hidden = !ended.length;
-    el("other-count").textContent = String(ended.length);
-    const needs = ended.reduce((n,t) => n + pendingCount(t), 0);
-    el("other-needs").textContent = needs ? "Needs you · " + needs : "";
-    renderTasks(history, ended.sort(byDecision), null, used);
     for (const [key, row] of rows) if (!used.has(key)) {
         row.remove();
         rows.delete(key);
@@ -2119,7 +2109,7 @@ function reconcile(list) {
     else if (preferredId && (selected || tasks.length) && !tasks.some(t => t.id === preferredId)) openHome(false);
     else select(tasks.length ? preferredId || tasks[0].id : "");
     if (hadNavFocus) {
-        const target = nav.contains(focused) || history.contains(focused) ? focused : search;
+        const target = nav.contains(focused) ? focused : search;
         if (target !== document.activeElement) target.focus({preventScroll:true});
     }
 }
@@ -2157,7 +2147,7 @@ function displayBriefing(open, map = false) {
     }
 }
 function sidebarState() {
-    return {projects:[...expandedProjects], other:historyBeforeSearch ?? el("other-group").open};
+    return {projects:[...expandedProjects]};
 }
 function saveBriefing() {
     writeTab("selection", {briefing:true, channels:channelsOpen, ...sidebarState()});
@@ -2303,6 +2293,26 @@ function taskSignal(task, plan, work, needsUser, now) {
     return {label, estimate, priority, specific, tone:priority < 3 ? "warn" : specific ? "idle" : "live"};
 }
 
+// Rotate individual squares so their size and spacing scale with the meter.
+// Leave at least one square unfilled until every finite step has finished.
+function stepRing(done, total) {
+    const ring = document.createElementNS(svgNamespace, "svg");
+    ring.setAttribute("class", "step-ring");
+    ring.setAttribute("viewBox", "0 0 64 64");
+    const count = 28;
+    const lit = done === total ? count : Math.min(count - 1, Math.round(count * done / total));
+    for (let i = 0; i < count; i++) {
+        const block = document.createElementNS(svgNamespace, "rect");
+        block.setAttribute("x", "29.5");
+        block.setAttribute("y", "0.5");
+        block.setAttribute("width", "5");
+        block.setAttribute("height", "5");
+        block.setAttribute("transform", "rotate(" + (i + .5) * 360 / count + " 32 32)");
+        if (i < lit) block.setAttribute("fill", "currentColor");
+        ring.append(block);
+    }
+    return ring;
+}
 function taskBrief(task, plan, work, requests, now) {
     const needsUser = requests.length > 0;
     const order = t => /\[next\]/i.test(t.text) && t.status === "pending" ? 3.5 : workOrder.indexOf(workState(t));
@@ -2354,9 +2364,8 @@ function taskBrief(task, plan, work, requests, now) {
         const ratio = done.length / finite;
         const percent = done.length === finite ? 100 : Math.min(99, Math.round(100 * ratio));
         const count = done.length + "/" + finite + " done";
-        progress.style.setProperty("--angle", ratio + "turn");
         progress.dataset.complete = String(done.length === finite);
-        progress.append(node("span", percent + "%"));
+        progress.append(stepRing(done.length, finite), node("span", percent + "%"));
         progress.title = count;
         origin.append(node("span", count, "step-count"));
     }
@@ -2536,13 +2545,13 @@ function renderBriefing(frames) {
     for (const item of next) item.open = expanded.has(item.dataset.key);
     // Labels can repeat or change. Restore the same action, or the nearest
     // visible disclosure if the task or question moved under a closed group.
-    if (focus === showSteps && showSteps.disabled) el("following").focus({preventScroll:true});
+    if (focus === showSteps && showSteps.disabled) el("briefing").focus({preventScroll:true});
     if (!focusKey && !focusedSummary) return;
     const target = focusedSummary ? next.find(item => item.dataset.key === focusedSummary)?.firstElementChild :
         Array.from(el("briefing").querySelectorAll("button")).find(button => button.dataset.action === focusKey);
     const parent = target && next.find(item => !item.open && item.contains(target) && item.firstElementChild !== target);
-    const visible = !inactive.length && focusedSummary === "inactive" ? el("following") :
-        parent?.firstElementChild || target || el("following");
+    const visible = !inactive.length && focusedSummary === "inactive" ? el("briefing") :
+        parent?.firstElementChild || target || el("briefing");
     if (visible !== focus) {
         visible.focus({preventScroll:true});
         visible.scrollIntoView?.({block:"nearest"});
@@ -2681,24 +2690,6 @@ function processors(cpu) {
 const healthLabels = {ok:"Normal", warning:"Watch", critical:"Critical", unknown:"Unknown"};
 const needsAttention = item => item?.level === "warning" || item?.level === "critical";
 const sampleLabels = {paused:"Paused", idle:"Idle", collector_stopped:"Offline", starting:"Starting"};
-// Only show an impact on delivery. A request to slow down is not a receipt.
-function systemImpact(item) {
-    if (item.reason === "collector_stopped") return "Monitoring offline";
-    const m = item.metrics || {};
-    const workers = item.workers || [];
-    if (m.coordination_failed || m.coordination_blocked || workers.some(w => w.reply === "blocked"))
-        return "Could not limit all workers";
-    if (m.coordination_pending || workers.some(w => w.reply === "pending"))
-        return "Waiting for workers to slow down";
-    if (m.workers_limited > 0 && !m.failures) {
-        const paused = workers.filter(w => w.limit === "hold" && w.reply === "reported").length;
-        const serial = workers.filter(w => w.limit === "serial" && w.reply === "reported").length;
-        if (paused + serial === m.workers_limited)
-            return "Workers · " + [paused && paused + " on hold", serial && serial + " serial"].filter(Boolean).join(" · ");
-        return "Limits requested for " + m.workers_limited + (m.workers_limited === 1 ? " worker" : " workers");
-    }
-    return needsAttention(item) ? item.summary : "";
-}
 function healthLabel(item) {
     if (item.level !== "unknown") return healthLabels[item.level];
     return sampleLabels[item.reason] || ({pending:"Pending", incomplete:"Partial"})[item.reason] || "Unknown";
@@ -2781,23 +2772,12 @@ function showHealth(snapshot) {
 
     const offline = system.reason === "collector_stopped";
     el("health-note").textContent = offline ? system.summary : "";
-    const row = el("health-system");
-    const impact = systemImpact(system);
-    if (row.textContent !== impact) row.textContent = impact;
-    row.hidden = !impact;
-    row.dataset.level = system.level;
-    row.title = impact.startsWith("Workers · ") ? "Limits apply to new heavy jobs. Existing work continues." : "";
-    const systemAlert = Boolean(impact);
-    el("system-toggle").dataset.alert = String(systemAlert);
-    el("system-toggle").dataset.level = system.level;
-    el("system-alert").textContent = systemAlert ? " · " + impact : "";
     const count = progress.filter(needsAttention).length;
     const text = offline ? system.summary : alertCount(count);
     if (el("health-alerts").textContent !== text) el("health-alerts").textContent = text;
-    for (const id of ["brief-link","task-picker-toggle","toggle"]) {
-        const description = [text, id !== "brief-link" && systemAlert && !offline && impact].filter(Boolean).join(" · ");
-        el(id).dataset.alert = String(Boolean(description));
-        el(id).setAttribute("aria-description",description ? "Supervisor health · " + description : "");
+    for (const id of ["brief-link","task-picker-toggle"]) {
+        el(id).dataset.alert = String(Boolean(text));
+        el(id).setAttribute("aria-description",text ? "Supervisor health · " + text : "");
     }
 }
 
