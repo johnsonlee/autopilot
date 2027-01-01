@@ -29,6 +29,20 @@ def _instruction(tag, limit, delay):
             f"with '{tag} applied jobs=N' or '{tag} blocked jobs=N REASON' if unable to comply.")
 
 
+def workload_fields(row, text):
+    """Label only intact supervisor orders in the Console's already filtered text."""
+    tag = text.partition(" ")[0]
+    if row["sender"] != SUPERVISOR or row["receiver"] != INNER or not re.fullmatch(r"\[capacity:[0-9a-f]{32}\]", tag):
+        return {}
+    for limit in ("hold", "serial"):
+        if text == _instruction(tag, limit, 0):
+            return {"workload": limit}
+    delay = re.search(r"Wait ([0-9]{1,9})s before", text)
+    if delay and text == _instruction(tag, "release", int(delay[1])):
+        return {"workload": "release", "delay": int(delay[1])}
+    return {}
+
+
 def _reply(db, task, order):
     # A read receipt cannot establish compliance. Leave the actual worker
     # report unread so the supervisor can investigate blockers and verify it.

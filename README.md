@@ -1,4 +1,4 @@
-# autopilot
+# <img src=".github/autopilot.svg" width="36" height="36" align="absmiddle" alt=""> autopilot
 
 English · [简体中文](README.zh.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
@@ -547,13 +547,18 @@ level: `green`, `yellow` or `red`. `autopilot launch` checks it first and refuse
 another inner agent on a saturated machine (the supervisor can override with `--force`). Under
 load, stall detection waits longer and the running agent is told to serialize heavy work.
 
-**Shared supervision.** Tasks launched under the same state root use one supervisor. The first launch accepts
-`--supervisor-agent codex|claude|devin` and defaults to Codex.
+**Shared supervision.** Tasks launched under the same state root use one supervisor. Choose the supervisor with
+`--agent codex|claude|devin` on `autopilot serve` or `autopilot launch`. The default is Codex.
+Later sessions reuse the same choice. Worker arguments follow `--` on launch.
 Use `autopilot supervisor status` for its tmux session, thread ID, assigned tasks and watchdog
-log. The caller handles startup dialogs and the first dispatch. Afterwards, a detached
+log. For direct assignments the supervisor handles startup dialogs and the first dispatch. Afterwards, a detached
 watchdog queues attention prompts, review checkpoints, quiet screens and worker exits.
 When the supervisor pane dies or the session disappears, the watchdog reopens the original
 CLI session and saved goal. Task records and unacknowledged events survive that restart.
+The watchdog also restores supervisor-owned assistants. Enable a separate read-only
+[improvement reviewer](skills/autopilot/references/monitoring.md#dedicated-supervisor-review)
+with `autopilot supervisor rsi start`. Use `autopilot supervisor rsi stop` to disable it.
+The console checks for a missing watchdog every 15 seconds, even with no browser open.
 `autopilot supervisor pause` stops supervision while leaving the workers running.
 `autopilot supervisor resume` resumes the service. The selected supervisor CLI must be on PATH.
 Register a delivery PR with
@@ -600,11 +605,54 @@ Details: [references/security.md](skills/autopilot/references/security.md).
 
 ## Help
 
-Run `autopilot serve --open` to open your task conversations in a local browser. Send a message or priority change to the supervisor. The conversation shows supervisor replies and read receipts as they arrive. The supervisor exchanges separate messages with the worker through the built-in MCP. The worker has an inbox scoped to its own task. The task report and system status are still available. Use `--port 0` for a free loopback port and press `Ctrl+C` to stop the server.
+Run `autopilot serve --open` to open the console at `http://127.0.0.1:8765/`.
+It runs in a dedicated tmux session and returns the URL when ready. Repeating
+the command reuses that session. Use `--port 0` for a temporary port.
+`autopilot --json serve` reports both the URL and the session name. To stop
+just the console, run `tmux kill-session -t =NAME` with that name. Use
+`serve --foreground` for an attached server that stops on `Ctrl+C`.
 
-The session sidebar’s header button collapses it to a selectable icon rail. Use Conversation and Report in the center to switch between the selected task’s chat and sandboxed report. System status opens by default in the right sidebar. On phones, tap the sidebar button at the top left to choose a conversation and use Console options to open System status or change the theme. System status opens full screen and returns to the same workspace tab when closed. Drag either divider or focus it and use the arrow keys, Home, or End. Each sidebar remembers its own width and collapsed state. Polling preserves report scroll until the report changes. The toolbar’s monitor, sun, and moon select System, Light, and Dark.
+A new tab opens **Briefing**. Progress alerts appear on the affected task. Expand the row to see the evidence and last sample time. If you see [Health collector not running](skills/autopilot/references/monitoring.md#missing-samples), check `autopilot version` and confirm that the supervisor polls `autopilot supervisor inbox`. With version 0.21 or later, the next inbox read can start sampling alongside an older watchdog. Refreshing the page cannot start it.
 
-Preferences are saved locally. A notice in the conversation appears if the message connection drops. System status shows average CPU utilization, used and total memory, disk usage and free space on the Autopilot data volume, and non-loopback upload and download rates in bytes per second. Expand the logical core count to see each CPU core’s utilization. Linux memory uses `MemAvailable`; on macOS, available memory is estimated from free, inactive and speculative pages. CPU and network rates need two samples.
+When a decision is pending, **Needs you** comes first. Choose **Reply** to open the conversation. Expand a task to see its work, blockers, causes and evidence.
+
+Check the status of a tracked PR and how many acceptance criteria have passed with evidence. All open tasks appear in one column, with running tasks first. Each row shows progress, status and any estimate. You can see when a worker has yet to start or has exited. **Updated** shows the latest timestamp from a todo, blocker or tracked pull request. **Checked** shows the time of the latest health sample.
+
+Select **Initial prompt** in an expanded **Briefing** row, under **Details → Overview**, or in a shared project conversation to view and copy the worker’s redacted first-round instructions. The view renders Markdown and lists the acceptance requirements. Select the code icon to inspect the source. Copy always uses the redacted original. For file-based prompts, the console shows the full brief. If the record is missing, the console says so.
+
+Open **Supervisor** to chat privately without selecting a task. Questions and discussion don’t create tasks. “Fix the login bug” asks the supervisor to start work. “Just log a task for the login bug” creates the task without starting it. The supervisor asks for clarification only when missing details affect delivery. Once it creates a task, it replies with the task ID and status.
+
+The console checks [direct messaging support](skills/autopilot/references/direct-conversation.md) in the current supervisor session or, if none is running, in the watchdog. If support is unavailable or unverified, **Draft only** lets you read saved messages and keep a draft. Sending is disabled.
+
+The sidebar groups tasks by project. Each task lists its worker and assistants as peers. Search by project or task. If the sidebar is collapsed, use the search icon. On phones, open the navigation drawer to switch members.
+
+Select a project name to expand it and open the first available worker’s shared conversation with the supervisor. The arrow only expands or collapses the list. The name does the same if no worker channel is available. Select a task name to discuss it privately with the supervisor.
+
+If a task has no registered repository, the Console can group it under a standalone skill whose name matches both the current acceptance check and the task’s own skill manifest.
+
+Select an assistant to see who assigned the work, the latest assignment and the result. Long or sensitive content stays hidden. The supervisor confirms receipt and verifies the result separately.
+
+Select a worker to read its conversation with the supervisor without changing read receipts. **Join conversation** opens a draft. **Send to both** shares only that post under your name. Workers can receive shared posts if their messaging service supports them.
+
+In any message box, press Enter to send or Shift+Enter to start a new line. Command+Enter and Ctrl+Enter also send.
+
+Task conversations show replies and read receipts. Each worker has a separate inbox for its own task. Routine progress goes into todos. The supervisor notifies you about decisions, new blockers, key milestones and completion, and honors any reporting schedule you request.
+
+Conversations group nearby updates by topic or event, with dividers for dates and long gaps. Expand long messages to read the full text.
+
+Consecutive acceptance updates from the same round share a heading when they arrive less than 15 minutes apart. Each criterion shows its verdict and the evidence, gap or pending check. Expand **Details** for more context.
+
+The segmented indicator in the task header tracks completion, excluding cancelled work and ongoing monitoring. **Acceptance** shows all criteria, with unmet and unverified items first. Expand an item for evidence and proposed fixes.
+
+Closed tasks and ended sessions stay under their projects. Select **Show older tasks** to load more. To delete an inactive task, choose the trash icon and review the paths before confirming with the exact task ID. This permanently removes both conversations, todos, reports and task files, including worker scripts. The ID stays retired.
+
+The same confirmation removes the listed worktrees. **Tracked edits, untracked files and ignored files are permanently deleted without a backup.** Local branches retain their commits. The shared clone retains commits referenced only by `FETCH_HEAD`. [Safety checks](skills/autopilot/references/layout.md#deleting-an-inactive-task) block removal of busy worktrees or unverified history. Automatic maintenance still requires a clean worktree.
+
+Press `/` outside a text field to find a project or task. The Console opens in dark mode unless you saved another theme. A ring of squares shows the percentage of completed steps, excluding cancelled steps and ongoing monitoring. Acceptance is tracked separately.
+
+On a desktop, expand or collapse the sidebar with the button at its top right, next to the divider. The Autopilot logo stays visible. On a phone, open navigation from the upper-right menu. Switch between **Conversation** and **Report** to read the selected task’s chat or sandboxed report. Drag a divider or focus it and use the arrow keys, Home, or End to resize a panel. Polling preserves report scroll until the report changes. **Settings** saves the theme and layout in this browser. A notice appears in the conversation if the message connection drops.
+
+Expand **System resources** in the sidebar to see CPU, memory and disk usage. Upload (↑) and download (↓) rates share one row and exclude loopback traffic. **Briefing** shows when a task is waiting for resources. Expand the logical core count to see each CPU core’s utilization. Linux reports available memory through `MemAvailable`. On macOS, the estimate uses free, inactive and speculative pages. CPU and network rates need two samples.
 
 Questions and problems go to the repository's
 [issues](https://github.com/johnsonlee/autopilot/issues): search them first, then open one

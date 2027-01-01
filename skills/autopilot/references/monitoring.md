@@ -12,11 +12,25 @@ AP supervisor follow SCOPE TOKEN --action "Investigate the failing check" --assi
 AP supervisor resolve SCOPE TOKEN --evidence "Independent replay passed on unchanged inputs"
 ```
 
-The console shows the same three signals at the top of **System status**. Expand a
-signal for the evidence and last check time. Open a task from its progress row.
-Opening the panel leaves the inbox untouched.
+**Briefing** puts pending user decisions first. Choose **Reply** to open the
+matching conversation. Progress alerts appear on the affected task. Expand
+the row to see the evidence and last sample time. Check the tracked PR and the
+number of acceptance criteria met with evidence. Open **System resources** in
+the sidebar for live meters. Resource waits appear on the affected tasks.
+Viewing these summaries leaves the inbox untouched. The supervisor receives
+compounding alerts in its inbox. Inspect them with `AP --json supervisor health`.
 
-[Inbox events](#inbox-events) · [System](#system) · [Task progress](#task-progress) · [Compounding](#compounding)
+Expand a task for blockers and their causes, the work plan and evidence.
+**Checked** records the latest health sample time. A task’s **Updated** column
+shows the latest timestamp from its todos, acceptance reports, blockers or tracked PR. A dash
+means there is no dated event. A worker heartbeat alone leaves this time unchanged.
+The task header counts completed steps, excluding cancelled items and ongoing
+monitors. **Details** lists current work and every acceptance criterion for the
+round. Expand individual items to see supporting evidence. Past steps and
+issues appear only when available. Conversations group updates by topic or
+event. Adjacent supervisor assessments from one round share a heading.
+
+[Inbox events](#inbox-events) · [Missing samples](#missing-samples) · [System](#system) · [Task progress](#task-progress) · [Compounding](#compounding) · [Dedicated supervisor review](#dedicated-supervisor-review)
 
 ## Inbox events
 
@@ -43,12 +57,32 @@ Opening the panel leaves the inbox untouched.
   A pause suspends new checks. After three missed sampling intervals the console
   shows unknown. A stopped watchdog cannot report its own failure to the inbox.
 
-An in-place upgrade can leave the previous watchdog active. On the next inbox
-read a single monitor process supplements it, including PR polling. The original
+## Missing samples
+
+The supervisor watchdog runs outside tmux. It keeps the supervisor on standby,
+recovers [supervisor assistants](assistants.md) and checks the optional RSI
+session every 30 seconds. While the console runs, it checks for a missing
+watchdog every 15 seconds even when no browser is open. Use `AP supervisor
+pause` to suspend recovery and `AP supervisor resume` to enable it again.
+Closing the console leaves the watchdog running.
+
+Codex uses the native goal API. A new task or a completed turn never ends
+the service goal. On interruption the supervisor reopens the saved thread
+and reactivates its original objective. A cleared goal, a block or an exhausted
+budget suspends supervision for operator review.
+
+If you see **Health collector not running**, check `AP supervisor status`
+to see which tasks are assigned and whether supervision is paused. Run
+`AP version` with the same launcher the supervisor uses for its periodic
+`AP --json supervisor inbox` call. Refreshing the console only reads samples.
+
+After an in-place upgrade, the old watchdog may still be running. With active
+assignments and supervision enabled, the next inbox read on 0.21 or later can
+start a single monitor process alongside it, including PR polling. The original
 watchdog keeps sole control of sessions until it exits. Verify fresh timestamps
-with `AP --json supervisor health`. A console already running needs to load the
-new assets and backend. New supervisor instructions and native subagent settings
-take effect on the next supervisor launch.
+with `AP --json supervisor health`. A running console needs the new backend and
+assets. Updated instructions and native subagent settings take effect on the
+next supervisor launch.
 
 ## System
 
@@ -149,3 +183,19 @@ false positive, use `AP dismiss TASK KEY --round N --evidence "what disproves th
 This preserves the detector event, appends a correction and refreshes the reports.
 It gives no avoidance credit. For a real obstacle use `AP resolve TASK KEY --how TEXT`
 after fixing it. That hit still counts. Verify the new totals and the next sample.
+
+## Dedicated supervisor review
+
+`AP supervisor rsi start` enables a separate self-improvement session for this state
+directory. It uses the supervisor's CLI and keeps its own bounded history across
+restarts. Check `AP supervisor rsi status` or disable it with `AP supervisor rsi stop`.
+Supervisor pause and resume also suspend and restore this session.
+
+The reviewer checks once a minute for new evidence that needs synthesis. Only a
+new evidence ID with available capacity starts a review. An interrupted Codex
+review resumes the same pending evidence ID on its private goal. Its inputs are
+aggregate measurements, signal counts and redacted prior proposals. It has no
+worker slot or messaging credential. The supervisor receives an `@rsi` event,
+checks the proposal against the evidence and records a testable improvement
+when justified. Acknowledge the review with `AP supervisor ack @rsi TOKEN`.
+Acknowledging it does not validate a lesson or authorize a release.

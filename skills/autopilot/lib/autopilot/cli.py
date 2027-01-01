@@ -153,8 +153,11 @@ class App:
         status, reason = census(self.runner).state(shared.session)
         return 0, {"session": shared.session, "agent": shared.agent, "state": status, "detail": reason,
                    "thread": shared.thread().get("id", ""), "paused": shared.paused.exists(),
-                   "tasks": [task.id for task in shared.tasks()],
+                   "tasks": [task.id for task in shared.tasks()], "direct": shared.direct_status(),
                    "watchdog_log": str(shared.root / "watchdog.log")}
+
+    def cmd_rsi(self, args: argparse.Namespace) -> Outcome:
+        return 0, self.shared_supervisor.rsi.command(args.operation)
 
     def cmd_shared_health(self, args: argparse.Namespace) -> Outcome:
         tasks = [task.id for task in self.shared_supervisor.tasks() if task.data.get("shared_dispatched")]
@@ -215,12 +218,15 @@ class App:
         shared = self.shared_supervisor
         shared.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         shared.paused.touch()
+        shared.rsi.suspend()
         return 0, {"paused": True, "session": shared.session}
 
     def cmd_shared_resume(self, args: argparse.Namespace) -> Outcome:
         shared = self.shared_supervisor
         shared.paused.unlink(missing_ok=True)
         shared.ensure()
+        if shared.rsi.config.exists():
+            shared.rsi.ensure()
         return 0, {"paused": False, "session": shared.session}
 
     @property
@@ -653,15 +659,62 @@ class App:
     # -- tasks -----------------------------------------------------------
 
     def cmd_task_new(self, args: argparse.Namespace) -> Outcome:
-        agent = args.agent
         self.home.ensure()
         now = self.clock()
         task_id = args.id or new_task_id(args.title, now)
         cohort = validate_evaluation(dict(zip(COHORT, args.cohort))) if args.cohort else {}
+        if args.direct_request is None:
+            return 0, self._create_task(args, task_id, now, cohort)
+        # A task the user asked for in the direct conversation. The request is tied to its
+        # task before anything is created, under one lease, so asking again after an
+        # interruption returns that task, and a failed creation frees the request.
+        Assistants(self.shared_supervisor).authorize()
+        store = self.shared_supervisor.messages
+        request = args.direct_request
+        check_task_id(task_id)
+        with lease(self.home, "direct-request:%d" % request, exclusive=True):
+            reserved, new = store.reserve_task(request, task_id)
+            if not new and store.deleted(reserved):
+                # Keep the reservation. A retry must never undo an explicit deletion.
+                raise ValueError("the task for this request was permanently deleted")
+            if not new and (self.home.supervision(reserved) / "task.json").exists():
+                task = Task.load(self.home, reserved)
+                # The record says whose it is. Only this request's own task, created whole,
+                # is its answer: an id another task took meanwhile, or the record a failed
+                # creation left when it was cut off before freeing the request, is not.
+                if task.data.get("direct_request") == request and not task.data.get("creation_failed"):
+                    # The file rename may have succeeded just before SQLite rolled back.
+                    store.save_task(task.data, import_only=True)
+                    return 0, {"task": task.id, "agent": task.data["agent"], "supervisor_dir": str(task.dir),
+                               "work_dir": str(task.work_dir), "existing": True, "status": task.data["status"],
+                               "launched": bool(task.data["session"]),
+                               "worktrees": [repo["path"] for repo in task.data["repos"]]}
+                store.release_task(request)
+                reserved, new = store.reserve_task(request, task_id)
+            try:
+                return 0, dict(self._create_task(args, reserved, now, cohort, request),
+                               existing=False, status="open", launched=False)
+            except (Exception, KeyboardInterrupt):
+                # Task.save publishes task.json before committing SQLite. Keep the
+                # reservation if publication succeeded or the outcome is uncertain.
+                path = self.home.supervision(reserved) / "task.json"
+                try:
+                    failed = json.loads(path.read_text(encoding="utf-8")).get("creation_failed")
+                except FileNotFoundError:
+                    failed = True
+                if failed:
+                    store.release_task(request)
+                raise
+
+    def _create_task(self, args: argparse.Namespace, task_id: str, now: float,
+                     cohort: Dict[str, Any], request: Optional[int] = None) -> Dict[str, Any]:
+        agent = args.agent
         with lease(self.home, "task-creation:" + task_id, exclusive=True):
             task = Task.create(self.home, args.title, now, task_id, persist=False)
             task.data.update(agent=agent, model=args.model or "", effort=args.effort,
                              allow_subagents=args.allow_subagents)
+            if request is not None:
+                task.data["direct_request"] = request  # the user's message that asked for it
             try:
                 for source in args.repo:
                     spec, branch = split_branch(source)
@@ -679,12 +732,13 @@ class App:
                     "effort": args.effort, "repos": [repo["slug"] for repo in task.data["repos"]]})
             except (Exception, KeyboardInterrupt):
                 task.close("failed", self.clock())
+                task.data["creation_failed"] = True
                 task.save()
                 raise
             task.save()
-        return 0, {"task": task.id, "agent": agent, "supervisor_dir": str(task.dir),
-                   "work_dir": str(task.work_dir),
-                   "worktrees": [repo["path"] for repo in task.data["repos"]]}
+        return {"task": task.id, "agent": agent, "supervisor_dir": str(task.dir),
+                "work_dir": str(task.work_dir),
+                "worktrees": [repo["path"] for repo in task.data["repos"]]}
 
     def cmd_message_worker(self, args: argparse.Namespace) -> Outcome:
         if not args.extra:
@@ -694,9 +748,17 @@ class App:
         return 0, {}
 
     def cmd_serve(self, args: argparse.Namespace) -> Outcome:
+        from .console_session import detach, notifier
+
+        shared = self.shared_supervisor
+        if args.supervisor_agent:
+            shared.configure(args.supervisor_agent)
+        if not args.foreground:
+            name, url = detach(shared, args.port, args.open)
+            return 0, {"session": name, "url": url} if args.json else {"notes": url + "\n"}
         console = Console(self.home, self.runner, self.installed.root / "assets" / "console",
-                          self.refresh_report)
-        serve(console, args.port, args.open, self.out)
+                          self.refresh_report, shared)
+        serve(console, args.port, args.open, self.out, ready=notifier(shared, args.port))
         return 0, {}
 
     def _reported(self, payload: Dict[str, Any], standings: Sequence[Standing]) -> Dict[str, Any]:
@@ -1678,9 +1740,15 @@ def build_parser() -> argparse.ArgumentParser:
         sub = commands.add_parser(name, help=summary)
         return sub.add_subparsers(dest="action", required=True)
 
-    sub = add("serve", "cmd_serve", "open local task conversations with the supervisor")
+    def supervisor_agent(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument("--agent", dest="supervisor_agent", choices=SUPERVISOR_AGENTS,
+                         help="choose the shared supervisor CLI (default: reuse the existing choice or codex)")
+
+    sub = add("serve", "cmd_serve", "run the local console in a dedicated tmux session")
+    sub.add_argument("--foreground", action="store_true", help="run in this process without starting tmux")
     sub.add_argument("--port", type=int, default=8765, help="loopback port (0 picks a free port)")
     sub.add_argument("--open", action="store_true", help="open the URL in your browser")
+    supervisor_agent(sub)
     messaging = group("messaging", "run the built-in messaging MCP")
     add("mcp", "cmd_messaging_mcp", "serve messaging over stdio", messaging)
     sub = add("worker", "cmd_message_worker", "launch an inner agent with a task-scoped MCP", messaging)
@@ -1709,6 +1777,8 @@ def build_parser() -> argparse.ArgumentParser:
             sub.add_argument("--slot", type=int, default=1, help="assistant number (default 1)")
         if name in ("start", "send"):
             sub.add_argument("--file", required=True, help="task brief file, or - for stdin")
+    sub = add("rsi", "cmd_rsi", "manage the supervisor's dedicated self-improvement session", shared)
+    sub.add_argument("operation", choices=("start", "status", "stop", "run"), nargs="?", default="status")
     add("health", "cmd_shared_health", "read system, progress and compounding signals", shared)
     add("status", "cmd_shared_status", "show the shared supervisor and assigned tasks", shared)
     add("pause", "cmd_shared_pause", "pause shared supervision without closing tasks", shared)
@@ -1783,6 +1853,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--allow-subagents", action="store_true")
     sub.add_argument("--repo", action="append", default=[], metavar="SOURCE[@BRANCH]")
     sub.add_argument("--base", help="ref new branches start from")
+    sub.add_argument("--direct-request", type=int, metavar="MESSAGE",
+                     help="id of the user's message in the direct supervisor conversation that asked "
+                          "for this task: repeating it returns the same task")
     sub = add("status", "cmd_status", "all tasks, or one task in detail: running, session ended and "
                                      "not closed, or closed")
     sub.add_argument("task", nargs="?")
@@ -1828,8 +1901,7 @@ def build_parser() -> argparse.ArgumentParser:
                      help="the text that tells one such prompt from another, when comparing the "
                           "whole screen misjudges this CLI")
     sub.add_argument("--force", action="store_true", help="start even when the machine is saturated")
-    sub.add_argument("--supervisor-agent", choices=SUPERVISOR_AGENTS,
-                     help="choose the shared supervisor on the first launch (defaults to codex)")
+    supervisor_agent(sub)
     sub.add_argument("--cwd")
     sub.add_argument("--ready-timeout", type=float, default=30.0)
     sub = add("dispatch", "cmd_dispatch", "hand the goal prompt to the inner agent (starts a round)")

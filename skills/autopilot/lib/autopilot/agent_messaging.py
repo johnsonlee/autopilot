@@ -15,11 +15,16 @@ STATE = "XDG_STATE_HOME"
 AGENTS = ("codex", "claude", "devin")
 ALLOW = "mcp__autopilot_messaging__*"
 WAKE = "Autopilot inbox has new messages. Read them with the autopilot_messaging inbox tool."
+TOPIC_GUIDANCE = (
+    "Keep each decision, update and result on its topic. Reuse [topic:slug] or [topic:owner/repo#123] "
+    "in messages and todos, including replies. Repeat tags for multiple topics. Do not infer missing links."
+)
 WORKER_GUIDANCE = (
     "Use the autopilot_messaging MCP server for communication with your supervisor. "
     "Call inbox at startup, before choosing or changing your next action, and between tool steps. "
     "Handle urgent and high priority messages before lower priorities. When waiting for other work, "
     "long-poll inbox. Use send to report progress, questions, blockers and outcomes to the supervisor. "
+    "Your messages and todos can appear in Agent Activity. Keep them concise and safe for users. "
     "Use task and todo to keep your work plan current. "
     "Under shared supervision call progress before a long job with task-relative outputs "
     "(result file, directory of results or verified ID log). Report a wait reason and seconds "
@@ -27,23 +32,61 @@ WORKER_GUIDANCE = (
     "at a safe boundary and reply with actual concurrency or the blocker. "
     "Under shared supervision, assistant provides two read-only slots by default. "
     "Use list, submit independent checks, and read status when the supervisor notifies you. "
-    "Use request with a total count and reason if you need more slots."
+    "Use request with a total count and reason if you need more slots. " + TOPIC_GUIDANCE
+)
+USER_NOTIFICATIONS = (
+    "Reply to user messages in their task conversation and honor the user's requested reporting cadence. "
+    "Otherwise notify the user only for a required user decision, a new blocker, a key milestone "
+    "or task completion. A key milestone changes what the user can review or use. "
+    "Check task history across polls and resumes. Send each change once, combining related events. "
+    "Send the final result before closing the task."
+)
+TODO_UPDATES = (
+    "Keep routine progress in todos. Read them with task and update status by item ID with todo. "
+    "Add only distinct work. For each decision the user must make, create one blocked todo with "
+    "[needs-user] and the question. Mark it done or cancelled once resolved."
 )
 SUPERVISOR_GUIDANCE = (
     "Check autopilot_messaging inbox before work and whenever supervisor inbox reports messages. "
-    "Read urgent messages first and change task plans when warranted. Use task for context, todo "
-    "for planning and send for worker guidance. Reply to user messages in their task conversation. "
-    "Users see only their conversation with you. For proactive updates, use "
-    "autopilot_messaging send with task set to the current task ID and receiver=user. "
-    "Send concise progress updates without being asked at meaningful milestones, blockers, "
-    "plan changes and verification results. Send the final result before closing the task. "
-    "During long active work, send a brief status every five minutes even without "
-    "a new event. Count from the last user update. Say what is running and what you will check "
-    "next. Check task history to avoid "
-    "duplicate updates on repeated polls or resume. Keep monitoring the inbox while idle without "
-    "sending status messages."
+    "Read urgent messages first and change task plans when warranted. Use send for worker guidance. "
+    "Users can see worker messages and todos in Agent Activity. Keep them safe for users. "
+    f"{TODO_UPDATES} On creation, mark the owner when known with [owner:supervisor] or "
+    "[owner:worker]. Use [progress:2/3] for measured progress or [ongoing] for continuous work. "
+    "Only give an estimated UTC finish time like [eta:2026-12-20T16:30Z] when supported by evidence. "
+    "Never guess. Use autopilot_messaging send with task set to the current task ID and receiver=user "
+    f"for user messages. {USER_NOTIFICATIONS} Keep routine PR checks, plan changes and verification "
+    "details in task state. Keep monitoring the inbox while idle. " + TOPIC_GUIDANCE
 )
 
+# What the supervisor does with the conversation that belongs to no task. It follows
+# SUPERVISOR_GUIDANCE in every prompt, and a saved objective gains it once.
+_DIRECT_CONTEXT = (
+    "The inbox task @supervisor is the user's direct conversation with you. It belongs to no task. "
+    "Read it with autopilot_messaging inbox task=@supervisor. Check history task=@supervisor on resume, "
+    "when a reply is awaited or when context matters. Reply there with send task=@supervisor receiver=user. "
+    "Use the user's own words and context. Answer questions and discuss ideas without creating work. "
+    "Continue an existing task for follow-ups. Ask one focused question only if a missing detail "
+    "materially changes the outcome or authority to act. "
+)
+_DIRECT_LIMITS = (
+    "If the user only asks to record or create a task, stop after creation. "
+    "Honor any limits on scope, timing or execution. "
+    "For new work use task new --direct-request ID with the original user message ID. "
+    "Retries return the same task. Never duplicate a task or redispatch a running worker. "
+    "Report the exact task ID and confirmed state (created only, launched or dispatched). "
+    "Report a failed step with the error and next option. Keep further updates in the task conversation. "
+    "Merging, force-pushing, deleting and whatever a policy withholds stay the user's decisions."
+)
+DIRECT_GUIDANCE = _DIRECT_CONTEXT + (
+    "When the user assigns new work, follow SKILL.md to create the task, compose the prompt, "
+    "launch the worker and dispatch the task without a separate start command. "
+) + _DIRECT_LIMITS
+
+# Only used to recognize a saved Claude or Devin objective on upgrade.
+CALLER_DIRECT_GUIDANCE = _DIRECT_CONTEXT + (
+    "For a clear assignment you are the caller. A request to do the work authorizes creating the task "
+    "and starting it under SKILL.md without a separate start command. "
+) + _DIRECT_LIMITS
 
 LOCAL_FILES = (".devin/mcp_config.local.json", ".devin/config.local.json")
 

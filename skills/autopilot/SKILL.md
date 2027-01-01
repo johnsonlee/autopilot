@@ -97,12 +97,12 @@ take one item per line; `send` and `note` take `--file`, `obstacle` `--cause-fil
 `launch` checks the machine first and refuses when it is saturated (step 5), then returns the
 CLI's first screen. Answer its start-up dialogs with `AP choose` (`dispatch` types nothing while one stands); trust a folder only when it is the user's own or the user named it.
 
-[Start or reuse the live console](references/supervision.md#start-the-live-console) as part of launch.
+[Start or reuse the console](references/supervision.md#start-the-live-console) at `localhost:8765`.
 
 ### 4. Supervise
 
-Choose `--supervisor-agent` at first launch. After dispatch verify `AP supervisor status` lists the task and is running.
-The shared supervisor waits on `AP --json supervisor inbox --timeout 45`. Handle urgent messages first. Own or delegate [health alerts](references/monitoring.md) with `supervisor follow`. Verify recovery before `supervisor resolve`.
+Set `--agent` on `serve` or `launch`. After dispatch verify `AP supervisor status` is running and lists the task.
+Poll `AP --json supervisor inbox --timeout 45`. Prioritize urgent messages. Answer [direct requests](references/direct-conversation.md). Own or delegate [alerts](references/monitoring.md) with `supervisor follow`. Verify recovery before `supervisor resolve`.
 For direct supervision of one worker, watch until evidence supports the goal, quality and acceptance criteria.
 
 ```
@@ -119,7 +119,7 @@ For a dialog, interruption, handoff or checkpoint, use the
 Inspect blocking prompts before answering. Use `AP secret` for credentials.
 Record phase changes with `AP phase` and material findings with `AP note`.
 
-Consolidate meaningful changes for the user. Avoid duplicate alerts. `AP status <task>` and `AP peek <task>` show the current picture.
+Log progress in todos. Reply to users and respect their requested cadence. Otherwise notify once per decision, new blocker, milestone or completion. Track decisions as blocked `[needs-user]` todos and resolve by ID.
 Before the first `AP send` or `AP choose`, read [Reading and typing into the session](references/session.md). Use the [correction guidance](references/supervision.md#dispatch-and-correction) when reviewing progress or revising the brief.
 
 **Record obstacles.** Keep one-offs in the task. For repeatable work, reuse or improve a tool

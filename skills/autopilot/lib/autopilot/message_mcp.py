@@ -5,6 +5,7 @@ import json
 import sqlite3
 from functools import partial
 
+from .agent_messaging import TODO_UPDATES, USER_NOTIFICATIONS
 from .assistants import MARKER, Assistants
 from .messaging import INNER, PRIORITIES, SUPERVISOR, TODO_STATES
 from .redact import Redactor
@@ -22,9 +23,16 @@ def tool(name, description, required, **properties):
 
 
 def tools(actor, can_assist=False):
-    receivers = ["user", INNER] if actor.role == SUPERVISOR else [SUPERVISOR]
+    supervisor = actor.role == SUPERVISOR
+    receivers = ["user", INNER] if supervisor else [SUPERVISOR]
+    send = "Send a message inside the assigned task."
+    todo = "Add a todo or change its status by item ID."
+    if supervisor:
+        send += " Use task=@supervisor with receiver=user for the user's direct conversation."
+        send += " Use todo for routine progress. " + USER_NOTIFICATIONS
+        todo += " " + TODO_UPDATES
     available = [
-        tool("send", "Send a message inside the assigned task.", ["task", "receiver", "content"],
+        tool("send", send, ["task", "receiver", "content"],
              task=STRING, receiver={"type": "string", "enum": receivers}, content=STRING, priority=PRIORITY),
         tool("inbox", "Receive unread messages in priority order and mark them read atomically.",
              [], task=STRING, limit={"type": "integer", "minimum": 1, "maximum": 100},
@@ -33,7 +41,7 @@ def tools(actor, can_assist=False):
              ["task"], task=STRING, before={"type": "integer", "minimum": 0},
              limit={"type": "integer", "minimum": 1, "maximum": 100}),
         tool("task", "Read the goal, worktrees, outcomes and todo items.", ["task"], task=STRING),
-        tool("todo", "Add a todo or change its status by item ID.", ["task"], task=STRING,
+        tool("todo", todo, ["task"], task=STRING,
              content=STRING, status={"type": "string", "enum": list(TODO_STATES)},
              priority=PRIORITY, item={"type": "integer"}),
     ]

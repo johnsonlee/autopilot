@@ -1,4 +1,4 @@
-# autopilot
+# <img src=".github/autopilot.svg" width="36" height="36" align="absmiddle" alt=""> autopilot
 
 [English](README.md) · 简体中文 · [日本語](README.ja.md) · [한국어](README.ko.md)
 
@@ -360,7 +360,7 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 **机器负载**。`autopilot resources` 读取负载、内存、磁盘和网络，并报告一个级别：`green`、`yellow` 或 `red`。`autopilot launch` 会先检查它，在已经饱和的机器上拒绝再启动一个内层 agent（supervisor 可以用 `--force` 强制启动）。负载高时，停滞检测会等待更久，并且会让正在运行的 agent 把繁重的工作串行执行。
 
-**共享监督**。同一状态目录下启动的任务共用一个 supervisor。首次启动可用 `--supervisor-agent codex|claude|devin` 选择 CLI，默认是 Codex。用 `autopilot supervisor status` 查看 tmux 会话、线程 ID、分配的任务及 watchdog 日志。发起方处理启动对话框和首次派发。之后，独立 watchdog 将需要关注的提示、评审检查点、静默画面和 worker 退出写入收件箱。supervisor pane 退出或会话消失时，watchdog 会重新打开原来的 CLI 会话和保存的 goal。任务记录和未确认的事件在恢复后仍可读取。用 `autopilot supervisor pause` 暂停监督，worker 可以继续运行。用 `autopilot supervisor resume` 恢复。所选 supervisor CLI 必须在 PATH 中。通过 `autopilot supervisor track` 登记交付 PR，即使 worker 空闲也会继续检查 GitHub。记录达成前需用 `--pr` 提供 PR URL，或事先登记。GitHub 必须确认已合并。
+**共享监督**。同一状态目录下启动的任务共用一个 supervisor。首次运行 `autopilot serve` 或 `autopilot launch` 时可用 `--agent codex|claude|devin` 选择 supervisor，默认是 Codex。后续会话沿用该选择。启动 worker 时将其参数放在 `--` 后。用 `autopilot supervisor status` 查看 tmux 会话、线程 ID、分配的任务及 watchdog 日志。直接交办任务时，supervisor 处理启动对话框和首次派发。之后，独立 watchdog 将需要关注的提示、评审检查点、静默画面和 worker 退出写入收件箱。supervisor pane 退出或会话消失时，watchdog 会重新打开原来的 CLI 会话和保存的 goal。任务记录和未确认的事件在恢复后仍可读取。watchdog 也会恢复 supervisor 启动的助手。运行 `autopilot supervisor rsi start` 可启用独立的[只读复盘助手](skills/autopilot/references/monitoring.md#dedicated-supervisor-review)，用 `autopilot supervisor rsi stop` 停用。即使没有打开浏览器，控制台也会每 15 秒检查一次 watchdog，发现它退出就重新启动。用 `autopilot supervisor pause` 暂停监督，worker 可以继续运行。用 `autopilot supervisor resume` 恢复。所选 supervisor CLI 必须在 PATH 中。通过 `autopilot supervisor track` 登记交付 PR，即使 worker 空闲也会继续检查 GitHub。记录达成前需用 `--pr` 提供 PR URL，或事先登记。GitHub 必须确认已合并。
 
 监督者在派发前准备[本地验收检查](skills/autopilot/references/acceptance-authority.md)，并在交付时复验。 底线不明确时，两个 agent 对标成熟的同类交付物；在定义问题、执行和评审阶段用覆盖模型查漏补缺，并用反例检验最终结论。
 
@@ -383,11 +383,49 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 ## 帮助
 
-运行 `autopilot serve --open` 在本机浏览器打开任务对话。你可以给 supervisor 发送消息或调整消息优先级，面板会同步显示回复和已读回执。Supervisor 与 worker 通过内置 MCP 在另一条消息通道交流。每个 worker 的收件箱仅限自己的任务。任务报告和系统状态仍可查看。用 `--port 0` 选择空闲回环端口，按 `Ctrl+C` 停止服务。
+运行 `autopilot serve --open` 打开本机控制台 `http://127.0.0.1:8765/`。控制台在单独的 tmux 会话中运行，就绪后打印地址。重复运行会复用同一会话。临时端口用 `--port 0`。运行 `autopilot --json serve` 可查看地址和会话名。只停止控制台时，将 `tmux kill-session -t =NAME` 中的 NAME 替换为该会话名。需要在前台运行并用 `Ctrl+C` 停止时，使用 `serve --foreground`。
 
-使用左侧栏按钮可将会话列表折叠为图标栏，折叠后仍可切换任务。在中间区域使用「Conversation」和「Report」标签切换所选任务的对话和沙箱报告。桌面默认在右侧栏显示系统状态。手机上点左上角的侧栏按钮可切换对话，通过「Console options」打开系统状态或更换主题。系统状态全屏显示，关闭后回到原来的标签。拖动分隔线，或聚焦后使用方向键、Home、End 调整宽度。左右侧栏分别记住各自的宽度和折叠状态。报告未变时，轮询会保留阅读位置。工具栏的显示器、太阳和月亮图标分别选择系统、浅色和深色主题。
+新标签页默认打开 **Briefing**。进度告警显示在对应的任务行，展开可查看判断依据和最近采样时间。如果看到[采集器未运行](skills/autopilot/references/monitoring.md#missing-samples)的提示，请用 `autopilot version` 核对版本，并确认 supervisor 正在轮询 `autopilot supervisor inbox`。从 0.21 版起，下次读取收件箱即可启动采样，旧版 watchdog 可继续运行。刷新页面不会启动采样。
 
-偏好保存在本机。消息连接中断时，对话内会显示重连提示。系统状态显示平均 CPU 使用率、已用及总内存、Autopilot 数据卷的磁盘使用率及剩余空间，以及非回环接口每秒上传和下载的字节数。展开逻辑核心数可查看每个核心的使用率。Linux 使用 `MemAvailable`；macOS 根据空闲、非活跃及推测性内存页估算可用内存。CPU 与网络速率需两次采样。
+需要你决策时，**Needs you** 显示在最上方。点击 **Reply** 进入对应对话。展开任务可查看工作清单、阻塞原因和相关证据。
+
+简报显示所跟踪 PR 的状态和验收进度。只有证据充分的验收项才计为通过。所有未关闭的任务排成一列，运行中的任务在前。每行显示进度、状态和已有的时间预估。Worker 尚未启动或已退出时，任务行会直接标明。**Updated** 取待办、阻塞事项和跟踪中的 PR 里最近的更新时间，**Checked** 显示上次健康采样时间。
+
+在 **Briefing** 展开的任务行、任务的 **Details → Overview** 或项目共享对话中，点击 **Initial prompt** 可查看并复制脱敏后的 Worker 首轮派发指令。默认渲染 Markdown 并列出验收要求。点代码图标查看源码，复制时始终保留脱敏原文。通过文件派发时显示完整任务书。没有记录时，控制台会明确提示。
+
+打开 **Supervisor** 即可私聊，无需先选任务。提问和讨论不会创建任务。说“修复登录问题”，Supervisor 就会着手处理。说“只建个任务记录登录问题”，它就会建好任务，暂不开工。Supervisor 只在缺少影响交付的关键信息时追问，建好任务后会回复任务 ID 和状态。
+
+控制台会检查当前 Supervisor 会话是否[支持私聊](skills/autopilot/references/direct-conversation.md)。会话未运行时则检查负责唤醒它的 watchdog。若不支持或无法核实，输入区会显示 **Draft only**。此时可以查看历史消息、保留草稿，暂时无法发送。
+
+侧栏按项目列出任务，每个任务下并列显示 Worker 和助理。可搜索项目或任务，侧栏收起时点击搜索图标。手机上打开导航抽屉切换成员。
+
+点击项目名会展开列表，并打开首个可用的 Worker 与 Supervisor 的共享对话。旁边的箭头只展开或收起列表。没有可用的 Worker 频道时，点击项目名也只会展开或收起列表。点击任务名可与 Supervisor 私聊该任务。
+
+没有登记仓库的独立技能任务，如果当前验收目标和任务工作副本中的技能名一致，就按技能名分组。
+
+点击助理可查看派工方、最近一次派工和结果，过长或敏感的内容会隐藏。Supervisor 确认收到结果和验收结果是两个独立步骤。
+
+点击 Worker 可查看其与 Supervisor 的对话，不会替双方标记已读。点击 **Join conversation** 起草消息，再选 **Send to both**，仅将这条消息以你的身份发给双方。Worker 的消息服务须支持接收共享消息。
+
+在任意消息框中按 Enter 发送，按 Shift+Enter 换行。也可以按 Command+Enter 或 Ctrl+Enter 发送。
+
+任务对话显示回复和已读回执。每个 Worker 有独立的收件箱，只能收取自己任务的消息。日常进展记在待办里。Supervisor 会在需要决策、出现新阻塞、达到关键里程碑或任务完成时通知你，也会遵守你指定的汇报频率。
+
+对话按日期和较长的时间间隔分段，相邻的同一话题或同类事件归为一组。长消息可展开阅读全文。
+
+同一轮的验收消息连续到达、间隔不足 15 分钟时，共用一个轮次标题。每项列出验收结论及相应的证据、差距或待验证内容。展开 **Details** 可查看更多信息。
+
+任务标题旁分段显示完成进度，已取消事项和持续监控不计入。**Acceptance** 列出全部验收项，未达标和待验证的排在前面。展开单项可查看证据和改进方案。
+
+已关闭的任务和已结束的会话仍在原项目下。点击 **Show older tasks** 可加载更早的任务。要删除非活跃任务，请点击任务旁的垃圾桶，核对要删除的路径，确认时须输入完整任务 ID。两条消息通道的记录、待办、报告和任务目录内的 worker 脚本等文件都会永久删除，任务 ID 不能复用。
+
+同一次确认会删除列出的工作树。**已跟踪文件的本地修改、未跟踪文件和被忽略的文件都会永久丢失，不留备份。** 本地分支会保留其上的提交。仅由 `FETCH_HEAD` 引用的提交会保留在共享仓库中。工作树仍在使用或无法确认历史记录可保留时，[安全检查](skills/autopilot/references/layout.md#deleting-an-inactive-task)会阻止清理。自动维护仍只清理干净的工作树。
+
+焦点在输入框外时，按 `/` 搜索项目或任务。控制台默认使用深色主题，已保存的主题设置会保留。方块组成的进度环显示步骤完成比例，已取消的步骤和持续监控不计入总数。验收结果单独显示。
+
+桌面端点击侧栏右上角靠近分隔线的按钮可展开或收起侧栏，Autopilot 标志始终可见。手机端点击右上角菜单可打开导航。使用 **Conversation** 和 **Report** 切换当前任务的对话和沙箱报告。拖动分隔线，或聚焦后使用方向键、Home、End 调整面板宽度。报告未变时，轮询会保留阅读位置。**Settings** 将主题和布局保存在当前浏览器中。消息连接中断时，对话中会显示提示。
+
+展开侧栏的 **System resources** 可查看 CPU、内存和磁盘用量。上传（↑）和下载（↓）速率并排显示，不计回环流量。任务在等待资源时，**Briefing** 会在对应任务行说明。展开逻辑核心数可查看每个核心的使用率。Linux 使用 `MemAvailable` 获取可用内存，macOS 则根据空闲、非活跃及推测性内存页估算。CPU 与网络速率需两次采样。
 
 疑问和问题请提交到本仓库的 [issues](https://github.com/johnsonlee/autopilot/issues)：先搜索一下，然后新建一个 issue，附上你输入的请求、你的 agent CLI 及其版本，以及你看到的现象。不要包含凭据和个人数据。
 

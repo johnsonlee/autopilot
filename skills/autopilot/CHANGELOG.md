@@ -4,6 +4,138 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Press Enter to send a message in a task, the Supervisor chat or a shared
+  project conversation. Shift+Enter inserts a new line. Command+Enter and
+  Ctrl+Enter also send.
+
+- **Supervisor** accepts questions and assignments in one private conversation.
+  Describe the work to start it, or ask to record a task for later. Follow-ups
+  stay with the existing task. The supervisor replies with the task ID and
+  confirmed status. **Draft only** indicates that direct messaging is unavailable
+  or unverified.
+- Confirm an inactive task's exact ID once to delete it and the listed worktrees.
+  The dialog shows local edits, untracked files and ignored files that will be
+  lost permanently. Registered or running assistants and changes since review
+  block deletion. Local branches and otherwise unreachable fetched commits remain
+  in the shared clone. Empty task directories are removed after worktree cleanup.
+
+- One sidebar replaces the separate team view. It lists tasks by project,
+  with workers and assistants at the same level under each task. On phones,
+  use the navigation drawer. Select a project name to expand it and open the
+  first available worker conversation. The arrow only toggles the list, as does
+  the name when no worker channel is available. Select a task name for a
+  private conversation with the supervisor.
+- Task and worker conversations share one toolbar layout, message format and
+  composer. Select a worker to read or join its conversation with the supervisor.
+  Messages, Activity and copied text mask credentials in place so the surrounding
+  progress remains readable. Private reasoning and terminal logs stay protected.
+- Select an assistant to see who assigned the work, the latest assignment and
+  the result. Long or sensitive assignment details stay hidden. The supervisor
+  acknowledges receipt and verifies the result separately.
+- For tasks without a repository, Projects can identify a standalone skill
+  when the current acceptance check and the task’s own skill manifest agree
+  on its name.
+- Briefing shows every pending decision with its full question and reply action,
+  tracked PR status and acceptance criteria met with evidence. All open tasks
+  appear in one column, with running tasks first. Rows indicate when a worker
+  has yet to start or has exited. Expand a task for the plan and
+  blockers without marking messages read. Reply opens the relevant conversation
+  and preserves an unsent draft.
+- **Initial prompt** lets you view and copy the worker’s redacted first-round
+  instructions from an expanded Briefing row, **Details → Overview** or a shared
+  project conversation. The console shows the full brief for file-based prompts
+  and flags missing records. It renders Markdown and lists acceptance requirements.
+  The code icon reveals the source. Copy preserves the redacted original.
+- The task header shows progress once. Details lists open steps and every
+  acceptance criterion, including verified results, gaps and pending checks.
+  Expand a criterion for supporting evidence. The panel also includes optional issue
+  and PR snapshots and read-only evidence from both channels. The supervisor
+  uses a control tower icon. All four README headers use the Autopilot logo.
+  Reloading restores the inspector and draft in the same tab.
+  All sidebar rows highlight edge to edge. Both the light and graphite themes
+  use teal accents. Project and task names stay on one line. The logo stays
+  visible when the sidebar collapses. The toggle sits at the top right of the
+  sidebar, next to the divider.
+  Dark settings have a stronger backdrop.
+- Conversation renders Markdown headings, lists, code, links, quotes and tables.
+  Short messages stay visible at the current reading width. Questions, priority
+  alerts and marked decisions, blockers, results and assessments stay visible
+  even in long messages. Copy the original message from its header. HTML and
+  embedded images stay text.
+
+- The transcript and composer stay in place while you inspect a task
+  or trace a topic beside it. Expand system metrics in the left sidebar.
+  Settings saves theme and layout choices in this browser.
+
+- The console shows task-local todo counts, agent sessions, recent sends and measured
+  phase durations. Choose a topic to trace both conversation and agent activity together.
+  Use `[topic:slug]` to keep replies associated even when they mention other work.
+
+- Expand Agent Activity in a console conversation to follow that task's supervisor and
+  worker messages and recent todo states without changing anyone's read receipts.
+
+### Changed
+
+- Redesigned the Console with consistent headers, project markers and
+  high-contrast chat and inspector views. New installations
+  use dark mode. Saved light, dark and system preferences still apply.
+  Phone headers keep the Autopilot logo on the left and navigation on the
+  right. Briefing and task details use dividers to separate rows and sections.
+  Press `/` outside an editor to search the sidebar.
+- Briefing shows the project and finite step count with each task. A ring of
+  squares shows progress, excluding ongoing and cancelled steps. Tasks without
+  a finite plan have no percentage. Acceptance remains a separate assessment.
+- Briefing puts pending decisions first.
+  Expanded rows separate blockers and their causes from
+  the execution plan. Keyboard focus follows a task across refreshes.
+  Status prioritizes decisions, blockers, waits and progress alerts over worker
+  liveness. Expand a task for the evidence. The console omits internal learning
+  metrics and retrospective summaries. The supervisor still receives
+  compounding alerts. **System resources** shows only CPU, memory, disk and
+  network usage, with upload (↑) and download (↓) rates on one line. Briefing
+  shows resource waits on the affected tasks.
+- The supervisor reuses the console at `http://localhost:8765/` across launches.
+  Temporary ports remain available on explicit request.
+- Progress separates open tasks from completed and cancelled history. A tracked
+  PR keeps its own status. Topic labels stay out of the message body.
+- Conversations separate dates and long pauses, group consecutive updates by
+  topic or event, and let you expand long messages. Task and project
+  conversations fold adjacent identical messages from the same sender at the same
+  priority. Expand a run to inspect each timestamp and
+  receipt. Consecutive withheld entries have a separate count.
+- The supervisor groups related updates and skips unchanged status unless the user
+  requests a reporting interval. Decisions and blockers still get prompt updates.
+
+- Conversation and Activity show supervisor assessments as verdicts with
+  evidence. Adjacent assessments in a conversation share a round heading.
+- Overview shows open steps and acceptance without waiting for message history.
+  Long local plans put decisions, blockers, CI waits, recent work and explicit next
+  steps first. Expand the list for all tasks. Issue snapshots stay separate.
+
+- Closed tasks and ended sessions stay under their projects in the sidebar.
+  **Show older tasks** loads the next page.
+
+### Fixed
+
+- Keep task conversations live while viewing details without marking replies
+  read. Catch up on bursts in shared and private conversations without moving
+  readers who have scrolled up.
+- Check direct messaging support on the current Supervisor session or watchdog.
+  Report unavailable or unverified support without guessing the release.
+- List closed tasks with registered worktrees in the sidebar even when they have
+  no user messages.
+- Check linked worktrees independently of project directories in the shared
+  clone. Verify published history against remote pull request heads when a
+  branch has gone away. Whole-clone checks remain strict.
+- Recognize ordinary Git fetch records in managed worktrees. The console
+  previews local changes and blocks removal of busy worktrees, nested Git
+  repositories and unpublished history. Automatic maintenance still requires
+  clean worktrees.
+
 ## [0.23.0] - 2026-12-31
 
 ### Added

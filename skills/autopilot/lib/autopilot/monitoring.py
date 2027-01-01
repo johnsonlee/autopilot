@@ -6,9 +6,12 @@ Only a new, healthy sample plus the supervisor's verification can do that.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import math
+import os
 import sqlite3
+import stat
 import threading
 from uuid import uuid4
 
@@ -17,22 +20,28 @@ from .lock import locked
 from .monitor_compounding import compounding
 from .monitor_progress import progress
 from .monitor_system import system
+from .progress_evidence import WAIT_REASONS
 from .redact import Redactor
 from .resources import GREEN
-from .storage import Preserve, durable_json, read_regular
+from .storage import Preserve, durable_json, open_directory, read_regular
 from .task import check_task_id
+from .worker_progress import MAX_WAIT
 
 SYSTEM, COMPOUNDING = "@system", "@compounding"
 GLOBAL = (SYSTEM, COMPOUNDING)
 FAST, RETRO, FOLLOW_UP = 30, 300, 300
 ALERT = ("warning", "critical")
+WAIT_CODES = {"CI": "ci", "review": "review", "user decision": "user",
+              **{label: code for code, label in WAIT_REASONS.items()}}
 
 
-def _read(path):
+def _read(path, *, optional=False):
     try:
         value = json.loads(read_regular(path))
         if isinstance(value, dict):
             return value
+    except FileNotFoundError:
+        return None if optional else {}
     except (OSError, ValueError, Preserve, RecursionError):
         pass
     return {}
@@ -51,9 +60,9 @@ def _transition(record):
     return None
 
 
-def _missing(summary):
-    return dict(level="unknown", reason="unavailable", summary=summary,
-                details=[], metrics={}, at=None)
+def _missing(summary, reason="unavailable", *details):
+    return dict(level="unknown", reason=reason, summary=summary,
+                details=list(details), metrics={}, at=None)
 
 
 class Health:
@@ -110,8 +119,6 @@ class Health:
         durable_json(path, result)
 
     def view(self, scope, record, tasks=()):
-        if not record:
-            return _missing("Awaiting first sample")
         try:
             age = self.now - record["at"]
             if not 0 <= age <= 3 * (RETRO if scope == COMPOUNDING else FAST):
@@ -125,6 +132,18 @@ class Health:
                         metrics={k: v for k, v in record["metrics"].items()
                                  if v is None or type(v) in (float, int) and math.isfinite(v)},
                         at=record["at"])
+            # A failed probe retains the last state. An expired wait can also
+            # raise long_wait. Publish only a current, recognized wait code.
+            if scope not in GLOBAL and (level, record["reason"]) in (("ok", ""), ("warning", "long_wait")):
+                state = record.get("state", {})
+                code = WAIT_CODES.get(state.get("waiting"))
+                until = state.get("wait_until")
+                if code in WAIT_REASONS:
+                    if (type(until) in (int, float) and self.now < until <= record["at"] + MAX_WAIT
+                            and until != state.get("released")):
+                        view["wait_reason"] = code
+                elif code and until is None:
+                    view["wait_reason"] = code
             if scope == SYSTEM and record["reason"] != "probe_failed":
                 state = record.get("state", {})
                 limits, replies = state.get("limits", {}), state.get("replies", {})
@@ -136,6 +155,34 @@ class Health:
             return view
         except (KeyError, ValueError, AttributeError, TypeError, OverflowError):
             return _missing("Sample unavailable")
+
+    def _before_first_sample(self, tasks):
+        # The legacy watchdog owns a different lock. Never create a lock file,
+        # start a collector or wait for it while serving a read-only snapshot.
+        root = self.root.parent
+        try:
+            if (root / "paused").exists():
+                return _missing("Supervision paused", "paused")
+            if not tasks:
+                return _missing("No assigned tasks", "idle")
+            with open_directory(root) as parent:
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                fd = os.open("monitors.lock", flags, dir_fd=parent)
+                try:
+                    info = os.fstat(fd)
+                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                        raise Preserve("invalid collector lock")
+                    fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return _missing("Awaiting first sample", "starting")
+                finally:
+                    os.close(fd)
+        except FileNotFoundError:
+            pass
+        except (OSError, Preserve):
+            return _missing("Collector status unavailable")
+        return _missing("Health collector not running", "collector_stopped",
+                        "Check the installed Autopilot version and the supervisor inbox.")
 
     @staticmethod
     def _incident(path, record):
@@ -163,9 +210,16 @@ class Health:
         return change, {"status": "open"}
 
     def snapshot(self, tasks):
+        pending = None
+
         def current(scope):
+            nonlocal pending
             path = self.root / scope
-            record = _read(path)
+            record = _read(path, optional=True)
+            if record is None:
+                if pending is None:
+                    pending = self._before_first_sample(tasks)
+                return pending
             view = self.view(scope, record, tasks)
             change, case = self._incident(path, record)
             if change:

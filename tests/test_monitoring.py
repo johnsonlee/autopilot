@@ -5,6 +5,7 @@ from unittest import mock
 
 from .support import Case, Result, SKILL, TmuxSim
 from autopilot.console import Console
+from autopilot.lock import locked
 from autopilot.monitoring import COMPOUNDING, SYSTEM, Health, Monitors
 from autopilot.monitor_system import system
 from autopilot.task import Task
@@ -46,6 +47,53 @@ class MonitoringTest(Case):
 
     def health(self):
         return Health(self.home, self.clock())
+
+    def test_no_samples_distinguish_legacy_stopped_starting_paused_and_idle(self):
+        health = self.health()
+        lock = self.shared.root / "monitors.lock"
+        self.jobs.tick()
+        self.assertFalse(self.jobs.jobs)
+        self.assertEqual(health.snapshot([])["system"]["reason"], "idle")
+        self.assertFalse(self.shared.root.exists())
+        task = self.assign()
+
+        def signals():
+            frame = health.snapshot([task.id])
+            return frame["system"], frame["compounding"], frame["progress"][0]
+
+        with locked(self.shared.root / "watchdog.lock"):
+            for signal in signals():
+                self.assertEqual(signal["reason"], "collector_stopped")
+                self.assertIn("inbox", signal["details"][0])
+                self.assertIsNone(signal["at"])
+            self.assertFalse(lock.exists())
+            self.assertFalse(health.root.exists())
+            with locked(lock):
+                self.assertEqual({r["reason"] for r in signals()}, {"starting"})
+                self.shared.paused.touch()
+                self.assertEqual({r["reason"] for r in signals()}, {"paused"})
+                self.shared.paused.unlink()
+                self.assertEqual({r["summary"] for r in signals()}, {"Awaiting first sample"})
+            self.assertEqual({r["reason"] for r in signals()}, {"collector_stopped"})
+
+    def test_unreadable_lock_or_sample_never_implies_a_live_collector(self):
+        health = self.health()
+        lock = self.shared.root / "monitors.lock"
+        with locked(self.shared.root / "watchdog.lock"):
+            lock.symlink_to("watchdog.lock")
+            self.assertEqual(health.snapshot(["worker"])["system"]["reason"], "unavailable")
+            lock.unlink()
+            lock.mkdir()
+            self.assertEqual(health.snapshot(["worker"])["system"]["summary"], "Collector status unavailable")
+            lock.rmdir()
+        health.sample(SYSTEM, lambda _: reading())
+        (health.root / COMPOUNDING).write_text("[")
+        frame = health.snapshot(["worker"])
+        self.assertEqual(frame["system"]["level"], "ok")
+        self.assertEqual(frame["compounding"]["summary"], "Sample unavailable")
+        self.assertEqual(frame["progress"][0]["reason"], "collector_stopped")
+        self.clock.sleep(91)
+        self.assertIn("expired", self.health().snapshot(["worker"])["system"]["summary"])
 
     def test_network_degrades_recovers_and_can_be_disabled(self):
         self.assertEqual(system(self.shared, {})["level"], "ok")
@@ -299,6 +347,45 @@ class MonitoringTest(Case):
         self.assertEqual([item["event"] for item in events], ["exited", "health", "health", "health"])
         self.assertEqual([item["level"] for item in events[1:]], ["unknown"] * 3)
         self.assertNotIn("private", json.dumps(events[1:]))
+
+    def test_progress_waits_publish_only_active_codes_independent_of_summary(self):
+        health = self.health()
+        for label, code in (("CI", "ci"), ("review", "review"), ("user decision", "user"),
+                            ("system resources", "resources"), ("build", "build"),
+                            ("dependency", "dependency"), ("external service", "external")):
+            with self.subTest(code=code):
+                sample = reading(summary="Unrelated text")
+                sample["state"]["waiting"] = label
+                if code in ("resources", "build", "dependency", "external"):
+                    sample["state"]["wait_until"] = self.clock() + 30
+                health.sample("worker", lambda _: sample)
+                public, = health.snapshot(["worker"])["progress"]
+                self.assertEqual(public["wait_reason"], code)
+                self.assertNotIn("state", public)
+                self.assertNotIn("private", json.dumps(public))
+        self.clock.sleep(30)
+        self.assertNotIn("wait_reason", self.health().snapshot(["worker"])["progress"][0])
+
+    def test_wait_is_hidden_on_expiry_release_or_failed_sampling(self):
+        health = self.health()
+        sample = dict(reading("warning", "long_wait"), at=self.clock())
+        until = self.clock() + 60
+        sample["state"] = dict(waiting="build", wait_until=until)
+        self.assertEqual(health.view("worker", sample)["wait_reason"], "build")
+        for scope in (SYSTEM, COMPOUNDING):
+            self.assertNotIn("wait_reason", health.view(scope, sample))
+        for state in (dict(waiting="system resources", wait_until=until, released=until),
+                      dict(waiting="external service"), dict(waiting="dependency", wait_until="never"),
+                      dict(waiting="build", wait_until=self.clock() + 7201), dict(waiting="unknown"),
+                      dict(waiting="", wait_until=until)):
+            self.assertNotIn("wait_reason", health.view("worker", dict(sample, state=state)))
+        health.sample("worker", lambda _: sample)
+        health.sample("worker", mock.Mock(side_effect=OSError("private")))
+        public, = health.snapshot(["worker"])["progress"]
+        self.assertEqual(public["reason"], "probe_failed")
+        self.assertNotIn("wait_reason", public)
+        self.clock.sleep(91)
+        self.assertNotIn("wait_reason", self.health().view("worker", dict(sample, state=dict(waiting="CI"))))
 
     def test_bad_snapshot_and_failed_probe_do_not_poison_other_samples(self):
         health = self.health()
