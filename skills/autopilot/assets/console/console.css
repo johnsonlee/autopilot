@@ -210,6 +210,10 @@ body[data-collapsed=true] #conversation-list #settings-toggle {justify-content:c
     font-size:13px;line-height:20px;font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
 .message-break span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .message[data-continued=true] {margin-top:-8px}
+.workload summary {cursor:pointer}
+.workload summary::marker {color:var(--muted);font-size:.8em}
+.workload summary:hover {color:var(--accent)}
+.workload p {margin-top:6px;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
 .assessment {overflow-wrap:anywhere;white-space:pre-wrap}
 .assessment > strong {font-size:14px;font-weight:570;color:var(--amber)}
 .assessment[data-result=Met] > strong {color:var(--accent)}

@@ -81,7 +81,7 @@ function projectTeams() {
             repeatSource(row, note.text, note.priority, note.at, head, time);
             const text = note.sender === "user" ? note.text.replace(/^\[shared with worker\] /, "") : note.text;
             const parts = topicPrefix(text);
-            row.append(roleIcon(note.sender), head, messageBody(row, parts.text, parts.topics), copyAction(text));
+            row.append(roleIcon(note.sender), head, messageBody(row, parts.text, parts.topics, note), copyAction(text));
             // Channels have no topic filter, so leave the labels non-interactive.
             for (const topic of parts.topics) head.append(node("span", topicLabel(topic), "topic-tag"));
             // A successful post can precede an in-flight poll for earlier replies.

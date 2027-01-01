@@ -229,6 +229,44 @@ class ChannelTest(Case):
         self.request(400, data={"content": "Too late"})
         self.assertEqual(self.request(), frame)
 
+    def test_only_exact_supervisor_to_worker_directives_carry_workload_metadata(self):
+        from autopilot.coordination import _instruction
+
+        store = self.store
+        expected = {}
+        for i, mode in enumerate(("hold", "serial", "release"), 1):
+            text = _instruction(f"[capacity:{i:032x}]", mode, 60)
+            sent = store.send(self.boss, "work", INNER, text, "high")
+            expected[sent["id"]] = dict(workload=mode)
+            if mode == "release":
+                expected[sent["id"]]["delay"] = 60
+
+        # Preserve the standard opening and closing, but change the work requested in between.
+        hold = _instruction("[capacity:" + "a" * 32 + "]", "hold", 0)
+        custom = hold.replace("Continue light work", "Check the queue")
+        self.assertNotEqual(custom, hold)
+        store.send(self.boss, "work", INNER, custom, "high")
+        store.send(self.boss, "work", INNER, hold.replace("[capacity:", "[other:"), "high")
+        store.send(self.worker, "work", SUPERVISOR, hold, "high")
+        private = store.send(self.boss, "work", USER, hold, "high")
+        shared = store.share(self.user, "work", hold, "high")
+        before = store.history(self.boss, "work")
+        worker_before = store.history(self.worker, "work")
+        for path, excluded in ((self.path, {private["id"]}),
+                               ("/api/activity/work", {private["id"], shared["id"]}),
+                               ("/api/topics/work", set())):
+            with self.subTest(path=path):
+                rows = self.request(path=path)["messages"]
+                self.assertEqual({m["id"]: m["text"] for m in rows},
+                                 {m["id"]: m["content"] for m in before if m["id"] not in excluded})
+                for row in rows:
+                    metadata = {key: row[key] for key in ("workload", "delay") if key in row}
+                    self.assertEqual(metadata, expected.get(row["id"], {}))
+                    if "delay" in metadata:
+                        self.assertIs(type(row["delay"]), int)
+        self.assertEqual(store.history(self.boss, "work"), before)
+        self.assertEqual(store.history(self.worker, "work"), worker_before)
+
     def test_equal_channel_messages_keep_their_priorities(self):
         normal = self.request(201, data={"content": "Check tests"})
         urgent = self.request(201, data={"content": "Check tests", "priority": "urgent"})

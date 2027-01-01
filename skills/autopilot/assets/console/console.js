@@ -587,7 +587,7 @@ function excerptText(block) {
 }
 // Interpret only protocol prefixes from their producers. Keep user text,
 // embedded examples and copy sources intact.
-function updateText(sender, source) {
+function updateText(sender, source, event) {
     const shared = sender === "user" && source.startsWith("[shared with worker] ");
     if (sender !== "supervisor" && sender !== "inner" && !shared) return {text:source};
     const parts = topicPrefix(shared ? source.slice("[shared with worker] ".length) : source);
@@ -601,7 +601,8 @@ function updateText(sender, source) {
             return {label:"Workload",text:[reply[1] === "blocked" ? "Blocked" : "Limit applied",
                 reply[2] + " heavy job" + (reply[2] === "1" ? "" : "s"),...tail.topics,tail.text].filter(Boolean).join(" · ")};
         }
-        return {label:"Workload",text:request.replaceAll("[capacity:" + id + "]", "the request ID")};
+        const text = request.replaceAll("[capacity:" + id + "]", "the request ID");
+        return {label:"Workload", text, summary:sender === "supervisor" && workloadSummary(event)};
     }
     const match = /^\[(decision|needs-user|verification|result|wait-ci|blocker|blocked|urgent|high)\]\s+(.+)$/is.exec(parts.text);
     if (!match) return {text:parts.text};
@@ -609,6 +610,20 @@ function updateText(sender, source) {
         result:"Result", "wait-ci":"Waiting for CI", blocker:"Blocked", blocked:"Blocked",
         high:"High", urgent:"Urgent"}[match[1].toLowerCase()];
     return {text:topicPrefix(match[2]).text, label};
+}
+
+// A supervisor order is distinct from a worker report of compliance.
+function workloadSummary(event) {
+    if (event?.workload === "hold") return "Pause new heavy jobs";
+    if (event?.workload === "serial") return "One heavy job at a time, single-threaded";
+    if (event?.workload === "release" && Number.isSafeInteger(event.delay) && event.delay >= 0)
+        return event.delay ? "Resume gradually after " + event.delay + "s" : "Resume gradually";
+}
+
+function workloadBody(update) {
+    const body = node("details", "", "workload");
+    body.append(node("summary", update.summary), node("p", update.text));
+    return body;
 }
 
 // An assessment is a numbered part of a round. Keep the original message
@@ -646,8 +661,8 @@ function assessmentBody(review, activityKey) {
     return body;
 }
 
-function messageBody(row, text, topics) {
-    const update = updateText(row.dataset.sender, text);
+function messageBody(row, text, topics, event) {
+    const update = updateText(row.dataset.sender, text, event);
     const review = acceptanceUpdate(row.dataset.sender, update.text);
     if (review) {
         row.eventLabel = "Acceptance · Round " + review.round;
@@ -658,6 +673,7 @@ function messageBody(row, text, topics) {
     row.eventTopic = topic;
     row.eventLabel = topic || update.label;
     if (update.label) row.repeat.header.append(node("span", update.label, "update-label"));
+    if (update.summary) return workloadBody(update);
     const body = markdown(update.text);
     // Keep assignments, decisions, results and priority alerts in full.
     const important = /\[(?:decision|needs-user|blocked|blocker|result|verification|acceptance(?::\d+:\d+)?|high|urgent)\]/i.test(text) ||
@@ -1619,7 +1635,7 @@ function renderActivity(feed, frame, older) {
             : group.kind || ["done","resolved","reopened"].includes(event.status) ? "change" : "normal";
         row.append(roleIcon(row.dataset.kind), label, time);
         const repeat = group.events.length > 1;
-        const update = event.kind ? {text:brief(event.text)} : updateText(event.sender, topicPrefix(event.text).text);
+        const update = event.kind ? {text:brief(event.text)} : updateText(event.sender, topicPrefix(event.text).text, event);
         const {text} = update;
         if (update.label && !group.kind) label.textContent = update.label + " · " + label.textContent;
         const review = acceptanceUpdate(event.sender, text);
@@ -1627,7 +1643,11 @@ function renderActivity(feed, frame, older) {
         const long = !review && !update.label && text.length > 180 &&
             row.dataset.tone !== "alert" && event.sender !== "user";
         if (review) row.append(assessmentBody(review, eventKey));
-        else row.append(inline(body, long ? text.slice(0,175) + "…" : text));
+        else if (update.summary && !repeat) {
+            const instruction = workloadBody(update);
+            rememberToggle(instruction, conversation.expanded, eventKey);
+            row.append(instruction);
+        } else row.append(inline(body, update.summary || (long ? text.slice(0,175) + "…" : text)));
         if (repeat || long) {
             const original = node("details", "", "evidence full-update");
             original.append(node("summary", repeat ? group.events.length + " matching updates · show originals" : "Full message"));

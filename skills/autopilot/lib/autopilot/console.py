@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, urlsplit
 from .agent_messaging import AGENTS
 from .assistants import AssistantRecords
 from .console_compounding import retro_summary
+from .coordination import workload_fields
 from .console_context import dispatch, projects, snapshot, summary, topics
 from .shared_supervisor import session_name
 from .console_stats import SystemStatus
@@ -371,8 +372,9 @@ class Console:
 
     def channel_message(self, row):
         clean = self.clean if row["sender"] == USER else self.activity_text
+        text = clean(row["content"])
         return dict(id=row["id"], sender=row["sender"], at=timestamp(row["created_at"]),
-                    priority=row["priority"], text=clean(row["content"]))
+                    priority=row["priority"], text=text, **workload_fields(row, text))
 
     def channel(self, task_id, query):
         """Only the agent exchange and what the user explicitly shared. No read receipts."""
@@ -438,8 +440,9 @@ class Console:
         messages = []
         for row in rows[:30]:
             clean = self.clean if row["channel"] == USER else self.activity_text
+            text = clean(row["content"])
             messages.append(dict(id=row["id"], sender=row["sender"], receiver=row["receiver"],
-                                 at=timestamp(row["created_at"]), text=clean(row["content"])))
+                                 at=timestamp(row["created_at"]), text=text, **workload_fields(row, text)))
         items = [dict(id=r["id"], status=r["status"], at=timestamp(r["updated_at"]),
                       text=self.activity_text(r["content"])) for r in todos if r["status"] in TODO_STATES]
         for entry in messages + items + obstacles[:20]:
