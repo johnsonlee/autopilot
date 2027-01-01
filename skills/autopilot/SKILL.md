@@ -101,7 +101,7 @@ CLI's first screen. Answer its start-up dialogs with `AP choose` (`dispatch` typ
 
 ### 4. Supervise
 
-Set `--supervisor-agent` at first launch. After dispatch confirm `AP supervisor status` lists the task and is running.
+Set `--agent` on `serve` or `launch`. After dispatch verify `AP supervisor status` is running and lists the task.
 Poll `AP --json supervisor inbox --timeout 45`. Prioritize urgent messages. Answer [direct requests](references/direct-conversation.md). Own or delegate [alerts](references/monitoring.md) with `supervisor follow`. Verify recovery before `supervisor resolve`.
 For direct supervision of one worker, watch until evidence supports the goal, quality and acceptance criteria.
 

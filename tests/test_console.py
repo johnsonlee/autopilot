@@ -827,9 +827,35 @@ class ConsoleTest(Case):
         self.request(path, 201, "POST", headers, '{"content":"still here","priority":"high"}')
         self.assertEqual(len(json.loads(self.request(path, headers=headers)[0])["messages"]), 3)
 
+    def test_serve_agent_selects_one_supervisor_and_reuses_it(self):
+        with mock.patch("autopilot.cli.serve") as serve:
+            for options in (("--agent", "devin"), ()):
+                self.assertEqual(self.run_cli("serve", *options)[0], 0)
+                self.assertEqual(self.app().shared_supervisor.agent, "devin")
+            code, output = self.run_cli("serve", "--agent", "claude")
+            self.assertEqual(code, 2)
+            self.assertIn("already uses devin", output)
+            self.assertEqual(self.app().shared_supervisor.agent, "devin")
+            self.assertEqual(serve.call_count, 2)
+
+    def test_serve_agent_preserves_a_saved_codex_thread_without_a_config(self):
+        shared = self.app().shared_supervisor
+        shared.root.mkdir(parents=True, exist_ok=True)
+        record = {"id": "cc0cda61-4611-449d-b9fe-2c7dd1be672c", "initialized": True}
+        shared.state.write_text(json.dumps(record))
+        with mock.patch("autopilot.cli.serve") as serve:
+            code, output = self.run_cli("serve", "--agent", "claude")
+            self.assertEqual(code, 2)
+            self.assertIn("already uses codex", output)
+            serve.assert_not_called()
+            self.assertEqual(self.run_cli("serve", "--agent", "codex")[0], 0)
+            serve.assert_called_once()
+        self.assertEqual(shared.thread(), record)
+        self.assertFalse(shared.config.exists())
+
     def test_serve_lifecycle(self):
         with mock.patch.object(ThreadingHTTPServer, "serve_forever"):
-            self.assertEqual(self.run_cli("serve", "--port", "0", "--supervisor-agent", "claude")[0], 0)
+            self.assertEqual(self.run_cli("serve", "--port", "0", "--agent", "claude")[0], 0)
         self.assertEqual(self.app().shared_supervisor.agent, "claude")
         self.assertEqual(self.run_cli("serve", "--port", "-1")[0], 2)
         code, message = self.run_cli("serve", "--port", str(self.server.server_port))

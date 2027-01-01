@@ -1,5 +1,12 @@
 # The direct conversation
 
+Choose the shared supervisor with `--agent` on `autopilot serve` or
+`autopilot launch`. The choices are `codex` (default), `claude` and `devin`.
+For example, `autopilot launch demo --agent codex -- claude` uses Codex as
+supervisor and Claude as worker. Once the state directory has a configured
+supervisor or a saved thread, omit the flag to reuse it. A different choice
+is rejected to preserve the conversation.
+
 **Supervisor** opens a private conversation even when there are no tasks.
 The console checks whether the current supervisor session supports
 `@supervisor`. When no session is running, it checks the watchdog that

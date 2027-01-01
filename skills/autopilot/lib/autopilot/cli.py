@@ -1728,11 +1728,14 @@ def build_parser() -> argparse.ArgumentParser:
         sub = commands.add_parser(name, help=summary)
         return sub.add_subparsers(dest="action", required=True)
 
+    def supervisor_agent(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument("--agent", dest="supervisor_agent", choices=SUPERVISOR_AGENTS,
+                         help="choose the shared supervisor CLI (default: reuse the existing choice or codex)")
+
     sub = add("serve", "cmd_serve", "open local task conversations with the supervisor")
     sub.add_argument("--port", type=int, default=8765, help="loopback port (0 picks a free port)")
     sub.add_argument("--open", action="store_true", help="open the URL in your browser")
-    sub.add_argument("--supervisor-agent", choices=SUPERVISOR_AGENTS,
-                     help="CLI for the shared supervisor when no launch has chosen one yet")
+    supervisor_agent(sub)
     messaging = group("messaging", "run the built-in messaging MCP")
     add("mcp", "cmd_messaging_mcp", "serve messaging over stdio", messaging)
     sub = add("worker", "cmd_message_worker", "launch an inner agent with a task-scoped MCP", messaging)
@@ -1883,8 +1886,7 @@ def build_parser() -> argparse.ArgumentParser:
                      help="the text that tells one such prompt from another, when comparing the "
                           "whole screen misjudges this CLI")
     sub.add_argument("--force", action="store_true", help="start even when the machine is saturated")
-    sub.add_argument("--supervisor-agent", choices=SUPERVISOR_AGENTS,
-                     help="choose the shared supervisor on the first launch (defaults to codex)")
+    supervisor_agent(sub)
     sub.add_argument("--cwd")
     sub.add_argument("--ready-timeout", type=float, default=30.0)
     sub = add("dispatch", "cmd_dispatch", "hand the goal prompt to the inner agent (starts a round)")

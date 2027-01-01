@@ -547,10 +547,11 @@ level: `green`, `yellow` or `red`. `autopilot launch` checks it first and refuse
 another inner agent on a saturated machine (the supervisor can override with `--force`). Under
 load, stall detection waits longer and the running agent is told to serialize heavy work.
 
-**Shared supervision.** Tasks launched under the same state root use one supervisor. The first launch accepts
-`--supervisor-agent codex|claude|devin` and defaults to Codex.
+**Shared supervision.** Tasks launched under the same state root use one supervisor. Choose the supervisor with
+`--agent codex|claude|devin` on `autopilot serve` or `autopilot launch`. The default is Codex.
+Later sessions reuse the same choice. Worker arguments follow `--` on launch.
 Use `autopilot supervisor status` for its tmux session, thread ID, assigned tasks and watchdog
-log. The caller handles startup dialogs and the first dispatch. Afterwards, a detached
+log. For direct assignments the supervisor handles startup dialogs and the first dispatch. Afterwards, a detached
 watchdog queues attention prompts, review checkpoints, quiet screens and worker exits.
 When the supervisor pane dies or the session disappears, the watchdog reopens the original
 CLI session and saved goal. Task records and unacknowledged events survive that restart.
