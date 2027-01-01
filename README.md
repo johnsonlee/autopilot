@@ -604,13 +604,17 @@ Run `autopilot serve --open` to open the local console at `http://localhost:8765
 
 A new tab opens **Briefing**. Progress alerts appear on the affected task. Expand the row to see the evidence and last sample time. If you see [Health collector not running](skills/autopilot/references/monitoring.md#missing-samples), check `autopilot version` and confirm that the supervisor polls `autopilot supervisor inbox`. With version 0.21 or later, the next inbox read can start sampling alongside an older watchdog. Refreshing the page cannot start it.
 
-When a decision is pending, **Needs you** comes first. Choose **Reply** to open the conversation. **Show steps** adds a one-line preview for each active task with work in progress. Expand one row for blockers and their causes, work and evidence.
+When a decision is pending, **Needs you** comes first. Choose **Reply** to open the conversation. Expand a task to see its work, blockers, causes and evidence.
 
 Check the status of a tracked PR and how many acceptance criteria have passed with evidence. All open tasks appear in one column, with running tasks first. Each row shows progress, status and any estimate. You can see when a worker has yet to start or has exited. **Updated** shows the latest timestamp from a todo, blocker or tracked pull request. **Checked** shows the time of the latest health sample.
 
-Open **Supervisor** to chat privately without selecting a task. Use the dropdown in the message box to choose **Message** for chat or **Create task** for a new task. Switching modes leaves your text unchanged. Describe the task, say if you want work to start immediately, then send. The supervisor replies with the task ID and status. The console checks [direct messaging support](skills/autopilot/references/direct-conversation.md) in the current supervisor session or, if none is running, in the watchdog. If support is unavailable or unverified, **Draft only** lets you read saved messages and keep a draft. Sending is disabled.
+Open **Supervisor** to chat privately without selecting a task. Questions and discussion don’t create tasks. “Fix the login bug” asks the supervisor to start work. “Just log a task for the login bug” creates the task without starting it. The supervisor asks for clarification only when missing details affect delivery. Once it creates a task, it replies with the task ID and status.
 
-Search for a project or task in the sidebar. If the sidebar is collapsed, select the search icon. On narrow screens, open the navigation panel first. Select a project name to see its team. If all tasks are closed, the name opens the task list. The arrow beside the name always toggles the list. Select a task to discuss it privately with the supervisor.
+The console checks [direct messaging support](skills/autopilot/references/direct-conversation.md) in the current supervisor session or, if none is running, in the watchdog. If support is unavailable or unverified, **Draft only** lets you read saved messages and keep a draft. Sending is disabled.
+
+Search for a project or task in the sidebar. If the sidebar is collapsed, select the search icon. On narrow screens, open the navigation panel first.
+
+Selecting a project with one member opens the worker’s conversation with the supervisor. For larger teams, the list stays in place as you switch members on a wide screen. On narrow screens, going back restores your place in the list. If all tasks are closed, selecting the project opens its task list. The arrow beside the name always toggles the list. Select a task to discuss it privately with the supervisor.
 
 Each task lists its worker and assistants as peers and shows who assigned each assistant. If a task has no registered repository, the Console can group it under a standalone skill whose name matches both the current acceptance check and the task’s own skill manifest. Select an assistant to see its latest assignment and result. Long or sensitive content stays hidden. The supervisor confirms receipt and verifies the result separately. Select a worker to read its conversation with the supervisor without changing read receipts. **Join conversation** opens a draft. **Send to both** shares only that post under your name. Workers can receive shared posts if their messaging service supports them.
 
@@ -618,7 +622,11 @@ In any message box, press Enter to send or Shift+Enter to start a new line. Comm
 
 Task conversations show replies and read receipts. Each worker has a separate inbox for its own task. Routine progress goes into todos. The supervisor notifies you about decisions, new blockers, key milestones and completion, and honors any reporting schedule you request.
 
-Conversations group nearby updates by topic or event, with dividers for dates and long gaps. Expand long messages to read the full text. In the right panel, **Current progress** excludes cancelled work and ongoing monitoring from the completion count. **Acceptance** puts gaps and unverified criteria first. Expand a criterion to inspect its evidence.
+Conversations group nearby updates by topic or event, with dividers for dates and long gaps. Expand long messages to read the full text.
+
+Consecutive acceptance updates from the same round share a heading when they arrive less than 15 minutes apart. Each criterion shows its verdict and the evidence, gap or pending check. Expand **Details** for more context.
+
+The segmented indicator in the task header tracks completion, excluding cancelled work and ongoing monitoring. **Acceptance** shows all criteria, with unmet and unverified items first. Expand an item for evidence and proposed fixes.
 
 Closed tasks and ended sessions stay under their projects. Select **Show older tasks** to load more. To delete an inactive task, choose the trash icon and review the paths before confirming with the exact task ID. This permanently removes both conversations, todos, reports and task files, including worker scripts. The ID stays retired. Worktrees stay on disk by default.
 

@@ -61,14 +61,12 @@
     <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse navigation sidebar" aria-label="Collapse navigation sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
     <div class="workspace-heading">
       <h1 id="workspace-title" hidden>Briefing</h1>
-      <label class="step-control"><input id="show-steps" type="checkbox" aria-controls="brief-tasks" disabled>Show steps</label>
     </div>
     <div class="task-heading" id="task-heading">
       <strong id="task-name">Conversations</strong><span id="state-dot"></span>
-      <span id="quick-status"></span>
       <div id="progress" title="Completion excludes cancelled tasks and ongoing monitoring" hidden>
-        <strong>Local tasks</strong><span id="blocked-count"></span><span id="completion-counts"></span>
-        <div id="task-meter" class="meter" role="progressbar" aria-label="Finite tasks completed"><i></i><span id="done-count" class="meter-value"></span></div>
+        <span id="blocked-count"></span><span id="completion-counts"></span>
+        <div id="task-meter" class="meter" role="progressbar" aria-label="Steps completed"><i></i><span id="done-count" class="meter-value"></span></div>
       </div>
     </div>
     <button id="task-picker-toggle" class="icon-button" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="task-picker" hidden><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
@@ -172,7 +170,7 @@
         <section id="channel-thread" aria-labelledby="channel-title" hidden>
           <header>
             <button type="button" id="channel-back"><svg aria-hidden="true"><use href="#i-down"/></svg>Project team</button>
-            <h2 id="channel-title" tabindex="-1"></h2>
+            <h2 id="channel-title" tabindex="-1" aria-describedby="channel-detail"></h2>
             <p id="channel-detail"></p>
           </header>
           <div id="channel-view" tabindex="0" aria-label="Shared conversation">
@@ -189,8 +187,8 @@
               <button id="channel-join" type="button">Join conversation</button>
             </div>
             <form id="channel-compose" hidden>
-              <label for="channel-draft">Share as yourself with the supervisor and this worker</label>
-              <small>Workers on older versions can read shared posts after updating.</small>
+              <label for="channel-draft">Share with Supervisor and Worker</label>
+              <small>Older workers may need an update to read this.</small>
               <textarea id="channel-draft" enterkeyhint="send" aria-description="Enter to send. Shift+Enter for a new line."
                          placeholder="Write to both…" maxlength="15970" required rows="2"></textarea>
               <div>
@@ -220,13 +218,10 @@
             <textarea id="draft" enterkeyhint="send" aria-description="Enter to send. Shift+Enter for a new line."
                        rows="1" maxlength="16000" placeholder="Message supervisor…" title="Use [topic:slug] to tag a message" required></textarea>
             <div class="compose-actions">
-              <label id="request-task" class="select-control" hidden>Message type
-                <select id="message-kind"><option value="message">Message</option><option value="task">Create task</option></select>
-                <svg aria-hidden="true" viewBox="0 0 12 8"><path d="m1 1.5 5 5 5-5"/></svg>
-              </label>
               <span id="draft-only" hidden><svg aria-hidden="true"><use href="#i-lock"/></svg>Draft only</span>
-              <label id="priority-control" class="select-control">Priority <select id="priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select>
+              <label id="priority-control" class="select-control">Priority <select id="priority" title="Message priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select>
                 <svg aria-hidden="true" viewBox="0 0 12 8"><path d="m1 1.5 5 5 5-5"/></svg>
+                <svg class="priority-flag" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0"/></svg>
               </label>
               <button id="send" title="Send (Enter) · Shift+Enter for a new line"
                      aria-keyshortcuts="Enter Control+Enter Meta+Enter" type="submit"><span class="sr">Send</span><svg aria-hidden="true"><use href="#i-send"/></svg></button>
@@ -264,45 +259,40 @@
     <p id="dispatch-error" role="status"></p>
     <p id="summary-error" role="status"></p>
     <div id="dispatch" hidden>
-      <section id="current-progress" aria-labelledby="current-heading">
-        <h3 id="current-heading" class="overview-section">Current progress <span id="current-count"></span></h3>
-        <progress id="current-meter" aria-label="Finite tasks completed" hidden></progress>
-        <p id="current-states"></p>
-      </section>
+      <div id="open-blocks"></div>
+      <p id="schedule"></p>
+      <p id="coverage"></p>
+      <div id="work-list" role="group" aria-label="Open steps" tabindex="-1"></div>
+      <div id="work-actions">
+        <button id="all-work" aria-expanded="false" aria-controls="work-list" hidden></button>
+        <span id="in-flight" hidden></span>
+        <button id="jump-checks" hidden>Acceptance ↓</button>
+      </div>
       <section id="accept-panel" aria-labelledby="acceptance" hidden>
         <h3 id="acceptance" class="overview-section" tabindex="-1">Acceptance <span id="accept-round"></span></h3>
         <p id="accept-source" class="work-meta"></p>
         <div id="criteria"></div>
-        <details id="met-results" hidden>
-          <summary id="met-count"></summary>
-          <div id="met-list"></div>
-        </details>
       </section>
-      <div id="scopes" role="group" aria-label="Work list">
-        <button id="plan" aria-pressed="true" title="Unfinished tasks in this conversation">Tasks</button>
-        <button id="past" title="Completed and cancelled tasks" aria-pressed="false">History</button>
-        <button id="issues" title="External issue snapshot" aria-pressed="false">Issues</button>
-      </div>
-      <div id="open-blocks"></div>
-      <p id="schedule"></p>
-      <p id="coverage"></p>
-      <div id="work-list"></div>
-      <div id="work-actions">
-        <button id="all-work" aria-expanded="false" aria-controls="work-list" hidden></button>
-        <span id="in-flight" hidden></span>
-      </div>
-      <button id="jump-checks" hidden>Back to acceptance ↑</button>
       <details id="pr-status" class="evidence" hidden></details>
+      <details id="past" class="detail-section" hidden>
+        <summary>Past steps <span id="past-count"></span></summary>
+        <div id="past-list"></div>
+      </details>
+      <details id="issues" class="detail-section" hidden>
+        <summary>Issues <span id="issues-count"></span></summary>
+        <p id="issue-source"></p>
+        <div id="issues-list"></div>
+      </details>
     </div>
     <div id="summary-data" hidden>
       <section id="fallback-plan" class="detail-section">
-        <h3>Local tasks <span id="todo-total"></span></h3>
-        <div id="todo-progress" role="progressbar" class="meter" aria-label="Finite tasks completed"><i></i><span id="todo-ratio" class="meter-value"></span></div>
+        <h3>Steps <span id="todo-total"></span></h3>
         <dl id="todo-counts"></dl>
         <p>Completion excludes cancelled tasks and ongoing monitoring.</p>
       </section>
       <details class="detail-section" id="duration">
         <summary>Time breakdown <span id="elapsed"></span></summary>
+        <p id="quick-status"></p>
         <p id="phase"></p>
         <dl id="phase-time"></dl>
         <p>Only intervals between recorded phases in the same round are measured. Quiet periods and gaps remain unknown.</p>

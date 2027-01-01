@@ -3,7 +3,7 @@
     --base:#101213; --terminal:#1d2021; --rail:#17191a; --text:#f5f6f5; --muted:#a9b1b0;
     --edge:#303435; --muted-surface:#242829; --selection:#153e38; --accent:#52e0be; --off:#373d3e;
     --green:#9ada81; --amber:#ffc16c; --red:#ff8581; --violet:#c6a2fb; --cyan:#73c5c0;
-    --primary:#087665; --meter-start:#23a989; --meter-end:#7de9bd;
+    --primary:#087665;
     --hover:color-mix(in srgb,var(--accent) 7%,transparent); --hover-radius:6px;
     --current:color-mix(in srgb,var(--accent) 12%,transparent);
     --toolbar-height:72px; --thread-gutter:clamp(16px,2.6vw,44px);
@@ -18,7 +18,7 @@
     --base:#fafaf9; --terminal:#fff; --rail:#f2f3f2; --text:#1a1d1e; --muted:#565e5e;
     --edge:#dcdfde; --muted-surface:#e9ebe9; --selection:#d6ebe5; --accent:#006657; --off:#d4d9d7;
     --green:#387021; --amber:#914a00; --red:#b7263c; --violet:#714399; --cyan:#226a72;
-    --primary:#006b59; --meter-start:#006957; --meter-end:#15917d;
+    --primary:#006b59;
 }
 * {box-sizing:border-box}
 [hidden] {display:none!important}
@@ -87,13 +87,11 @@ button.metric-context:hover {color:var(--text);background:var(--hover)}
 .meter[data-level=high] {color:var(--red)}
 #cores .meter {height:14px;gap:4px}
 #cores .meter-value {font-size:12px}
-#progress {flex:none;display:flex;align-items:center;gap:10px;white-space:nowrap;font-size:13px}
-#progress strong {font-weight:550;color:var(--muted)}
-#task-meter {width:clamp(130px,24cqi,300px);height:18px}
-#task-meter .meter-value {font-size:14px;min-width:6ch}
+#progress {margin-left:auto;flex:none;display:flex;align-items:center;gap:10px;white-space:nowrap;font-size:13px}
+#task-meter {width:clamp(130px,20cqi,216px);height:18px}
+#task-meter .meter-value {font-size:14px;min-width:0}
 #blocked-count {color:var(--amber)}
 #blocked-count:empty,#completion-counts:empty {display:none}
-#todo-progress {margin-bottom:12px}
 [role=separator] {cursor:col-resize;touch-action:none;background:transparent}
 body {background:var(--base);grid-template-columns:minmax(0,1fr) var(--right-divider,0px) var(--details-width,0px)}
 body[data-docked=true] {--right-divider:6px}
@@ -115,7 +113,6 @@ svg:not(.icons) {width:18px;height:18px;fill:none;stroke:currentColor;stroke-wid
 .app-brand > svg,#task-picker-title > svg {width:32px;height:32px;color:var(--accent);stroke:none}
 @media (prefers-reduced-motion:no-preference) {
     .brief-task::before,.channel-node,.brief-chat,.action {transition:background-color .15s,border-color .15s}
-    #show-steps::after {transition:transform .14s}
 }
 
 /* Keep the toggle in the toolbar. In the compact rail the logo owns the
@@ -131,7 +128,7 @@ svg:not(.icons) {width:18px;height:18px;fill:none;stroke:currentColor;stroke-wid
 .task-heading,.workspace-tabs,#details,.inspector-head,.sections,.actions,.icon-button,.action,.compose-actions {display:flex;align-items:center}
 .task-heading {container:heading / inline-size;min-width:0;gap:12px;padding-left:14px}
 #task-name {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:650;font-size:20px;letter-spacing:-.25px}
-#quick-status {margin-left:auto;color:var(--muted);white-space:nowrap;font-size:13px;font-variant-numeric:tabular-nums}
+#quick-status {color:var(--muted);white-space:nowrap;font-size:13px;font-variant-numeric:tabular-nums}
 #state-dot {display:flex;align-items:center;gap:7px;font-size:13px;white-space:nowrap;text-transform:capitalize}
 #state-dot[data-state=running] {color:var(--green)}
 #state-dot::before {content:"";display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--muted)}
@@ -209,11 +206,22 @@ body[data-collapsed=true] #conversation-list #settings-toggle {justify-content:c
 .message[data-related=true] strong {color:var(--accent)}
 .message:has(.message-break) {padding-top:36px}
 .message:has(.message-break) > :is(svg,.copy-source) {translate:0 36px}
-.message-break {position:absolute;inset:0 0 auto;display:flex;align-items:center;gap:12px;height:20px;
-    font-size:13px;line-height:20px;font-weight:550;color:var(--muted);font-variant-numeric:tabular-nums}
+.message-break {position:absolute;inset:0 0 auto;display:flex;align-items:center;height:20px;
+    font-size:13px;line-height:20px;font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
 .message-break span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.message-break::after {content:"";flex:1;min-width:16px;height:1px;background:var(--edge)}
 .message[data-continued=true] {margin-top:-8px}
+.assessment {overflow-wrap:anywhere;white-space:pre-wrap}
+.assessment > strong {font-size:14px;font-weight:570;color:var(--amber)}
+.assessment[data-result=Met] > strong {color:var(--accent)}
+.assessment[data-result=Unmet] > strong {color:var(--red)}
+.assessment details {margin-top:4px}
+.assessment summary {cursor:pointer;color:var(--accent);font-size:14px}
+.assessment p {margin-top:3px}
+.message[data-same-time=true] > header:has(> time:last-child) {
+    position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.message[data-same-time=true] .assessment > strong {display:block;padding-right:42px}
+.timeline .assessment details p {margin:4px 0}
+#channel-detail,#detail-name {text-wrap:pretty}
 .message[data-continued=true]:not(:hover,:focus-within) .topic-tag:not(.topic-tag ~ .topic-tag) {opacity:0}
 .message[data-follow=true] > svg {display:none}
 .message[data-follow=true] > header strong {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -260,12 +268,12 @@ button.topic-tag:hover {background:var(--hover);text-decoration:underline}
 .chat-beacon svg {width:56px;height:56px;stroke:none}
 @media(max-height:500px) {#chat-prompt .chat-beacon {display:none!important}}
 #compose {width:calc(100% - 2 * var(--thread-gutter));flex:none;padding:10px 0 20px}
-#compose-fields {display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--terminal);border:1px solid var(--off);border-radius:var(--control-radius)}
+#compose-fields {display:flex;align-items:flex-end;gap:10px;padding:8px 10px 8px 14px;background:var(--terminal);border:1px solid var(--off);border-radius:var(--control-radius)}
 #compose-fields:has(#draft:focus-visible) {border-color:var(--accent);box-shadow:0 0 0 3px var(--selection)}
 #draft {display:block;min-width:0;flex:1;height:38px;padding:6px 0;resize:vertical;min-height:38px;max-height:25dvh;background:transparent;color:inherit;border:none;font:16px/1.55 var(--sans)}
 #draft:focus-visible {outline:none}
 #draft::placeholder {color:var(--muted)}
-.compose-actions {justify-content:space-between;gap:6px}
+.compose-actions {justify-content:space-between;gap:6px;min-height:38px;flex:none}
 .compose-actions label {font-size:0;color:var(--muted)}
 select {appearance:none;cursor:pointer;font:inherit;color:var(--text);background:var(--terminal);border:1px solid var(--edge);border-radius:var(--control-radius);padding:6px 34px 6px 10px}
 #priority {min-height:36px;border:none;font-size:13px;color:var(--muted)}
@@ -273,35 +281,32 @@ select {appearance:none;cursor:pointer;font:inherit;color:var(--text);background
 
 #send:disabled {opacity:.55;cursor:default;background:var(--off);color:var(--text)}
 #send:not(:disabled):hover,#channel-join:hover,#channel-send:not(:disabled):hover {filter:brightness(1.12)}
-/* Supervisor drafts use the full line. Request type and delivery controls
-   remain on a separate row as the message grows. */
-#conversation-panel[data-direct=true] #compose-fields {display:block;padding:10px 14px}
-#conversation-panel[data-direct=true] #draft {
-    width:100%;height:auto;field-sizing:content;resize:none;padding:4px 0 8px;overflow-y:auto
+@supports (field-sizing:content) {
+    #draft,#channel-draft {height:auto;field-sizing:content;resize:none;overflow-y:auto}
 }
-#conversation-panel[data-direct=true] .compose-actions {justify-content:flex-end;gap:8px}
-#request-task {margin-right:auto}
-#message-kind {border:0;background:transparent;min-height:36px;padding-left:0;font-size:14px;font-weight:550}
-#message-kind:hover,#priority:hover {background:var(--hover)}
+#priority:hover {background:var(--hover)}
+.priority-flag {display:none}
+/* Keep the native priority menu, with a small flag for the default value. */
+#priority-control:has(option[value=normal]:checked) {
+    & select {width:36px;padding:0;color:transparent}
+    & option {color:var(--text);background:var(--terminal)}
+    & svg:first-of-type {display:none}
+    & .priority-flag {display:block;width:18px;height:18px;right:9px}
+}
 #draft-only {display:flex;gap:6px;align-items:center;color:var(--muted);font-size:13px}
 #draft-only svg {width:15px;height:15px}
 #supervisor-notice {font-size:14px;color:var(--amber);overflow-wrap:anywhere;margin-bottom:8px}
-#conversation-panel[data-direct=true] #send {width:36px;padding:0}
+#send {width:38px;padding:0}
 .task-links {display:flex;flex-wrap:wrap;gap:var(--space-2);margin-top:8px}
 .task-link.action {min-width:0;white-space:normal;text-align:left;overflow-wrap:anywhere;color:var(--accent);
     border:1px solid var(--edge);font-weight:600}
-@media(max-width:360px) {
-    #conversation-panel[data-direct=true] #compose-fields {padding:8px 10px}
-    #conversation-panel[data-direct=true] .compose-actions {gap:2px}
-    #conversation-panel[data-direct=true] :is(#priority,#message-kind) {padding-right:24px;font-size:13px}
-    #conversation-panel[data-direct=true] .select-control > svg {right:6px}
-}
 #connection-notice,#send-error {color:var(--red);font-size:13px}
 #compose[data-read-only=true]:not(:has(#connection-notice:not([hidden]))) {padding:0}
 #report-panel {padding:12px 18px}
 .report-toolbar {display:flex;justify-content:flex-end}
+.report-toolbar:has(#report-refresh:disabled) {display:none}
 #report-frame {flex:1;min-height:0}
-#report-frame iframe {border:0;width:100%;height:100%;background:white;color-scheme:inherit}
+#report-frame iframe {border:0;width:100%;height:100%;background:var(--base);color-scheme:inherit}
 dialog {padding:0;border:0;background:var(--rail);color:var(--text)}
 dialog[open] {display:flex;flex-direction:column;overflow:hidden;max-height:none;max-width:none}
 dialog::backdrop {background:#10121280;backdrop-filter:blur(4px)}
@@ -458,7 +463,6 @@ body[data-docked=true] #inspector {position:static;width:100%;height:100%}
     .workspace-tabs button {padding:6px;width:36px}
 }
 @container (max-width:960px) {
-    #quick-status {display:none}
     .task-heading {padding-left:4px;gap:8px}
 }
 @container (max-width:790px) {
@@ -466,12 +470,11 @@ body[data-docked=true] #inspector {position:static;width:100%;height:100%}
     #task-name {font-size:17px}
 }
 @container heading (max-width:780px) {
-    #quick-status,#blocked-count {display:none}
-    #progress {margin-left:auto}
+    #blocked-count {display:none}
     #task-name {font-size:18px}
 }
 @container heading (max-width:530px) {
-    #state-dot,#progress strong {display:none}
+    #state-dot {display:none}
     #task-meter {width:118px;gap:4px}
     #task-meter .meter-value {font-size:12px;min-width:0}
 }
@@ -509,8 +512,6 @@ body[data-docked=true] #inspector {position:static;width:100%;height:100%}
     .card {padding:4px 4px 0}
     .caption svg {display:none}
     .preview {height:65px}
-    #compose-fields {display:block;padding:10px}
-    .compose-actions {justify-content:space-between}
     .message {padding-left:0}
     .message > svg {width:30px;height:30px;padding:6px}
     .message header {padding-left:38px;min-height:30px}
@@ -546,9 +547,8 @@ body[data-docked=true] #inspector {position:static;width:100%;height:100%}
 }
 
 /* Dispatch overview. Keep one scrolling surface for the whole inspector. */
-body[data-docked=true] #detail-name,
-body[data-docked=true] #elapsed,
-body[data-docked=true]:has(#overview:not([hidden]) #dispatch:not([hidden])) :is(#blocked-count,#progress strong) {display:none}
+body[data-docked=true] #detail-name {display:none}
+.task-heading:has(#progress:not([hidden]) #blocked-count:not(:empty)) #state-dot[data-state=running] {display:none}
 #phase,#pr-status,#coverage,#schedule,#dispatch-error,#history-error,.work-meta {font-size:13px;color:var(--muted);line-height:1.5}
 #detail-name {margin-top:14px}
 .message > svg.supervisor-mark,.timeline li > svg.supervisor-mark {padding:0;background:transparent;stroke:none}
@@ -556,9 +556,6 @@ body[data-docked=true]:has(#overview:not([hidden]) #dispatch:not([hidden])) :is(
 .progress-head,#work-actions {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}
 .progress-head {margin:16px 0 12px}
 .progress-head .overview-section {margin:0}
-#scopes {display:flex;flex-wrap:wrap}
-#scopes button {min-height:32px;color:var(--muted);padding:4px 8px;font-size:13px;font-weight:570;border-radius:var(--control-radius)}
-#scopes button[aria-pressed=true] {color:var(--accent);background:var(--selection)}
 #schedule:empty {display:none}
 #dispatch summary {cursor:pointer}
 #work-actions button,#more-notes {display:inline-flex;align-items:center;font-size:13px;color:var(--accent);
@@ -570,7 +567,7 @@ body[data-docked=true]:has(#overview:not([hidden]) #dispatch:not([hidden])) :is(
 #jump-checks {margin-left:auto}
 #in-flight {font:13px/1.45 var(--sans);color:var(--muted)}
 @media(pointer:coarse) {
-    #work-actions button,#scopes button,#more-notes {min-height:42px}
+    #work-actions button,#more-notes {min-height:42px}
 }
 .work-row {padding:9px 0 9px 26px}
 .work-row:is([data-state="Needs you"],[data-state=Blocked]) summary .work-meta {color:var(--amber);font-weight:550}
@@ -594,7 +591,7 @@ body[data-docked=true]:has(#overview:not([hidden]) #dispatch:not([hidden])) :is(
 body[data-docked=true] #activity-task {display:none}
 .timeline li[data-tone=alert] > strong {color:var(--amber)}
 .timeline li[data-tone=change] > strong {color:var(--accent)}
-.timeline li:has(details[open]) > p {display:none}
+.timeline li:has(.full-update[open]) > p {display:none}
 .timeline details > summary {cursor:pointer;padding:4px 0}
 .timeline details p {margin:6px 0 12px}
 .timeline time {font-variant-numeric:tabular-nums}
@@ -611,10 +608,10 @@ body[data-docked=true] #activity-task {display:none}
 #pr-status summary {padding-block:6px;cursor:pointer}
 
 .check-mark {position:absolute;left:-26px;top:3px;display:grid;place-items:center;width:16px;height:16px;
-    color:var(--muted);font:600 12px/1 var(--sans);border:1.5px solid currentColor;border-radius:var(--control-radius)}
-.check-mark[data-fill=complete] {border-color:var(--accent);background:var(--accent);color:var(--terminal)}
-.check-mark[data-fill=partial] {border-color:var(--accent);background:linear-gradient(to right,var(--accent) 50%,transparent 50%)}
-.check-mark[data-fill=unknown] {border-radius:50%;border-style:dashed}
+    color:var(--muted);font:600 12px/1 var(--sans);border:1.5px solid currentColor;border-radius:50%}
+.check-mark[data-fill=complete] {color:var(--accent)}
+.check-mark[data-fill=partial],.criterion[data-result=Unmet] .check-mark {color:var(--amber)}
+.check-mark[data-fill=partial]::before {content:"";width:8px;height:8px;border-radius:50%;background:linear-gradient(to right,currentColor 50%,transparent 50%)}
 .check-mark[data-active] {border:1.5px solid var(--accent);color:var(--accent)}
 .check-mark[data-active]::before {content:"";margin-left:2px;border:4px solid transparent;border-left:6px solid currentColor;border-right:0}
 .work-row:is([data-state=Blocked],[data-state="Needs you"]) .check-mark[data-fill=unknown] {
@@ -716,20 +713,6 @@ body[data-collapsed=true] #conversation-list :is(#brief-link,#supervisor-link) :
 .decision-item .brief-action:focus-visible {outline-offset:3px}
 .brief-page [data-tone=good],.brief-page [data-tone=live] {color:var(--green)}
 .brief-list {--inset:14px;--actions:82px;--ring:64px;--gutter:22px}
-.step-control {display:flex;flex:none;align-items:center;gap:10px;min-height:40px;cursor:pointer;
-    font-size:14px;color:var(--muted);font-weight:500}
-#show-steps {appearance:none;order:1;display:grid;align-items:center;margin:0;cursor:pointer;width:32px;height:18px;
-    background:var(--off);border-radius:9px;padding:3px}
-#show-steps::after {content:"";width:12px;height:12px;border-radius:50%;background:var(--text)}
-#show-steps:checked {background:var(--primary)}
-#show-steps:checked::after {transform:translateX(14px);background:white}
-#show-steps:focus-visible {outline-offset:3px}
-@media (forced-colors:active) {
-    #show-steps {appearance:auto;width:18px;padding:0}
-    #show-steps::after {content:none}
-}
-main:has(#briefing[hidden]) .step-control,.step-control:has(:disabled),
-main:not(:has(#show-steps:checked)) .brief-now {display:none}
 #brief-tasks>p {padding:24px 0}
 .brief-task {position:relative;isolation:isolate;min-width:0}
 .brief-task + .brief-task {border-top:1px solid var(--edge)}
@@ -750,9 +733,6 @@ main:not(:has(#show-steps:checked)) .brief-now {display:none}
 .brief-origin>:not(.sr):not(:first-child) {border-left:1px solid var(--off);padding-left:14px}
 .brief-project {display:inline-flex;align-items:center;gap:6px;min-width:0}
 .brief-origin .project-mark {width:16px;height:16px}
-.brief-now {display:block;color:var(--muted);font-size:15px;line-height:1.45;margin-top:8px;max-width:76ch;
-    white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.brief-task>details[open] .brief-now {display:none}
 .brief-queue>summary {display:flex;align-items:center;gap:8px;color:var(--accent);font-weight:550;
     min-height:40px;margin-top:6px}
 .brief-queue>summary::before {content:"";width:6px;height:6px;border:solid currentColor;
@@ -831,10 +811,9 @@ main:not(:has(#show-steps:checked)) .brief-now {display:none}
     .brief-task>details[open]>summary::after {bottom:22px}
     .brief-origin {margin-right:-36px;font-size:13px;gap:3px 10px}
     .brief-origin>:not(.sr):not(:first-child) {padding-left:0;border:none}
-    .step-control,.brief-action {min-height:44px}
+    .brief-action {min-height:44px}
     .brief-task header {gap:6px}
     .brief-meta {gap:2px 12px}
-    .brief-now {font-size:14px}
     .brief-todo {grid-template-columns:auto minmax(0,1fr);gap:4px 10px;font-size:15px}
     .brief-todo .brief-eta {grid-column:2}
     .brief-page small {font-size:13px}
@@ -851,11 +830,12 @@ main:not(:has(#show-steps:checked)) .brief-now {display:none}
 @media(max-width:700px) {
     .workspace-heading {grid-column:2;padding:0}
     #workspace-title {font-size:21px}
-    .step-control {font-size:13px;gap:6px}
 }
 .brief-channel {color:var(--accent);font-weight:550;padding:6px 0;min-height:36px;text-decoration:underline;text-underline-offset:3px}
 #channels {container:channels / inline-size;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr)}
-#channels:has(#channel-thread:not([hidden])) {grid-template-columns:clamp(345px,38%,650px) minmax(0,1fr)}
+#channels:has(#channel-graph:not([hidden]) + #channel-thread:not([hidden])) {grid-template-columns:clamp(320px,34%,460px) minmax(0,1fr)}
+#channel-graph[hidden] + #channel-thread {border-left:0}
+#channel-thread {--channel-inset:max(var(--thread-gutter), (100% - 1240px)/2)}
 .project-group {min-width:0}
 .project-head {display:flex;align-items:center}
 .project-head button {min-height:44px;padding:6px 8px}
@@ -891,10 +871,9 @@ body[data-collapsed=true] #conversation-list .groups {visibility:hidden}
 @media (pointer:coarse) {
     .project-head .project-caret {flex-basis:calc(44px + var(--inset))}
 }
-#channel-graph {container:team / inline-size;min-height:0;padding:32px clamp(20px,3cqi,64px);
-    background:radial-gradient(circle at 1px 1px,color-mix(in srgb,var(--muted) 10%,transparent) 1px,transparent 1.1px) 0 0/22px 22px,var(--base);overflow:auto}
+#channel-graph {container:team / inline-size;min-height:0;padding:22px 18px;
+    background:var(--base);overflow:auto;overscroll-behavior:contain}
 #channel-hub,#channel-map {max-width:100%}
-#channels:has(#channel-thread:not([hidden])) #channel-graph {padding-inline:18px}
 #channel-hub {display:flex;gap:16px;align-items:center}
 #channel-hub svg {width:52px;height:52px;stroke:none}
 #channel-hub h2,#channel-title {font-size:19px;color:var(--text);letter-spacing:-.014em}
@@ -948,6 +927,7 @@ body[data-collapsed=true] #conversation-list .groups {visibility:hidden}
     .member-name>svg {height:22px;width:22px;padding:2px;background:none}
     .channel-node {grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;border:0;border-top:1px solid var(--edge);
         background:transparent;padding:12px 10px}
+    .channel-node:hover {border-radius:0}
     .channel-node[aria-pressed=true] {box-shadow:inset 3px 0 var(--accent);background:var(--selection)}
     .channel-node:first-child {border-top:none}
     .handoff {grid-column:1/-1;border:none;padding:0;margin:2px 0 0 30px}
@@ -958,32 +938,36 @@ body[data-collapsed=true] #conversation-list .groups {visibility:hidden}
     .member-name {flex-wrap:wrap}
     .member-state {align-self:start}
 }
+@container team (min-width:360px) and (max-width:549px) {
+    #channel-map {--indent:48px;--trunk:21px;--branch-y:36px;--dot-offset:14px}
+    .project-team::before,.project-team::after,.project-team h3::before {display:block}
+}
 @container team (max-width:385px) {
     .member-agent {display:none}
 }
-#channel-back {display:flex;align-items:center;gap:4px;padding:6px 6px 6px 0;font-size:14px;color:var(--accent);margin-bottom:4px}
+#channel-back {display:none;align-items:center;gap:4px;padding:6px 6px 6px 0;font-size:14px;color:var(--accent);margin-bottom:4px}
 #channel-back svg {transform:rotate(90deg);width:16px;height:16px}
 #channel-thread {border-left:1px solid var(--edge);background:var(--base)}
-#channel-thread {display:flex;flex-direction:column;min-width:0;min-height:0}
-#channel-thread>header {padding:20px var(--thread-gutter) 16px;border-bottom:1px solid var(--edge)}
-#channel-title {overflow-wrap:anywhere;line-height:1.35}
-#channel-detail {margin-top:5px}
-#channel-view {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;padding:20px var(--thread-gutter)}
+#channel-thread {display:flex;flex-direction:column;min-width:0;min-height:0;overflow:auto}
+#channel-thread>header {padding:20px var(--channel-inset) 16px;border-bottom:1px solid var(--edge)}
+#channel-title {overflow-wrap:anywhere;line-height:1.35;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#channel-detail {margin-top:5px;overflow-wrap:anywhere}
+#channel-view {flex:1;min-height:min(96px,22dvh);overflow:auto;overscroll-behavior:contain;overflow-anchor:none;padding:20px var(--channel-inset)}
 #channel-older {display:block;margin:0 auto 16px}
 #channel-log {display:flex;flex-direction:column;gap:22px}
 #channel-log .message {font-size:15px;line-height:1.6;overflow-wrap:anywhere}
-#channel-log .message strong {font-size:15px}
+#channel-log .message header strong {font-size:15px}
 #channel-log .withheld {color:var(--muted);font-size:14px}
 
 #channel-error,#channel-send-error {color:var(--red);padding:8px var(--thread-gutter);font-size:13px}
-.channel-foot {border-top:1px solid var(--edge);padding:16px var(--thread-gutter);background:var(--rail)}
+.channel-foot {border-top:1px solid var(--edge);padding:16px var(--channel-inset);background:var(--rail)}
 #channel-passive,#channel-compose>div {display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}
 #channel-passive small {margin-right:auto}
 .channel-foot button {padding:8px 12px;font-size:14px;font-weight:550;border-radius:var(--control-radius)}
 #channel-send,#channel-join {background:var(--primary);color:#fff}
 #channel-send:disabled {opacity:.5}
 #channel-compose label {display:block;font-size:14px;font-weight:550}
-#channel-draft {width:100%;resize:vertical;max-height:20dvh;font:16px/1.5 var(--sans);padding:8px 12px;
+#channel-draft {width:100%;min-height:42px;max-height:20dvh;font:16px/1.5 var(--sans);padding:8px 12px;
     color:var(--text);background:var(--base);border:1px solid var(--edge);border-radius:var(--control-radius);margin:8px 0}
 @container channels (max-width:800px) {
     #channel-graph {padding:18px 14px}
@@ -1003,8 +987,15 @@ body[data-collapsed=true] #conversation-list .groups {visibility:hidden}
 }
 .thread {container:thread / inline-size}
 @container thread (max-width:800px) {
-    #channels:has(#channel-thread:not([hidden])) {grid-template-columns:minmax(0,1fr)}
+    #channels:has(#channel-graph:not([hidden]) + #channel-thread:not([hidden])) {grid-template-columns:minmax(0,1fr)}
+    #channel-back {display:flex}
     #channels:has(#channel-thread:not([hidden])) #channel-graph {display:none}
+}
+@media(max-height:560px) {
+    #channel-thread>header,.channel-foot {padding-block:6px}
+    #channel-title {-webkit-line-clamp:1}
+    #channel-detail,#channel-compose label,#channel-compose small {font-size:13px;line-height:1.3}
+    #channel-draft {height:44px;margin-block:4px}
 }
 /* Show monitor evidence next to the resource or task it describes. */
 #health-note:empty {display:none}
@@ -1024,41 +1015,25 @@ body[data-collapsed=true] #conversation-list #brief-link[data-alert=true]::after
 
 /* Task inspector: one scroll surface, current round before work history. */
 #inspector #overview {padding:4px 16px 24px;font-size:14px;line-height:1.5}
-#overview #detail-name {font-size:16px;letter-spacing:normal;margin-top:12px}
-#current-progress,#accept-panel {padding-block:16px;border-bottom:1px solid var(--edge)}
+#overview #detail-name {font-size:16px;letter-spacing:normal;margin-top:12px;text-wrap:balance}
+#accept-panel {padding-top:16px;margin-top:12px;border-top:1px solid var(--edge)}
 #dispatch .overview-section {border:0;padding:0;margin:0;align-items:baseline;flex-wrap:wrap;gap:4px 8px;font-size:16px;font-weight:620}
-#current-count,#accept-round {font-size:13px;font-weight:550;font-variant-numeric:tabular-nums;color:var(--muted)}
-#current-count {color:var(--accent);font-size:14px}
-#current-meter {display:block;width:100%;height:6px;margin-top:8px;border:0;
-    background:var(--muted-surface);accent-color:var(--green);appearance:none}
-#current-meter::-webkit-progress-bar {background:var(--muted-surface)}
-#current-meter::-webkit-progress-value {background:linear-gradient(90deg,var(--meter-start),var(--meter-end))}
-#current-meter::-moz-progress-bar {background:linear-gradient(90deg,var(--meter-start),var(--meter-end))}
-#current-states,#accept-source {font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted);margin:8px 0 0}
-#current-states {display:flex;flex-wrap:wrap;gap:4px 12px}
-#current-states span {white-space:normal}
-#current-states :is([data-state="Needs you"],[data-state=Blocked]),#accept-source[data-tone=warn],
-#dispatch-error {color:var(--amber);font-weight:600}
-#current-states [data-state="In progress"],#accept-source[data-tone=good] {color:var(--accent);font-weight:550}
+#accept-round {font-size:13px;font-weight:550;font-variant-numeric:tabular-nums;color:var(--muted)}
+#accept-source {font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted);margin:8px 0 0}
+#accept-source[data-tone=warn],#dispatch-error {color:var(--amber);font-weight:600}
+#accept-source[data-tone=good] {color:var(--accent);font-weight:550}
 #dispatch .criterion,#dispatch .work-row {padding-block:8px}
-#dispatch .criterion+.criterion,#met-results,#dispatch .work-row+.work-row {border-top:1px solid var(--edge)}
-#dispatch .criterion-name {font-weight:550}
+#dispatch .criterion+.criterion,#dispatch .work-row+.work-row {border-top:1px solid var(--edge)}
+#dispatch .criterion-name {font-weight:430}
+#dispatch #work-list:not(:empty),#open-blocks:not(:empty) {padding-top:8px}
+#overview .detail-section > summary {font-size:14px;font-weight:550;cursor:pointer}
+#overview .detail-section > summary span {color:var(--muted);font-weight:400;margin-left:4px}
 #dispatch .criterion summary:hover .criterion-name {color:var(--accent)}
-#met-results {margin-top:8px;padding-top:8px}
-#met-count,#dispatch #jump-checks {font:550 14px/1.5 var(--sans);color:var(--accent);padding:0;text-align:left}
-#dispatch #jump-checks {min-height:32px}
-#met-count:hover,#dispatch #jump-checks:hover {text-decoration:underline}
-#dispatch #scopes {gap:4px;margin:16px 0 8px}
-#dispatch #scopes button {flex:1 1 auto;font-size:14px;padding-inline:6px}
 #schedule:not(:empty),#coverage:not(:empty) {margin:8px 0}
 #dispatch #pr-status {border-top:1px solid var(--edge);padding-top:8px}
 #pr-status summary {font-size:14px;font-weight:550}
 #overview .detail-section {margin:16px 0;padding-top:12px}
-#duration summary {font-size:15px}
-@media(pointer:coarse) {
-    #met-count,#dispatch #jump-checks {padding-block:10px;min-height:44px}
-}
+
 @media(max-width:360px) {
     #inspector #overview {padding-inline:12px}
-    #dispatch #scopes button {font-size:13px;padding-inline:4px}
 }

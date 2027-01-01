@@ -12,7 +12,9 @@ function projectTeams() {
     const latest = latestMessages(view, el("channel-new"));
     const posting = new Set(), failures = new Map();
     const saved = readTab("channel");
-    const members = new Map();
+    const members = new Map(), positions = new Map();
+    const graph = el("channel-graph");
+    let graphTop = 0;
     let channel, project = saved.project, preferred = saved.key || saved.id;
     const model = id => ({codex:"Codex",claude:"Claude Code",devin:"Devin"})[id] || id || "";
     const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
@@ -25,7 +27,21 @@ function projectTeams() {
         typeof note.text === "string" && ["user","inner","supervisor"].includes(note.sender);
     const endpoint = id => "/api/channel/" + encodeURIComponent(id);
 
+    // Remember only the reading position, never a transcript. A worker can
+    // receive more messages while the reader is looking at another member.
+    function rememberPosition() {
+        if (!channel?.loaded) return;
+        if (!channel.slot && nearBottom(view)) {
+            positions.delete(channel.key);
+            return;
+        }
+        const top = view.getBoundingClientRect().top;
+        const row = [...log.children].find(item => !item.hidden && item.getBoundingClientRect().bottom > top);
+        positions.set(channel.key, {version:channel.version, offset:view.scrollTop,
+            id:Number(row?.dataset.message), y:row?.getBoundingClientRect().top - top, last:channel.last});
+    }
     function close() {
+        rememberPosition();
         latest.hidden = true;
         el("channel-thread").hidden = true;
         if (!channel) return;
@@ -42,7 +58,13 @@ function projectTeams() {
         send.disabled = posting.has(channel.id);
         el("channel-send-error").textContent = failures.get(channel.id) || "";
     }
-    join.onclick = () => { if (channel && !channel.slot) { compose(true); draft.focus(); } };
+    join.onclick = () => {
+        if (!channel || channel.slot) return;
+        const follow = nearBottom(view);
+        compose(true);
+        if (follow) view.scrollTop = view.scrollHeight;
+        draft.focus();
+    };
     el("channel-cancel").onclick = () => { compose(false); join.focus(); };
     bindSendKeys(draft, send);
     draft.oninput = () => writeTab("shared." + channel.id, {text:draft.value});
@@ -54,6 +76,7 @@ function projectTeams() {
             if (thread.rows.has(note.id)) continue;
             const row = node("article", "", "message");
             row.dataset.sender = note.sender;
+            row.dataset.message = note.id;
             const head = node("header");
             const time = node("time");
             head.append(node("strong", roles[note.sender]), time);
@@ -83,7 +106,8 @@ function projectTeams() {
         const after = current.last;
         const live = !older && current.loaded;
         const query = older ? "?before=" + current.first : live ? "?after=" + after : "";
-        let more = false;
+        const previousFirst = current.first;
+        let more = false, earlier = false;
         current.loading = true;
         try {
             const result = await readOverview(current, "channel/" + encodeURIComponent(current.id) + query);
@@ -95,6 +119,19 @@ function projectTeams() {
                 current.last = Math.max(current.last, message.id);
             }
             insert(current,result.messages,older);
+            const position = current.restore;
+            if (position) {
+                // Fetch earlier pages only until the visible message is back.
+                earlier = result.more && current.first < previousFirst && current.first > position.id;
+                if (!earlier) {
+                    const row = current.rows.get(position.id);
+                    if (row && !row.hidden) view.scrollTop += row.getBoundingClientRect().top -
+                        view.getBoundingClientRect().top - position.y;
+                    else view.scrollTop = position.offset;
+                    latest.hidden = current.last <= position.last || nearBottom(view);
+                    current.restore = null;
+                }
+            }
             more = live && result.more && current.last > after;
             current.loaded = true;
             if (older) current.olderFailed = false;
@@ -106,6 +143,7 @@ function projectTeams() {
             el("channel-error").textContent = older ? "Earlier messages unavailable. Try loading them again." :
                 "Channel unavailable. Retrying…";
         } finally { current.loading = false; }
+        if (earlier) return refresh(true);
         if (more) return refresh();
     }
     el("channel-older").onclick = () => refresh(true);
@@ -171,7 +209,7 @@ function projectTeams() {
             log.replaceChildren(...cards);
             el("channel-empty").textContent = result.answer ? "" : slot.state === "busy" ? "Waiting for the result…" : "No result recorded.";
             el("channel-error").textContent = "";
-            view.scrollTop = 0;
+            view.scrollTop = current.restore?.offset || 0;
             current.loaded = true;
         } catch {
             if (channel === current) {
@@ -189,10 +227,13 @@ function projectTeams() {
         const version = slot && JSON.stringify([slot.agent, slot.turn, slot.updated, slot.state, slot.turn_state]);
         const changed = key !== channel?.key || version !== channel.version;
         if (changed) {
+            if (!channel || graph.clientWidth) graphTop = graph.scrollTop;
             close();
             preferred = key;
             writeTab("channel", {project, key, id});
             channel = {id, key, slot, version, rows:new Map(), first:Infinity, last:0, controller:new AbortController()};
+            const position = positions.get(key);
+            if (position?.version === version) channel.restore = position;
             el("channel-thread").hidden = false;
             el("channel-older").hidden = true;
             el("channel-error").textContent = "";
@@ -210,10 +251,11 @@ function projectTeams() {
             }
         }
         for (const b of map.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === button));
-        el("channel-title").textContent = task.title;
+        el("channel-title").textContent = el("channel-title").title = task.title;
         el("channel-detail").textContent = (slot ?
             [owner(slot) + " → Assistant " + slot.slot, model(slot.agent), assistantState(slot), "Turn " + slot.turn, "Updated " + stamp(slot.updated)] :
             ["Supervisor ↔ Worker", model(task.agent), workerState(task), agentCount(task.worker_messages)]).filter(Boolean).join(" · ");
+        if (focus || changed) button.scrollIntoView?.({block:"nearest"});
         if (focus) el("channel-title").focus({preventScroll:true});
         if (slot) return loadAssignment(channel);
         if (changed || focus) return refresh();
@@ -226,9 +268,17 @@ function projectTeams() {
         close();
         preferred = undefined;
         writeTab("channel", {project});
-        button?.focus();
+        graph.scrollTop = graphTop;
+        button?.focus({preventScroll:true});
+        button?.scrollIntoView?.({block:"nearest"});
     }
     el("channel-back").onclick = back;
+    el("channel-title").onkeydown = event => {
+        // The previous tab stop in a split view is otherwise the last team member.
+        if (event.key !== "Tab" || !event.shiftKey || !graph.clientWidth || !channel) return;
+        event.preventDefault();
+        members.get(channel.key)?.button.focus();
+    };
 
     // Assignment ownership scopes access and stale responses. It does not
     // define a reporting hierarchy or prove that the worker received a result.
@@ -313,7 +363,7 @@ function projectTeams() {
         }
         const active = group.filter(t => t.liveness === "running").length;
         el("worker-count").textContent = (active === group.length ? "" : active + " active of ") +
-            plural(group.length,"worker") + " · " + plural(total,"assistant");
+            plural(group.length,"worker") + (total ? " · " + plural(total,"assistant") : "");
         map.replaceChildren(...teams);
         el("channel-none").hidden = Boolean(group.length);
         if (focus) (members.get(focus)?.button || directory.get(project)?.button)?.focus({preventScroll:true});
@@ -322,6 +372,7 @@ function projectTeams() {
         if (chosen !== undefined) {
             close();
             preferred = undefined;
+            if (chosen !== project) graph.scrollTop = 0;
             project = chosen;
             writeTab("channel", {project});
         }
@@ -334,9 +385,16 @@ function projectTeams() {
         }
         if (!directory.has(project)) project = directory.keys().next().value;
         renderMap();
+        // A lone worker has no peer to switch to. With a team, keep a stable
+        // split view on desktop and drill into a member on smaller screens.
+        const single = members.size === 1;
+        graph.hidden = el("channel-back").hidden = single;
         if (members.has(target)) return show(target, Boolean(requested));
+        if (single || (chosen !== undefined && members.size && el("channels").clientWidth > 800))
+            return show(members.keys().next().value, chosen !== undefined);
         if (channel) back();
         else el("channel-thread").hidden = true;
+        if (chosen !== undefined) members.values().next().value?.button.focus();
     }
     function offline() {
         if (channel?.slot) {

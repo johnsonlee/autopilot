@@ -243,7 +243,7 @@ class SharedSupervisorTest(Case):
                                         "--direct-request", str(request), *extra, **overrides)
             return code, json.loads(output)
 
-        asked = self.direct(USER, "Please create the task we discussed")
+        asked = self.direct(USER, "修复刚才讨论的登录问题，补上回归测试。")
         reply = self.direct(SUPERVISOR, "Creating it")
         for unknown in (reply["id"], 999):  # only a message the user sent can ask
             code, result = new(unknown)
@@ -322,23 +322,27 @@ class SharedSupervisorTest(Case):
         # the worker's, the unrelated one and one per request, none for the failed attempts
         self.assertEqual(len(open_tasks), 7)
 
-    def test_direct_guidance_separates_discussion_creation_and_start(self):
-        text = self.shared.instruction()
-        self.assertTrue(text.endswith(DIRECT_GUIDANCE))
+    def test_direct_guidance_distinguishes_discussion_assignment_and_create_only(self):
+        self.assertTrue(self.shared.instruction().endswith(DIRECT_GUIDANCE))
         for phrase in ("task=@supervisor", "receiver=user", "belongs to no task",
-                       "Discussing, asking and planning create nothing",
-                       "only after the user explicitly asks", "ask one focused question",
-                       "SKILL.md steps 1 and 2 only", "stop once task new succeeded",
-                       "A request to create a task is not a request to run it",
-                       "launch and dispatch (step 3) only when the user also asked in that conversation to start",
-                       "created and not started, and ask whether to start it",
-                       "--direct-request ID", "never create a second task",
-                       "Creating and starting are different facts", "exact task ID",
-                       "created only, launched or dispatched", "Report a failed step as failed",
-                       "Never announce a task, launch or dispatch that no command confirmed"):
+                       "Answer questions and discuss ideas without creating work",
+                       "Continue an existing task for follow-ups", "Ask one focused question only",
+                       "For a clear assignment you are the caller", "without a separate start command",
+                       "or create a task, stop after creation", "Honor any limits",
+                       "--direct-request ID", "original user message ID", "Never duplicate a task",
+                       "exact task ID", "created only, launched or dispatched", "Report a failed step"):
             self.assertIn(phrase, DIRECT_GUIDANCE)
-        # Nothing in it tells the supervisor to go on to launch by default.
-        self.assertNotIn("steps 1 to 3", DIRECT_GUIDANCE)
+
+    def test_saved_direct_guidance_is_replaced_once_without_changing_custom_instructions(self):
+        from autopilot.agent_messaging import SUPERVISOR_GUIDANCE
+        from autopilot.shared_supervisor import LEGACY_DIRECT_GUIDANCE
+        path = self.shared.root / "objective.json"
+        prefix = "Wait for review before merging. " + SUPERVISOR_GUIDANCE + " "
+        durable_json(path, {"goal": prefix + LEGACY_DIRECT_GUIDANCE})
+        expected = "/goal " + prefix + DIRECT_GUIDANCE
+        self.assertEqual(self.shared.cli_goal(), expected)
+        self.assertEqual(self.shared.cli_goal(), expected)
+        self.assertEqual(self.shared.read_record(path)["goal"], prefix + DIRECT_GUIDANCE)
 
     def test_unknown_tmux_state_never_spawns_or_reports_worker_exit(self):
         self.task("first")

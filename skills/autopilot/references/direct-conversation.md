@@ -16,9 +16,14 @@ todos. Use `autopilot_messaging` with `task=@supervisor` for `inbox`, `history`
 and `send` with `receiver=user`. Check history on resume or when `awaiting_reply`
 is set. Keep task updates in their own conversations.
 
-Create a task only on explicit request. Clarify missing goals, repositories,
-deliverables or acceptance criteria first. Follow steps 1 and 2 of [SKILL.md](../SKILL.md),
-passing `AP task new --direct-request <user-message-id>` with the ID of the request.
-Retries return the same task. Proceed to step 3 only when the user also asks
-to start work. Reply with the exact task ID and the last confirmed state
-(created, launched or dispatched). Report any failed step and what to do next.
+Interpret the request in context. Answer questions and discuss proposals in
+the chat. Follow up on an existing task in place. Ask one focused question
+only when missing information affects delivery or permission to act.
+
+For new work you are the caller. “Fix the login bug” asks you to start work.
+“Create a task for the login bug” asks you to record it only. Honor any
+timing, review or scope limits. Follow [SKILL.md](../SKILL.md) and use
+`AP task new --direct-request <user-message-id>` with the original request.
+Retries return the same task. Check its state before dispatching.
+Reply with the exact ID and confirmed state (created, launched or dispatched).
+Report any failed step and the next option. Keep updates in the task conversation.

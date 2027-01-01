@@ -12,11 +12,11 @@ release workflow turns that section into a version when it is merged, and sets
   project conversation. Shift+Enter inserts a new line. Command+Enter and
   Ctrl+Enter also send.
 
-- **Supervisor** opens a private conversation without a task. Switch between
-  **Message** and **Create task** without changing your draft. Send a task
-  description to request creation. The supervisor reports the task ID and
-  starts work only when asked. If direct messaging is unavailable or unverified,
-  **Draft only** keeps drafts editable and disables sending.
+- **Supervisor** accepts questions and assignments in one private conversation.
+  Describe the work to start it, or ask to record a task for later. Follow-ups
+  stay with the existing task. The supervisor replies with the task ID and
+  confirmed status. **Draft only** indicates that direct messaging is unavailable
+  or unverified.
 - Delete an inactive task from its project by confirming its exact ID. Registered or
   running assistants block deletion. Worktrees stay by default. Selecting
   **Also remove worktrees** before confirmation permanently discards all local
@@ -29,7 +29,9 @@ release workflow turns that section into a version when it is merged, and sets
   identify a standalone skill when the current acceptance check and the
   task’s own skill manifest agree on its name. The project view groups tasks
   under the supervisor. Each task lists its worker and assistants as peers and
-  shows who assigned each assistant. Select a worker to read or join its conversation
+  shows who assigned each assistant. Single-worker projects without assistants
+  open the conversation directly. On desktop the team stays in place while
+  switching between members. Select a worker to read or join its conversation
   with the supervisor, or an assistant to see its latest assignment and result.
   Long or sensitive content stays hidden. The supervisor acknowledges receipt
   and verifies the result separately.
@@ -39,8 +41,8 @@ release workflow turns that section into a version when it is merged, and sets
   has yet to start or has exited. Expand a task for the plan and
   blockers without marking messages read. Reply opens the relevant conversation
   and preserves an unsent draft.
-- The right panel shows Current progress and Acceptance for the selected task,
-  with all gaps, pending checks and unverified criteria visible in full.
+- The task header shows progress once. Details lists open steps and every
+  acceptance criterion, including verified results, gaps and pending checks.
   Expand a criterion for supporting evidence. The panel also includes optional issue
   and PR snapshots and read-only evidence from both channels. The supervisor
   uses a control tower icon. All four README headers use the Autopilot logo.
@@ -78,8 +80,8 @@ release workflow turns that section into a version when it is merged, and sets
 - Briefing shows the project and finite step count with each task. A ring of
   squares shows progress, excluding ongoing and cancelled steps. Tasks without
   a finite plan have no percentage. Acceptance remains a separate assessment.
-- Briefing puts pending decisions first. Show steps adds the current action
-  to compact task rows. Expanded rows separate blockers and their causes from
+- Briefing puts pending decisions first.
+  Expanded rows separate blockers and their causes from
   the execution plan. Keyboard focus follows a task across refreshes.
   Status prioritizes decisions, blockers, waits and progress alerts over worker
   liveness. Expand a task for the evidence. The console omits internal learning
@@ -99,7 +101,9 @@ release workflow turns that section into a version when it is merged, and sets
 - The supervisor groups related updates and skips unchanged status unless the user
   requests a reporting interval. Decisions and blockers still get prompt updates.
 
-- Overview shows progress and acceptance without waiting for message history.
+- Conversation and Activity show supervisor assessments as verdicts with
+  evidence. Adjacent assessments in a conversation share a round heading.
+- Overview shows open steps and acceptance without waiting for message history.
   Long local plans put decisions, blockers, CI waits, recent work and explicit next
   steps first. Expand the list for all tasks. Issue snapshots stay separate.
 

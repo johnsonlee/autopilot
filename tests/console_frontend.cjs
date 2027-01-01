@@ -599,8 +599,10 @@ test("the overview and shared topic follow the selected task without reading hid
     assert.equal(ids["done-count"].textContent,"2/4");
     assert.equal(ids["task-meter"]["aria-valuetext"],"2 of 4 done");
     assert.equal(ids["task-meter"]["aria-valuenow"],"50");
-    assert.equal(ids["todo-progress"]["aria-valuenow"],"50");
-    assert.match(ids["phase-time"].text(),/CI wait Unknown.*Unattributed 3m/);
+    assert.equal(ids["blocked-count"].textContent,"1 blocked");
+    assert.equal(ids.elapsed.textContent,"5m elapsed");
+    assert.deepEqual(ids["phase-time"].querySelectorAll("dt").map(el=>el.textContent),["Execution","Unattributed"]);
+    assert.deepEqual(ids["phase-time"].querySelectorAll("dd").map(el=>el.textContent),["1m","3m"]);
     ids.draft.value="follow up";
     ids.messages.children[0].querySelector(".topic-tag").onclick();await settle();
     assert.equal(ids.topic.value,"#44");
@@ -645,7 +647,8 @@ test("local completion is never a saturation warning and disappears on missing e
     await h.tick();await settle();
     assert.equal(ids["memory-meter"].dataset.level,"high");
     assert.equal(ids["task-meter"].dataset.level,"normal");
-    assert.equal(ids["todo-ratio"].textContent,"12/12");
+    assert.equal(ids["done-count"].textContent,"12/12");
+    assert.equal(ids["phase-time"].children.length,0);
     assert.equal(ids["blocked-count"].textContent,"");
     facts.counts.in_progress=facts.ongoing=1;
     await h.tick();await settle();
@@ -660,11 +663,11 @@ test("local completion is never a saturation warning and disappears on missing e
     await h.tick();await settle();
     assert.equal(ids["completion-counts"].textContent,"12 done · 1 cancelled");
     assert.equal(ids["task-meter"].hidden,true);
-    assert.equal(ids["todo-ratio"].textContent,"");
+    assert.equal(ids["done-count"].textContent,"");
     facts.counts.cancelled=facts.counts.done=0;
     await h.tick();await settle();
     assert.equal(ids.progress.hidden,true);
-    assert.equal(ids["todo-progress"].hidden,true);
+    assert.equal(ids["task-meter"].hidden,true);
     assert.equal(ids["todo-total"].textContent,"None recorded");
     h.summary=async()=>({ok:false});
     await h.tick();await settle();
@@ -753,6 +756,12 @@ test("collapsed desktop navigation keeps the mark and the phone menu is independ
     }
 });
 
+// The DOM stub does not fire the native details toggle event.
+function disclose(group,open=true) {
+    group.open=open;
+    group.ontoggle();
+}
+
 test("dispatch separates the selected plan, issue snapshot and multi-topic evidence",async()=>{
     const h=harness(),{ids}=h;await settle();
     h.tasks=[{...one,status:"open"},{...two,status:"open"}];
@@ -775,8 +784,10 @@ test("dispatch separates the selected plan, issue snapshot and multi-topic evide
     assert.equal(ids["detail-name"].textContent,one.title);
     assert.equal(ids["fallback-plan"].hidden,true);
     assert.doesNotMatch(ids.coverage.text(),/monitoring|queued/i);
-    assert.equal(ids.plan.textContent,"Tasks 3");
-    assert.equal(ids.issues.textContent,"Issues 2");
+    assert.equal(ids.issues.hidden,false);
+    assert.equal(ids["issues-count"].textContent,"2");
+    assert.equal(ids["issues-list"].children.length,0);
+    assert.equal(ids.past.hidden,true);
     assert.match(ids.schedule.text(),/Next · Publish.*#3 needs #1/);
     const work=ids["work-list"];
     assert.match(work.text(),/Needs you.*Owner · worker.*Approve.*Trace #42/s);
@@ -791,11 +802,16 @@ test("dispatch separates the selected plan, issue snapshot and multi-topic evide
     assert.doesNotMatch(work.children[0].children[0].text(),/<img>/);
     assert.doesNotMatch(work.text(),/Waiting for CI/);
     work.children[0].open=true;
-    ids.issues.onclick();assert.match(ids["work-list"].text(),/Release/i);
+    disclose(ids.issues);
+    assert.equal(ids["issues-list"].children.length,2);
+    assert.match(ids["issues-list"].text(),/Release/);
+    assert.match(ids["issue-source"].text(),/org\/name/);
+    assert.doesNotMatch(work.text(),/Release|\[needs-user\]|\[owner:|\[next\]|\[depends:/);
     assert.equal(ids.subjects,undefined);
     assert.match(ids.topic.text(),/Filter by topic.*#42.*#99.*Unassigned/);
     assert.doesNotMatch(work.text(),/Other work|<img>|Last report/);
-    ids.plan.onclick();assert.equal(work.children[0].open,true);
+    disclose(ids.issues,false);
+    assert.equal(work.children[0].open,true);
     projectTasks(ids).children[1].firstElementChild.onclick();await settle();
     assert.equal(ids.dispatch.hidden,true);assert.equal(work.children.length,0);
 });
@@ -973,7 +989,9 @@ test("late dispatch, mismatched response and empty restored plan stay within the
     release({ok:true,json:async()=>({...plan("one"),phase:{name:"foreign phase",at:12}})});
     await delayed;
     assert.equal(ids["detail-name"].textContent,two.title);
-    assert.match(ids.coverage.text(),/No local tasks/);
+    assert.equal(ids.coverage.hidden,true);
+    assert.equal(ids["work-list"].children.length,0);
+    for(const id of ["past","issues","pr-status","progress"]) assert.equal(ids[id].hidden,true,id);
     assert.doesNotMatch(ids.phase.text(),/foreign/);
     assert.equal(ids["dispatch-roles"],undefined);
     h.listeners.pagehide();
@@ -1070,19 +1088,24 @@ test("acceptance orders gaps first and never promotes PR checks to round accepta
     h.topics=async()=>({ok:true,json:async()=>({task:"one",more:false,messages:[]})});
     await h.tick();await ids.details.onclick();
     assert.deepEqual(ids.criteria.children.map(x=>x.dataset.result),
-        ["Unmet","Unmet","Unverified","Unverified","Unverified","Unverified"]);
+        ["Unmet","Unmet","Unverified","Unverified","Unverified","Unverified","Met"]);
     assert.match(ids.criteria.text(),/220 ms.*Cache.*Run again.*No reader.*Test ARM/s);
-    assert.doesNotMatch(ids.criteria.text(),/Replayed|Only one PR/);
+    assert.doesNotMatch(ids.criteria.text(),/Only one PR/);
     assert.equal(ids["accept-source"].text(),"2 gaps · 4 unverified");
-    assert.deepEqual(ids["met-list"].children.map(x=>x.dataset.result),["Met"]);
-    assert.match(ids["met-list"].text(),/Output.*Replayed/s);
-    assert.equal(ids["met-results"].open,false);
+    const headings=ids.criteria.children.map(row=>row.firstElementChild.text());
+    assert.match(headings[0],/Latency.*Gap · 220 ms/);
+    assert.match(headings[1],/Migration.*Gap · No reader/);
+    assert.match(headings.at(-1),/Output/);
+    assert.doesNotMatch(headings.join(" "),/Cache|Run again|Replayed/);
+    const details=ids.criteria.querySelectorAll("details");
+    assert.deepEqual(details.map(row=>row.dataset.result),["Unmet","Met"]);
+    assert.ok(details.every(row=>!row.open));
+    assert.match(details[1].text(),/Output.*Replayed/s);
     assert.match(ids["pr-status"].text(),/#22 only.*Review decision unknown.*0 unresolved/);
     assert.doesNotMatch(ids["work-list"].text(),/Needs you/);
     plan.acceptance=null;plan.pr=null;await h.tick();await settle();
     assert.equal(ids.criteria.children.length,0);
-    assert.equal(ids["met-results"].hidden,true);
-    assert.equal(ids["met-list"].children.length,0);
+    assert.equal(ids["accept-round"].text(),"");
     assert.equal(ids["more-criteria"],undefined);
     assert.match(ids["accept-source"].text(),/No verified list/);
     assert.equal(ids["pr-status"].hidden,true);
@@ -1108,8 +1131,8 @@ test("ordinary blocks are distinct from explicitly outstanding user decisions",a
 });
 
 test("all native selects reserve a non-interactive trailing chevron",()=>{
-    assert.equal(html.match(/<select /g).length,3);
-    for(const id of ["priority","topic","message-kind"]) assert.match(html,new RegExp('class="[^"]*select-control"[^>]*>[^<]*<select id="'+id+'"[^]*?</select>\\s*<svg aria-hidden="true"'));
+    assert.equal(html.match(/<select /g).length,2);
+    for(const id of ["priority","topic"]) assert.match(html,new RegExp('class="[^"]*select-control"[^>]*>[^<]*<select id="'+id+'"[^]*?</select>\\s*<svg aria-hidden="true"'));
     const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
     assert.match(css,/\.select-control > svg \{[^}]*right:12px[^}]*pointer-events:none/);
     assert.match(css,/\.topic-select > svg \{right:13px/);
@@ -1126,23 +1149,25 @@ test("read-only checklist marks require counts for partial work and scoped accep
     h.topics=async()=>({ok:true,json:async()=>({task:"one",messages:[],more:false})});
     await h.tick();await ids.details.onclick();
     const marks=root=>root.querySelectorAll("i").map(mark=>mark.dataset.fill);
-    assert.deepEqual(marks(ids.criteria),["empty","partial","unknown","unknown"]);
-    assert.deepEqual(marks(ids["met-list"]),["complete"]);
+    assert.deepEqual(marks(ids.criteria),["empty","partial","unknown","unknown","complete"]);
     assert.deepEqual(marks(ids["work-list"]).sort(),["empty","empty","partial","unknown"]);
     assert.match(ids.criteria.text(),/1\/3.*Two readers.*Add both.*Replay/s);
     assert.match(ids["work-list"].text(),/2\/3/);
     assert.equal(ids["dispatch-roles"],undefined);
     assert.equal(ids["fallback-agents"],undefined);
-    for (const root of [ids.criteria,ids["met-list"],ids["work-list"]]) {
+    for (const root of [ids.criteria,ids["work-list"]]) {
         for (const mark of root.querySelectorAll("i")) {
             assert.equal(mark.role,"img");
             assert.ok(mark["aria-label"]);
         }
         assert.doesNotMatch(root.text(),/Completed|Progress unknown|Partial|Unverified|Unmet|\bMet\b/);
     }
-    ids.past.onclick();
-    assert.deepEqual(marks(ids["work-list"]),["complete"]);
-    const completed=ids["work-list"].children.find(row=>row.dataset.state==="Completed");
+    assert.equal(ids["past-list"].children.length,0);
+    disclose(ids.past);
+    assert.deepEqual(marks(ids["past-list"]),["complete"]);
+    assert.deepEqual(marks(ids["work-list"]).sort(),["empty","empty","partial","unknown"]);
+    const completed=ids["past-list"].firstElementChild;
+    assert.equal(completed.dataset.state,"Completed");
     assert.equal(completed.children[0].querySelector(".work-meta"),null);
 });
 
@@ -1242,17 +1267,23 @@ test("a large plan exposes every block and next step and keeps all work retrieva
     assert.deepEqual(visible().map(r=>r.dataset.key).sort(),["t53","t54","t55","t56","t57"]);
     ids["all-work"].onclick();
     assert.equal(visible().length,29);
-    assert.equal(ids.past.text(),"History 28");
+    assert.equal(h.document.activeElement,visible()[5].firstElementChild);
+    assert.equal(ids["jump-checks"].hidden,false);
+    assert.equal(ids["past-count"].text(),"28");
+    assert.equal(ids["past-list"].children.length,0);
     assert.equal(ids["all-work"]["aria-expanded"],"true");
     h.listeners.pagehide();
     assert.ok(JSON.parse(tab.get("autopilot.desk.one")).expanded.includes("all-work"));
     ids["all-work"].onclick();assert.equal(visible().length,5);
+    assert.equal(h.document.activeElement,ids["all-work"]);
+    assert.equal(ids["jump-checks"].hidden,true);
     const restored=harness(null,false,tab);await settle();
     restored.tasks=h.tasks;restored.dispatch=h.dispatch;restored.topics=h.topics;
     await restored.tick();await settle();
     assert.equal(restored.ids["work-list"].children.filter(r=>!r.hidden).length,29);
-    restored.ids.past.onclick();
-    assert.equal(restored.ids["work-list"].children.length,28);
+    disclose(restored.ids.past);
+    assert.equal(restored.ids["past-list"].children.length,28);
+    assert.equal(restored.ids["work-list"].children.length,29);
     assert.equal(restored.ids["all-work"]["aria-expanded"],"true");
 });
 
@@ -1685,7 +1716,7 @@ test("one Briefing list keeps unstarted and exited work visible when workers cha
     assert.deepEqual(h.endpoints,[]);
 });
 
-test("Briefing dates actual work, previews the current action and folds long descriptions and queues",async()=>{
+test("Briefing dates actual work and folds long descriptions and queues",async()=>{
     const h=freshBrief(), {ids}=h;await settle();
     h.tasks=[running];
     const long="Investigate ".repeat(20);
@@ -1694,7 +1725,8 @@ test("Briefing dates actual work, previews the current action and folds long des
     await h.tick();await settle();
     const list=ids["brief-tasks"];
     assert.equal(list.querySelectorAll("time")[0].getAttribute("datetime"),new Date(8000).toISOString());
-    assert.match(list.querySelectorAll("summary")[0].text(),/Investigate/);
+    assert.doesNotMatch(list.querySelectorAll("summary")[0].text(),/Investigate/);
+    assert.match(list.text(),/Investigate/);
     const folds=list.querySelectorAll("details");
     assert.equal(folds.length,3);
     assert.equal(folds[1].dataset.key,"description:one:1");
@@ -1864,26 +1896,78 @@ test("50 projects are searchable by repository or task and choosing a team never
     assert.deepEqual(h.endpoints,[]);
 });
 
-test("Briefing keeps step previews opt-in per tab and separates blockers from actual work",async()=>{
-    const tab=new Map(),h=freshBrief(tab),{ids}=h;await settle();
+test("Enter on a task search targets only the matching project member, never a private inbox",async()=>{
+    for (const width of [390,1280]) {
+        const h=freshBrief(),{ids}=h,paths=[];await settle();
+        ids.channels.clientWidth=width;
+        h.tasks=[...roomTasks.map(t=>({...t,projects:["Org/Repo"]})),
+            {...running,id:"other",title:"No channel",projects:["Org/Repo"]}];
+        h.channel=async(url,options)=>{
+            paths.push([url,options.method||"GET"]);
+            return channelPage(url.split("/").at(-1));
+        };
+        await h.tick();
+        const enter=async query=>{
+            ids.search.value=query;ids.search.oninput();
+            await ids.search.onkeydown({key:"Enter",preventDefault(){}});await settle();
+        };
+        await enter("second");
+        assert.equal(ids["workspace-title"].textContent,"Org/Repo");
+        assert.equal(projectMember(ids,"two")["aria-pressed"],"true");
+        assert.equal(h.document.activeElement,ids["channel-title"]);
+        assert.equal(ids["channel-compose"].hidden,true);
+        await enter("TWO");
+        await enter("No channel");
+        assert.equal(h.document.activeElement,taskRow(ids,"other").firstElementChild);
+        assert.deepEqual(paths,[["/api/channel/two","GET"],["/api/channel/two","GET"]]);
+        await enter("ORG/repo");
+        assert.equal(ids["channel-thread"].hidden,width<=800);
+        if(width>800) assert.equal(projectMember(ids,"one")["aria-pressed"],"true");
+        assert.equal(paths.length,width>800?3:2);
+        assert.deepEqual(h.endpoints,[]);
+        assert.deepEqual(h.sent,[]);
+    }
+});
+
+test("returning to a team member preserves scroll and keyboard focus independently",async()=>{
+    const h=freshBrief(),{ids}=h,view=ids["channel-view"],graph=ids["channel-graph"];await settle();
+    h.tasks=roomTasks;
+    h.channel=async url=>channelPage(url.split("/").at(-1),[channelNote(1,"Earlier"),channelNote(2,"Latest")]);
+    Object.assign(view,{clientHeight:300,scrollHeight:1200});
+    await h.tick();await openProject(ids);
+    graph.clientWidth=400;graph.scrollTop=250;
+    const second=projectMember(ids,"two");
+    await second.onclick();
+    assert.equal(h.document.activeElement,ids["channel-title"]);
+    let prevented=false;
+    ids["channel-title"].onkeydown({key:"Tab",shiftKey:true,preventDefault(){prevented=true;}});
+    assert.equal(prevented,true);
+    assert.equal(h.document.activeElement,second);
+    view.scrollTop=118;
+    await projectMember(ids).onclick();
+    assert.equal(view.scrollTop,view.scrollHeight);
+    await second.onclick();
+    assert.equal(view.scrollTop,118);
+    ids["channel-back"].onclick();
+    assert.equal(graph.scrollTop,250);
+    assert.equal(h.document.activeElement,second);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("Briefing keeps steps in the task disclosure and separates blockers from work",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
     h.tasks=[running];
-    const steps=ids["show-steps"];
-    assert.equal(steps.checked,false);
+    assert.equal(ids["show-steps"],undefined);
     h.dispatch=async()=>response({task:"one",blocks:[{title:"Missing approval",reason:"Review <pending>"}],
         todos:[todo(1,"Compile"),todo(2,"Wait for permission","blocked"),todo(3,"Deploy","pending")]});
     await h.tick();await settle();
     assert.equal(ids.decisions.hidden,true);
-    assert.equal(steps.disabled,false);
     const list=ids["brief-tasks"];
     const blocks=list.querySelector(".brief-blocks");
     assert.match(blocks.text(),/Missing approval.*Review <pending>.*Wait for permission/);
     assert.doesNotMatch(blocks.text(),/Compile|Deploy/);
     assert.match(list.text(),/Wait for permission.*Current work.*Compile.*Deploy/);
-    assert.doesNotMatch(list.querySelectorAll("summary")[0].text(),/Review <pending>|Wait for permission|Deploy/);
-    steps.checked=true;steps.onchange();
-    assert.deepEqual(JSON.parse(tab.get("autopilot.briefing")),{steps:true});
-    const restored=freshBrief(tab);await settle();
-    assert.equal(restored.ids["show-steps"].checked,true);
+    assert.doesNotMatch(list.querySelectorAll("summary")[0].text(),/Review <pending>|Wait for permission|Compile|Deploy/);
     assert.deepEqual(h.endpoints,[]);
 });
 
@@ -1903,7 +1987,6 @@ test("Briefing keeps focus on the same task across duplicate titles, including w
     assert.equal(document.activeElement,chat());
     h.tasks=[running];await h.tick();await settle();
     assert.equal(document.activeElement,ids.briefing);
-    assert.equal(ids["show-steps"].disabled,true);
     assert.deepEqual(h.endpoints,[]);
 });
 
@@ -2187,13 +2270,95 @@ test("an initially empty project conversation polls after zero instead of taking
         paths.push(url);
         return channelPage("one",url.endsWith("?after=0")?[channelNote(75,"First reply")]:[]);
     };
-    await h.tick();await openProject(ids);
-    await projectMember(ids).onclick();await settle();
+    await h.tick();await openProject(ids);await settle();
+    assert.equal(ids["channel-graph"].hidden,true);
+    assert.equal(ids["channel-back"].hidden,true);
+    assert.equal(ids["channel-thread"].hidden,false);
     assert.equal(ids["channel-log"].children.length,0);
     await h.tick();await settle();
     assert.deepEqual(paths,["/api/channel/one","/api/channel/one?after=0"]);
     assert.match(ids["channel-log"].text(),/First reply/);
     assert.deepEqual(h.endpoints,[]);
+});
+
+test("project assessments group adjacent verdicts by round and keep the original for copy",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.tasks=[roomTasks[0]];
+    const report=(id,round,n,fields)=>({...channelNote(id,"[acceptance:"+round+":"+n+"] "+
+        JSON.stringify({scope:"round",...fields}),"supervisor"),at:898+id});
+    const notes=[report(1,5,1,{status:"met",evidence:"[topic:report-general-0101] Verified."}),
+        report(2,5,2,{status:"unverified",pending:"[topic:#307] Review the report."}),
+        report(3,5,3,{status:"unmet",gap:"Label mismatch.",fix:"Use the original.",retest:"Compare."}),
+        report(4,6,1,{status:"met",evidence:"One passed."}),
+        {...channelNote(5,"Working."),at:903},report(6,6,2,{status:"met"}),
+        {...channelNote(7,"[acceptance:6:3] "+JSON.stringify({scope:"round",status:"met",evidence:"Worker claim"})),at:905}];
+    h.channel=async()=>channelPage("one",notes);
+    await h.tick();await openProject(ids);await settle();
+    const log=ids["channel-log"],rows=log.children;
+    assert.deepEqual(rows.map(r=>r.dataset.follow),["false","true","true","false","false","false","false"]);
+    assert.match(rows[0].querySelector(".message-break").text(),/Acceptance · Round 5/);
+    assert.equal(rows[1].querySelector(".message-break"),null);
+    assert.equal(rows[1].dataset.sameTime,"false");
+    assert.equal(rows[2].dataset.sameTime,"true");
+    assert.match(rows[3].querySelector(".message-break").text(),/Round 6/);
+    assert.match(rows[5].querySelector(".message-break").text(),/Round 6/);
+    assert.match(rows[0].text(),/Criterion 1 · Met.*Verified/s);
+    assert.match(rows[1].text(),/Unverified.*Review the report/s);
+    assert.match(rows[2].text(),/Unmet.*Label mismatch.*Remedy.*Use the original.*Recheck.*Compare/s);
+    assert.match(rows[5].text(),/Unverified/);
+    assert.equal(rows[6].querySelector(".assessment"),null);
+    for (const row of rows.slice(0,6)) assert.doesNotMatch(row.text(),/\[acceptance:|\[topic:|"scope"/);
+    await rows[0].querySelector(".copy-source").onclick();
+    assert.equal(h.copied,notes[0].text);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("direct chat presents tagged assessments without granting a PR or malformed record a round verdict",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.supervisor={state:"running"};
+    const scoped="[topic:#7] [acceptance:2:1] "+JSON.stringify({scope:"pr",status:"met",evidence:"PR only."});
+    const claim="[acceptance:2:3] "+JSON.stringify({scope:"round",status:"met",evidence:"Untrusted"});
+    const send=(id,content,sender="supervisor")=>({id,sender,content,created_at:id});
+    h.chat["@supervisor"]=[send(1,scoped),send(2,"[acceptance:2:2] {invalid"),send(3,claim,"user"),
+        send(4,"Quoted prefix [acceptance:2:3]"),send(5,"[decision] [topic:#7] Release today?")];
+    await h.tick();await ids["supervisor-link"].onclick();await settle();
+    const rows=ids.messages.children;
+    assert.match(rows[0].text(),/#7.*Unverified.*PR only/s);
+    assert.match(rows[1].text(),/Unverified/);
+    for(const row of rows.slice(0,2))assert.doesNotMatch(row.text(),/\[acceptance:|"scope"|invalid|· Met/);
+    assert.equal(rows[2].querySelector(".assessment"),null);
+    assert.ok(rows[2].text().includes(claim));
+    assert.match(rows[3].text(),/Quoted prefix \[acceptance:2:3\]/);
+    assert.match(rows[4].text(),/Decision.*Release today/s);
+    assert.doesNotMatch(rows[4].text(),/\[topic:|\[decision\]/);
+    await rows[0].querySelector(".copy-source").onclick();
+    assert.equal(h.copied,scoped);
+});
+
+test("a worker capacity report keeps its outcome, load, topic and exact copy source",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.tasks=[roomTasks[0]];
+    const source="[capacity:123456789012345678901234567890ab] blocked jobs=2 [topic:#7] Build still running.";
+    h.channel=async()=>channelPage("one",[channelNote(1,source)]);
+    await h.tick();await openProject(ids);await settle();
+    const row=ids["channel-log"].children[0];
+    assert.match(row.text(),/Workload.*Blocked.*2 heavy jobs.*#7.*Build still running/s);
+    assert.doesNotMatch(row.text(),/\[capacity:|\[topic:/);
+    await row.querySelector(".copy-source").onclick();
+    assert.equal(h.copied,source);
+});
+
+test("activity shows the verdict with its evidence and formats agent and task updates",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const report="[acceptance:5:2] "+JSON.stringify({scope:"round",status:"unmet",gap:"Fix the title.",
+        evidence:"[topic:#25] Title missing.",fix:"Restore it."});
+    const messages=[{id:3,text:report,at:3,sender:"supervisor",receiver:"inner"},
+        {id:2,text:"**Checked**",at:2,sender:"inner",receiver:"supervisor"}];
+    h.activity=async()=>response({task:"one",messages,todos:[
+        {id:1,status:"blocked",at:1,text:"[owner:worker] [needs-user] Approve release"}],obstacles:[],more:false});
+    await h.tick();await ids["show-activity"].onclick();
+    const list=ids["activity-list"];
+    assert.match(list.text(),/Round 5.*Unmet.*Fix the title.*Title missing.*Restore it.*Checked.*Approve release/s);
+    assert.doesNotMatch(list.text(),/\[acceptance:|"scope"|\[topic:|\*\*|\[owner:|\[needs-user\]/);
+    assert.equal(list.children[0].querySelectorAll("details").length,1);
 });
 
 test("read-only worker channels label explicit topics and keep the source for copy",async()=>{
@@ -2441,7 +2606,7 @@ test("Projects rejects mismatched assistant turns and never opens a replacement 
     assert.deepEqual(again.endpoints,[]);
 });
 
-test("switching projects cancels the outstanding member read and leaves the next graph unopened",async()=>{
+test("switching projects cancels the outstanding member read and opens the sole new conversation",async()=>{
     const h=freshBrief(),{ids}=h,team=projectTeam(),paths=[];await settle();
     h.tasks=[team,{...roomTasks[1],projects:["org/beta"],assistants:[]}];
     let release,signal;
@@ -2458,10 +2623,9 @@ test("switching projects cancels the outstanding member read and leaves the next
     const pending=projectMember(ids,"one",1).onclick();await settle();
     await project("beta").onclick();await settle();
     assert.equal(signal.aborted,true);
-    assert.equal(ids["channel-thread"].hidden,true);
-    assert.deepEqual(paths,["/api/assistant/one?slot=1"]);
+    assert.equal(ids["channel-thread"].hidden,false);
+    assert.equal(ids["channel-graph"].hidden,true);
     assert.equal(projectMembers(ids).length,1);
-    await projectMember(ids,"two").onclick();await settle();
     release(response({task:"one",...team.assistants[0],brief:"Alpha brief",answer:"Alpha result"}));
     await pending;await settle();
     assert.deepEqual(paths,["/api/assistant/one?slot=1","/api/channel/two"]);
@@ -2655,31 +2819,32 @@ test("Progress counts open work and moves finished items to history on refresh",
     h.dispatch=async()=>response({task:"one",todos,blocks:[],pr,queue:{issues:{},repo:"owner/project",at:80}});
     h.topics=async()=>response({task:"one",messages:[],more:false});
     await h.tick();await ids.details.onclick();await settle();
-    assert.equal(ids.plan.textContent,"Tasks 2");
+    const list=ids["work-list"],past=ids["past-list"];
+    assert.equal(list.children.length,2);
+    assert.equal(past.children.length,0);
     pr.state="MERGED";pr.at=90;
     await h.tick();await settle();
-    assert.equal(ids.plan.textContent,"Tasks 2","a merge alone cannot close linked work");
+    assert.equal(list.children.length,2,"a merge alone cannot close linked work");
     assert.match(ids.coverage.text(),/#300.*MERGED/);
     Object.assign(todos.at(-1),{status:"done",at:91});
     await h.tick();await settle();
-    assert.equal(ids.plan.textContent,"Tasks 1");
-    assert.equal(ids.past.textContent,"History 77");
-    assert.equal(ids.issues.textContent,"Issues 0");
-    const list=ids["work-list"];
+    assert.equal(ids["past-count"].textContent,"77");
+    assert.equal(ids.issues.hidden,true);
     assert.equal(list.children.length,1);
     assert.match(list.text(),/Watch new issues.*Ongoing/s);
-    assert.doesNotMatch(list.text(),/Check CI|Prior/);
-    ids.past.onclick();
-    assert.equal(list.children.length,77);
-    assert.equal(list.firstElementChild.dataset.key,"t78");
-    assert.match(list.text(),/Check CI/);
-    assert.doesNotMatch(list.text(),/Watch new issues|\[topic:/);
-    ids.plan.onclick();
+    assert.doesNotMatch(list.text(),/Check CI|Prior|\[ongoing\]/);
+    disclose(ids.past);
+    assert.equal(past.children.length,77);
+    assert.equal(past.firstElementChild.dataset.key,"t78");
+    assert.match(past.text(),/Check CI/);
+    assert.doesNotMatch(past.text(),/Watch new issues|\[topic:/);
+    assert.equal(list.children.length,1);
     todos[76].status="cancelled";
     await h.tick();await settle();
-    assert.equal(ids.plan.textContent,"Tasks 0");
-    assert.equal(ids.past.textContent,"History 78");
-    assert.match(ids.coverage.text(),/No open tasks.*#300.*MERGED/);
+    assert.equal(ids.past.open,true);
+    assert.equal(past.children.length,78);
+    assert.equal(ids["past-count"].textContent,"78");
+    assert.match(ids.coverage.text(),/No open steps.*#300.*MERGED/);
     assert.equal(list.children.length,0);
 });
 
@@ -2839,9 +3004,11 @@ test("monitored task rows leave Projects and reports without reading any other c
     assert.deepEqual(h.endpoints,["/api/messages/one","/api/messages/two"]);
 });
 
-test("inspector progress uses the same finite plan across scopes and never infers acceptance",async()=>{
+test("the single header meter falls back to the finite plan independently of open disclosures",async()=>{
     const overview=html.slice(html.indexOf('id="overview"'),html.indexOf('id="topic-bar"'));
-    assert.match(overview,/id="current-progress".*id="accept-panel".*id="criteria".*id="met-results".*id="scopes".*id="work-list".*id="pr-status"/s);
+    assert.match(overview,/id="work-list".*id="accept-panel".*id="criteria".*<details id="pr-status".*<details id="past".*<details id="issues"/s);
+    assert.doesNotMatch(overview,/<progress|role="progressbar"|id="met-results"|id="scopes"/);
+    assert.match(html,/id="task-heading"[^]*?id="task-meter"[^>]*role="progressbar"/);
     const h=harness(),{ids}=h;await settle();h.tasks=[one];
     const plan={task:"one",blocks:[],todos:[
         todo(1,"Shipped","done"),todo(2,"Obsolete","cancelled"),
@@ -2852,31 +3019,55 @@ test("inspector progress uses the same finite plan across scopes and never infer
     h.dispatch=async()=>response(plan);
     h.topics=async()=>response({task:"one",messages:[],more:false});
     await h.tick();await ids.details.onclick();
-    const meter=ids["current-meter"], states=ids["current-states"];
-    for (const scope of ["past","issues","plan"]) {
-        ids[scope].onclick();
-        assert.equal(ids["current-count"].textContent,"1/5 done");
-        assert.deepEqual([meter.hidden,meter.max,meter.value],[false,5,1]);
-        assert.deepEqual(states.children.map(x=>x.textContent),
-            ["Needs you 1","Waiting for CI 1","In progress 1","Queued 1","Ongoing 1"]);
+    const meter=ids["task-meter"], count=ids["done-count"], work=ids["work-list"];
+    const steps=work.children.slice();
+    assert.equal(steps.length,5);
+    assert.equal(ids["past-list"].children.length,0);
+    assert.equal(ids["issues-list"].children.length,0);
+    assert.equal(ids["summary-data"].hidden,true);
+    for (const id of ["past","issues"]) {
+        disclose(ids[id]);
+        assert.equal(count.textContent,"1/5");
+        assert.equal(meter["aria-valuenow"],"20");
+        assert.equal(meter["aria-valuetext"],"1 of 5 done");
+        assert.deepEqual(work.children,steps);
         assert.equal(ids.criteria.children.length,0);
         assert.match(ids["accept-source"].text(),/No verified list/);
     }
+    assert.equal(ids.past.open,true);
+    assert.match(ids["past-list"].text(),/Obsolete.*Shipped/);
+    assert.match(ids["issues-list"].text(),/Snapshot/);
+    disclose(ids.past,false);
+    assert.equal(ids.issues.open,true);
+    assert.doesNotMatch(work.text(),/Obsolete|Shipped|Snapshot|\[wait-ci\]|\[needs-user\]/);
+    // Summary takes precedence, even when the dispatch snapshot is redrawn.
+    h.summary=async()=>response({task:"one",counts:{done:2,pending:1,in_progress:0,blocked:0,cancelled:0},time:{elapsed:60}});
+    plan.todos.at(-1).text="Recompile";
+    await h.tick();await settle();
+    assert.equal(count.textContent,"2/3");
+    assert.equal(meter["aria-valuenow"],"66.7");
+    assert.equal(ids["fallback-plan"].hidden,true);
+    assert.equal(ids["summary-data"].hidden,false);
+    h.summary=async()=>({ok:false});
+    await h.tick();await settle();
+    assert.equal(count.textContent,"1/5");
+    assert.equal(ids.issues.open,true);
     plan.todos=[todo(3,"[ongoing] Watch"),todo(2,"Old","cancelled")];
     await h.tick();await settle();
     assert.equal(meter.hidden,true);
-    assert.equal(ids["current-count"].text(),"");
-    assert.match(states.text(),/Ongoing 1/);
+    assert.equal(count.textContent,"");
+    assert.equal(ids["completion-counts"].text(),"0 done · 1 ongoing · 1 cancelled");
     plan.todos=[todo(4,"All shipped","done")];
     await h.tick();await settle();
-    assert.equal(ids["current-count"].text(),"1/1 done");
-    assert.equal(states.text(),"No open tasks");
+    assert.equal(count.textContent,"1/1");
+    assert.equal(meter["aria-valuenow"],"100");
     assert.match(ids["accept-source"].text(),/No verified list/);
-    plan.todos=[];
+    plan.todos=[];plan.pr=null;plan.queue=null;
     await h.tick();await settle();
-    assert.equal(states.text(),"No local tasks recorded");
-    assert.equal(meter.hidden,true);
-    assert.equal(ids["current-count"].text(),"");
+    for(const id of ["progress","past","issues","pr-status","coverage"]) assert.equal(ids[id].hidden,true,id);
+    assert.equal(ids["issues-list"].children.length,0);
+    assert.equal(ids["issue-source"].text(),"");
+    assert.equal(count.textContent,"");
 });
 
 test("inspector preserves open checks and met evidence per round while refreshing progress",async()=>{
@@ -2888,35 +3079,47 @@ test("inspector preserves open checks and met evidence per round while refreshin
     h.dispatch=async()=>response(plan);
     h.topics=async()=>response({task:"one",messages:[],more:false});
     await h.tick();await ids.details.onclick();
-    const checks=ids.criteria, results=ids["met-results"];
-    const visible=()=>checks.children.filter(r=>!r.hidden);
+    const checks=ids.criteria;
+    const visible=()=>checks.children.filter(row=>!row.hidden);
     assert.equal(ids["accept-source"].text(),"3 unverified");
     assert.equal(ids["accept-source"].dataset.tone,"warn");
     assert.equal(ids["accept-round"].text(),"Round 3");
-    assert.equal(visible().length,3);
-    assert.match(visible()[0].text(),/To verify · Replay on ARM/);
-    assert.doesNotMatch(checks.text(),/Signed|Receipt|No matching round evidence/);
-    assert.equal(checks.querySelectorAll("details").length,0);
-    assert.equal(results.open,false);
-    results.open=true;
-    ids["met-list"].firstElementChild.open=true;
+    assert.deepEqual(visible().map(row=>row.querySelector(".criterion-name").textContent),
+        ["Reproduce","Boundary","Migrate","Signed"]);
+    assert.match(visible()[0].firstElementChild.text(),/To verify · Replay on ARM/);
+    assert.doesNotMatch(checks.text(),/No matching round evidence/);
+    const evidence=()=>checks.querySelectorAll("details")[0];
+    assert.equal(checks.querySelectorAll("details").length,1);
+    assert.equal(evidence().open,false);
+    assert.match(evidence().firstElementChild.text(),/Signed/);
+    assert.doesNotMatch(evidence().firstElementChild.text(),/Receipt/);
+    assert.match(evidence().text(),/Receipt/);
+    // Model the native ancestor lookup used to restore focus after a redraw.
+    ids.overview.append(checks);
+    const before=evidence();
+    before.open=true;
+    before.firstElementChild.closest=()=>before;
+    before.firstElementChild.focus();
     ids.overview.scrollTop=38;
     plan.todos=[todo(1,"Change")];await h.tick();await settle();
-    assert.equal(visible().length,3);
-    assert.equal(results.open,true);
-    assert.equal(ids["met-list"].firstElementChild.open,true);
+    assert.equal(visible().length,4);
+    assert.notEqual(evidence(),before);
+    assert.equal(evidence().open,true);
+    assert.equal(h.document.activeElement,evidence().firstElementChild);
     assert.equal(ids.overview.scrollTop,38);
+    const prior=evidence();
+    prior.firstElementChild.closest=()=>prior;
     plan.acceptance.round=4;
     await h.tick();await settle();
-    assert.equal(results.open,false);
-    assert.equal(visible().length,3);
+    assert.equal(evidence().open,false);
+    assert.equal(h.document.activeElement,ids.acceptance);
+    assert.equal(visible().length,4);
     plan.acceptance.items=[met];
     await h.tick();await settle();
-    assert.equal(checks.children.length,0);
+    assert.equal(visible().length,1);
     assert.equal(ids["accept-source"].text(),"All criteria met");
-    assert.equal(ids["met-count"].text(),"Met · 1");
-    assert.match(ids["met-list"].text(),/Receipt/);
-    assert.equal(results.hidden,false);
+    assert.match(visible()[0].firstElementChild.text(),/Signed/);
+    assert.match(evidence().text(),/Receipt/);
 });
 
 test("Projects disambiguates duplicate task titles and keeps the draft on a mismatched post receipt",async()=>{
@@ -2950,22 +3153,18 @@ test("Supervisor accepts the first task request without a project and only links
     assert.equal(ids["supervisor-link"]["aria-current"],"true");
     assert.equal(h.document.title,"Supervisor · Autopilot");
     assert.equal(ids["workspace-tabs"].hidden,true);assert.equal(ids.details.hidden,true);
-    assert.equal(ids["request-task"].hidden,false);
+    assert.doesNotMatch(html,/message-kind|request-task|Create task/);
     assert.equal(ids["project-switcher"].querySelectorAll("button").length,0);
     assert.deepEqual(h.endpoints,["/api/supervisor/messages"]);
-    assert.match(ids.empty.textContent,/describe a task/);
-    ids["message-kind"].value="task";ids["message-kind"].onchange();
     assert.equal(ids.draft.value,"");
-    assert.equal(h.document.activeElement,ids.draft);
     await ids.compose.onsubmit({preventDefault(){}});
-    assert.equal(h.sent.length,0);assert.match(ids["send-error"].textContent,/Describe/);
-    ids.draft.value+="Review the project";ids.draft.oninput();
-    assert.equal(ids.draft.value,"Review the project");
+    assert.equal(h.sent.length,0);
+    const request="修复登录问题，补上回归测试。";
+    ids.draft.value=request;ids.draft.oninput();
     await ids.compose.onsubmit({preventDefault(){}});
     const [[recipient,body]]=h.sent;
-    assert.equal(recipient,"@supervisor");assert.equal(body.content,"Create a task: Review the project");
+    assert.equal(recipient,"@supervisor");assert.equal(body.content,request);
     assert.match(body.request,/^[A-Za-z0-9_-]{8,64}$/);
-    assert.equal(ids["message-kind"].value,"message");
     assert.equal(ids.draft.value,"");assert.equal(ids.messages.querySelector(".task-links"),null);
     h.chat["@supervisor"].push({id:200,sender:"supervisor",created_at:6,content:"Created one and ghost.",tasks:["one"]});
     await h.tick();
@@ -2975,7 +3174,7 @@ test("Supervisor accepts the first task request without a project and only links
     await links.firstElementChild.onclick();await settle();
     assert.equal(h.document.title,one.title+" · Autopilot");assert.equal(ids["supervisor-link"]["aria-current"],"false");
     assert.equal(ids.details.hidden,false);assert.equal(ids["workspace-tabs"].hidden,false);
-    assert.equal(ids["request-task"].hidden,true);
+    assert.equal(ids["draft-only"].hidden,true);assert.equal(ids.send.hidden,false);
     assert.equal(h.endpoints.at(-1),"/api/messages/one");
     ids["supervisor-link"].onclick();await settle();
     h.tasks=[];
@@ -3020,43 +3219,41 @@ test("Supervisor drafts, task inboxes, reports and navigation stay independent a
     assert.equal(restored.endpoints.length,count);
 });
 
-test("task request retries preserve the original ID after a mode change and reload",async()=>{
-    const tab=new Map(),h=freshBrief(tab),{ids}=h;await settle();
+test("Supervisor receives questions, assignments, create-only requests and follow-ups verbatim",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
     h.supervisor={state:"running"};await h.tick();ids["supervisor-link"].onclick();await settle();
-    ids.draft.value="Build something cool";ids.draft.oninput();
-    ids["message-kind"].value="task";ids["message-kind"].onchange();
-    h.sendFails=true;await ids.compose.onsubmit({preventDefault(){}});
-    ids["message-kind"].value="message";ids["message-kind"].onchange();
-    ids.priority.value="high";h.listeners.pagehide();
-    const resumed=freshBrief(tab);await settle();
-    resumed.supervisor={state:"running"};await resumed.tick();
-    assert.equal(resumed.ids.draft.value,"Build something cool");
-    assert.equal(resumed.ids["message-kind"].value,"message");
-    assert.equal(resumed.ids.priority.value,"high");
-    resumed.ids["message-kind"].value="task";resumed.ids["message-kind"].onchange();
-    resumed.ids.priority.value="normal";
-    await resumed.ids.compose.onsubmit({preventDefault(){}});
-    assert.equal(resumed.sent[0][1].content,"Create a task: Build something cool");
-    assert.equal(resumed.sent[0][1].request,h.sent[0][1].request);
+    for(const content of ["为什么登录失败？","修复登录问题，补一条回归测试。","只记录这个问题，先别做。",
+                          "就在刚才那个任务上改。","Create a task: test this literal text","x".repeat(16000)]){
+        ids.draft.value=content;ids.draft.oninput();
+        await ids.compose.onsubmit({preventDefault(){}});
+        const [to,body]=h.sent.at(-1);
+        assert.equal(to,"@supervisor");
+        assert.deepEqual(Object.keys(body).sort(),["content","priority","request"]);
+        assert.equal(body.content,content);
+        assert.equal(ids.draft.value,"");
+    }
+    assert.equal(h.sent.length,6);
+    assert.equal(new Set(h.sent.map(([,body])=>body.request)).size,6);
 });
 
-test("task drafts keep their mode without tab storage and migrate the old task prefix once",async()=>{
-    const h=harness(null,true,null,true),{ids}=h;await settle();
-    ids["supervisor-link"].onclick();await settle();
-    ids["message-kind"].value="task";ids["message-kind"].onchange();
-    ids.draft.value="Review changes";ids.draft.oninput();
-    ids["brief-link"].onclick();await settle();
-    ids["supervisor-link"].onclick();await settle();
-    assert.equal(ids["message-kind"].value,"task");assert.equal(ids.draft.value,"Review changes");
-    const tab=new Map([["autopilot.reading.@supervisor",JSON.stringify({
-        draft:"Create a task: Review changes",priority:"normal",request:"task-request-1"})]]);
-    const resumed=freshBrief(tab);await settle();
-    resumed.supervisor={state:"running"};await resumed.tick();
-    resumed.ids["supervisor-link"].onclick();await settle();
-    assert.equal(resumed.ids.draft.value,"Review changes");assert.equal(resumed.ids["message-kind"].value,"task");
-    await resumed.ids.compose.onsubmit({preventDefault(){}});
-    assert.equal(resumed.sent[0][1].content,"Create a task: Review changes");
-    assert.equal(resumed.sent[0][1].request,"task-request-1");
+test("legacy drafts keep their own text and retries show the exact previously submitted message",async()=>{
+    for(const sent of [false,true]){
+        const tab=new Map([["autopilot.reading.@supervisor",JSON.stringify({
+            draft:"Review changes",taskRequest:true,priority:"high",
+            ...(sent ? {request:"task-request-1",requestTask:true,requestPriority:"normal"} : {})})]]);
+        const h=freshBrief(tab),{ids}=h;await settle();
+        h.supervisor={state:"running"};await h.tick();ids["supervisor-link"].onclick();await settle();
+        const visible=sent ? "Create a task: Review changes" : "Review changes";
+        assert.equal(ids.draft.value,visible);
+        assert.equal(ids.priority.value,"high");h.listeners.pagehide();
+        const resumed=freshBrief(tab);await settle();
+        resumed.supervisor={state:"running"};await resumed.tick();
+        assert.equal(resumed.ids.draft.value,visible);
+        resumed.ids.priority.value="normal";
+        await resumed.ids.compose.onsubmit({preventDefault(){}});
+        assert.equal(resumed.sent[0][1].content,visible);
+        assert.equal(resumed.sent[0][1].request==="task-request-1",sent);
+    }
 });
 
 test("Supervisor rejects mismatched receipts and retries the same draft with one request ID",async()=>{
@@ -3131,7 +3328,7 @@ test("A delayed Supervisor receipt survives navigation and cannot submit the tas
     const h=freshBrief(),{ids}=h;await settle();
     h.supervisor={state:"running"};await h.tick();
     ids["supervisor-link"].onclick();await settle();
-    ids.draft.value="Create a task: inspect the report";ids.draft.oninput();
+    ids.draft.value="Inspect the report";ids.draft.oninput();
     let finish;
     h.directPost=body=>new Promise(resolve=>finish=()=>resolve(response({id:7,task_id:"@supervisor",
         sender:"user",receiver:"supervisor",created_at:6,content:body.content})));

@@ -16,20 +16,19 @@ AP supervisor resolve SCOPE TOKEN --evidence "Independent replay passed on uncha
 matching conversation. Progress alerts appear on the affected task. Expand
 the row to see the evidence and last sample time. Check the tracked PR and the
 number of acceptance criteria met with evidence. Open **System resources** in
-the sidebar for live meters and any limits affecting workers. Alerts remain visible when the panel is
-collapsed. Viewing these summaries leaves the inbox untouched. The supervisor
-still receives compounding alerts in its inbox. Inspect them with
-`AP --json supervisor health`.
+the sidebar for live meters. Resource waits appear on the affected tasks.
+Viewing these summaries leaves the inbox untouched. The supervisor receives
+compounding alerts in its inbox. Inspect them with `AP --json supervisor health`.
 
-Use **Show steps** to compare current work across active tasks. Expand an
-individual row for blockers and their causes, the work plan and evidence.
+Expand a task for blockers and their causes, the work plan and evidence.
 **Checked** records the latest health sample time. A task’s **Updated** column
 shows the latest timestamp from its todos, acceptance reports, blockers or tracked PR. A dash
 means there is no dated event. A worker heartbeat alone leaves this time unchanged.
-Open **Details** to compare **Current progress** with the current round’s
-**Acceptance** criteria. Cancelled items and ongoing monitors are excluded from
-the completion count. In a conversation, date and time dividers separate runs
-of messages. Consecutive updates on the same topic or event are grouped together.
+The task header counts completed steps, excluding cancelled items and ongoing
+monitors. **Details** lists current work and every acceptance criterion for the
+round. Expand individual items to see supporting evidence. Past steps and
+issues appear only when available. Conversations group updates by topic or
+event. Adjacent supervisor assessments from one round share a heading.
 
 [Inbox events](#inbox-events) · [Missing samples](#missing-samples) · [System](#system) · [Task progress](#task-progress) · [Compounding](#compounding)
 
