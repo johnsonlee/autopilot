@@ -385,7 +385,7 @@ Devin 레시피는 처음에 CLI의 도움말과 문서에서 도출한 뒤, 실
 
 ## 도움말
 
-`autopilot serve --open`으로 `http://localhost:8765/`에서 로컬 콘솔을 엽니다. 임시 포트가 필요할 때만 `--port 0`을 사용합니다. `Ctrl+C`로 서버를 종료합니다.
+`autopilot serve --open`으로 `http://127.0.0.1:8765/`에서 로컬 콘솔을 엽니다. 전용 tmux 세션에서 실행하고 준비되면 URL을 표시합니다. 다시 실행하면 같은 세션을 사용합니다. 임시 포트는 `--port 0`으로 지정합니다. `autopilot --json serve`로 URL과 세션 이름을 확인할 수 있습니다. 콘솔만 종료하려면 `tmux kill-session -t =NAME`의 NAME에 해당 세션 이름을 넣어 실행합니다. `serve --foreground`로 실행하면 `Ctrl+C`로 종료할 수 있습니다.
 
 새 탭을 열면 **Briefing** 이 표시됩니다. 진행 상황에 대한 경고는 해당 작업 행에 표시됩니다. 행을 펼치면 판단 근거와 마지막 측정 시각을 확인할 수 있습니다. [수집기가 실행되지 않는다](skills/autopilot/references/monitoring.md#missing-samples)는 안내가 표시되면 `autopilot version`으로 버전을 확인하고 supervisor가 `autopilot supervisor inbox`를 주기적으로 실행하는지 확인하세요. 0.21 버전부터는 다음에 받은 편지함을 읽을 때 이전 버전의 watchdog을 그대로 실행하면서 측정을 시작할 수 있습니다. 페이지를 새로 고쳐도 측정은 시작되지 않습니다.
 

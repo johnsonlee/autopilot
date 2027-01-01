@@ -748,11 +748,17 @@ class App:
         return 0, {}
 
     def cmd_serve(self, args: argparse.Namespace) -> Outcome:
+        from .console_session import detach, notifier
+
+        shared = self.shared_supervisor
         if args.supervisor_agent:
-            self.shared_supervisor.configure(args.supervisor_agent)
+            shared.configure(args.supervisor_agent)
+        if not args.foreground:
+            name, url = detach(shared, args.port, args.open)
+            return 0, {"session": name, "url": url} if args.json else {"notes": url + "\n"}
         console = Console(self.home, self.runner, self.installed.root / "assets" / "console",
-                          self.refresh_report, self.shared_supervisor)
-        serve(console, args.port, args.open, self.out)
+                          self.refresh_report, shared)
+        serve(console, args.port, args.open, self.out, ready=notifier(shared, args.port))
         return 0, {}
 
     def _reported(self, payload: Dict[str, Any], standings: Sequence[Standing]) -> Dict[str, Any]:
@@ -1738,7 +1744,8 @@ def build_parser() -> argparse.ArgumentParser:
         sub.add_argument("--agent", dest="supervisor_agent", choices=SUPERVISOR_AGENTS,
                          help="choose the shared supervisor CLI (default: reuse the existing choice or codex)")
 
-    sub = add("serve", "cmd_serve", "open local task conversations with the supervisor")
+    sub = add("serve", "cmd_serve", "run the local console in a dedicated tmux session")
+    sub.add_argument("--foreground", action="store_true", help="run in this process without starting tmux")
     sub.add_argument("--port", type=int, default=8765, help="loopback port (0 picks a free port)")
     sub.add_argument("--open", action="store_true", help="open the URL in your browser")
     supervisor_agent(sub)

@@ -601,7 +601,12 @@ Details: [references/security.md](skills/autopilot/references/security.md).
 
 ## Help
 
-Run `autopilot serve --open` to open the local console at `http://localhost:8765/`. Reserve `--port 0` for temporary servers. Press `Ctrl+C` to stop the server.
+Run `autopilot serve --open` to open the console at `http://127.0.0.1:8765/`.
+It runs in a dedicated tmux session and returns the URL when ready. Repeating
+the command reuses that session. Use `--port 0` for a temporary port.
+`autopilot --json serve` reports both the URL and the session name. To stop
+just the console, run `tmux kill-session -t =NAME` with that name. Use
+`serve --foreground` for an attached server that stops on `Ctrl+C`.
 
 A new tab opens **Briefing**. Progress alerts appear on the affected task. Expand the row to see the evidence and last sample time. If you see [Health collector not running](skills/autopilot/references/monitoring.md#missing-samples), check `autopilot version` and confirm that the supervisor polls `autopilot supervisor inbox`. With version 0.21 or later, the next inbox read can start sampling alongside an older watchdog. Refreshing the page cannot start it.
 

@@ -384,7 +384,7 @@ Devin のレシピは、まず CLI のヘルプとドキュメントから導き
 
 ## ヘルプ
 
-`autopilot serve --open` でローカルのコンソールを `http://localhost:8765/` に開きます。一時的なポートが必要な場合のみ `--port 0` を使います。`Ctrl+C` で停止します。
+`autopilot serve --open` でローカルのコンソール `http://127.0.0.1:8765/` を開きます。専用の tmux セッションで起動し、準備が整うと URL を表示します。再実行すると同じセッションを使用します。一時ポートには `--port 0` を使います。`autopilot --json serve` で URL とセッション名を確認できます。コンソールだけを停止するには、その名前を NAME に指定して `tmux kill-session -t =NAME` を実行します。`serve --foreground` でフォアグラウンド実行すると `Ctrl+C` で停止できます。
 
 新しいタブでは **Briefing** が開きます。進捗に関する警告は該当するタスクの行に表示されます。行を展開すると判断の根拠と最終計測時刻を確認できます。[収集プロセスが停止中](skills/autopilot/references/monitoring.md#missing-samples)と表示されたら、`autopilot version` でバージョンを調べ、supervisor が `autopilot supervisor inbox` を定期実行しているか確認してください。0.21 以降では次の受信箱の読み取り時に旧版の watchdog を稼働させたまま計測を開始できます。ページを再読み込みしても計測は始まりません。
 

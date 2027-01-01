@@ -706,11 +706,13 @@ def handler(console):
     return Handler
 
 
-def serve(console, port, launch_browser, out):
+def serve(console, port, launch_browser, out, *, ready=None):
     if not 0 <= port <= 65535:
         raise ValueError("port must be between 0 and 65535")
     with ThreadingHTTPServer(("127.0.0.1", port), handler(console)) as server:
         url = "http://127.0.0.1:%d/" % server.server_port
+        if ready:
+            ready(server.server_port)
         print(url, file=out, flush=True)
         if console.supervisor is not None:
             # serve_forever calls this even when idle. Run disk and SQLite checks off the HTTP thread.

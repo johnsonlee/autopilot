@@ -383,7 +383,7 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 ## 帮助
 
-运行 `autopilot serve --open` 在浏览器打开本机控制台 `http://localhost:8765/`。仅在需要临时端口时使用 `--port 0`。按 `Ctrl+C` 停止服务。
+运行 `autopilot serve --open` 打开本机控制台 `http://127.0.0.1:8765/`。控制台在单独的 tmux 会话中运行，就绪后打印地址。重复运行会复用同一会话。临时端口用 `--port 0`。运行 `autopilot --json serve` 可查看地址和会话名。只停止控制台时，将 `tmux kill-session -t =NAME` 中的 NAME 替换为该会话名。需要在前台运行并用 `Ctrl+C` 停止时，使用 `serve --foreground`。
 
 新标签页默认打开 **Briefing**。进度告警显示在对应的任务行，展开可查看判断依据和最近采样时间。如果看到[采集器未运行](skills/autopilot/references/monitoring.md#missing-samples)的提示，请用 `autopilot version` 核对版本，并确认 supervisor 正在轮询 `autopilot supervisor inbox`。从 0.21 版起，下次读取收件箱即可启动采样，旧版 watchdog 可继续运行。刷新页面不会启动采样。
 
