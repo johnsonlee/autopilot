@@ -1,4 +1,4 @@
-"""Optional Git worktree cleanup for a confirmed inactive task deletion."""
+"""Git worktree review and cleanup for a confirmed inactive task deletion."""
 from __future__ import annotations
 
 import os
@@ -11,7 +11,7 @@ from .git_storage import GitProof, LocalChanges
 from .home import Home
 from .maintenance import repo_key
 from .repo import worktree_names
-from .storage import Policy, Preserve, checked, lease, require_unused
+from .storage import Policy, Preserve, checked, lease, remove_empty_worktree_dir, require_unused
 from .task import Task, check_task_id
 
 
@@ -28,7 +28,7 @@ def _managed(home: Home, task_id: str, repo: dict) -> Path:
 
 
 def task_worktrees(home: Home, task: Task, *, check: bool = False, remove: bool = False,
-                   discard_local: Optional[bool] = None) -> list:
+                   discard_local: Optional[bool] = None, reviewed: Optional[list] = None) -> list:
     """Preview paths by default. Only check local Git state when requested.
 
     For removal the caller holds the task launch and retrospective locks and
@@ -62,28 +62,34 @@ def task_worktrees(home: Home, task: Task, *, check: bool = False, remove: bool 
             row.update(state="ready", reason="Safety checks run on confirmation")
             targets.append((path, info, repo, row))
 
+    if (check and not remove) or reviewed is not None:
+        # Reconstruct the review from the task record, never from request paths.
+        for path, _, repo, row in targets:
+            try:
+                require_unused(path)
+                slug = repo["slug"]
+                proof = GitProof(home.repository(*slug.split("/")), expected_slug=slug)
+                proof.inspect_worktree(path, expected_branch=repo["branch"])
+            except LocalChanges as error:
+                row.update(discard=error.changes, fingerprint=error.fingerprint)
+            except Preserve as error:
+                row.update(state="blocked", reason=str(error))
+            except (OSError, ValueError):
+                row.update(state="blocked", reason="Cannot verify local Git data")
     if not remove:
-        if check:
-            # Advisory only. No leases, remote probes or changes to the checkout.
-            # Confirmation independently revalidates every step under the leases.
-            for path, _, repo, row in targets:
-                try:
-                    require_unused(path)
-                    slug = repo["slug"]
-                    proof = GitProof(home.repository(*slug.split("/")), expected_slug=slug)
-                    proof.inspect_worktree(path, expected_branch=repo["branch"])
-                except LocalChanges as error:
-                    row.update(discard=error.changes)
-                except Preserve as error:
-                    row.update(state="blocked", reason=str(error))
-                except (OSError, ValueError):
-                    row.update(state="blocked", reason="Cannot verify local Git data")
         return rows
     for row in rows:
         if row["state"] == "blocked":
             raise ValueError("Worktree cleanup blocked: " + row["reason"])
+    if reviewed is not None:
+        if reviewed != rows:
+            raise ValueError("Worktrees changed. Reopen the dialog and review the current files.")
+        # Only individual checkouts shown with changes qualify for discard.
+        discard_local = False
     if targets:
         _remove(home, targets, discard_local)
+    if repos:
+        remove_empty_worktree_dir(home, task_id)
     return rows
 
 
@@ -108,7 +114,9 @@ def _remove(home: Home, targets: list, discard_local: Optional[bool]) -> None:
                     slug = repo["slug"]
                     proof = GitProof(home.repository(*slug.split("/")), expected_slug=slug)
                     proof.remove_worktree(path, dry=dry, expected_branch=repo["branch"],
-                                          discard_local=bool(discard_local), retain_branch=discard_local is not None)
+                                          discard_local=bool(discard_local or row.get("discard")),
+                                          retain_branch=discard_local is not None,
+                                          reviewed_fingerprint=row.get("fingerprint", ""))
                     if not dry:
                         row.update(state="removed", reason="")
                         removed.append(path.name)

@@ -644,9 +644,9 @@ Consecutive acceptance updates from the same round share a heading when they arr
 
 The segmented indicator in the task header tracks completion, excluding cancelled work and ongoing monitoring. **Acceptance** shows all criteria, with unmet and unverified items first. Expand an item for evidence and proposed fixes.
 
-Closed tasks and ended sessions stay under their projects. Select **Show older tasks** to load more. To delete an inactive task, choose the trash icon and review the paths before confirming with the exact task ID. This permanently removes both conversations, todos, reports and task files, including worker scripts. The ID stays retired. Worktrees stay on disk by default.
+Closed tasks and ended sessions stay under their projects. Select **Show older tasks** to load more. To delete an inactive task, choose the trash icon and review the paths before confirming with the exact task ID. This permanently removes both conversations, todos, reports and task files, including worker scripts. The ID stays retired.
 
-To delete the listed worktrees too, select **Also remove worktrees**, review the changes and type the exact task ID to confirm. **This permanently discards all tracked edits, untracked files and ignored files without a backup.** The local task branch keeps its commits, including unpushed ones. [Safety checks](skills/autopilot/references/layout.md#deleting-an-inactive-task) block removal if a worktree is in use or its history cannot be verified on that branch or the remote. Automatic maintenance still requires a clean worktree.
+The same confirmation removes the listed worktrees. **Tracked edits, untracked files and ignored files are permanently deleted without a backup.** Local branches retain their commits. Autopilot keeps otherwise unreachable fetched commits in the shared clone. [Safety checks](skills/autopilot/references/layout.md#deleting-an-inactive-task) block removal of busy worktrees or unverified history. Automatic maintenance still requires a clean worktree.
 
 Press `/` outside a text field to find a project or task. The Console opens in dark mode unless you saved another theme. A ring of squares shows the percentage of completed steps, excluding cancelled steps and ongoing monitoring. Acceptance is tracked separately.
 

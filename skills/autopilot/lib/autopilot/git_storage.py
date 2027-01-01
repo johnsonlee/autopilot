@@ -1,6 +1,7 @@
-"""Read-only Git proofs for managed repository and worktree retirement."""
+"""Git proofs for managed repository and worktree retirement."""
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import stat
@@ -31,16 +32,22 @@ def _empty(path: Path) -> bool:
 class LocalChanges(Preserve):
     """Expose only categories. Filenames can contain secrets or control characters."""
 
-    def __init__(self, status: bytes):
+    def __init__(self, status: bytes, index: bytes):
         kinds = {b"??": "untracked", b"!!": "ignored"}
         self.changes = sorted({kinds.get(row[:2], "tracked changes") for row in status.split(b"\0") if row})
+        self.index = index
         super().__init__("working checkout contains local files or changes (" + ", ".join(self.changes) + ")")
+
+
+def _review_fingerprint(inventory: Inventory, index: bytes) -> str:
+    return hashlib.sha256(inventory.fingerprint + index).hexdigest()
 
 
 class GitProof:
     def __init__(self, path: Path, timeout: float = 20, *, expected_slug: str = ""):
         self.path = path
         self.expected_slug = expected_slug
+        self.fetched_refs: dict = {}
         self.deadline = time.monotonic() + timeout
         self.env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
         self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0",
@@ -99,12 +106,14 @@ class GitProof:
     def clean(self, directory: Path, *, discard_local: bool = False) -> bytes:
         status = self.git("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
                           "--ignored=matching", "--ignore-submodules=none", at=directory)
-        entries = self.git("ls-files", "-v", "--stage", "-z", at=directory).split(b"\0")
-        if any(line.startswith((b"S ", b"H 160000 ")) or line[:1].islower() for line in entries):
+        entries = self.git("ls-files", "-v", "--stage", "-z", at=directory)
+        if any(line.startswith((b"S ", b"H 160000 ")) or line[:1].islower() for line in entries.split(b"\0")):
             raise Preserve("checkout has submodules or hidden index entries")
+        # The staged blob can change without touching a file or its status code.
+        index = status and hashlib.sha256(status + entries).digest()
         if status and not discard_local:
-            raise LocalChanges(status)
-        return status
+            raise LocalChanges(status, index)
+        return index
 
     def worktrees(self) -> dict:
         listing = self.git("worktree", "list", "--porcelain", "-z")
@@ -283,11 +292,32 @@ class GitProof:
         self.env["GIT_ALLOW_PROTOCOL"] = ""
         try:
             self.worktree_state(target, self.layout(linked=True), expected_branch)
-        except LocalChanges:
-            self._inventory(target, True)
+        except LocalChanges as error:
+            error.fingerprint = _review_fingerprint(self._inventory(target, True), error.index)
             raise
         finally:
             self.env["GIT_ALLOW_PROTOCOL"] = protocols
+
+    def _missing_fetched_refs(self) -> list:
+        """A retry may reuse an exact direct ref, including a packed one."""
+        missing = []
+        for ref, oid in self.fetched_refs.items():
+            path = self.path / ".git" / ref
+            checked(path, missing=True)
+            # Git can omit broken symbolic refs from for-each-ref. Never replace one.
+            if path.exists() and read_regular(path) not in (oid, oid + b"\n"):
+                raise Preserve("conflicting local ref for a fetched commit")
+            row = self.git("for-each-ref", "--format=%(objectname) %(refname)", ref)
+            if not row:
+                # update-ref may append to an existing log even for a new ref.
+                log = self.path / ".git" / "logs" / ref
+                checked(log, missing=True)
+                if log.exists():
+                    raise Preserve("conflicting local reflog for a fetched commit")
+                missing.append(ref)
+            elif row != oid + b" " + os.fsencode(ref) + b"\n":
+                raise Preserve("conflicting local ref for a fetched commit")
+        return missing
 
     def verify_worktree(self, target: Path, expected_branch: str = "", *, discard_local: bool = False,
                         retain_branch: bool = False) -> Inventory:
@@ -295,34 +325,52 @@ class GitProof:
         inventory = self._inventory(target, discard_local or retain_branch)
         evidence = self.worktree_state(target, metadata, expected_branch, discard_local=discard_local)
         seen, fetched, _, head = evidence
+        fetch_ids = {row.partition(b"\t")[0] for row in (fetched or b"").splitlines()}
         _, objects = self.published()
         # Removing a linked worktree leaves the recorded branch in the shared
         # clone. Only its reachable commits survive by that guarantee. Private
         # reflog entries after reset/amend still need independent remote proof.
-        if retain_branch and not seen.issubset(objects):
+        if retain_branch and not (seen | fetch_ids).issubset(objects):
             tip = self.git("show-ref", "--verify", "--hash", "refs/heads/" + expected_branch).strip()
             if tip != head:
                 raise Preserve("recorded branch tip changed during inspection")
             history = self.git("rev-list", "--max-count=25000", os.fsdecode(tip), "--")
-            seen = seen.difference(history.splitlines())
-        fetch_ids = {row.partition(b"\t")[0] for row in (fetched or b"").splitlines()}
+            objects.update(history.splitlines())
         if not (seen | fetch_ids).issubset(objects):
             objects = objects | self._pull_commits()
         if not seen.issubset(objects):
             raise Preserve("worktree has unpublished HEAD or reflog history")
-        if not fetch_ids.issubset(objects):
+        orphaned = fetch_ids - objects
+        if orphaned and not retain_branch:
             raise Preserve("worktree FETCH_HEAD includes history not verified on origin")
+        # A force-pushed or deleted remote ref can leave FETCH_HEAD as the only
+        # record of a commit. A reviewed deletion must keep that commit reachable.
+        if len(orphaned) > MAX_ROOTS:
+            raise Preserve("worktree FETCH_HEAD exceeds the local retention budget")
+        self.fetched_refs = {}
+        for oid in sorted(orphaned):
+            if len(oid) != len(head) or self.git("cat-file", "-t", os.fsdecode(oid)) != b"commit\n":
+                raise Preserve("worktree FETCH_HEAD does not identify a local commit")
+            self.fetched_refs["refs/autopilot/fetched/" + os.fsdecode(oid)] = oid
+        self._missing_fetched_refs()
         self.worktree_evidence = evidence
         return inventory
 
     def remove_worktree(self, target: Path, *, dry: bool = False, expected_branch: str = "",
-                        discard_local: bool = False, retain_branch: bool = False) -> int:
+                        discard_local: bool = False, retain_branch: bool = False,
+                        reviewed_fingerprint: str = "") -> int:
         from .storage import require_unused
 
         identity = target.lstat()
         require_unused(target)
         inventory = self.verify_worktree(target, expected_branch, discard_local=discard_local,
                                          retain_branch=retain_branch)
+        if reviewed_fingerprint and _review_fingerprint(inventory, self.worktree_evidence[2]) != reviewed_fingerprint:
+            raise Preserve("worktree files changed since review")
+        if not dry and self.fetched_refs:
+            for ref in self._missing_fetched_refs():
+                oid = os.fsdecode(self.fetched_refs[ref])
+                self.git("update-ref", "--no-deref", ref, oid, "0" * len(oid))
         require_unused(target)
         if not dry:
             current = target.lstat()
@@ -334,6 +382,8 @@ class GitProof:
                 raise Preserve("worktree status, HEAD, FETCH_HEAD or private reflogs changed during inspection")
             if (discard_local or retain_branch) and self._inventory(target, True) != inventory:
                 raise Preserve("worktree files changed during inspection")
+            if self._missing_fetched_refs():
+                raise Preserve("could not retain fetched commits in the shared clone")
             # A single --force discards local changes but cannot remove a locked
             # worktree. Never pass it for a clean checkout or automatic cleanup.
             flags = ["--force"] if discard_local and evidence[2] else []

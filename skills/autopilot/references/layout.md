@@ -81,8 +81,8 @@ says which case its CLI is ([agent-clis.md](agent-clis.md#deriving-a-launch-comm
 
 ## Deleting an inactive task
 
-Open **History** in the sidebar and select the trash icon next to the task.
-Closed tasks with a registered worktree appear here even without a user
+Select the trash icon next to the task under its project in the sidebar.
+Closed tasks with a registered worktree appear there even without a user
 conversation. Check the worker directory and worktrees before typing the
 exact task ID. Copy out any worker scripts or other files you want to reuse
 first. Deleting a task permanently removes its local files, both message
@@ -90,8 +90,8 @@ channels, todos, reports and archive.
 The ID stays reserved to prevent stale writers from recreating the task.
 Shared history, other tasks and the supervisor session remain intact.
 
-Worktrees stay on disk by default. To remove them, select **Also remove worktrees**.
-The console checks each listed checkout locally and shows which
+The same confirmation deletes the listed worktrees.
+The console checks each checkout locally and shows which
 kinds of changes it contains. Inspect the files with `git status --short --ignored`
 and save anything you need before entering the exact task ID and choosing
 **Delete task**. **Autopilot permanently deletes each listed worktree without
@@ -99,14 +99,18 @@ a backup.** This includes staged and unstaged changes, untracked files and ignor
 files. The shared clone and Git branches remain. The recorded task branch
 keeps all commits reachable from its tip, including unpushed commits. A commit
 left only in the worktree's private reflog after a reset or amend still needs
-proof of publication. The same remote check applies to `FETCH_HEAD` entries.
+proof of publication. If a fetched commit is absent from both the task branch
+and verified remote history, Autopilot retains it in the shared clone under
+`refs/autopilot/fetched/<commit-id>` before removing the worktree.
 
-Confirmation rechecks ownership, worker exit, active use and Git metadata.
+Confirmation rechecks the reviewed paths, local changes, ownership, worker exit,
+active use and Git metadata. If the review is stale, reopen the dialog.
 Busy worktrees, nested Git repositories and unverifiable history block cleanup.
 If the remote branch is gone, a freshly advertised pull request head can still
 prove the history was published. The console checks all worktrees before
 removing any. If a later checkout changes during removal, earlier removals
-can stand. Review the reported paths before retrying. Automatic maintenance
+can stand. Review the reported paths before retrying. The task directory under
+`worktrees/` is removed only when empty. Automatic maintenance
 and `stop --remove-worktrees` still require a clean checkout, including ignored files.
 
 ## Storage maintenance

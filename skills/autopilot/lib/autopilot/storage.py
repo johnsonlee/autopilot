@@ -296,6 +296,12 @@ def open_directory(path: Path) -> Iterator[int]:
         os.close(fd)
 
 
+def remove_empty_worktree_dir(home: Home, task_id: str) -> None:
+    """Retire only the empty task directory. Sibling checkouts and files stay."""
+    with contextlib.suppress(OSError, Preserve), open_directory(home.data / "worktrees") as parent:
+        os.rmdir(component(task_id), dir_fd=parent)
+
+
 def unlink_regular(path: Path, expected: os.stat_result) -> None:
     """Unlink from a validated directory descriptor after checking file identity."""
     with open_directory(path.parent) as parent:

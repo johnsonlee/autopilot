@@ -342,14 +342,12 @@ body[data-collapsed=true] #conversation-list nav .delete-task {display:none}
     border:1px solid var(--edge);border-radius:var(--dialog-radius);background:var(--terminal);padding:22px;overflow-wrap:anywhere;gap:10px}
 #delete-dialog>* {flex:none}
 #delete-dialog h2 {font-size:20px}
-#delete-dialog :is(p,small) {color:var(--muted);font-size:13px}
+#delete-dialog p {color:var(--muted);font-size:13px}
 #delete-dialog :is(ul,p):empty {display:none}
 #delete-paths {margin:2px 0 14px;list-style:none;padding:10px 12px;border-radius:var(--control-radius);background:var(--base);font-size:13px}
 #delete-paths li+li {margin-top:8px}
 #delete-paths code {display:block;font:12px/1.5 var(--mono);color:var(--muted)}
-#delete-option {display:flex;gap:8px;align-items:baseline;margin-bottom:16px;cursor:pointer}
-#delete-option small {display:block}
-#delete-worktrees {margin:0;accent-color:var(--accent)}
+#delete-history {margin-bottom:14px}
 #delete-discard {margin:0 0 14px;padding:10px 12px;border-left:3px solid var(--red);border-radius:var(--control-radius);
     background:color-mix(in srgb,var(--red) 8%,transparent);font-size:13px}
 #delete-discard strong {color:var(--red)}

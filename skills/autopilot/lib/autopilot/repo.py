@@ -168,9 +168,10 @@ class SharedRepository:
     def remove_worktree(self, task_id: str) -> None:
         """Remove only a clean, idle worktree with published history."""
         from .maintenance import repo_key
-        from .storage import lease
+        from .storage import lease, remove_empty_worktree_dir
 
         with lease(self.home, repo_key(self.slug), exclusive=True):
             target = self._place(task_id)
             if target.exists():
                 GitProof(self.path).remove_worktree(target)
+                remove_empty_worktree_dir(self.home, task_id)

@@ -98,12 +98,15 @@ class TaskDeletion:
             changes[state] = data
         return changes
 
-    def confirm(self, task_id, confirmation, remove_worktrees=False, *, discard_local=_LEGACY):
+    def confirm(self, task_id, confirmation, remove_worktrees=False, *, discard_local=_LEGACY, worktrees=_LEGACY):
         if not isinstance(task_id, str) or confirmation != task_id or type(remove_worktrees) is not bool:
             raise ValueError("confirm deletion with the exact task ID and a boolean cleanup choice")
-        # A pre-upgrade tab never offered to keep unpushed commits on a
-        # local branch. Preserve its stricter checks and never infer consent.
-        if discard_local is _LEGACY:
+        # New dialogs submit the exact list they showed. Never infer permission
+        # to remove files from a pre-upgrade tab's task-only confirmation.
+        if worktrees is not _LEGACY:
+            if not isinstance(worktrees, list) or remove_worktrees or discard_local is not _LEGACY:
+                raise ValueError("Review the worktrees again before deleting.")
+        elif discard_local is _LEGACY:
             discard_local = None
         elif type(discard_local) is not bool or (discard_local and not remove_worktrees):
             raise ValueError("discarding local changes requires explicit worktree removal")
@@ -127,7 +130,10 @@ class TaskDeletion:
                 self.messages.check_deletion(db, task.data)
             if self._inactive(task_id).data != task.data:
                 raise ValueError("task changed, refresh before deleting")
-            worktrees = task_worktrees(self.home, task, remove=remove_worktrees, discard_local=discard_local)
+            if worktrees is _LEGACY:
+                worktrees = task_worktrees(self.home, task, remove=remove_worktrees, discard_local=discard_local)
+            else:
+                worktrees = task_worktrees(self.home, task, remove=True, reviewed=worktrees)
             staging = self._remove(task, paths, changes, original)
         result = dict(task=task_id, deleted=True, worktrees=worktrees)
         try:

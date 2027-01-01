@@ -338,13 +338,10 @@
 <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-name delete-impact">
   <h2 id="delete-title">Delete task?</h2>
   <strong id="delete-name"></strong>
-  <p id="delete-impact">This permanently deletes the task, messages, todos and reports. The task ID cannot be reused.</p>
+  <p id="delete-impact">This permanently deletes the task, messages, todos, reports and files listed below. The task ID cannot be reused.</p>
   <div id="delete-preview" hidden>
     <ul id="delete-paths"></ul>
-    <label id="delete-option">
-      <input id="delete-worktrees" type="checkbox">
-      <span>Also remove worktrees<small>Permanently delete the listed worktrees and all local contents. No copies are saved. Local Git branches keep their commits, including unpushed commits.</small></span>
-    </label>
+    <p id="delete-history" hidden>The listed worktrees will be deleted. Local branches and fetched commits are preserved.</p>
     <div id="delete-discard" role="alert" hidden>
       <strong>These local changes will be lost permanently.</strong>
       <ul id="delete-discard-list"></ul>

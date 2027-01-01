@@ -711,6 +711,9 @@ class ConsoleTest(Case):
         result = json.loads(self.request(path, headers=headers)[0])
         self.assertEqual((result["task"], result["worktrees"]), (task.id, []))
         for invalid in [None, {}, {"confirmation": "other", "remove_worktrees": True},
+                        {"confirmation": task.id, "worktrees": None},
+                        {"confirmation": task.id, "worktrees": [{}]},
+                        {"confirmation": task.id, "worktrees": [], "remove_worktrees": False},
                         {"confirmation": task.id, "remove_worktrees": "false"},
                         {"confirmation": task.id, "remove_worktrees": False, "force": True}]:
             self.request(path, 409, "POST", headers, json.dumps(invalid))
@@ -719,6 +722,7 @@ class ConsoleTest(Case):
         self.request(path, 409, "POST", headers, body)
         self.assertEqual(store.unread(USER)[task.id][0], 1)
         self.runner.on(["tmux"], Result(0, "0 autopilot-live $2\t/server"))
+        body = json.dumps({"confirmation": task.id, "worktrees": result["worktrees"]})
         result = json.loads(self.request(path, 200, "POST", headers, body)[0])
         self.assertTrue(result["deleted"])
         self.assertFalse(task.dir.exists())

@@ -614,8 +614,9 @@ def handler(console):
                     result = console.deletion.preview(task_id, check=check)
                 else:
                     required = {"confirmation", "remove_worktrees"}
-                    if not isinstance(body, dict) or set(body) not in (required, required | {"discard_local"}):
-                        raise ValueError("Confirm the task ID and worktree choice.")
+                    if not isinstance(body, dict) or set(body) not in (
+                            {"confirmation", "worktrees"}, required, required | {"discard_local"}):
+                        raise ValueError("Confirm the task ID and the listed worktrees.")
                     result = console.deletion.confirm(task_id, **body)
                     console.stated.pop(task_id, None)
                 code = 200

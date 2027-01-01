@@ -21,7 +21,7 @@ from .home import Home
 from .repo import worktree_names
 from .retro import Retro
 from .storage import (DAY, Busy, Inventory, Policy, Preserve, bounded_command, checked, component, durable_json,
-                      lease, open_directory, read_regular, require_unused, storage_state,
+                      lease, open_directory, read_regular, remove_empty_worktree_dir, require_unused, storage_state,
                       tree_files, unlink_regular)
 from .task import check_task_id
 
@@ -279,7 +279,10 @@ class Maintenance:
                 if identity is not None and _identity(path) != identity:
                     raise Preserve("managed worktree identity changed")
                 proof = GitProof(self.home.repository(*slug.split("/")), expected_slug=slug)
-                return proof.remove_worktree(path, dry=dry, expected_branch=matches[0]["branch"])
+                reclaimed = proof.remove_worktree(path, dry=dry, expected_branch=matches[0]["branch"])
+                if not dry:
+                    remove_empty_worktree_dir(self.home, task_id)
+                return reclaimed
 
     def stop_worktree(self, task_id: str, repo: dict) -> dict:
         try:

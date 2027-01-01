@@ -136,9 +136,48 @@ class TaskWorktreeTest(Case):
         revision = self.git(checkout, "rev-parse", "HEAD")
         self.assertEqual(self.remove()[0]["state"], "removed")
         self.assertFalse(checkout.exists())
+        self.assertFalse(checkout.parent.exists())
         self.assertEqual(self.git(clone, "rev-parse", "review"), revision)
         self.assertEqual(self.remove()[0]["state"], "missing")
         self.assertEqual(self.task.data["status"], "open")
+
+    def test_one_id_removes_only_reviewed_worktrees_and_leaves_unregistered_siblings(self):
+        first, second = self.checkout(), self.checkout("other")
+        sibling = first.parent / "notes"
+        sibling.write_text("keep")
+        (second / "ignored").write_text("temporary")
+        self.task.save()
+        service = TaskDeletion(self.home, self.runner, self.clock)
+        rows = service.preview(self.task.id, check=True)["worktrees"]
+        self.assertEqual(rows[1]["discard"], ["ignored"])
+        self.assertNotIn("discard", rows[0])
+        with self.assertRaisesRegex(ValueError, "exact task ID"):
+            service.confirm(self.task.id, "wrong", worktrees=rows)
+        for stale in [[], rows[:1], rows[::-1], [dict(rows[0], path=str(sibling)), rows[1]]]:
+            with self.assertRaisesRegex(ValueError, "Worktrees changed"):
+                service.confirm(self.task.id, self.task.id, worktrees=stale)
+        self.assertTrue(first.exists() and second.exists())
+        result = service.confirm(self.task.id, self.task.id, worktrees=rows)
+        self.assertEqual([row["state"] for row in result["worktrees"]], ["removed", "removed"])
+        self.assertFalse(first.exists() or second.exists() or self.task.dir.exists())
+        self.assertEqual(sibling.read_text(), "keep")
+
+    def test_changed_ignored_files_or_new_edits_require_fresh_review(self):
+        first, second = self.checkout(), self.checkout("other")
+        (first / "ignored").write_text("before")
+        self.task.save()
+        service = TaskDeletion(self.home, self.runner, self.clock)
+        rows = service.preview(self.task.id, check=True)["worktrees"]
+        (first / "ignored").write_text("after")
+        with self.assertRaisesRegex(ValueError, "Worktrees changed"):
+            service.confirm(self.task.id, self.task.id, worktrees=rows)
+        rows = service.preview(self.task.id, check=True)["worktrees"]
+        (second / "local").write_text("preserve")
+        with self.assertRaisesRegex(ValueError, "Worktrees changed"):
+            service.confirm(self.task.id, self.task.id, worktrees=rows)
+        self.assertEqual((first / "ignored").read_text(), "after")
+        self.assertEqual((second / "local").read_text(), "preserve")
+        self.assertTrue(self.task.dir.exists())
 
     def test_closed_task_preflights_all_repositories_before_removing_any(self):
         first = self.checkout()
@@ -438,7 +477,7 @@ class TaskWorktreeTest(Case):
         first.mkdir(parents=True)
         second.mkdir()
 
-        def race(path, *, dry, expected_branch, discard_local, retain_branch):
+        def race(path, *, dry, expected_branch, discard_local, retain_branch, reviewed_fingerprint):
             self.assertFalse(discard_local)
             if not dry:
                 if path == second:
@@ -456,7 +495,7 @@ class TaskWorktreeTest(Case):
         first.mkdir(parents=True)
         second.mkdir()
 
-        def preflight(path, *, dry, expected_branch, discard_local, retain_branch):
+        def preflight(path, *, dry, expected_branch, discard_local, retain_branch, reviewed_fingerprint):
             self.assertTrue(dry and discard_local and retain_branch)
             if path == second:
                 first.rename(first.with_name("previous"))

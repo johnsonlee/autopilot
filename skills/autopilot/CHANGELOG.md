@@ -17,11 +17,11 @@ release workflow turns that section into a version when it is merged, and sets
   stay with the existing task. The supervisor replies with the task ID and
   confirmed status. **Draft only** indicates that direct messaging is unavailable
   or unverified.
-- Delete an inactive task from its project by confirming its exact ID. Registered or
-  running assistants block deletion. Worktrees stay by default. Selecting
-  **Also remove worktrees** before confirmation permanently discards all local
-  edits, untracked files and ignored files without a backup. The local task
-  branch retains its commits, including those that have never been pushed.
+- Confirm an inactive task's exact ID once to delete it and the listed worktrees.
+  The dialog shows local edits, untracked files and ignored files that will be
+  lost permanently. Registered or running assistants and changes since review
+  block deletion. Local branches and otherwise unreachable fetched commits remain
+  in the shared clone. Empty task directories are removed after worktree cleanup.
 
 - One sidebar replaces the separate team view. It lists tasks by project,
   with workers and assistants at the same level under each task. On phones,
