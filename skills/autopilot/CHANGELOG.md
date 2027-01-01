@@ -6,6 +6,14 @@ release workflow turns that section into a version when it is merged, and sets
 
 ## [Unreleased]
 
+### Changed
+
+- Workers and supervisors now receive the same instructions to give the criterion and
+  evidence for each decision, close gaps within scope and distinguish readiness from
+  permission. Resuming a saved supervisor also picks up this guidance.
+
+## [0.24.0] - 2027-01-01
+
 ### Added
 
 - Press Enter to send a message in a task, the Supervisor chat or a shared
@@ -80,9 +88,6 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Changed
 
-- Workers and supervisors now receive the same instructions to give the criterion and
-  evidence for each decision, close gaps within scope and distinguish readiness from
-  permission. Resuming a saved supervisor also picks up this guidance.
 - Redesigned the Console with consistent headers, project markers and
   high-contrast chat and inspector views. New installations
   use dark mode. Saved light, dark and system preferences still apply.
