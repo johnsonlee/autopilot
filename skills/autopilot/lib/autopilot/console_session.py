@@ -46,7 +46,7 @@ def _wait(shared, name, port):
             pid, _, bound = fields[3].partition(":")
             if pid == fields[2] and bound.isdecimal() and 0 < int(bound) <= 65535 and port in (0, int(bound)):
                 return int(bound)
-            break
+            raise RuntimeError(f"console process or port mismatch in tmux session {name}")
         shared.sleep(0.1)
     raise RuntimeError(f"cannot confirm console readiness in tmux session {name}")
 

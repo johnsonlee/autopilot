@@ -76,6 +76,16 @@ class ConsoleSessionTest(Case):
         self.assertEqual(self.sim.sessions[name], "unrelated")
         self.assertFalse(self.runner.argvs("tmux", "kill-session"))
 
+    @mock.patch("webbrowser.open")
+    def test_invalid_announced_port_fails_immediately_even_for_an_ephemeral_port(self, browser):
+        name = session_name(self.shared, 0)
+        self.runner.on(["tmux", "list-panes"], Result(0, name + " 0 42 42:65536"))
+        code, error = self.run_cli("serve", "--open", "--port", "0")
+        self.assertEqual(code, 2, error)
+        self.assertIn("process or port mismatch", error)
+        self.assertEqual(self.clock.slept, [])
+        browser.assert_not_called()
+
     def test_bad_port_missing_tmux_and_start_failure(self):
         self.assertEqual(self.run_cli("serve", "--port", "65536")[0], 2)
         self.runner.missing.add("tmux")
