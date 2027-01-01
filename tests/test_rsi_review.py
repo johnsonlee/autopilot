@@ -5,7 +5,6 @@ from unittest import mock
 from tests.support import Result
 from tests.test_retro import RetroCase
 
-from autopilot.assistants import COMMANDS
 from autopilot.rsi_review import LIMIT, Review
 from autopilot.storage import durable_json
 
@@ -14,6 +13,14 @@ class ReviewTest(RetroCase):
     def setUp(self):
         super().setUp()
         self.machine()
+        def goal(cwd, objective, prompt, timeout):
+            self.assertEqual(cwd, self.review.root)
+            self.assertEqual(timeout, 600)
+            self.assertIn("measurable test", objective)
+            return self.runner.run(["codex", "app-server"], input=prompt)
+        patch = mock.patch("autopilot.assistants.run_goal", side_effect=goal)
+        patch.start()
+        self.addCleanup(patch.stop)
         for patch in (mock.patch("autopilot.rsi_review.platform.system", return_value="Darwin"),
                       mock.patch("autopilot.resources.shutil.disk_usage", return_value=mock.Mock(free=64 * 2**30))):
             patch.start()
@@ -38,8 +45,7 @@ class ReviewTest(RetroCase):
         self.runner.on(["codex"], Result(0, "Check twice. token=private-value " + "x" * LIMIT))
         self.review.step()
         command, prompt = self.runner.calls[-1]
-        self.assertEqual(command, COMMANDS["codex"])
-        self.assertIn("measurable test", prompt)
+        self.assertEqual(command, ["codex", "app-server"])
         self.assertIn('"repeated": 1', prompt)
         self.assertIn('"lost_seconds": 20', prompt)
         self.assertNotIn("private", prompt)
@@ -112,6 +118,18 @@ class ReviewTest(RetroCase):
         self.assertEqual(self.review.event()["proposal"], "fresh proposal")
         self.publish(4)
         self.assertIsNone(self.review.event())
+
+    def test_print_cli_receives_the_goal_and_evidence_on_stdin(self):
+        self.shared.configure("claude")
+        self.publish(1)
+        self.publish(2)
+        self.runner.on(["claude"], Result(0, "Measure retries."))
+        self.review.step()
+        command, prompt = self.runner.calls[-1]
+        self.assertTrue(prompt.startswith("/goal Review Autopilot"))
+        self.assertIn('"repeated": 1', prompt)
+        self.assertNotIn(prompt, command)
+        self.assertEqual(self.review.event()["proposal"], "Measure retries.")
 
     def test_interrupted_claim_is_reported_once_and_never_replayed(self):
         self.publish(1)

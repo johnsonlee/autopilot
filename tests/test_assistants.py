@@ -19,6 +19,14 @@ class AssistantTest(Case):
     def setUp(self):
         super().setUp()
         self.machine()
+        def goal(cwd, objective, prompt, timeout):
+            self.assertEqual(timeout, 1800)
+            self.assertIn("read-only", objective)
+            self.assertTrue(cwd.is_dir())
+            return self.runner.run(["codex", "app-server"], input=prompt)
+        patch = mock.patch("autopilot.assistants.run_goal", side_effect=goal)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.sim = TmuxSim(self.runner)
         self.shared = self.app().shared_supervisor
         probe = mock.patch("autopilot.assistants.ResourceProbe", return_value=self.app().probe)
@@ -200,7 +208,7 @@ class AssistantTest(Case):
                 self.assertNotIn("First finding", saved["history"])
                 self.command("stop")
 
-        self.runner.on(["codex", "exec"], reply)
+        self.runner.on(["codex", "app-server"], reply)
         self.command("run", env=dict(self.env, **{MARKER: session}), sleep=inspect)
         self.assertEqual(list(self.sim.sessions), ["autopilot-review"])
         self.assertEqual(len(self.runner.argvs("tmux", "new-session")), 1)
@@ -209,7 +217,7 @@ class AssistantTest(Case):
 
     def test_exit_during_follow_up_restores_the_slot_without_replaying_the_brief(self):
         started = self.command("start", text="First")
-        self.runner.on(["codex", "exec"], Result(0, "First answer"))
+        self.runner.on(["codex", "app-server"], Result(0, "First answer"))
         def inspect(_seconds):
             self.shared.ack("review", self.events()[0]["token"])
             self.command("send", text="Follow-up")
@@ -232,12 +240,12 @@ class AssistantTest(Case):
         self.assertEqual(status["token"], self.events()[0]["token"])
         self.assertIn("First answer", self.helpers.read(self.helpers.path("review"))["history"])
         self.command("run", env={**self.env, MARKER: started["session"]}, sleep=lambda _: self.command("stop"))
-        self.assertEqual(len(self.runner.argvs("codex", "exec")), 1)
+        self.assertEqual(len(self.runner.argvs("codex", "app-server")), 1)
 
     def test_restore_preserves_unread_results_and_limits_repeated_restarts(self):
         started = self.command("start", text="Inspect")
         name = started["session"]
-        self.runner.on(["codex", "exec"], Result(0, "Evidence"))
+        self.runner.on(["codex", "app-server"], Result(0, "Evidence"))
         self.shared.env[MARKER] = name
         self.shared.sleep = mock.Mock(side_effect=InterruptedError)
         with self.assertRaises(InterruptedError):
@@ -259,7 +267,7 @@ class AssistantTest(Case):
             self.assertEqual(self.events(), [event])
         status = self.command("status")
         self.assertEqual((status["state"], status["token"], status["answer"]), ("ready", event["token"], "Evidence"))
-        self.assertEqual(len(self.runner.argvs("codex", "exec")), 1)
+        self.assertEqual(len(self.runner.argvs("codex", "app-server")), 1)
 
     def test_recovery_respects_pause_locks_capacity_ownership_and_stop(self):
         name = self.command("start", text="Check")["session"]
@@ -318,7 +326,7 @@ class AssistantTest(Case):
         def interrupted(argv, prompt):
             self.command("stop")
             return Result(0, "Late")
-        self.runner.on(["codex", "exec"], interrupted)
+        self.runner.on(["codex", "app-server"], interrupted)
         self.command("run", env=dict(self.env, **{MARKER: started["session"]}))
         self.assertEqual(self.events(), [])
         self.assertEqual(self.command("status")["state"], "stopped")

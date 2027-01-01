@@ -517,7 +517,8 @@ class SharedSupervisorTest(Case):
         interrupted = message("turn/completed", turn={"status": "interrupted"})
         rpc = FakeProtocol(thread, notifications=[message("noise"), done, interrupted])
         self.shared.conversation(rpc, self.logs.append)
-        self.assertEqual(self.shared.thread(), {"id": thread, "initialized": True})
+        self.assertEqual(self.shared.thread()["id"], thread)
+        self.assertTrue(self.shared.thread()["initialized"])
         self.assertEqual(rpc.goal["objective"], GOAL)
         self.assertEqual(rpc.goal["status"], "active")
         self.shared.sleep.assert_called_once_with(2)
@@ -525,27 +526,70 @@ class SharedSupervisorTest(Case):
         resumed = FakeProtocol(str(uuid4()), rpc.goal, [interrupted])
         self.shared.conversation(resumed, self.logs.append)
         for session in (rpc, resumed):
-            turn, = [params for method, params in session.calls if method == "turn/start"]
-            self.assert_user_updates(turn["input"][0]["text"])
-            self.assertEqual(turn["input"][0]["text"], self.shared.instruction())
+            start, = [params for method, params in session.calls if method in ("thread/start", "thread/resume")]
+            self.assert_user_updates(start["developerInstructions"])
+            self.assertEqual(start["developerInstructions"], self.shared.instruction())
+            self.assertFalse(any(method == "turn/start" for method, _ in session.calls))
         self.assertIn(("thread/resume", {"threadId": thread, "excludeTurns": True,
+                                        "developerInstructions": self.shared.instruction(),
                                         "runtimeWorkspaceRoots": [str(self.home.root), str(self.home.data)]}),
                       resumed.calls)
-        self.assertFalse(any(method in {"thread/start", "thread/goal/set"} for method, _ in resumed.calls))
-        paused = FakeProtocol(str(uuid4()), {**rpc.goal, "status": "paused"}, [interrupted])
-        self.shared.conversation(paused, self.logs.append)
-        self.assertIn(("thread/goal/set", {"threadId": thread, "status": "active"}), paused.calls)
-        self.assertEqual(paused.goal["objective"], GOAL)
-        for goal in (None, {**rpc.goal, "status": "complete"}):
+        self.assertFalse(any(method in {"thread/start", "thread/inject_items"} for method, _ in resumed.calls))
+        for status in ("paused", "complete", "active"):
+            restored = FakeProtocol(str(uuid4()), {**rpc.goal, "status": status}, [interrupted])
+            self.shared.conversation(restored, self.logs.append)
+            self.assertEqual([p for m, p in restored.calls if m == "thread/goal/set"],
+                             [{"threadId": thread, "status": "active"}])
+            self.assertEqual(restored.goal["objective"], GOAL)
+        for goal in (None, {"status": "blocked"}, {"status": "budgetLimited"}, {"status": "usageLimited"}):
             stopped = FakeProtocol(str(uuid4()), goal)
             self.shared.conversation(stopped, self.logs.append)
             self.assertTrue(self.shared.paused.exists())
-            self.assertFalse(any(method == "turn/start" for method, _ in stopped.calls))
+            self.assertFalse(any(method == "thread/goal/set" for method, _ in stopped.calls))
+            self.shared.paused.unlink()
         durable_json(self.shared.state, {"id": thread, "initialized": False})
-        partial = FakeProtocol(str(uuid4()), paused.goal)
+        partial = FakeProtocol(str(uuid4()), rpc.goal)
         with self.assertRaisesRegex(RuntimeError, "disconnected"):
             self.shared.conversation(partial, self.logs.append)
         self.assertTrue(self.shared.thread()["initialized"])
+
+        self.assertEqual([p["items"][0]["content"][0]["text"] for m, p in partial.calls
+                          if m == "thread/inject_items"], [self.shared.instruction()])
+
+    def test_running_session_detects_completion_without_replacing_or_replaying_a_goal(self):
+        self.task("first")
+        thread = str(uuid4())
+        rpc = FakeProtocol(thread)
+        def stream():
+            for state in ("active", "paused", "complete"):
+                yield message("thread/goal/updated", threadId="other", goal={"status": "blocked"})
+                rpc.goal["status"] = state
+                yield message("thread/goal/updated", threadId=thread, goal=rpc.goal)
+            rpc.goal = None
+            yield message("thread/goal/cleared", threadId=thread)
+        rpc.messages = stream
+        self.shared.conversation(rpc, self.logs.append)
+        self.assertTrue(self.shared.paused.exists())
+        changes = [p for m, p in rpc.calls if m == "thread/goal/set"]
+        self.assertEqual(changes[0]["objective"], GOAL)
+        self.assertEqual(changes[1:], [{"threadId": thread, "status": "active"}] * 3)
+        self.assertFalse(self.shared.activate(rpc, thread, {"status": "complete"}, self.logs.append))
+        self.assertEqual(len([p for m, p in rpc.calls if m == "thread/goal/set"]), 4)
+
+    def test_watchdog_keeps_a_standby_session_and_waits_locally(self):
+        self.shared.sleep = mock.Mock(side_effect=InterruptedError)
+        with self.assertRaises(InterruptedError):
+            self.shared.watchdog(self.logs.append)
+        self.assertTrue(self.shared.keepalive.exists())
+        self.assertEqual(self.shared.tick(), "running")
+        self.sim.sessions.clear()
+        self.assertEqual(self.shared.tick(), "started")
+        rpc = FakeProtocol(str(uuid4()))
+        with self.assertRaises(InterruptedError):
+            self.shared.conversation(rpc, self.logs.append)
+        self.assertEqual([m for m, _ in rpc.calls], ["initialize", "initialized"])
+        self.cli("pause")
+        self.assertEqual(self.shared.tick(), "idle")
 
     def test_process_cleanup_on_disconnect(self):
         for code in (None, 1):

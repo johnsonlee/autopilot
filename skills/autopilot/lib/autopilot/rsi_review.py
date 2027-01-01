@@ -5,7 +5,7 @@ import json
 import platform
 import re
 
-from .assistants import COMMANDS
+from .assistants import service_brief
 from .monitor_compounding import compounding
 from .redact import Redactor
 from .resources import Capacity, GREEN, ResourceProbe
@@ -84,8 +84,7 @@ class Review:
         # Claim before invoking the CLI. Even an interrupted turn cannot repeatedly spend on this evidence.
         durable_json(path, {"running": True})
         try:
-            result = shared.runner.run(COMMANDS[shared.agent], input=PROMPT + "\n" + inputs,
-                                       cwd=str(self.root), timeout=600)
+            result = service_brief(shared, shared.agent, self.root, PROMPT, inputs, 600)
             proposal = clean(result.out.strip())[:LIMIT] if result.ok else ""
         except (OSError, ValueError):
             proposal = ""

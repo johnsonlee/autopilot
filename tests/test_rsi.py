@@ -80,7 +80,7 @@ class RSITest(Case):
                 self.shared.watchdog(self.fail)
             schedule.assert_called_once_with("rsi", 30, self.rsi.ensure)
         self.rsi.ensure()
-        self.assertEqual(list(self.sim.sessions), [paused["session"]])
+        self.assertEqual(set(self.sim.sessions), {self.shared.session, paused["session"]})
         self.runner.on(["tmux", "kill-session"], Result(1, "", "unavailable"))
         with self.assertRaisesRegex(RuntimeError, "cannot confirm"):
             self.rsi.command("stop")
