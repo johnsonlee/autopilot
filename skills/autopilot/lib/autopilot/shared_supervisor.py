@@ -24,6 +24,7 @@ from .monitoring import GLOBAL, Health, Monitors
 from .observe import Observation
 from .pr import PullRequest
 from .prompt import REVIEW_METHODS, SIMPLIFY
+from .rsi import RSI
 from .runner import CommandError, Runner
 from .storage import durable_json
 from .task import Task
@@ -223,6 +224,7 @@ class SharedSupervisor:
         self.tracked = self.root / "tracked-prs"
         self.messages = Messaging(home, clock, sleep)
         self.woken = {}
+        self.rsi = RSI(self)
 
     @property
     def agent(self) -> str:
@@ -254,9 +256,8 @@ class SharedSupervisor:
         return bool(state["unread"] or state["awaiting"] or recent)
 
     def demand(self) -> bool:
-        """Work for a supervisor session: an assigned task, or the direct conversation when
-        its CLI can run. Without the CLI a session would only be started to fail."""
-        return any(self.tasks()) or (self.direct_demand() and bool(self.runner.which(self.agent)))
+        """Tasks, user requests and new review findings can each wake the supervisor."""
+        return any(self.tasks()) or bool((self.direct_demand() or self.rsi.event()) and self.runner.which(self.agent))
 
     def wake_direct(self) -> None:
         """Bring up the watchdog for a direct message. A paused supervisor stays down."""
@@ -390,6 +391,8 @@ class SharedSupervisor:
                     status = ENDED
                 if not self.paused.exists():
                     try:
+                        if supervising and self.rsi.config.exists():
+                            monitors.schedule("rsi", 30, self.rsi.ensure)
                         monitors.tick()
                     except (OSError, RuntimeError, ValueError) as error:
                         log("Cannot schedule health checks: " + type(error).__name__)
@@ -471,9 +474,9 @@ class SharedSupervisor:
         )
 
     def wait_for_dispatch(self) -> None:
-        """Until there is something to supervise: a dispatched task, or the direct conversation."""
+        """Wait for dispatch, a direct message or a review that needs verification."""
         while not (any(task.data.get("shared_dispatched") for task in self.tasks())
-                   or self.direct_demand()):
+                   or self.direct_demand() or self.rsi.event()):
             self.sleep(INTERVAL)
 
     def cli_goal(self) -> str:
@@ -688,6 +691,9 @@ class SharedSupervisor:
                       self.read_record(self.ack_path(event)).get("token") != event["token"]]
             events += Assistants(self).events(tasks)
             events += Health(self.home, self.clock()).events(tasks)
+            review = self.rsi.event()
+            if review:
+                events.append(review)
             unread = self.messages.unread(SUPERVISOR)
             messages = [{"task": task, "event": "messages", "unread": unread[task][0]}
                         for task in tasks if task in unread]
@@ -760,6 +766,9 @@ class SharedSupervisor:
                 "brief": str(task.prompt_path(task.round))}
 
     def ack(self, task_id: str, token: str) -> None:
+        if task_id == "@rsi":
+            self.rsi.review.ack(token)
+            return
         if task_id not in GLOBAL:
             Task.load(self.home, task_id)
         Health(self.home, self.clock()).ack(task_id, token)

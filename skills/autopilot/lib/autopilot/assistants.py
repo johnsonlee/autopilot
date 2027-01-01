@@ -48,6 +48,22 @@ def session_slot(task: str, session: str) -> Optional[int]:
     return int(match[1] or 1) if match else None
 
 
+def launch_helper(shared, cwd: Path, session: str, agent: str, *args: str) -> None:
+    from .shared_supervisor import ENVIRONMENT, SESSION_ENVIRONMENT
+
+    if agent == "devin":
+        (cwd / ".devin").mkdir(mode=0o700, exist_ok=True)
+        durable_json(cwd / ".devin" / "config.local.json", {"subagents_enabled": False})
+    env = shared.env
+    options = [flag for name in ENVIRONMENT if name in env for flag in ("-e", name + "=" + env[name])]
+    unset = [flag for name in (*SESSION_ENVIRONMENT, TOKEN, *(key for key in ENVIRONMENT if key not in env))
+             for flag in ("-u", name)]
+    argv = ["env", *unset, MARKER + "=" + session, str(shared.launcher),
+            "supervisor", *args]
+    shared.runner.run(["tmux", "new-session", "-d", "-s", session, "-c", str(cwd),
+                       *options, "exec " + shlex.join(argv)], check=True, timeout=5)
+
+
 class AssistantRecords:
     """Read validated slot snapshots without launching, observing or acknowledging helpers."""
 
@@ -140,21 +156,9 @@ class Assistants(AssistantRecords):
             raise PermissionError("only the supervisor or local operator can use this command")
 
     def _launch(self, task: str, session: str, agent: str, slot: int) -> None:
-        from .shared_supervisor import ENVIRONMENT, SESSION_ENVIRONMENT
-
         cwd = self.root / session
         cwd.mkdir(mode=0o700)
-        if agent == "devin":
-            (cwd / ".devin").mkdir(mode=0o700)
-            durable_json(cwd / ".devin" / "config.local.json", {"subagents_enabled": False})
-        env = self.shared.env
-        options = [flag for name in ENVIRONMENT if name in env for flag in ("-e", name + "=" + env[name])]
-        unset = [flag for name in (*SESSION_ENVIRONMENT, TOKEN, *(key for key in ENVIRONMENT if key not in env))
-                 for flag in ("-u", name)]
-        argv = ["env", *unset, MARKER + "=" + session, str(self.shared.launcher),
-                "supervisor", "assistant", "run", task, "--slot", str(slot)]
-        self.shared.runner.run(["tmux", "new-session", "-d", "-s", session, "-c", str(cwd),
-                                *options, "exec " + shlex.join(argv)], check=True, timeout=5)
+        launch_helper(self.shared, cwd, session, agent, "assistant", "run", task, "--slot", str(slot))
 
     def submit(self, task: str, brief: str, probe: ResourceProbe, start: Optional[bool],
                slot: int = 1, *, worker: bool = False) -> Dict[str, Any]:

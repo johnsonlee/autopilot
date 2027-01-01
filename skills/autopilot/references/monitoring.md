@@ -171,3 +171,18 @@ false positive, use `AP dismiss TASK KEY --round N --evidence "what disproves th
 This preserves the detector event, appends a correction and refreshes the reports.
 It gives no avoidance credit. For a real obstacle use `AP resolve TASK KEY --how TEXT`
 after fixing it. That hit still counts. Verify the new totals and the next sample.
+
+## Dedicated supervisor review
+
+`AP supervisor rsi start` enables a separate self-improvement session for this state
+directory. It uses the supervisor's CLI and keeps its own bounded history across
+restarts. Check `AP supervisor rsi status` or disable it with `AP supervisor rsi stop`.
+Supervisor pause and resume also suspend and restore this session.
+
+The reviewer checks once a minute for new evidence that needs synthesis. Only a
+new evidence ID with available capacity triggers a model call. Its inputs are
+aggregate measurements, signal counts and redacted prior proposals. It has no
+worker slot or messaging credential. The supervisor receives an `@rsi` event,
+checks the proposal against the evidence and records a testable improvement
+when justified. Acknowledge the review with `AP supervisor ack @rsi TOKEN`.
+Acknowledging it does not validate a lesson or authorize a release.

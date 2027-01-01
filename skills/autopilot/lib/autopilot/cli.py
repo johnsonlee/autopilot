@@ -156,6 +156,9 @@ class App:
                    "tasks": [task.id for task in shared.tasks()], "direct": shared.direct_status(),
                    "watchdog_log": str(shared.root / "watchdog.log")}
 
+    def cmd_rsi(self, args: argparse.Namespace) -> Outcome:
+        return 0, self.shared_supervisor.rsi.command(args.operation)
+
     def cmd_shared_health(self, args: argparse.Namespace) -> Outcome:
         tasks = [task.id for task in self.shared_supervisor.tasks() if task.data.get("shared_dispatched")]
         return 0, Health(self.home, self.clock()).snapshot(tasks)
@@ -215,12 +218,15 @@ class App:
         shared = self.shared_supervisor
         shared.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         shared.paused.touch()
+        shared.rsi.suspend()
         return 0, {"paused": True, "session": shared.session}
 
     def cmd_shared_resume(self, args: argparse.Namespace) -> Outcome:
         shared = self.shared_supervisor
         shared.paused.unlink(missing_ok=True)
         shared.ensure()
+        if shared.rsi.config.exists():
+            shared.rsi.ensure()
         return 0, {"paused": False, "session": shared.session}
 
     @property
@@ -1764,6 +1770,8 @@ def build_parser() -> argparse.ArgumentParser:
             sub.add_argument("--slot", type=int, default=1, help="assistant number (default 1)")
         if name in ("start", "send"):
             sub.add_argument("--file", required=True, help="task brief file, or - for stdin")
+    sub = add("rsi", "cmd_rsi", "manage the supervisor's dedicated self-improvement session", shared)
+    sub.add_argument("operation", choices=("start", "status", "stop", "run"), nargs="?", default="status")
     add("health", "cmd_shared_health", "read system, progress and compounding signals", shared)
     add("status", "cmd_shared_status", "show the shared supervisor and assigned tasks", shared)
     add("pause", "cmd_shared_pause", "pause shared supervision without closing tasks", shared)
