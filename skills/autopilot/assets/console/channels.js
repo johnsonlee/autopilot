@@ -7,17 +7,14 @@ function agentCount(value) {
 // A worker belongs to one task. The channel never calls the private conversation
 // or inbox endpoints. Pagination follows immutable message IDs, not receipts.
 function projectTeams() {
-    const map = el("channel-map"), view = el("channel-view"), log = el("channel-log");
+    const view = el("channel-view"), log = el("channel-log");
     const draft = el("channel-draft"), send = el("channel-send"), join = el("channel-join");
     const latest = latestMessages(view, el("channel-new"));
     const posting = new Set(), failures = new Map();
     const saved = readTab("channel");
-    const members = new Map(), positions = new Map();
-    const graph = el("channel-graph");
-    let graphTop = 0;
+    const positions = new Map();
     let channel, project = saved.project, preferred = saved.key || saved.id;
     const model = id => ({codex:"Codex",claude:"Claude Code",devin:"Devin"})[id] || id || "";
-    const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
     const owner = slot => slot.owner === "worker" ? "Worker" : "Supervisor";
     const assistantState = slot => ({
         busy:"Working", ready:slot.pending_ack ? "Result ready" : "Acknowledged",
@@ -45,7 +42,7 @@ function projectTeams() {
         latest.hidden = true;
         el("channel-thread").hidden = true;
         if (!channel) return;
-        members.get(channel.key)?.button.setAttribute("aria-pressed", "false");
+        channel.button.setAttribute("aria-pressed", "false");
         channel.controller.abort();
         channel = null;
         log.replaceChildren();
@@ -219,15 +216,11 @@ function projectTeams() {
         } finally { current.loading = false; }
     }
 
-    function show(key, focus = false) {
-        const member = members.get(key);
-        if (!member) return;
-        const {task, slot, button} = member;
+    function show({key, task, slot, button}, focus) {
         const id = task.id;
         const version = slot && JSON.stringify([slot.agent, slot.turn, slot.updated, slot.state, slot.turn_state]);
         const changed = key !== channel?.key || version !== channel.version;
         if (changed) {
-            if (!channel || graph.clientWidth) graphTop = graph.scrollTop;
             close();
             preferred = key;
             writeTab("channel", {project, key, id});
@@ -250,7 +243,9 @@ function projectTeams() {
                 compose(false);
             }
         }
-        for (const b of map.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === button));
+        channel.button = button;
+        button.setAttribute("aria-pressed", "true");
+        el("channel-none").hidden = true;
         el("channel-title").textContent = el("channel-title").title = task.title;
         el("channel-detail").textContent = (slot ?
             [owner(slot) + " → Assistant " + slot.slot, model(slot.agent), assistantState(slot), "Turn " + slot.turn, "Updated " + stamp(slot.updated)] :
@@ -263,138 +258,99 @@ function projectTeams() {
     function workerState(task) {
         return task.liveness === "running" ? "Running" : standings[task.liveness] || "Worker exited";
     }
-    function back() {
-        const button = members.get(channel?.key)?.button;
-        close();
-        preferred = undefined;
-        writeTab("channel", {project});
-        graph.scrollTop = graphTop;
-        button?.focus({preventScroll:true});
-        button?.scrollIntoView?.({block:"nearest"});
-    }
-    el("channel-back").onclick = back;
     el("channel-title").onkeydown = event => {
-        // The previous tab stop in a split view is otherwise the last team member.
-        if (event.key !== "Tab" || !event.shiftKey || !graph.clientWidth || !channel) return;
+        if (event.key !== "Tab" || !event.shiftKey || !channel) return;
+        const button = channel.button;
+        if (button.getClientRects?.().length === 0) return;
         event.preventDefault();
-        members.get(channel.key)?.button.focus();
+        button.focus();
     };
 
     // Assignment ownership scopes access and stale responses. It does not
     // define a reporting hierarchy or prove that the worker received a result.
-    function memberButton(task, slot) {
+    function memberButton(projectName, task, slot) {
         const key = slot ? [task.id,slot.owner,slot.slot].join(":") : task.id;
         const button = node("button", "", "channel-node");
         button.dataset.task = task.id;
         button.dataset.slot = slot ? String(slot.slot) : "";
-        button.dataset.live = String(slot ? ["busy","ready"].includes(slot.state) : task.liveness === "running");
         button.setAttribute("aria-controls", "channel-thread");
-        button.setAttribute("aria-pressed", String(channel?.key === key));
+        button.setAttribute("aria-pressed", "false");
         const label = slot ? "Assistant " + slot.slot : "Worker";
         const agent = model(slot?.agent || task.agent);
-        const line = node("span", "", "member-name");
-        line.append(roleIcon(slot ? "assistant" : "inner"), node("strong", label));
-        if (agent) line.append(node("span", agent, "member-agent"));
+        button.append(roleIcon(slot ? "assistant" : "inner"), node("span", label, "member-name"));
         const state = slot ? assistantState(slot) : workerState(task);
-        const status = node("small", state, "member-state");
-        status.dataset.state = slot?.state || task.liveness;
         const latest = task.last_exchange;
-        const handoff = slot ? "Assigned by " + owner(slot) :
-            latest ? (latest.sender === "inner" ? "To Supervisor" : "From Supervisor") : "Supervisor ↔ Worker";
         const at = slot ? slot.updated : latest?.at;
-        const note = node("small", handoff, "handoff");
-        if (Number.isFinite(at)) {
-            const time = node("time", shortStamp(at));
-            time.title = stamp(at);
-            time.setAttribute("datetime", new Date(at * 1000).toISOString());
-            note.append(time);
-        }
-        if (!slot) {
+        const exchange = slot ? "Assigned by " + owner(slot) : latest ?
+            (latest.sender === "inner" ? "Worker → Supervisor" : "Supervisor → Worker") : "Supervisor ↔ Worker";
+        if (slot) {
+            const status = node("small", state, "member-state");
+            status.dataset.state = slot.state;
+            button.append(status);
+        } else {
             const count = node("span", String(task.worker_messages), "channel-edge");
             count.setAttribute("aria-label", agentCount(task.worker_messages));
-            count.title = agentCount(task.worker_messages);
             count.prepend(roleIcon("Conversation"));
-            line.append(count);
+            button.append(count);
         }
-        button.append(line, status, note);
-        const exchange = slot ? handoff : latest ?
-            (latest.sender === "inner" ? "Worker → Supervisor" : "Supervisor → Worker") : handoff;
         button.title = [task.title, label, agent, state, exchange, Number.isFinite(at) && stamp(at),
             !slot && agentCount(task.worker_messages)].filter(Boolean).join(" · ");
         button.setAttribute("aria-label",button.title);
-        button.onclick = () => show(key, true);
-        members.set(key, {task, slot, button});
-        return button;
+        button.onclick = () => openHome(true, key, projectName);
+        return {key, task, slot, button};
     }
 
-    function renderMap() {
-        const group = (directory.get(project)?.tasks || []).filter(t => Number.isInteger(t.worker_messages));
-        const title = el("workspace-title");
-        const name = directory.get(project)?.label || "Projects";
-        if (title.textContent !== name) title.textContent = title.title = name;
-        document.title = name + " · Autopilot";
-        const signature = JSON.stringify([project,group.map(t => [t.id,t.title,t.liveness,t.agent,t.worker_messages,t.last_exchange,t.assistants])]);
-        for (const [name, item] of directory) item.button.setAttribute("aria-current", String(name === project));
-        if (map.signature === signature) return;
-        map.signature = signature;
-        const focus = Array.from(members).find(([,m]) => m.button === document.activeElement)?.[0];
-        members.clear();
-        const teams = [];
-        let total = 0;
-        const titles = new Set(), duplicates = new Set();
-        for (const task of group) {
-            if (titles.has(task.title)) duplicates.add(task.title);
-            titles.add(task.title);
+    // Each project owns its buttons, even for tasks shared by several projects.
+    // Reuse unchanged rows so background polls don't disturb keyboard navigation.
+    function renderRow(row, task, name, members) {
+        if (task.status === "closed" || !Number.isInteger(task.worker_messages)) {
+            row.children[2]?.remove();
+            row.signature = row.members = undefined;
+            return;
         }
-        for (const source of group) {
-            const task = duplicates.has(source.title) ? {...source, title:source.title + " · " + source.id} : source;
-            const team = node("section", "", "project-team");
-            const heading = node("h3", task.title);
-            heading.id = "team-task-" + teams.length;
-            team.setAttribute("aria-labelledby", heading.id);
-            const peers = node("div", "", "team-members");
-            peers.append(memberButton(task));
-            for (const slot of task.assistants || []) {
-                total++;
-                peers.append(memberButton(task, slot));
-            }
-            team.append(heading, peers);
-            teams.push(team);
+        const signature = JSON.stringify([task.title, task.liveness, task.agent, task.worker_messages,
+            task.last_exchange, task.assistants]);
+        if (row.signature !== signature) {
+            const focus = row.members?.find(member => member.button === document.activeElement);
+            row.signature = signature;
+            row.members = [memberButton(name, task), ...(task.assistants || []).map(slot => memberButton(name, task, slot))];
+            const peers = row.children[2] || node("div", "", "team-members");
+            peers.setAttribute("role", "group");
+            peers.setAttribute("aria-label", task.title);
+            peers.replaceChildren(...row.members.map(member => member.button));
+            if (!row.children[2]) row.append(peers);
+            if (focus) (row.members.find(m => m.key === focus.key)?.button || row.firstElementChild).focus({preventScroll:true});
         }
-        const active = group.filter(t => t.liveness === "running").length;
-        el("worker-count").textContent = (active === group.length ? "" : active + " active of ") +
-            plural(group.length,"worker") + (total ? " · " + plural(total,"assistant") : "");
-        map.replaceChildren(...teams);
-        el("channel-none").hidden = Boolean(group.length);
-        if (focus) (members.get(focus)?.button || directory.get(project)?.button)?.focus({preventScroll:true});
+        for (const member of row.members) members.set(member.key, member);
     }
+
     function update(requested, chosen) {
-        if (chosen !== undefined) {
+        const explicit = chosen !== undefined || Boolean(requested);
+        const target = requested || (chosen === undefined ? channel?.key || preferred : undefined);
+        let item = directory.get(chosen ?? project);
+        if (target && !item?.members.has(target)) {
+            item = [...directory.values()].find(group => group.members.has(target)) || item;
+        }
+        if (!item) item = [...directory.values()].find(group => group.members.size);
+        const member = target ? item?.members.get(target) : item?.members.values().next().value;
+        if (item && (explicit || (!channel && member && !preferred))) {
+            expandedProjects.add(item.name);
+            item.filteredFold = "";
+            item.setExpanded(true);
+        }
+        if (project !== item?.name) {
             close();
-            preferred = undefined;
-            if (chosen !== project) graph.scrollTop = 0;
-            project = chosen;
-            writeTab("channel", {project});
+            project = item?.name;
         }
-        const target = requested || channel?.key || preferred;
-        const taskId = typeof target === "string" && target.split(":")[0];
-        const containsTask = item => item?.tasks.some(task => task.id === taskId);
-        if (taskId && !containsTask(directory.get(project))) {
-            const match = [...directory].find(([, item]) => containsTask(item));
-            if (match) project = match[0];
-        }
-        if (!directory.has(project)) project = directory.keys().next().value;
-        renderMap();
-        // A lone worker has no peer to switch to. With a team, keep a stable
-        // split view on desktop and drill into a member on smaller screens.
-        const single = members.size === 1;
-        graph.hidden = el("channel-back").hidden = single;
-        if (members.has(target)) return show(target, Boolean(requested));
-        if (single || (chosen !== undefined && members.size && el("channels").clientWidth > 800))
-            return show(members.keys().next().value, chosen !== undefined);
-        if (channel) back();
-        else el("channel-thread").hidden = true;
-        if (chosen !== undefined) members.values().next().value?.button.focus();
+        const title = el("workspace-title");
+        title.textContent = title.title = item?.label || "Projects";
+        document.title = title.textContent + " · Autopilot";
+        for (const group of directory.values()) group.button.setAttribute("aria-current", String(group === item));
+        if (member) return show(member, explicit);
+        // Never silently replace a missing assignment with a different conversation.
+        close();
+        preferred = target;
+        el("channel-none").hidden = false;
     }
     function offline() {
         if (channel?.slot) {
@@ -403,5 +359,5 @@ function projectTeams() {
         }
         el("channel-error").textContent = "Connection lost. Project information may be out of date.";
     }
-    return {update, close, offline, refresh};
+    return {update, close, offline, refresh, renderRow};
 }

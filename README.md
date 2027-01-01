@@ -612,11 +612,15 @@ Open **Supervisor** to chat privately without selecting a task. Questions and di
 
 The console checks [direct messaging support](skills/autopilot/references/direct-conversation.md) in the current supervisor session or, if none is running, in the watchdog. If support is unavailable or unverified, **Draft only** lets you read saved messages and keep a draft. Sending is disabled.
 
-Search for a project or task in the sidebar. If the sidebar is collapsed, select the search icon. On narrow screens, open the navigation panel first.
+The sidebar groups tasks by project. Each task lists its worker and assistants as peers. Search by project or task. If the sidebar is collapsed, use the search icon. On phones, open the navigation drawer to switch members.
 
-Selecting a project with one member opens the worker’s conversation with the supervisor. For larger teams, the list stays in place as you switch members on a wide screen. On narrow screens, going back restores your place in the list. If all tasks are closed, selecting the project opens its task list. The arrow beside the name always toggles the list. Select a task to discuss it privately with the supervisor.
+Select a project name to expand it and open the first available worker’s shared conversation with the supervisor. The arrow only expands or collapses the list. The name does the same if no worker channel is available. Select a task name to discuss it privately with the supervisor.
 
-Each task lists its worker and assistants as peers and shows who assigned each assistant. If a task has no registered repository, the Console can group it under a standalone skill whose name matches both the current acceptance check and the task’s own skill manifest. Select an assistant to see its latest assignment and result. Long or sensitive content stays hidden. The supervisor confirms receipt and verifies the result separately. Select a worker to read its conversation with the supervisor without changing read receipts. **Join conversation** opens a draft. **Send to both** shares only that post under your name. Workers can receive shared posts if their messaging service supports them.
+If a task has no registered repository, the Console can group it under a standalone skill whose name matches both the current acceptance check and the task’s own skill manifest.
+
+Select an assistant to see who assigned the work, the latest assignment and the result. Long or sensitive content stays hidden. The supervisor confirms receipt and verifies the result separately.
+
+Select a worker to read its conversation with the supervisor without changing read receipts. **Join conversation** opens a draft. **Send to both** shares only that post under your name. Workers can receive shared posts if their messaging service supports them.
 
 In any message box, press Enter to send or Shift+Enter to start a new line. Command+Enter and Ctrl+Enter also send.
 

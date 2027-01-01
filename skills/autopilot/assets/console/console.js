@@ -191,7 +191,10 @@ function filterList() {
     }
     el("search-empty").hidden = !query || found;
 }
-search.oninput = filterList;
+search.oninput = () => {
+    filterList();
+    el("project-scroll").scrollTop = 0;
+};
 search.onkeydown = event => {
     if (!search.value.trim() || !["Enter","Escape"].includes(event.key) || event.isComposing) return;
     event.preventDefault();
@@ -2073,7 +2076,7 @@ function projectRow(name, label) {
     function setExpanded(expand) {
         list.hidden = !expand;
         caret.setAttribute("aria-expanded", String(expand));
-        if (item.tasks.length) button.removeAttribute("aria-expanded");
+        if (item.members.size) button.removeAttribute("aria-expanded");
         else button.setAttribute("aria-expanded", String(expand));
     }
     caret.onclick = () => {
@@ -2084,12 +2087,16 @@ function projectRow(name, label) {
         else expandedProjects.delete(name);
         setExpanded(expand);
     };
-    // Closed tasks have transcripts but no team map.
-    button.onclick = () => item.tasks.length ? openHome(true, undefined, name) : caret.onclick();
+    button.onclick = () => item.members.size ? openHome(true, undefined, name) : caret.onclick();
     return item;
 }
 
 function renderTasks(nav, group, name, used) {
+    const members = new Map(), titles = new Set(), duplicates = new Set();
+    for (const task of group) {
+        if (titles.has(task.title)) duplicates.add(task.title);
+        titles.add(task.title);
+    }
     group.forEach((task, index) => {
         const key = JSON.stringify([name,task.id]);
         used.add(key);
@@ -2117,8 +2124,11 @@ function renderTasks(nav, group, name, used) {
         button.children[1].textContent = needs ? "Needs you · " + needs : live;
         button.title = [task.title, needs ? "Needs you · " + needs : "", live, detail, unread].filter(Boolean).join(" · ");
         button.setAttribute("aria-label",button.title);
+        const memberTask = duplicates.has(task.title) ? {...task, title:task.title + " · " + task.id} : task;
+        channels.renderRow(row, memberTask, name, members);
         if (nav.children[index] !== row) nav.insertBefore(row, nav.children[index] || null);
     });
+    return members;
 }
 
 function reconcile(list) {
@@ -2151,7 +2161,8 @@ function reconcile(list) {
         directory.set(name, item);
         group.sort(byDecision);
         item.tasks = group.filter(t => t.status !== "closed");
-        if (item.tasks.length) item.button.setAttribute("aria-controls", "channels");
+        item.members = renderTasks(item.list, group, name, used);
+        if (item.members.size) item.button.setAttribute("aria-controls", "channels");
         else item.button.removeAttribute("aria-controls");
         const needs = group.reduce((n,t) => n + pendingCount(t), 0);
         item.count.textContent = String(needs || group.length);
@@ -2160,7 +2171,6 @@ function reconcile(list) {
         item.button.setAttribute("aria-label", item.label + " · " + group.length +
             (group.length === 1 ? " task" : " tasks") + (needs ? " · Needs you · " + needs : ""));
         if (nav.children[i] !== item.group) nav.insertBefore(item.group, nav.children[i] || null);
-        renderTasks(item.list, group, name, used);
     });
     for (const item of previous.values()) item.group.remove();
     for (const [key, row] of rows) if (!used.has(key)) {
@@ -2175,7 +2185,7 @@ function reconcile(list) {
     // A deletion in a different tab must never acknowledge a different inbox.
     else if (preferredId && (selected || tasks.length) && !tasks.some(t => t.id === preferredId)) openHome(false);
     else select(tasks.length ? preferredId || tasks[0].id : "");
-    if (hadNavFocus) {
+    if (hadNavFocus && !nav.contains(document.activeElement)) {
         const target = nav.contains(focused) ? focused : search;
         if (target !== document.activeElement) target.focus({preventScroll:true});
     }
@@ -2220,8 +2230,12 @@ function openHome(map, id, project) {
     if (taskPicker.open) taskPicker.close();
     if (!briefing) select("");
     displayBriefing(true, map);
+    if (map) {
+        const request = channels.update(id, project);
+        saveBriefing();
+        return request;
+    }
     saveBriefing();
-    if (map) return channels.update(id, project);
     el("briefing").focus();
     refreshBriefing();
 }

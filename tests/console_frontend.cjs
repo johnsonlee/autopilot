@@ -42,7 +42,12 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
         getBoundingClientRect() { return this.bounds || {left:0,right:640,width:640}; }
         get parentNode() { return this.parent; }
         get firstElementChild() { return this.children[0]; }
-        replaceChildren(...items) { this.children = items; this.textContent = ""; }
+        replaceChildren(...items) {
+            for (const child of this.children) child.parent = null;
+            this.children = [];
+            this.textContent = "";
+            this.append(...items);
+        }
         setAttribute(key, value) { this[key] = value; }
         removeAttribute(key) { delete this[key]; }
         getAttribute(key) { return this[key]; }
@@ -308,7 +313,7 @@ test("the README carries the console brand and Supervisor has its own shared mar
     assert.match(html,/class="app-brand">\s*<svg[^>]*><use href="#i-autopilot"/);
     assert.match(html,/id="task-picker-title"><svg[^>]*><use href="#i-autopilot"\/><\/svg>Autopilot/);
     assert.match(html,/<symbol id="i-supervisor"/);
-    assert.match(html,/<div id="channel-hub">\s*<svg[^>]*><use href="#i-supervisor"/);
+    assert.match(html,/class="chat-beacon"[^>]*>\s*<svg[^>]*><use href="#i-supervisor"/);
     assert.doesNotMatch(html, /id="(open-map|channels-link|project-title)"/);
     assert.match(html, /<h1 id="workspace-title" hidden>Briefing<\/h1>/);
 });
@@ -365,7 +370,7 @@ test("Enter respects supervisor availability and the explicit project join bound
         posts.push([url,JSON.parse(options.body)]);
         return response({task:"one",...channelNote(7,"Shared","user")});
     };
-    await openProject(ids);await projectMember(ids).onclick();await settle();
+    await openProject(ids);await settle();
     const shared=composerKey(ids,"channel-");
     ids["channel-draft"].value="Shared";shared();
     ids["channel-join"].onclick();
@@ -1848,9 +1853,13 @@ test("primary navigation, projects, tasks and footer actions highlight the entir
     const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
     assert.match(css,/#brief-link,#supervisor-link,#system-toggle,#settings-toggle,#find-project \{[^}]*margin-inline:calc\(-1 \* var\(--inset\)\)[^}]*border-radius:0/);
     assert.match(css,/\.groups \{[^}]*margin:8px calc\(-1 \* var\(--inset\)\) 0/);
-    assert.match(css,/#sidebar > button,#sidebar :is\(\.project-head,\.task-row,#older-conversations\) \{\s*border-radius:0;/);
+    assert.match(css,/#sidebar > button,#sidebar :is\(\.project-head,\.channel-node,#older-conversations\) \{\s*border-radius:0;/);
     assert.match(css,/&:is\(:hover,:focus-visible,:has\(:focus-visible\)\) \{background:var\(--hover\)/);
-    assert.match(css,/&:is\(\[aria-current=true\],:has\(\[aria-current=true\]\)\) \{[^}]*background:var\(--current\)/);
+    assert.match(css,/&:is\(\[aria-current=true\],\[aria-pressed=true\]\) \{[^}]*background:var\(--current\)/);
+    assert.match(css,/\.project-label\[aria-current=true\] \{color:var\(--accent\)\}/);
+    assert.doesNotMatch(css,/:has\(\[aria-current=true\]\)[^{]*\{[^}]*background:var\(--current\)/);
+    assert.match(css,/\.task-row:has\(>button:is\(:hover,:focus-visible\)\)>button \{background:var\(--hover\)/);
+    assert.match(css,/\.task-row:has\(>button\[aria-current=true\]\)>button \{background:var\(--current\)/);
 });
 
 test("long sidebar labels stay on one line without shortening names in search or accessible text",async()=>{
@@ -1876,20 +1885,27 @@ test("50 projects are searchable by repository or task and choosing a team never
     h.tasks=Array.from({length:50},(_,i)=>({...running,worker_messages:1,id:"task-"+i,title:"Job "+i,
         projects:["Acme/Repo-"+i],created:60-i}));
     h.tasks[49].last_exchange={at:500,sender:"inner"};
+    const paths=[];
+    h.channel=async url=>{paths.push(url);return channelPage("task-39");};
     h.dispatch=async url=>response({task:url.split("/").at(-1),blocks:[],todos:[]});
     await h.tick();await settle();
     const groups=ids["project-switcher"].children;
     assert.equal(groups.length,50);
     assert.match(firstProject(ids).text(),/Repo-49/);
     for (const query of ["acme/REPO-39","Job 39","task-39"]) {
+        ids["project-scroll"].scrollTop=840;
         ids.search.value=query;ids.search.oninput();
+        assert.equal(ids["project-scroll"].scrollTop,0);
         assert.equal(groups.filter(g=>!g.hidden).length,1);
         assert.match(groups.find(g=>!g.hidden).text(),/Repo-39/);
     }
+    assert.deepEqual(paths,[]);
     ids.search.onkeydown({key:"Enter",preventDefault(){}});
     await settle();
+    assert.deepEqual(paths,["/api/channel/task-39"]);
     assert.equal(ids["workspace-title"].textContent,"Acme/Repo-39");
-    assert.equal(projectMembers(ids)[0].dataset.task,"task-39");
+    assert.equal(projectMembers(ids).length,50);
+    assert.deepEqual(projectMembers(ids).filter(button=>button["aria-pressed"]==="true").map(button=>button.dataset.task),["task-39"]);
     ids.search.value="missing";ids.search.oninput();
     assert.equal(ids["search-empty"].hidden,false);
     await h.tick();assert.equal(ids["workspace-title"].textContent,"Acme/Repo-39");
@@ -1899,15 +1915,16 @@ test("50 projects are searchable by repository or task and choosing a team never
 test("Enter on a task search targets only the matching project member, never a private inbox",async()=>{
     for (const width of [390,1280]) {
         const h=freshBrief(),{ids}=h,paths=[];await settle();
-        ids.channels.clientWidth=width;
+        h.window.innerWidth=width;h.listeners.resize();
         h.tasks=[...roomTasks.map(t=>({...t,projects:["Org/Repo"]})),
             {...running,id:"other",title:"No channel",projects:["Org/Repo"]}];
         h.channel=async(url,options)=>{
             paths.push([url,options.method||"GET"]);
-            return channelPage(url.split("/").at(-1));
+            return channelPage(url.split("?")[0].split("/").at(-1));
         };
         await h.tick();
         const enter=async query=>{
+            if(width===390&&!ids["task-picker"].open) ids["task-picker-toggle"].onclick();
             ids.search.value=query;ids.search.oninput();
             await ids.search.onkeydown({key:"Enter",preventDefault(){}});await settle();
         };
@@ -1919,23 +1936,26 @@ test("Enter on a task search targets only the matching project member, never a p
         await enter("TWO");
         await enter("No channel");
         assert.equal(h.document.activeElement,taskRow(ids,"other").firstElementChild);
-        assert.deepEqual(paths,[["/api/channel/two","GET"],["/api/channel/two","GET"]]);
+        assert.deepEqual(paths,[["/api/channel/two","GET"],["/api/channel/two?after=0","GET"]]);
         await enter("ORG/repo");
-        assert.equal(ids["channel-thread"].hidden,width<=800);
-        if(width>800) assert.equal(projectMember(ids,"one")["aria-pressed"],"true");
-        assert.equal(paths.length,width>800?3:2);
+        assert.equal(ids["channel-thread"].hidden,false);
+        assert.equal(ids["task-picker"].open,false);
+        assert.equal(projectMember(ids,"one")["aria-pressed"],"true");
+        assert.equal(projectMember(ids,"two")["aria-pressed"],"false");
+        assert.equal(paths.length,3);
+        assert.deepEqual(paths.at(-1),["/api/channel/one","GET"]);
         assert.deepEqual(h.endpoints,[]);
         assert.deepEqual(h.sent,[]);
     }
 });
 
 test("returning to a team member preserves scroll and keyboard focus independently",async()=>{
-    const h=freshBrief(),{ids}=h,view=ids["channel-view"],graph=ids["channel-graph"];await settle();
+    const h=freshBrief(),{ids}=h,view=ids["channel-view"];await settle();
     h.tasks=roomTasks;
     h.channel=async url=>channelPage(url.split("/").at(-1),[channelNote(1,"Earlier"),channelNote(2,"Latest")]);
     Object.assign(view,{clientHeight:300,scrollHeight:1200});
     await h.tick();await openProject(ids);
-    graph.clientWidth=400;graph.scrollTop=250;
+    assert.equal(ids["channel-title"].textContent,one.title);
     const second=projectMember(ids,"two");
     await second.onclick();
     assert.equal(h.document.activeElement,ids["channel-title"]);
@@ -1948,9 +1968,8 @@ test("returning to a team member preserves scroll and keyboard focus independent
     assert.equal(view.scrollTop,view.scrollHeight);
     await second.onclick();
     assert.equal(view.scrollTop,118);
-    ids["channel-back"].onclick();
-    assert.equal(graph.scrollTop,250);
-    assert.equal(h.document.activeElement,second);
+    assert.equal(ids["channel-title"].textContent,two.title);
+    assert.equal(h.document.activeElement,ids["channel-title"]);
     assert.deepEqual(h.endpoints,[]);
 });
 
@@ -2256,12 +2275,98 @@ test("a slow legacy decision lookup never holds up progress or explicit decision
 const channelNote=(id,text,sender="inner")=>({id,text,sender,at:100+id});
 const roomTasks=[{...running,worker_messages:240},{...two,status:"open",liveness:"ended",worker_messages:1}];
 const channelPage=(task,messages=[],more=false)=>response({task,messages,more});
-const projectMembers=ids=>ids["channel-map"].querySelectorAll("button");
+const projectMembers=ids=>ids["project-switcher"].querySelectorAll("button").filter(button=>button.className==="channel-node");
 function projectMember(ids,task="one",slot="") {
     const found=projectMembers(ids).filter(button=>button.dataset.task===task && button.dataset.slot===String(slot));
     assert.equal(found.length,1,"Expected one member for "+task+" / "+(slot||"worker"));
     return found[0];
 }
+
+test("a project without a worker channel only toggles its tasks and never reads a private inbox",async()=>{
+    const h=freshBrief(),{ids}=h,requests=[];await settle();
+    h.tasks=[running,{...two,status:"closed",worker_messages:20,liveness:"closed"}];
+    h.channel=async url=>{requests.push(url);return channelPage("one");};
+    await h.tick();await settle();
+    const label=firstProject(ids).querySelector(".project-label");
+    assert.equal(projectMembers(ids).length,0);
+    for (const expanded of [true,false]) {
+        await label.onclick();await settle();
+        assert.equal(projectTasks(ids).hidden,!expanded);
+        assert.equal(label["aria-expanded"],String(expanded));
+        assert.equal(ids.channels.hidden,true);
+        assert.equal(ids.briefing.hidden,false);
+    }
+    assert.deepEqual(requests,[]);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("the sidebar alone opens workers and assistants on desktop and phone without touching private replies",async()=>{
+    for (const width of [390,1280]) {
+        const h=freshBrief(),{ids}=h,paths=[],team=projectTeam();await settle();
+        h.window.innerWidth=width;h.listeners.resize();
+        const nav=()=>{if(width===390) ids["task-picker-toggle"].onclick();};
+        const unavailable={...running,id:"offline",projects:team.projects,title:"Not launched",liveness:"not launched",worker_messages:null};
+        h.tasks=[unavailable,team];
+        h.channel=async url=>{paths.push(url);return channelPage("one",[channelNote(4,"Shared only")]);};
+        h.assistant=async url=>{paths.push(url);return response({task:"one",...team.assistants[1],answer:"Second result"});};
+        await h.tick();await settle();nav();
+        const caret=firstProject(ids).querySelector(".project-caret");
+        for (const expanded of [true,false]) {
+            caret.onclick();
+            assert.equal(projectTasks(ids).hidden,!expanded);
+            assert.equal(caret["aria-expanded"],String(expanded));
+            assert.equal(ids["task-picker"].open,width===390);
+            assert.deepEqual(paths,[]);
+        }
+        await openProject(ids);await settle();
+        assert.equal(projectTasks(ids).hidden,false);
+        assert.equal(ids["task-picker"].open,false);
+        assert.equal(ids["workspace-title"].textContent,"org/alpha");
+        assert.equal(ids["channel-title"].textContent,team.title);
+        assert.equal(h.document.activeElement,ids["channel-title"]);
+        assert.match(ids["channel-log"].text(),/Shared only/);
+        assert.equal(ids["channel-compose"].hidden,true);
+        assert.equal(projectMembers(ids).length,3);
+        assert.equal(projectMember(ids)["aria-pressed"],"true");
+        assert.deepEqual(paths,["/api/channel/one"]);
+        nav();await projectMember(ids,"one",2).onclick();await settle();
+        assert.equal(ids["task-picker"].open,false);
+        assert.equal(ids["channel-title"].textContent,team.title);
+        assert.equal(h.document.activeElement,ids["channel-title"]);
+        assert.match(ids["channel-log"].text(),/Second result/);
+        assert.doesNotMatch(ids["channel-log"].text(),/Shared only/);
+        assert.deepEqual(paths,["/api/channel/one","/api/assistant/one?slot=2"]);
+        assert.deepEqual(h.endpoints,[]);
+        assert.deepEqual(h.sent,[]);
+        nav();taskRow(ids,"one").firstElementChild.onclick();await settle();
+        assert.equal(ids.channels.hidden,true);
+        assert.equal(ids["task-picker"].open,false);
+        assert.deepEqual(h.endpoints,["/api/messages/one"]);
+    }
+});
+
+test("a member selected from Briefing opens its own shared thread without loading the default worker",async()=>{
+    const h=freshBrief(),{ids}=h,paths=[];await settle();
+    h.tasks=roomTasks;
+    h.channel=async url=>{paths.push(url);return channelPage("two",[channelNote(9,"Only the second thread")]);};
+    await h.tick();await settle();
+    const caret=firstProject(ids).querySelector(".project-caret");
+    caret.onclick();
+    await projectMember(ids,"two").onclick();await settle();
+    assert.deepEqual(paths,["/api/channel/two"]);
+    assert.equal(ids["workspace-title"].textContent,"Unassigned");
+    assert.equal(ids["channel-title"].textContent,two.title);
+    assert.equal(projectMember(ids,"two")["aria-pressed"],"true");
+    caret.onclick();
+    assert.equal(projectTasks(ids).hidden,true);
+    assert.match(ids["channel-log"].text(),/Only the second thread/);
+    assert.equal(ids["channel-thread"].hidden,false);
+    caret.onclick();
+    assert.equal(projectTasks(ids).hidden,false);
+    assert.equal(projectMember(ids,"two")["aria-pressed"],"true");
+    assert.deepEqual(paths,["/api/channel/two"]);
+    assert.deepEqual(h.endpoints,[]);
+});
 
 test("an initially empty project conversation polls after zero instead of taking a new tail page",async()=>{
     const h=freshBrief(),{ids}=h,paths=[];await settle();
@@ -2271,8 +2376,9 @@ test("an initially empty project conversation polls after zero instead of taking
         return channelPage("one",url.endsWith("?after=0")?[channelNote(75,"First reply")]:[]);
     };
     await h.tick();await openProject(ids);await settle();
-    assert.equal(ids["channel-graph"].hidden,true);
-    assert.equal(ids["channel-back"].hidden,true);
+    for (const id of ["channel-graph","channel-map","channel-back","worker-count"]) assert.equal(ids[id],undefined);
+    assert.equal(projectMembers(ids).length,1);
+    assert.equal(projectMember(ids)["aria-pressed"],"true");
     assert.equal(ids["channel-thread"].hidden,false);
     assert.equal(ids["channel-log"].children.length,0);
     await h.tick();await settle();
@@ -2366,7 +2472,6 @@ test("read-only worker channels label explicit topics and keep the source for co
     const source="[topic:example/project#300] [topic:build] **Verified**";
     h.channel=async()=>channelPage("one",[channelNote(1,source,"supervisor")]);
     await h.tick();await openProject(ids);await settle();
-    await projectMember(ids).onclick();await settle();
     const row=ids["channel-log"].children[0];
     assert.doesNotMatch(row.text(),/\[topic:/);
     assert.match(row.querySelector(".markdown").text(),/Verified/);
@@ -2377,9 +2482,9 @@ test("read-only worker channels label explicit topics and keep the source for co
     assert.deepEqual(h.endpoints,[]);
 });
 
-test("a graph edge shows the full agent count and opens only its read-only paged channel",async()=>{
+test("the project label opens only the first shared conversation and preserves its full count while paging",async()=>{
     const h=freshBrief(),{ids}=h,paths=[];await settle();
-    h.tasks=[...roomTasks,{...running,id:"closed",status:"closed",worker_messages:55}];
+    h.tasks=[...roomTasks,{...running,id:"closed",title:"Old task",status:"closed",worker_messages:55}];
     h.channel=async(url,options)=>{
         assert.equal(options.headers["X-Autopilot-Console"],"1");
         paths.push(url);
@@ -2393,14 +2498,13 @@ test("a graph edge shows the full agent count and opens only its read-only paged
     assert.equal(ids["workspace-title"].textContent,"Unassigned");
     assert.equal(projectMembers(ids).length,2);
     assert.equal(projectMember(ids).querySelector(".channel-edge").textContent,"240");
-    assert.equal(projectMember(ids,"two").dataset.live,"false");
-    assert.match(ids["worker-count"].text(),/1 active.*2 workers/);
-    assert.equal(ids["channel-thread"].hidden,true);
-    assert.ok(projectMembers(ids).every(button=>button["aria-pressed"]==="false"));
-    await h.tick();await settle();assert.deepEqual(paths,[]);
-    await projectMember(ids).onclick();await settle();
+    assert.match(projectMember(ids,"two")["aria-label"],/Worker exited|Ended|Exited/);
     assert.equal(projectMember(ids)["aria-pressed"],"true");
+    assert.equal(projectMember(ids,"two")["aria-pressed"],"false");
     assert.equal(ids["channel-thread"].hidden,false);
+    assert.equal(ids["channel-compose"].hidden,true);
+    assert.equal(ids["channel-title"].textContent,one.title);
+    assert.deepEqual(paths,["/api/channel/one"]);
     assert.match(log.text(),/Supervisor.*Request.*Worker.*Latest/);
     assert.equal(ids["channel-older"].hidden,false);
     await ids["channel-older"].onclick();await h.tick();await settle();
@@ -2424,8 +2528,7 @@ test("joining a channel uses an isolated draft and never posts into private conv
         }
         return channelPage(url.includes("two")?"two":"one");
     };
-    await h.tick();await openProject(ids);
-    await projectMember(ids).onclick();await settle();
+    await h.tick();await openProject(ids);await settle();
     const submit=()=>ids["channel-compose"].onsubmit({preventDefault(){}});
     const draft=ids["channel-draft"];
     ids["channel-join"].onclick();draft.value="Share this";draft.oninput();
@@ -2451,8 +2554,8 @@ test("a late channel response and failed send cannot leak into a different worke
         if(url.endsWith("one"))return new Promise(resolve=>finish=resolve);
         return channelPage("two",[channelNote(1,"Beta only")]);
     };
-    await h.tick();openProject(ids);await settle();
-    const loading=projectMember(ids).onclick();await settle();
+    await h.tick();
+    const loading=openProject(ids);await settle();
     ids["channel-join"].onclick();
     ids["channel-draft"].value="Alpha draft";ids["channel-draft"].oninput();
     const pending=ids["channel-compose"].onsubmit({preventDefault(){}});
@@ -2479,18 +2582,18 @@ test("Projects and legacy Channels links override a saved private conversation w
         h.channel=async url=>{reads.push(url);return channelPage("one",[channelNote(19,"Shared note")]);};
         await h.tick();await settle();
         assert.equal(ids.channels.hidden,false);
-        assert.equal(ids["channel-thread"].hidden,true);
-        assert.deepEqual(reads,[]);
-        await projectMember(ids).onclick();await settle();
+        assert.equal(ids["channel-thread"].hidden,false);
+        assert.equal(projectTasks(ids).hidden,false);
+        assert.equal(projectMember(ids)["aria-pressed"],"true");
+        assert.equal(ids["channel-compose"].hidden,true);
         assert.match(ids["channel-log"].text(),/Shared note/);
         assert.deepEqual(reads,["/api/channel/one"]);
-        ids["channel-back"].onclick();await h.tick();await settle();
-        assert.equal(h.document.activeElement,projectMember(ids));
+        ids["brief-link"].onclick();await h.tick();await settle();
         assert.equal(projectMember(ids)["aria-pressed"],"false");
         assert.equal(ids["channel-thread"].hidden,true);
         assert.deepEqual(reads,["/api/channel/one"]);
         assert.deepEqual(h.endpoints,[]);
-        ids["brief-link"].onclick();assert.equal(ids.channels.hidden,true);
+        assert.equal(ids.channels.hidden,true);
     }
 });
 
@@ -2511,7 +2614,10 @@ test("Projects shows both owners' assistants and reads only the selected member'
     };
     await h.tick();await openProject(ids);await settle();
     assert.equal(projectMembers(ids).length,4);
-    assert.match(ids["worker-count"].text(),/1 active.*2 workers.*2 assistants/);
+    assert.equal(ids["workspace-title"].textContent,"org/alpha");
+    assert.equal(projectTasks(ids).children.length,2);
+    assert.equal(taskRow(ids,"two").children[1].hidden,false);
+    assert.equal(taskRow(ids,"one").children[1].hidden,true);
     const worker=projectMember(ids);
     assert.match(worker["aria-label"],/Worker → Supervisor/);
     assert.match(worker["aria-label"],/Codex/);
@@ -2524,9 +2630,11 @@ test("Projects shows both owners' assistants and reads only the selected member'
     }
     assert.equal(worker.parent.className,"team-members");
     assert.notEqual(worker.parent,projectMember(ids,"two").parent);
-    assert.equal(worker.parent.parent.querySelectorAll("h3")[0].text(),team.title);
-    assert.deepEqual(requests,[]);
-    assert.equal(ids["channel-thread"].hidden,true);
+    assert.equal(worker.parent.parent,taskRow(ids,"one"));
+    assert.equal(worker.parent.parent.firstElementChild.firstElementChild.textContent,team.title);
+    assert.deepEqual(requests,["/api/channel/one"]);
+    assert.equal(ids["channel-thread"].hidden,false);
+    assert.equal(worker["aria-pressed"],"true");
     const log=ids["channel-log"];
     await projectMember(ids,"one",1).onclick();await settle();
     assert.equal(projectMember(ids,"one",1)["aria-pressed"],"true");
@@ -2541,12 +2649,15 @@ test("Projects shows both owners' assistants and reads only the selected member'
     assert.equal(projectMember(ids,"one",2)["aria-pressed"],"true");
     assert.match(log.text(),/Review for worker.*Result 1/);
     assert.doesNotMatch(log.text(),/Review for supervisor/);
-    assert.deepEqual(requests,[["/api/assistant/one?slot=1","GET","1"],["/api/assistant/one?slot=2","GET","1"]]);
+    assert.deepEqual(requests,["/api/channel/one",["/api/assistant/one?slot=1","GET","1"],["/api/assistant/one?slot=2","GET","1"]]);
     const firstTurn=log.firstElementChild;
+    projectMember(ids,"one",2).focus();
     team.assistants[1]={...team.assistants[1],pending_ack:false};
     await h.tick();await settle();
     assert.match(ids["channel-detail"].textContent,/Acknowledged/);
-    assert.equal(requests.length,2);
+    assert.equal(requests.length,3);
+    assert.equal(projectMembers(ids).length,4);
+    assert.equal(h.document.activeElement,projectMember(ids,"one",2));
     assert.equal(log.firstElementChild,firstTurn);
     team.assistants[1]={...team.assistants[1],turn:2,updated:12,pending_ack:true};
     await h.tick();await settle();
@@ -2568,7 +2679,9 @@ test("same-number assistants on two tasks stay beside their own worker regardles
     const first=projectMember(ids,"one",1), second=projectMember(ids,"two",1);
     assert.notEqual(first.parent,second.parent);
     assert.equal(second.parent,projectMember(ids,"two").parent);
-    assert.match(second.text(),/Assigned by Worker/);
+    assert.match(second["aria-label"],/Assigned by Worker/);
+    assert.match(second.title,/Assigned by Worker/);
+    assert.doesNotMatch(second.text(),/Assigned by Worker/);
     await second.onclick();await settle();
     assert.deepEqual(requests,["/api/assistant/two?slot=1"]);
     assert.equal(first["aria-pressed"],"false");
@@ -2606,6 +2719,32 @@ test("Projects rejects mismatched assistant turns and never opens a replacement 
     assert.deepEqual(again.endpoints,[]);
 });
 
+test("a task in two projects keeps one set of peers per project and a single selected member",async()=>{
+    const h=freshBrief(),{ids}=h,team=projectTeam();await settle();
+    h.tasks=[{...team,projects:["org/alpha","ORG/Alpha","org/beta"]}];
+    h.assistant=async()=>response({task:"one",...team.assistants[0],answer:"Review ready"});
+    await h.tick();await settle();
+    const groups=ids["project-switcher"].children;
+    assert.equal(groups.length,2);
+    const member=group=>group.querySelector(".team-members").children[1];
+    for (const group of groups) {
+        group.querySelector(".project-caret").onclick();
+        assert.equal(group.querySelector(".project-tasks").children.length,1);
+        assert.equal(group.querySelector(".team-members").children.length,3);
+    }
+    for (const [i,name] of ["org/alpha","org/beta"].entries()) {
+        await member(groups[i]).onclick();await settle();
+        assert.equal(ids["workspace-title"].textContent,name);
+        assert.equal(member(groups[i])["aria-pressed"],"true");
+        assert.equal(member(groups[1-i])["aria-pressed"],"false");
+        assert.match(ids["channel-log"].text(),/Review ready/);
+    }
+    await h.tick();await settle();
+    assert.equal(projectMembers(ids).length,6);
+    assert.equal(ids["workspace-title"].textContent,"org/beta");
+    assert.deepEqual(h.endpoints,[]);
+});
+
 test("switching projects cancels the outstanding member read and opens the sole new conversation",async()=>{
     const h=freshBrief(),{ids}=h,team=projectTeam(),paths=[];await settle();
     h.tasks=[team,{...roomTasks[1],projects:["org/beta"],assistants:[]}];
@@ -2614,21 +2753,31 @@ test("switching projects cancels the outstanding member read and opens the sole 
         paths.push(url);signal=options.signal;
         return new Promise(resolve=>release=resolve);
     };
-    h.channel=async url=>{paths.push(url);return channelPage("two",[channelNote(5,"Beta work")]);};
-    await h.tick();await openProject(ids);await settle();
-    const project=label=>ids["project-switcher"].querySelectorAll("button").find(button=>button.text().includes(label));
-    await project("alpha").onclick();await settle();
-    assert.equal(projectMembers(ids).length,3);
-    assert.ok(projectMembers(ids).every(button=>button.dataset.task==="one"));
+    h.channel=async url=>{
+        paths.push(url);
+        return url.endsWith("one") ? channelPage("one") : channelPage("two",[channelNote(5,"Beta work")]);
+    };
+    await h.tick();await settle();
+    const project=label=>ids["project-switcher"].children.find(group=>group.querySelector(".project-label").text().includes(label));
+    const alpha=project("alpha"), beta=project("beta");
+    await alpha.querySelector(".project-label").onclick();await settle();
+    assert.equal(alpha.querySelector(".project-tasks").hidden,false);
+    assert.equal(beta.querySelector(".project-tasks").hidden,true);
+    assert.equal(projectMembers(ids).length,4);
+    assert.equal(projectMember(ids,"one",1).parent.parent.parent,alpha.querySelector(".project-tasks"));
     const pending=projectMember(ids,"one",1).onclick();await settle();
-    await project("beta").onclick();await settle();
+    await beta.querySelector(".project-label").onclick();await settle();
     assert.equal(signal.aborted,true);
     assert.equal(ids["channel-thread"].hidden,false);
-    assert.equal(ids["channel-graph"].hidden,true);
-    assert.equal(projectMembers(ids).length,1);
+    assert.equal(ids["workspace-title"].textContent,"org/beta");
+    assert.equal(ids["channel-title"].textContent,two.title);
+    assert.equal(beta.querySelector(".project-tasks").hidden,false);
+    assert.equal(projectMembers(ids).length,4);
+    assert.equal(projectMember(ids,"two")["aria-pressed"],"true");
+    assert.equal(projectMember(ids,"one",1)["aria-pressed"],"false");
     release(response({task:"one",...team.assistants[0],brief:"Alpha brief",answer:"Alpha result"}));
     await pending;await settle();
-    assert.deepEqual(paths,["/api/assistant/one?slot=1","/api/channel/two"]);
+    assert.deepEqual(paths,["/api/channel/one","/api/assistant/one?slot=1","/api/channel/two"]);
     assert.match(ids["channel-log"].text(),/Beta work/);
     assert.doesNotMatch(ids["channel-log"].text(),/Alpha/);
     assert.deepEqual(h.endpoints,[]);
@@ -2640,7 +2789,7 @@ test("a worker send completing after a switch to its assistant cannot appear in 
     let finish;
     h.channel=async(url,options)=>options.method==="POST" ? new Promise(resolve=>finish=resolve) : channelPage("one");
     h.assistant=async()=>response({task:"one",...team.assistants[1],brief:"Check patch",answer:"Verified"});
-    await h.tick();await openProject(ids);await projectMember(ids).onclick();
+    await h.tick();await openProject(ids);
     ids["channel-join"].onclick();
     ids["channel-draft"].value="Only for worker";ids["channel-draft"].oninput();
     const pending=ids["channel-compose"].onsubmit({preventDefault(){}});
@@ -2729,8 +2878,7 @@ test("agent channel grouping keeps sender changes and an open message while load
     const pages=[channelPage("one",[channelNote(2,text)],true),
         channelPage("one",[channelNote(1,"[topic:build] Start","supervisor")])];
     h.channel=async()=>pages.shift();
-    await h.tick();await openProject(ids);
-    await projectMember(ids).onclick();await settle();
+    await h.tick();await openProject(ids);await settle();
     const rows=ids["channel-log"].children, detail=rows[0].querySelector(".message-detail");
     detail.open=true;
     await ids["channel-older"].onclick();
@@ -2775,8 +2923,7 @@ test("channel folds span pages and live appends while preserving expansion and o
     const repeat=id=>channelNote(id,"poll result");
     const pages=[channelPage("one",[repeat(4),repeat(3)],true),channelPage("one",[repeat(2),repeat(1)]),
         channelPage("one",[repeat(5)]),channelPage("one",[repeat(6),channelNote(7,"response","supervisor"),repeat(8)])];
-    h.channel=async()=>pages.shift();await h.tick();await openProject(ids);
-    await projectMember(ids).onclick();await settle();
+    h.channel=async()=>pages.shift();await h.tick();await openProject(ids);await settle();
     const rows=ids["channel-log"].children, button=()=>rows[0].querySelector(".repeat-toggle");
     assert.equal(rows[1].hidden,true);
     button().onclick();
@@ -2797,8 +2944,7 @@ test("withheld runs are labelled as placeholders and respect owner and urgency b
     const h=freshBrief(),{ids}=h;await settle();h.tasks=roomTasks;
     const hidden=(id,sender="inner",priority=1)=>({...channelNote(id,"Content withheld",sender),priority});
     h.channel=async()=>channelPage("one",[hidden(5,"supervisor"),hidden(4,"inner",3),hidden(3),hidden(2),hidden(1)]);
-    await h.tick();await openProject(ids);
-    await projectMember(ids).onclick();await settle();
+    await h.tick();await openProject(ids);await settle();
     const rows=ids["channel-log"].children;
     const button=rows[0].querySelector(".repeat-toggle");
     assert.match(button.textContent,/3 hidden/);assert.doesNotMatch(button["aria-label"],/identical/);
@@ -3131,7 +3277,8 @@ test("Projects disambiguates duplicate task titles and keeps the draft on a mism
     assert.equal(ids["project-switcher"].children.length,1);
     assert.match(projectMember(ids,"one")["aria-label"],/Review · one/);
     assert.match(projectMember(ids,"two")["aria-label"],/Review · two/);
-    await projectMember(ids,"one").onclick();
+    assert.equal(ids["channel-title"].textContent,"Review · one");
+    assert.equal(projectMember(ids,"one")["aria-pressed"],"true");
     ids["channel-join"].onclick();
     ids["channel-draft"].value="First task";ids["channel-draft"].oninput();
     await ids["channel-compose"].onsubmit({preventDefault(){}});

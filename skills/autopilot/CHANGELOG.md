@@ -23,18 +23,19 @@ release workflow turns that section into a version when it is merged, and sets
   edits, untracked files and ignored files without a backup. The local task
   branch retains its commits, including those that have never been pushed.
 
-- Select a project name in the sidebar to see its team. If all tasks are
-  closed, the task list opens directly. Expand a project and select a task
-  for a private conversation. For tasks without a repository, Projects can
-  identify a standalone skill when the current acceptance check and the
-  task’s own skill manifest agree on its name. The project view groups tasks
-  under the supervisor. Each task lists its worker and assistants as peers and
-  shows who assigned each assistant. Single-worker projects without assistants
-  open the conversation directly. On desktop the team stays in place while
-  switching between members. Select a worker to read or join its conversation
-  with the supervisor, or an assistant to see its latest assignment and result.
-  Long or sensitive content stays hidden. The supervisor acknowledges receipt
-  and verifies the result separately.
+- One sidebar replaces the separate team view. It lists tasks by project,
+  with workers and assistants at the same level under each task. On phones,
+  use the navigation drawer. Select a project name to expand it and open the
+  first available worker conversation. The arrow only toggles the list, as does
+  the name when no worker channel is available. Select a task name for a
+  private conversation with the supervisor.
+- Select a worker to read or join its conversation with the supervisor. Select
+  an assistant to see who assigned the work, the latest assignment and
+  the result. Long or sensitive content stays hidden. The supervisor
+  acknowledges receipt and verifies the result separately.
+- For tasks without a repository, Projects can identify a standalone skill
+  when the current acceptance check and the task’s own skill manifest agree
+  on its name.
 - Briefing shows every pending decision with its full question and reply action,
   tracked PR status and acceptance criteria met with evidence. All open tasks
   appear in one column, with running tasks first. Rows indicate when a worker
@@ -71,8 +72,8 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Changed
 
-- Redesigned the Console with consistent headers, project markers, team
-  connections and high-contrast chat and inspector views. New installations
+- Redesigned the Console with consistent headers, project markers and
+  high-contrast chat and inspector views. New installations
   use dark mode. Saved light, dark and system preferences still apply.
   Phone headers keep the Autopilot logo on the left and navigation on the
   right. Briefing and task details use dividers to separate rows and sections.

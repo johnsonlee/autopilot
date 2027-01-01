@@ -91,7 +91,7 @@
         </button>
         <span class="index-label" aria-hidden="true">Projects</span>
         <label class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="Search…" aria-keyshortcuts="/" aria-label="Search projects and tasks"><kbd aria-hidden="true">/</kbd></label>
-        <div class="groups">
+        <div class="groups" id="project-scroll">
           <nav id="project-switcher" aria-label="Projects and tasks"></nav>
           <p id="search-empty" role="status" hidden>No matching projects or tasks</p>
           <button id="older-conversations" class="action" type="button" hidden>Show older tasks</button>
@@ -159,17 +159,9 @@
         </div>
       </section>
       <section id="channels" class="workspace-panel" aria-label="Projects" hidden>
-        <div id="channel-graph">
-          <div id="channel-hub">
-            <svg aria-hidden="true"><use href="#i-supervisor"/></svg>
-            <div><h2>Supervisor</h2><small id="worker-count"></small></div>
-          </div>
-          <div id="channel-map" role="group" aria-label="Project members and assignments"></div>
-          <p id="channel-none" hidden>No open tasks.</p>
-        </div>
+        <p id="channel-none" role="status" hidden>No shared conversation selected.</p>
         <section id="channel-thread" aria-labelledby="channel-title" hidden>
           <header>
-            <button type="button" id="channel-back"><svg aria-hidden="true"><use href="#i-down"/></svg>Project team</button>
             <h2 id="channel-title" tabindex="-1" aria-describedby="channel-detail"></h2>
             <p id="channel-detail"></p>
           </header>
