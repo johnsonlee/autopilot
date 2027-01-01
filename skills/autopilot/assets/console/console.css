@@ -412,6 +412,22 @@ body[data-collapsed=true] #conversation-list nav .delete-task {display:none}
 .setting input:checked {background:var(--primary)}
 .setting input:checked::after {transform:translateX(18px)}
 .setting input:focus-visible {outline-offset:3px}
+#telegram {margin-top:6px;padding:20px 0 5px;border-top:1px solid var(--edge);overflow-wrap:anywhere}
+#telegram p {margin-top:6px;color:var(--muted)}
+#telegram p:empty {display:none}
+#telegram[data-state=confirm] #telegram-status {font-weight:600;color:var(--text)}
+#telegram[data-state=connected] #telegram-status {color:var(--green)}
+#telegram #telegram-error {color:var(--red)}
+#telegram-pair,#telegram-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+#telegram-actions:not(:has(> :not([hidden]))) {display:none}
+#telegram-token {flex:1 1 205px;min-width:0;height:40px;padding:0 10px;background:var(--base);
+    border:1px solid var(--edge);border-radius:var(--control-radius);font:16px var(--sans);color:var(--text)}
+#telegram-token::placeholder {color:var(--muted);font-size:14px}
+#telegram .action {min-height:40px;padding-inline:14px;text-decoration:none;font-weight:600}
+#telegram :is(#telegram-confirm,#telegram-continue,#telegram-start,#telegram-link,#telegram-retry) {color:white;background:var(--primary)}
+#telegram .action:focus-visible {outline-offset:2px}
+#telegram .action:disabled {opacity:.55;cursor:default}
+#telegram-disconnect {color:var(--red);border:1px solid var(--edge)}
 #settings footer {display:flex;align-items:center;border-top:1px solid var(--edge);gap:8px;font-size:13px;color:var(--muted);background:var(--rail)}
 #done {margin-left:auto;color:white;background:var(--primary);border-radius:var(--control-radius);font-weight:600;height:39px;padding:0 24px}
 #inspector {margin:0;inset:0 0 0 auto;width:min(480px,100%);height:100dvh;min-width:0;min-height:0}
@@ -638,6 +654,15 @@ body[data-docked=true] #activity-task {display:none}
 .copy-source:is(:hover,:focus-visible) {color:var(--accent);background:var(--hover)}
 .copy-source[title="Copied"] {color:var(--accent);background:var(--selection)}
 .copy-source[title="Copy failed"] {color:var(--red);background:var(--muted-surface)}
+.message-file {display:flex;align-items:center;gap:8px;max-width:100%;min-height:40px;padding:7px 11px;
+    color:var(--accent);background:var(--rail);border:1px solid var(--edge);border-radius:var(--control-radius);font-size:14px}
+:is(.markdown:not(:empty),.message-detail,.assessment) + .message-file {margin-top:8px}
+.message-file bdi {display:flex;min-width:0;max-width:36ch;white-space:nowrap;font-weight:550}
+.message-file bdi span {text-overflow:ellipsis;overflow:hidden}
+.message-file small {font-size:var(--caption);white-space:nowrap;color:var(--muted)}
+.message-file:is(:hover,:focus-visible) {background:var(--hover);border-color:var(--accent)}
+.message-file:disabled {cursor:progress}
+.message-file[data-failed=true] small {color:var(--red)}
 @media (hover:none),(pointer:coarse) {
     .copy-source {opacity:1;width:40px;height:40px;top:-4px}
 }

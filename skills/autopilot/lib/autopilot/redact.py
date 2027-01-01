@@ -28,6 +28,7 @@ _RULES: Sequence[Tuple[str, "re.Pattern[str]", str]] = (
      "[REDACTED:github-token]"),
     ("api-key", re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"), "[REDACTED:api-key]"),
     ("aws-key", re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"), "[REDACTED:aws-key]"),
+    ("telegram-token", re.compile(r"[1-9]\d{0,15}:[A-Za-z0-9_-]{30,128}"), "[REDACTED:telegram-token]"),
     ("slack-token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"), "[REDACTED:slack-token]"),
     ("google-key", re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"), "[REDACTED:google-key]"),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"),

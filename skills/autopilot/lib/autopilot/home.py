@@ -16,6 +16,8 @@ The last two follow the XDG Base Directory layout, one directory per base::
       supervisor/                         the outer agent's home
         <task-id>/                        its per-task state and evidence
         <task-id>/reports/index.html      the task's evolution report
+        <task-id>/telegram/               the task's Telegram attachments
+        telegram/                         Telegram pairing, private files and outgoing copies
         retro/                            the cross-task retrospective: state, index, reports
         archive/                          compressed raw records of closed tasks, and their manifest
         playbook/                         candidate lessons on trial: the overlay on the built-in playbook
@@ -75,6 +77,8 @@ class Home:
     SHARED = ("supervisor", "tasks")
     WORK = ("repositories", "worktrees")
     RESERVED = ("playbook", "retro", "archive")
+    # Older installations may already have a task named telegram. Keep it readable.
+    RESERVED_FOR_CREATION = (*RESERVED, "telegram")
 
     def __init__(self, state: Path, data: Path, config: Path, cache: Path):
         self.root = Path(state)
@@ -99,6 +103,17 @@ class Home:
     @property
     def supervisor(self) -> Path:
         return self.root / "supervisor"
+
+    @property
+    def telegram(self) -> Path:
+        """Keep private files outside the lifetime of any pre-existing telegram task."""
+        # Canonicalize the XDG base (e.g. macOS /tmp), never the managed children.
+        supervisor = self.root.resolve() / "supervisor"
+        directory = supervisor / "telegram"
+        alternate = supervisor / "@telegram"
+        if (directory / "task.json").exists() or alternate.exists():
+            return alternate
+        return directory
 
     @property
     def lessons(self) -> Path:

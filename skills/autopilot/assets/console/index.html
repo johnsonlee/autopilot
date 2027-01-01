@@ -393,8 +393,28 @@
       <span><strong>System resources</strong><small>Show CPU, memory, disk and network usage in the sidebar.</small></span>
       <input type="checkbox" role="switch" id="show-system">
     </label>
+    <section id="telegram" aria-labelledby="telegram-title">
+      <h3 id="telegram-title">Telegram</h3>
+      <p id="telegram-status" role="status" tabindex="-1"></p>
+      <p id="telegram-access" hidden>Only approve your own account. It can control Supervisor and will receive all new Supervisor replies, task updates and RSI proposals.</p>
+      <p id="telegram-routing" hidden></p>
+      <p id="telegram-error" role="alert"></p>
+      <form id="telegram-pair" autocomplete="off" hidden>
+        <input id="telegram-token" type="password" aria-label="Telegram bot token" placeholder="Bot token from @BotFather"
+               autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" enterkeyhint="go" required>
+        <button class="action" id="telegram-continue" type="submit">Continue</button>
+      </form>
+      <div id="telegram-actions">
+        <a class="action" id="telegram-link" target="_blank" rel="noreferrer noopener" hidden>Open Telegram</a>
+        <button class="action" id="telegram-confirm" hidden>Approve account</button>
+        <button class="action" id="telegram-cancel" hidden>Cancel</button>
+        <button class="action" id="telegram-start" hidden>Start</button>
+        <button class="action" id="telegram-disconnect" hidden>Disconnect</button>
+        <button class="action" id="telegram-retry" hidden>Retry</button>
+      </div>
+    </section>
   </div>
-  <footer><svg aria-hidden="true"><use href="#i-lock"/></svg><span>Changes apply automatically and stay in this browser.</span><button id="done">Done</button></footer>
+  <footer><svg aria-hidden="true"><use href="#i-lock"/></svg><span>Appearance and layout stay in this browser.</span><button id="done">Done</button></footer>
 </dialog>
 <dialog id="task-picker" aria-labelledby="task-picker-title">
   <header>

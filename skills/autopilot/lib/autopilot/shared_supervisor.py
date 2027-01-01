@@ -28,9 +28,11 @@ from .rsi import RSI
 from .runner import CommandError, Runner
 from .storage import durable_json
 from .task import Task
+from .telegram_session import MARKER as TELEGRAM_SESSION, TelegramSession
 from .tmux import ENDED, RUNNING, TmuxSession, census
 
 INTERVAL = 2
+ON_DEMAND = "AUTOPILOT_WATCHDOG_ON_DEMAND"
 # How long the supervisor stays up after the last message of the direct conversation,
 # so the next turn of a discussion does not wait for a new session.
 DIRECT_LINGER = 600
@@ -226,6 +228,7 @@ class SharedSupervisor:
         self.messages = Messaging(home, clock, sleep)
         self.woken = {}
         self.rsi = RSI(self)
+        self.telegram = TelegramSession(self)
 
     @property
     def agent(self) -> str:
@@ -330,14 +333,16 @@ class SharedSupervisor:
         finally:
             os.close(fd)
 
-    def ensure(self, *, upgrade: bool = False) -> None:
+    def ensure(self, *, upgrade: bool = False, standby: bool = True) -> None:
         """Launch on demand. The inbox only supplements an existing legacy watchdog."""
         if self._held(self.root / "monitors.lock") or self._held(self.root / "watchdog.lock") != upgrade:
             return
         if upgrade and (self.paused.exists() or not any(self.tasks())):
             return
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        env = {k: v for k, v in self.env.items() if k not in (*SESSION_ENVIRONMENT, TOKEN)}
+        env = {k: v for k, v in self.env.items() if k not in (*SESSION_ENVIRONMENT, TOKEN, TELEGRAM_SESSION, ON_DEMAND)}
+        if not standby:
+            env[ON_DEMAND] = "1"
         with (self.root / "watchdog.log").open("a", encoding="utf-8") as log:
             subprocess.Popen([str(self.launcher), "supervisor", "watchdog"], cwd=self.root,
                              env=env, start_new_session=True, stdin=subprocess.DEVNULL,
@@ -386,7 +391,8 @@ class SharedSupervisor:
                         owner.enter_context(locked(self.root / "direct-watchdog.lock"))
                         # Only the owning watchdog can opt this state directory into
                         # standby. A new console with no supervisor stays untouched.
-                        self.keepalive.touch(mode=0o600)
+                        if not self.env.get(ON_DEMAND):
+                            self.keepalive.touch(mode=0o600)
                         self.import_legacy_tasks()
                         supervising = True
                 try:
@@ -394,13 +400,15 @@ class SharedSupervisor:
                 except (OSError, RuntimeError, ValueError) as error:
                     log(str(error))
                     status = ENDED
-                if not self.paused.exists():
-                    try:
+                try:
+                    if supervising and self.telegram.enabled.exists():
+                        monitors.schedule("telegram", 30, self.telegram.ensure)
+                    if not self.paused.exists():
                         if supervising and self.rsi.config.exists():
                             monitors.schedule("rsi", 30, self.rsi.ensure)
                         monitors.tick()
-                    except (OSError, RuntimeError, ValueError) as error:
-                        log("Cannot schedule health checks: " + type(error).__name__)
+                except (OSError, RuntimeError, ValueError) as error:
+                    log("Cannot schedule health checks: " + type(error).__name__)
                 try:
                     if status == RUNNING:
                         self.collect(previous)

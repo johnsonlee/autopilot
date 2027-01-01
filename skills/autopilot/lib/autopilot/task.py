@@ -275,7 +275,7 @@ class Task:
     def create(cls, home: Home, title: str, now: float, task_id: str = "",
                *, persist: bool = True) -> "Task":
         task_id = check_task_id(task_id or new_task_id(title, now))
-        if task_id in home.RESERVED:
+        if task_id in home.RESERVED_FOR_CREATION:
             raise ValueError("task id %r is reserved: the supervisor keeps a directory of its own by that name" % task_id)
         if (home.supervision(task_id) / "task.json").exists():
             raise ValueError("task %s already exists" % task_id)

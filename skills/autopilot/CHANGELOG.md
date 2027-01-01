@@ -4,6 +4,17 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Pair a Telegram bot in **Settings → Telegram** to message Supervisor and
+  receive new replies, task updates and RSI proposals in one private chat.
+  Approve the account in the console. Use a task topic or reply to a task
+  update to keep follow-ups in the right conversation. Send photos, voice
+  notes and files with optional captions. Supervisor can return screenshots
+  and documents. Download a copy from the same conversation in the console.
+
 ## [0.24.1] - 2027-01-01
 
 ### Changed
