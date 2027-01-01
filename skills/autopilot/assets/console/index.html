@@ -324,13 +324,14 @@
 <dialog id="prompt-dialog" aria-labelledby="prompt-title" aria-describedby="prompt-task prompt-status">
   <header>
     <h2 id="prompt-title">Initial prompt</h2>
+    <button type="button" class="icon-button" id="prompt-source" aria-label="Markdown source" aria-pressed="false" title="Show Markdown source" hidden><svg aria-hidden="true"><use href="#i-code"/></svg></button>
     <span id="prompt-copy"></span>
     <button type="button" class="icon-button" id="prompt-close" aria-label="Close initial prompt" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg></button>
   </header>
   <section id="prompt-reader" tabindex="0" aria-label="First worker dispatch">
     <h3 id="prompt-task"></h3>
     <p id="prompt-status" role="status"></p>
-    <pre id="prompt-text" dir="auto"></pre>
+    <div id="prompt-text" dir="auto"></div>
   </section>
 </dialog>
 <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-name delete-impact">

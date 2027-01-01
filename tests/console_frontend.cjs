@@ -2286,9 +2286,10 @@ function projectMember(ids,task="one",slot="") {
 
 const promptPage=(task,text,options={})=>response({task,text,command:"/goal",file_backed:false,submitted:true,...options});
 
-test("Briefing and Details load the initial prompt on demand, as plain text without a read receipt",async()=>{
+test("Briefing and Details render the initial prompt as safe Markdown on demand without a read receipt",async()=>{
     const tab=new Map(),h=freshBrief(tab),{ids}=h,reads=[];await settle();
-    const source="**Initial** <img src=x>\n  [link](https://example.org)";
+    const source=["## Initial","**Scope** <img src=x>","- [link](https://example.org)","- [unsafe](javascript:bad)",
+        "![tracker](https://example.org/image)","~~~html","<script>**literal**</script>","~~~"].join("\n");
     h.tasks=[{...running,unread:3}];
     h.dispatch=async()=>response({task:"one",blocks:[],todos:[]});
     h.topics=async()=>response({task:"one",messages:[],more:false});
@@ -2305,8 +2306,21 @@ test("Briefing and Details load the initial prompt on demand, as plain text with
     const request=["/api/prompt/one","GET","1","no-store"];
     assert.deepEqual(reads,[request]);
     assert.ok(dialog.open && dialog.modal);
-    assert.equal(text.textContent,"/goal "+source);
-    assert.equal(text.children.length,0);
+    const toggle=ids["prompt-source"];
+    assert.equal(toggle.hidden,false);
+    assert.match(ids["prompt-status"].textContent,/\/goal/);
+    assert.equal(text.querySelectorAll("h2")[0].text().trim(),"Initial");
+    assert.equal(text.querySelectorAll("strong").length,1);
+    assert.equal(text.querySelectorAll("li").length,2);
+    assert.deepEqual(text.querySelectorAll("a").map(a=>a.href),["https://example.org/"]);
+    assert.equal(text.querySelectorAll("img").length+text.querySelectorAll("script").length,0);
+    assert.equal(text.querySelectorAll("code")[0].textContent,"<script>**literal**</script>");
+    toggle.onclick();
+    assert.equal(toggle["aria-pressed"],"true");
+    assert.equal(text.firstElementChild.textContent,"/goal "+source);
+    toggle.onclick();
+    assert.equal(toggle["aria-pressed"],"false");
+    assert.equal(text.querySelectorAll("h2").length,1);
     assert.equal(copy.querySelector(".copy-source")["aria-label"],"Copy initial prompt");
     await copy.querySelector(".copy-source").onclick();
     assert.equal(h.copied,"/goal "+source);
@@ -2324,14 +2338,47 @@ test("Briefing and Details load the initial prompt on demand, as plain text with
     assert.match(overview,/<button [^>]*id="task-prompt"/);
     await ids["task-prompt"].onclick();await settle();
     assert.deepEqual(reads,[request,request]);
-    assert.equal(text.textContent,source);
+    assert.equal(text.querySelectorAll("h2").length,1);
+    toggle.onclick();
+    assert.equal(text.firstElementChild.textContent,source);
     assert.deepEqual(h.endpoints,["/api/preview/one"]);
     assert.deepEqual(h.sent,[]);
     h.listeners.pagehide();
     assert.equal(dialog.open,false);
     assert.equal(text.textContent,"");
     assert.equal(copy.children.length,0);
-    assert.doesNotMatch(JSON.stringify([...tab,h.saved]),/\*\*Initial\*\*/);
+    assert.equal(text.children.length,0);
+    assert.equal(toggle.hidden,true);
+    assert.equal(toggle.onclick,null);
+    assert.doesNotMatch(JSON.stringify([...tab,h.saved]),/\*\*Scope\*\*/);
+});
+
+test("initial prompts format only a recognized final quality bar and copy the exact dispatch",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[running];await h.tick();await settle();
+    const button=ids["brief-tasks"].querySelector(".brief-prompt"),body=ids["prompt-text"];
+    const bar={deliverable:"**Report**",minimum:"No failures",comparison:"Benchmark",
+        criteria:["First","Second"],sources:[{kind:"benchmark",reference:"A",observation:"Measured",
+            comparable_because:"Same load",adoption:"Widespread"}]};
+    const footer="- Frozen quality bar: "+JSON.stringify(bar);
+    let source="## Acceptance criteria\n- Verify\n"+footer;
+    h.prompt=async()=>promptPage("one",source);
+    await button.onclick();await settle();
+    assert.equal(body.querySelectorAll("li").length,3);
+    assert.equal(body.querySelectorAll("strong").length,1);
+    assert.match(body.querySelector(".prompt-bar").text(),/Report.*No failures.*Benchmark.*First.*Second.*Widespread.*Same load/s);
+    assert.doesNotMatch(body.text(),/"criteria"/);
+    await ids["prompt-copy"].querySelector(".copy-source").onclick();
+    assert.equal(h.copied,"/goal "+source);
+    ids["prompt-close"].onclick();
+    for(const raw of ["~~~\n"+footer+"\n~~~","~~~\n"+footer,footer+" extra",
+        footer+"\n- More",footer.replace('{"deliverable"','{"extra":2,"deliverable"')]){
+        source=raw;
+        await button.onclick();await settle();
+        assert.equal(body.querySelector(".prompt-bar"),null);
+        assert.match(body.text(),/"criteria"/);
+        ids["prompt-close"].onclick();
+    }
 });
 
 test("a late shared prompt cannot replace another task's file-backed, unconfirmed dispatch",async()=>{
@@ -2357,7 +2404,7 @@ test("a late shared prompt cannot replace another task's file-backed, unconfirme
     await ids["channel-prompt"].onclick();await settle();
     assert.deepEqual(paths,["/api/prompt/one","/api/prompt/two"]);
     release(promptPage("one","Obsolete first brief"));await pending;await settle();
-    assert.equal(ids["prompt-text"].textContent,"Full second brief");
+    assert.equal(ids["prompt-text"].text().trim(),"Full second brief");
     assert.match(ids["prompt-status"].text(),/file/i);
     assert.match(ids["prompt-status"].text(),/unconfirmed/i);
     await ids["prompt-copy"].querySelector(".copy-source").onclick();

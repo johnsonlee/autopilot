@@ -908,17 +908,28 @@ body[data-collapsed=true] #conversation-list .groups {visibility:hidden}
 #task-prompt svg {width:16px;height:16px}
 #prompt-dialog {width:min(880px,100%);height:min(840px,90dvh);background:var(--base);border:1px solid var(--edge)}
 #prompt-dialog>header {padding-inline:22px 12px;gap:6px;min-height:56px;flex:none}
-#prompt-copy {margin-left:auto}
-#prompt-dialog .copy-source,#prompt-close {position:static;opacity:1;width:42px;height:42px}
+#prompt-title {margin-right:auto}
+#prompt-source[aria-pressed=true] {color:var(--accent);background:var(--current)}
+#prompt-dialog .copy-source,#prompt-close,#prompt-source {position:static;opacity:1;width:42px;height:42px}
 #prompt-reader {min-height:0;overflow:auto;overscroll-behavior:contain;padding:clamp(18px,3vw,36px);overflow-wrap:anywhere}
 #prompt-task {font-size:18px;line-height:1.4;letter-spacing:-.01em}
 #prompt-status {margin:6px 0 0;color:var(--muted);font-size:14px;line-height:1.5}
-#prompt-text {white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;margin:20px 0 0;font:15px/1.65 var(--sans)}
+#prompt-text {margin-top:20px;font:15px/1.65 var(--sans)}
+#prompt-text>pre {margin:0;white-space:pre-wrap;tab-size:4;font:14px/1.65 var(--mono)}
+#prompt-text .markdown > :is(h1,h2,h3,.prompt-bar):not(:first-child) {margin-top:1.5em}
+#prompt-text .markdown li+li {margin-top:.5em}
+.prompt-bar :is(h2,h3,p,ol,dl,dd) {margin:0}
+.prompt-bar h3 {margin:1em 0 .35em}
+.prompt-bar dl {display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:4px 16px}
+.prompt-bar dl+dl {margin-top:1em}
+.prompt-bar dt {color:var(--muted)}
 @media(max-width:680px) {
     #prompt-dialog {height:100dvh;border:0}
     #prompt-dialog>header {padding-inline:18px 6px}
-    #prompt-close,#prompt-dialog .copy-source {width:44px;height:44px}
+    #prompt-close,#prompt-source,#prompt-dialog .copy-source {width:44px;height:44px}
     #prompt-text {font-size:16px}
+    .prompt-bar dl {display:block}
+    .prompt-bar dt {margin-top:.6em;font-size:14px}
 }
 #channel-view {flex:1;min-height:min(96px,22dvh);overflow:auto;overscroll-behavior:contain;overflow-anchor:none;padding:20px var(--channel-inset)}
 #channel-older {display:block;margin:0 auto 16px}

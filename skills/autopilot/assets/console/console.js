@@ -467,7 +467,7 @@ function inline(parent, text, nested = false) {
     return parent;
 }
 
-function markdown(source) {
+function markdown(source, finalBullet) {
     const content = node("div","","markdown");
     const lines = source.replace(/\r\n?/g,"\n").split("\n");
     const fence = /^ {0,3}(`{3,}|~{3,})/;
@@ -509,6 +509,15 @@ function markdown(source) {
             while (i<lines.length) {
                 const part = lines[i].match(bullet);
                 if (!part || /^\d/.test(part[1]) !== ordered) break;
+                // Only recognize a generated footer in a real list, never inside code.
+                if (finalBullet && i === lines.length - 1 && part[1] === "-") {
+                    const footer = finalBullet(part[2]);
+                    if (footer) {
+                        if (list.children.length) content.append(list);
+                        content.append(footer);
+                        return content;
+                    }
+                }
                 const item = node("li");
                 const task = part[2].match(/^\[([ xX])\]\s+(.*)$/);
                 if (task) {
@@ -1430,13 +1439,58 @@ async function readOverview(thread, path) {
     return result;
 }
 
+// Dispatch appends one JSON record. Render only the known shape. A custom
+// brief or a new contract field must stay readable in the original bullet.
+function promptBar(line) {
+    const prefix = "Frozen quality bar: ";
+    if (!line.startsWith(prefix)) return;
+    let bar;
+    try { bar = JSON.parse(line.slice(prefix.length)); } catch { return; }
+    const fields = {deliverable:"Deliverable",minimum:"Minimum",comparison:"Comparison"};
+    const facts = {kind:"Kind",reference:"Reference",observation:"Observation",
+        adoption:"Adoption",comparable_because:"Comparable because"};
+    const string = value => typeof value === "string" && value.trim();
+    const known = (item, keys) => item && Object.keys(item).every(key => keys.includes(key));
+    if (!known(bar, [...Object.keys(fields),"criteria","sources"]) ||
+        !Object.keys(fields).every(key => string(bar[key])) ||
+        (bar.criteria !== undefined && !(Array.isArray(bar.criteria) && bar.criteria.every(string))) ||
+        !Array.isArray(bar.sources) || !bar.sources.length || !bar.sources.every(source =>
+            known(source,Object.keys(facts)) && ["kind","reference","observation"].every(key => string(source[key])) &&
+            Object.values(source).every(string))) return;
+    const section = node("section","","prompt-bar");
+    section.append(node("h2","Frozen quality bar"));
+    for (const [key,label] of Object.entries(fields)) {
+        section.append(node("h3",label),inline(node("p"),bar[key]));
+    }
+    if (bar.criteria?.length) {
+        const criteria = node("ol");
+        for (const item of bar.criteria) criteria.append(inline(node("li"),item));
+        section.append(node("h3","Criteria"),criteria);
+    }
+    section.append(node("h3","Sources"));
+    for (const source of bar.sources) {
+        const list = node("dl");
+        for (const [key,label] of Object.entries(facts)) {
+            if (source[key]) list.append(node("dt",label),inline(node("dd"),source[key]));
+        }
+        section.append(list);
+    }
+    return section;
+}
+
 // Fetch only on request. Never add a prompt to the timeline, drafts or browser storage.
 let promptRequest;
 function clearPrompt() {
     promptRequest?.controller.abort();
     promptRequest = null;
     el("prompt-copy").replaceChildren();
-    for (const id of ["prompt-text","prompt-task","prompt-status"]) el(id).textContent = "";
+    const toggle = el("prompt-source");
+    toggle.hidden = true;
+    toggle.onclick = null;
+    toggle.setAttribute("aria-pressed","false");
+    toggle.title = "Show Markdown source";
+    el("prompt-text").replaceChildren();
+    el("prompt-task").textContent = el("prompt-status").textContent = "";
 }
 function closePrompt() {
     if (promptDialog.open) promptDialog.close();
@@ -1466,9 +1520,20 @@ async function showPrompt(id) {
             typeof record.file_backed !== "boolean" || typeof record.submitted !== "boolean") throw Error();
         const prefix = record.command && !record.file_backed ? record.command + " " : "";
         const text = prefix + record.text;
-        const source = record.file_backed ? "Round 1 · Full brief from file" : "Worker · Round 1";
-        status.textContent = source + (record.submitted ? "" : " · Submission unconfirmed") + " · Sensitive values masked";
-        el("prompt-text").textContent = text;
+        const source = record.file_backed ? "Full brief from file" : record.command || "Worker";
+        status.textContent = "Round 1 · " + source + (record.submitted ? "" : " · Submission unconfirmed") + " · Sensitive values masked";
+        // The command is outside the brief. Prefixing it would break a heading
+        // or code fence on line one. Only the source and clipboard include it.
+        const body = el("prompt-text"), toggle = el("prompt-source");
+        const rendered = markdown(record.text, promptBar);
+        body.replaceChildren(rendered);
+        toggle.hidden = false;
+        toggle.onclick = () => {
+            const raw = toggle.getAttribute("aria-pressed") !== "true";
+            toggle.setAttribute("aria-pressed",String(raw));
+            toggle.title = raw ? "Show formatted prompt" : "Show Markdown source";
+            body.replaceChildren(raw ? node("pre",text) : rendered);
+        };
         el("prompt-copy").append(copyAction(text, "Copy initial prompt"));
     } catch {
         if (request === promptRequest) status.textContent = "Initial prompt unavailable. Close and reopen to retry.";

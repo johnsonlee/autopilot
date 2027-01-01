@@ -45,7 +45,8 @@ release workflow turns that section into a version when it is merged, and sets
 - **Initial prompt** lets you view and copy the worker’s redacted first-round
   instructions from an expanded Briefing row, **Details → Overview** or a shared
   project conversation. The console shows the full brief for file-based prompts
-  and flags missing records.
+  and flags missing records. It renders Markdown and lists acceptance requirements.
+  The code icon reveals the source. Copy preserves the redacted original.
 - The task header shows progress once. Details lists open steps and every
   acceptance criterion, including verified results, gaps and pending checks.
   Expand a criterion for supporting evidence. The panel also includes optional issue
