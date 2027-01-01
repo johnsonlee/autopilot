@@ -391,9 +391,11 @@ Devin 的配方最初是根据该 CLI 的帮助信息和文档推导出来的，
 
 简报显示所跟踪 PR 的状态和验收进度。只有证据充分的验收项才计为通过。未关闭的任务中，Worker 仍在运行的计入 **Active**，其余计入默认折叠的 **Inactive**。每行显示进度、状态和已有的时间预估。**Updated** 取待办、阻塞事项和跟踪中的 PR 里最近的更新时间，**Checked** 显示上次健康采样时间。
 
-打开 **Supervisor** 即可私聊，无需先选任务。点击 **Create task** 起草请求，明确写出要创建的任务再发送。如果希望立即开工，请一并说明。回复会给出任务 ID 和实际状态。发送消息需要[支持直聊的 Supervisor](skills/autopilot/references/direct-conversation.md)。如果旧版会话仍在运行，控制台会阻止发送直聊消息。
+打开 **Supervisor** 即可私聊，无需先选任务。点击 **Create task** 起草请求，明确写出要创建的任务再发送。如果希望立即开工，请一并说明。回复会给出任务 ID 和实际状态。控制台会检查当前 Supervisor 会话是否[支持私聊](skills/autopilot/references/direct-conversation.md)。会话未运行时则检查负责唤醒它的 watchdog。若不支持或无法核实，仍可查看历史消息，但无法发送新消息。
 
-在侧栏 **Projects** 中搜索项目。展开项目、选择任务，即可与 Supervisor 私聊该任务。点击项目名可查看 Supervisor 跟进的任务。每个任务下并列显示 Worker 和助理，并标明各助理的派工方。没有登记仓库的独立技能任务，如果当前验收目标和任务工作副本中的技能名一致，就按技能名分组。点击助理可查看最近一次派工和结果，过长或敏感的内容会隐藏。Supervisor 确认收到结果和验收结果是两个独立步骤。点击 Worker 可查看其与 Supervisor 的对话，不会替双方标记已读。点击 **Join conversation** 起草消息，再选 **Send to both**，仅将这条消息以你的身份发给双方。旧版 Worker 需要更新消息服务才能收到共享消息。
+在侧栏搜索项目或任务。侧栏收起时，点击搜索图标。窄屏上请先打开导航。点击项目名查看项目团队，点击旁边的箭头展开任务列表。选择任务即可与 Supervisor 私聊该任务。
+
+每个任务下并列显示 Worker 和助理，并标明各助理的派工方。没有登记仓库的独立技能任务，如果当前验收目标和任务工作副本中的技能名一致，就按技能名分组。点击助理可查看最近一次派工和结果，过长或敏感的内容会隐藏。Supervisor 确认收到结果和验收结果是两个独立步骤。点击 Worker 可查看其与 Supervisor 的对话，不会替双方标记已读。点击 **Join conversation** 起草消息，再选 **Send to both**，仅将这条消息以你的身份发给双方。Worker 的消息服务须支持接收共享消息。
 
 在任意消息框中按 Enter 发送，按 Shift+Enter 换行。也可以按 Command+Enter 或 Ctrl+Enter 发送。
 

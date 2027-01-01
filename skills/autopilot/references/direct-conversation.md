@@ -1,12 +1,15 @@
 # The direct conversation
 
 **Supervisor** opens a private conversation even when there are no tasks.
-The shared supervisor and its messaging service must both support `@supervisor`.
-Check `direct` in `AP supervisor status`. If a legacy session or watchdog is
-running, the console blocks new direct messages. Update the supervisor when
-it is safe to do so. Updating the console alone cannot enable direct chat.
-For a compatible but paused supervisor or a missing CLI, messages wait in
-the inbox. Only a read receipt or a reply confirms the supervisor saw them.
+The console checks whether the current supervisor session supports
+`@supervisor`. When no session is running, it checks the watchdog that
+would wake the supervisor. See `direct` in `AP supervisor status`. If
+`direct_capability` is `unavailable` or `unverified`, the console blocks
+new direct messages. Saved messages remain readable.
+
+A paused supervisor or a missing CLI can delay replies. When direct
+messaging is supported, messages wait in the inbox. Only a read receipt
+or a reply confirms the supervisor saw them.
 
 The inbox reports `@supervisor` until you reply. It has no worker, task record or
 todos. Use `autopilot_messaging` with `task=@supervisor` for `inbox`, `history`

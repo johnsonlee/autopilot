@@ -466,12 +466,15 @@ class Messaging:
                            WHERE worker_read_at IS NULL AND message_id IN ({placeholders})""", (now, version, *posts))
         return version
 
-    def conversation(self, actor, task, *, before=0, after=None, limit=50):
+    def conversation(self, actor, task, *, before=0, after=None, limit=50, acknowledge=True):
         """User-only channel, with keyset history and a cursor that includes read receipts."""
         if actor.role != USER:
             raise PermissionError("the console conversation belongs to the user")
         limit = _window(before, after, limit)
-        with self.connect(write=True) as db:
+        with self.connect(write=acknowledge) as db:
+            if not acknowledge:
+                # A preview must read the page and its revision from one snapshot.
+                db.execute("BEGIN")
             table, _accepting = self.scope(db, actor, task)
             scope = "task_id = ? AND channel = 'user'"
             if after is None:
@@ -490,7 +493,7 @@ class Messaging:
             cursor = (db.execute("SELECT revision FROM message_clock WHERE id=1").fetchone()[0]
                       if after is None else max((row["revision"] for row in rows), default=after))
             ids = [row["id"] for row in messages if row["receiver"] == USER and row["status"] == "unread"]
-            if ids:
+            if acknowledge and ids:
                 now = self.clock()
                 if table == DIRECT_TABLE:
                     version = self.mark_read(db, (), (), now, ids)

@@ -9,6 +9,7 @@ function agentCount(value) {
 function projectTeams() {
     const map = el("channel-map"), view = el("channel-view"), log = el("channel-log");
     const draft = el("channel-draft"), send = el("channel-send"), join = el("channel-join");
+    const latest = latestMessages(view, el("channel-new"));
     const posting = new Set(), failures = new Map();
     const saved = readTab("channel");
     const members = new Map();
@@ -25,6 +26,7 @@ function projectTeams() {
     const endpoint = id => "/api/channel/" + encodeURIComponent(id);
 
     function close() {
+        latest.hidden = true;
         el("channel-thread").hidden = true;
         if (!channel) return;
         members.get(channel.key)?.button.setAttribute("aria-pressed", "false");
@@ -47,7 +49,7 @@ function projectTeams() {
 
     function insert(thread, messages, older = false) {
         const height = view.scrollHeight, offset = view.scrollTop;
-        const follow = height - offset - view.clientHeight < 64;
+        const follow = nearBottom(view), count = thread.rows.size;
         for (const note of messages) {
             if (thread.rows.has(note.id)) continue;
             const row = node("article", "", "message");
@@ -70,23 +72,30 @@ function projectTeams() {
         if (messages.length) foldMessages(log);
         el("channel-empty").textContent = thread.rows.size ? "" : "No messages in this channel yet.";
         if (older) view.scrollTop = offset + view.scrollHeight - height;
-        else if (follow || !thread.loaded) view.scrollTop = view.scrollHeight;
+        else if (follow || !thread.loaded) {
+            latest.hidden = true;
+            view.scrollTop = view.scrollHeight;
+        } else if (thread.rows.size > count) latest.hidden = false;
     }
     async function refresh(older = false) {
         const current = channel;
-        if (!current || current.slot || current.loading) return;
-        const query = older ? "?before=" + current.first : current.last ? "?after=" + current.last : "";
+        if (!current || current.slot || current.loading || document.hidden) return;
+        const after = current.last;
+        const live = !older && current.loaded;
+        const query = older ? "?before=" + current.first : live ? "?after=" + after : "";
+        let more = false;
         current.loading = true;
         try {
             const result = await readOverview(current, "channel/" + encodeURIComponent(current.id) + query);
             if (channel !== current) return;
             if (!Array.isArray(result.messages) || !result.messages.every(validNote)) throw Error();
-            if (older || !current.last) el("channel-older").hidden = !result.more;
+            if (!live) el("channel-older").hidden = !result.more;
             for (const message of result.messages) {
                 current.first = Math.min(current.first, message.id);
                 current.last = Math.max(current.last, message.id);
             }
             insert(current,result.messages,older);
+            more = live && result.more && current.last > after;
             current.loaded = true;
             if (older) current.olderFailed = false;
             el("channel-error").textContent = current.olderFailed ? "Earlier messages unavailable. Try loading them again." : "";
@@ -97,6 +106,7 @@ function projectTeams() {
             el("channel-error").textContent = older ? "Earlier messages unavailable. Try loading them again." :
                 "Channel unavailable. Retrying…";
         } finally { current.loading = false; }
+        if (more) return refresh();
     }
     el("channel-older").onclick = () => refresh(true);
 
@@ -119,6 +129,7 @@ function projectTeams() {
             if (channel?.key === id) {
                 if (draft.value === content) draft.value = "";
                 insert(channel,[message]);
+                latest.hidden = true;
                 view.scrollTop = view.scrollHeight;
             }
         } catch {
@@ -176,7 +187,8 @@ function projectTeams() {
         const {task, slot, button} = member;
         const id = task.id;
         const version = slot && JSON.stringify([slot.agent, slot.turn, slot.updated, slot.state, slot.turn_state]);
-        if (key !== channel?.key || version !== channel.version) {
+        const changed = key !== channel?.key || version !== channel.version;
+        if (changed) {
             close();
             preferred = key;
             writeTab("channel", {project, key, id});
@@ -203,7 +215,8 @@ function projectTeams() {
             [owner(slot) + " → Assistant " + slot.slot, model(slot.agent), assistantState(slot), "Turn " + slot.turn, "Updated " + stamp(slot.updated)] :
             ["Supervisor ↔ Worker", model(task.agent), workerState(task), agentCount(task.worker_messages)]).filter(Boolean).join(" · ");
         if (focus) el("channel-title").focus({preventScroll:true});
-        return slot ? loadAssignment(channel) : refresh();
+        if (slot) return loadAssignment(channel);
+        if (changed || focus) return refresh();
     }
     function workerState(task) {
         return task.liveness === "running" ? "Running" : standings[task.liveness] || "Worker exited";
@@ -266,11 +279,10 @@ function projectTeams() {
 
     function renderMap() {
         const group = (directory.get(project)?.tasks || []).filter(t => Number.isInteger(t.worker_messages));
-        const title = el("project-title");
-        title.textContent = directory.get(project)?.label || "";
-        title.hidden = !title.textContent;
-        title.title = title.textContent;
-        document.title = [title.textContent, "Projects", "Autopilot"].filter(Boolean).join(" · ");
+        const title = el("workspace-title");
+        const name = directory.get(project)?.label || "Projects";
+        if (title.textContent !== name) title.textContent = title.title = name;
+        document.title = name + " · Autopilot";
         const signature = JSON.stringify([project,group.map(t => [t.id,t.title,t.liveness,t.agent,t.worker_messages,t.last_exchange,t.assistants])]);
         for (const [name, item] of directory) item.button.setAttribute("aria-current", String(name === project));
         if (map.signature === signature) return;
@@ -333,5 +345,5 @@ function projectTeams() {
         }
         el("channel-error").textContent = "Connection lost. Project information may be out of date.";
     }
-    return {update, close, offline};
+    return {update, close, offline, refresh};
 }

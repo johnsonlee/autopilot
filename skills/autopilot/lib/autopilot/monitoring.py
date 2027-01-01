@@ -20,15 +20,19 @@ from .lock import locked
 from .monitor_compounding import compounding
 from .monitor_progress import progress
 from .monitor_system import system
+from .progress_evidence import WAIT_REASONS
 from .redact import Redactor
 from .resources import GREEN
 from .storage import Preserve, durable_json, open_directory, read_regular
 from .task import check_task_id
+from .worker_progress import MAX_WAIT
 
 SYSTEM, COMPOUNDING = "@system", "@compounding"
 GLOBAL = (SYSTEM, COMPOUNDING)
 FAST, RETRO, FOLLOW_UP = 30, 300, 300
 ALERT = ("warning", "critical")
+WAIT_CODES = {"CI": "ci", "review": "review", "user decision": "user",
+              **{label: code for code, label in WAIT_REASONS.items()}}
 
 
 def _read(path, *, optional=False):
@@ -128,6 +132,18 @@ class Health:
                         metrics={k: v for k, v in record["metrics"].items()
                                  if v is None or type(v) in (float, int) and math.isfinite(v)},
                         at=record["at"])
+            # A failed probe retains the last state. An expired wait can also
+            # raise long_wait. Publish only a current, recognized wait code.
+            if scope not in GLOBAL and (level, record["reason"]) in (("ok", ""), ("warning", "long_wait")):
+                state = record.get("state", {})
+                code = WAIT_CODES.get(state.get("waiting"))
+                until = state.get("wait_until")
+                if code in WAIT_REASONS:
+                    if (type(until) in (int, float) and self.now < until <= record["at"] + MAX_WAIT
+                            and until != state.get("released")):
+                        view["wait_reason"] = code
+                elif code and until is None:
+                    view["wait_reason"] = code
             if scope == SYSTEM and record["reason"] != "probe_failed":
                 state = record.get("state", {})
                 limits, replies = state.get("limits", {}), state.get("replies", {})

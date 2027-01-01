@@ -4,10 +4,13 @@ let tasks = [], selected = "", conversation = null, stopped = false;
 const rows = new Map();
 // This inbox belongs to the shared supervisor, independent of any project or task.
 const DIRECT = "@supervisor";
-const availability = {running:"Available", idle:"Starts on message", waiting:"Starting…",
-    paused:"Paused", unavailable:"Unavailable", legacy:"Older session", unknown:"State unknown"};
 const taskPrefix = "Create a task: ";
-const legacyNotice = "This Supervisor session cannot receive direct messages. Your draft is saved in this tab.";
+function chatLimit() {
+    const capability = supervisor?.direct_capability;
+    if (capability === "unavailable" || capability === "unverified") return capability;
+    // Older APIs did not distinguish missing support from a failed probe.
+    return supervisor?.state === "legacy" ? "unverified" : "";
+}
 let supervisor, directAttempt, directSending = false;
 
 const prefs = {};
@@ -317,7 +320,7 @@ function status(text, state, message = "") {
     const indicator = el("status");
     if (indicator.textContent !== text) indicator.textContent = text;
     indicator.dataset.state = state;
-    el("empty").textContent = message;
+    if (el("empty").textContent !== message) el("empty").textContent = message;
     el("empty").hidden = !message;
     el("connection-notice").hidden = state !== "lost" || !selected;
 }
@@ -326,6 +329,12 @@ const headers = {"X-Autopilot-Console": "1"};
 const viewport = el("viewport");
 const messages = el("messages");
 const drafts = new Map();
+function transcriptStatus(thread) {
+    const prompt = thread.id === DIRECT ?
+        (chatLimit() || !supervisor ? "" : "Ask the Supervisor a question or describe a task to create.") :
+        "Start a conversation with your supervisor.";
+    status("Conversation connected", "attached", thread.rows.size ? "" : prompt);
+}
 function endpoint(task) {
     return task === DIRECT ? "/api/supervisor/messages" : "/api/messages/" + encodeURIComponent(task);
 }
@@ -339,14 +348,15 @@ function showSupervisor(info) {
     el("supervisor-unread").textContent = String(unread);
     el("supervisor-unread").hidden = !unread;
 }
-const directBlocked = () => directSending || !supervisor || supervisor.state === "legacy";
+const directBlocked = () => directSending || !supervisor || Boolean(chatLimit());
 function supervisorStatus() {
     const state = supervisor?.state || "unknown";
-    el("state-dot").dataset.state = state;
-    el("state-dot").textContent = availability[state] || availability.unknown;
+    const limit = chatLimit();
     const notice = el("supervisor-notice");
-    const detail = supervisor?.detail || (state === "legacy" ? legacyNotice :
-        state === "unknown" ? "Supervisor availability is unknown." : "");
+    const detail = limit && !supervisor?.direct_capability ? "Direct messaging support is unverified." :
+        supervisor?.detail || (state === "unknown" ? "Supervisor availability is unknown." : "");
+    if (conversation?.id === DIRECT && !conversation.rows.size && el("status").dataset.state === "attached")
+        transcriptStatus(conversation);
     if (notice.textContent !== detail) notice.textContent = detail;
     notice.hidden = !detail;
     el("send").disabled = directBlocked();
@@ -1315,11 +1325,14 @@ for (const key of ["plan","past","issues"]) el(key).onclick = () => {
 };
 el("more-notes").onclick = () => refreshDispatch(true);
 
+function readSignal(signal) {
+    return typeof AbortSignal !== "undefined" && AbortSignal.any
+        ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : signal;
+}
+
 async function readOverview(thread, path) {
-    const signal = thread.controller.signal;
     const response = await fetch("/api/" + path, {headers, cache:"no-store",
-        signal:typeof AbortSignal !== "undefined" && AbortSignal.any
-            ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : signal});
+        signal:readSignal(thread.controller.signal)});
     if (!response.ok) throw Error();
     const result = await response.json();
     if (result.task !== thread.id) throw Error();
@@ -1598,41 +1611,82 @@ async function refreshActivity(older = false) {
 el("topic-older").onclick = () => refreshActivity(true);
 el("activity-older").onclick = () => refreshActivity(true);
 
-function nearBottom() {
-    return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 70;
+function nearBottom(view = viewport) {
+    return view.scrollHeight - view.clientHeight - view.scrollTop < 70;
 }
+
+function latestMessages(view, button) {
+    view.onscroll = () => { if (nearBottom(view)) button.hidden = true; };
+    button.onclick = () => {
+        view.scrollTop = view.scrollHeight;
+        view.focus({preventScroll:true});
+        button.hidden = true;
+    };
+    return button;
+}
+const latest = latestMessages(viewport, el("new-messages"));
 
 async function refreshMessages(older = false) {
     const thread = conversation;
-    // Reading the conversation endpoint acknowledges replies. Keep automatic
-    // receipts paused while inspecting a topic or working in another surface.
-    if (!thread || thread.pending || activeTab !== "conversation" || settings.open || taskPicker.open || deleteDialog.open) return;
+    if (!thread || thread.pending || stopped || document.hidden || activeTab !== "conversation" ||
+        settings.open || taskPicker.open || deleteDialog.open) return;
+
+    // Inspecting Details must not acknowledge replies. Track the read-only
+    // revision separately so returning to the conversation can still mark them.
     const preview = Boolean(section);
-    if (preview && !older && (thread.previewed || thread.cursor !== null)) return;
-    const first = thread.rows.size ? Math.min(...thread.rows.keys()) : 0;
-    const query = older ? "?before=" + first : thread.cursor === null ? "" : "?after=" + thread.cursor;
-    const wasNearBottom = nearBottom();
-    const oldHeight = viewport.scrollHeight, oldOffset = viewport.scrollTop;
+    const cursor = preview ? thread.previewCursor ?? thread.cursor : thread.cursor;
+    const resume = !preview && !older && thread.previewBefore;
+    const before = older ? thread.first : resume;
+    const query = before ? "?before=" + before : cursor == null ? "" : "?after=" + cursor;
     thread.pending = true;
+    let more = false;
     try {
         const path = preview ? "/api/preview/" + encodeURIComponent(thread.id) : endpoint(thread.id);
         const response = await fetch(path + query, {headers, cache:"no-store",
-                                                                 signal:thread.controller.signal});
+            signal:readSignal(thread.controller.signal)});
         if (!response.ok) throw Error();
         const frame = await response.json();
-        if (conversation !== thread) return;
+        if (conversation !== thread || stopped) return;
+        // The reader can scroll in either direction while the request is in flight.
+        const wasNearBottom = nearBottom();
+        const oldHeight = viewport.scrollHeight, oldOffset = viewport.scrollTop;
+        const count = thread.rows.size;
+        const initial = !older && cursor == null;
+        if (initial || older) {
+            // A locally submitted message can arrive before an earlier reply.
+            // Only a history page can establish the lower bound for old receipts.
+            el("older").hidden = frame.messages.length < 50;
+            thread.first = frame.messages[0]?.id || 0;
+        }
         for (const item of frame.messages) {
-            if (older || item.id >= first || thread.rows.has(item.id)) renderMessage(item, thread);
+            if (item.id >= thread.first || thread.rows.has(item.id)) renderMessage(item, thread);
         }
         if (frame.messages.length) foldMessages(messages);
-        if (older || thread.cursor === null) el("older").hidden = frame.messages.length < 50;
-        if (preview) thread.previewed = true;
-        else if (!older) thread.cursor = frame.cursor;
-        status("Conversation connected", "attached", thread.rows.size ? "" : thread.id === DIRECT ?
-            "Ask the Supervisor a question or describe a task to create." : "Start a conversation with your supervisor.");
+        if (!older) {
+            if (preview) {
+                if (initial) {
+                    // Re-read exactly this first page on exit, then catch up from
+                    // its revision, even if more than a page arrived in between.
+                    const last = frame.messages.at(-1);
+                    if (last) thread.previewBefore = last.id + 1;
+                    thread.cursor = frame.cursor;
+                }
+                thread.previewCursor = frame.cursor;
+            } else if (resume) {
+                thread.previewBefore = null;
+            } else {
+                thread.cursor = frame.cursor;
+                thread.previewCursor = null;
+            }
+            more = resume || (!initial && frame.messages.length >= 50 && frame.cursor > cursor);
+        }
+        transcriptStatus(thread);
         if (activeTab === "conversation") {
             if (older) viewport.scrollTop = oldOffset + viewport.scrollHeight - oldHeight;
-            else if (wasNearBottom) viewport.scrollTop = viewport.scrollHeight;
+            else if (wasNearBottom || initial) {
+                latest.hidden = true;
+                viewport.scrollTop = viewport.scrollHeight;
+            } else if (thread.rows.size > count) latest.hidden = false;
             if (thread.reading) {
                 const saved = thread.reading;
                 if (thread.rows.size < saved.messages && frame.messages.length === 50) {
@@ -1646,9 +1700,11 @@ async function refreshMessages(older = false) {
     } catch {
         if (conversation === thread) status("Conversation unavailable", "lost",
             thread.rows.size ? "" : "Could not load messages. Retrying…");
+        return;
     } finally {
         thread.pending = false;
     }
+    if (more || preview !== Boolean(section)) return refreshMessages();
 }
 
 // Only the active composer handles Enter. Pass through line breaks and IME
@@ -1690,7 +1746,10 @@ el("compose").onsubmit = async event => {
             headers:{...headers, "Content-Type":"application/json"},
             body:JSON.stringify(body)});
         if (direct && response.status === 409) {
-            showSupervisor({...supervisor, state:"legacy", detail:legacyNotice});
+            const reason = await response.json().catch(() => ({}));
+            const known = ["unavailable","unverified"].includes(reason?.direct_capability);
+            showSupervisor({...supervisor, direct_capability:known ? reason.direct_capability : "unverified",
+                detail:known && reason.error || "Direct messaging support is unverified."});
             if (selected === DIRECT) supervisorStatus();
             return;
         }
@@ -1709,6 +1768,7 @@ el("compose").onsubmit = async event => {
             renderMessage(message, conversation);
             foldMessages(messages);
             status("Conversation connected", "attached");
+            latest.hidden = true;
             if (activeTab === "conversation") viewport.scrollTop = viewport.scrollHeight;
             else conversation.followLatest = true;
         }
@@ -1812,7 +1872,9 @@ function select(id, force = false, mode = "") {
     if (changed) closePanel();
     details.disabled = !task;
     details.hidden = el("workspace-tabs").hidden = direct;
-    el("task-heading").dataset.direct = String(direct);
+    el("task-heading").hidden = direct;
+    el("workspace-title").hidden = !direct;
+    if (direct && el("workspace-title").textContent !== title) el("workspace-title").textContent = title;
     el("request-task").hidden = !direct;
     el("state-dot").hidden = !direct && !task;
     if (!direct) {
@@ -1828,7 +1890,7 @@ function select(id, force = false, mode = "") {
     el("tag-draft").hidden = !canSend || changed || !conversation?.filter || conversation.filter === unassigned;
     if (changed) {
         el("conversation-panel").setAttribute("role", direct ? "region" : "tabpanel");
-        el("conversation-panel").setAttribute("aria-labelledby", direct ? "task-name" : "conversation-tab");
+        el("conversation-panel").setAttribute("aria-labelledby", direct ? "workspace-title" : "conversation-tab");
         el("draft").title = direct ? "Message the Supervisor directly" : "Use [topic:slug] to tag a message";
         el("accept-panel").hidden = el("dispatch").hidden = true;
         el("duration").open = el("pr-status").open = el("met-results").open = false;
@@ -1861,8 +1923,10 @@ function select(id, force = false, mode = "") {
         conversation = direct || task ? {id, scope:"plan", index:newFeed(), expanded:new Set(), activity:newFeed(), combined:newFeed(), known:new Set(), filter:"", cursor:null,
             rows:new Map(), controller:new AbortController(), scrollOffset:0, followLatest:true} : null;
         messages.replaceChildren();
+        latest.hidden = true;
         el("older").hidden = true;
         if (conversation) {
+            status("Connecting to conversation", "connecting");
             recover(conversation, mode);
             if (mode === "inspect") showPanel("overview");
         }
@@ -2032,7 +2096,7 @@ function reconcile(list) {
     else if (preferredId && (selected || tasks.length) && !tasks.some(t => t.id === preferredId)) openHome(false);
     else select(tasks.length ? preferredId || tasks[0].id : "");
     if (hadNavFocus) {
-        const target = nav.contains(focused) || history.contains(focused) ? focused : el("channels-link");
+        const target = nav.contains(focused) || history.contains(focused) ? focused : search;
         if (target !== document.activeElement) target.focus({preventScroll:true});
     }
 }
@@ -2047,7 +2111,6 @@ showSteps.checked = readTab("briefing").steps === true;
 showSteps.onchange = () => writeTab("briefing", {steps:showSteps.checked});
 function displayBriefing(open, map = false) {
     if (!map) {
-        el("project-title").hidden = true;
         for (const item of directory.values()) item.button.setAttribute("aria-current", "false");
     }
     briefing = open;
@@ -2056,12 +2119,11 @@ function displayBriefing(open, map = false) {
         window.history.replaceState(null, "", location.pathname + location.search);
     if (!channelsOpen) channels.close();
     el("brief-link").setAttribute("aria-current", String(open && !map));
-    el("channels-link").setAttribute("aria-current", String(channelsOpen));
-    el("brief-heading").hidden = !open;
+    el("workspace-title").hidden = !open;
     el("briefing").hidden = !open || map;
     el("channels").hidden = !channelsOpen;
     el("workspace-title").textContent = map ? "Projects" : "Briefing";
-    el("open-map").hidden = map;
+    el("workspace-title").title = "";
     for (const id of ["task-heading", "workspace-tabs", "details"]) el(id).hidden = open;
     for (const tab of workspaceTabs) el(tab + "-panel").hidden = open || tab !== activeTab;
     if (open) document.title = el("workspace-title").textContent + " · Autopilot";
@@ -2091,9 +2153,9 @@ el("supervisor-link").onclick = () => {
     if (taskPicker.open) taskPicker.close();
     openConversation(DIRECT);
 };
-el("open-map").onclick = el("channels-link").onclick = () => {
-    if (prefs.collapsed && !taskPicker.open) preference("collapsed", false);
-    return openHome(true);
+el("find-project").onclick = () => {
+    preference("collapsed", false);
+    search.focus();
 };
 function openConversation(id, mode, todo) {
     if (id !== DIRECT && !tasks.some(t => t.id === id)) return;
@@ -2205,7 +2267,8 @@ function taskSignal(task, plan, work, needsUser, now) {
     else if (live && ["Blocked","Waiting for CI","Queued"].includes(state)) label = state;
     const estimate = !live || !plan || needsUser || blocked || !work.length ? "" :
         work.every(monitoring) ? "Ongoing" : work.length === 1 ? remaining(work[0], now) : "";
-    return {label, estimate, priority, tone:priority < 3 ? "warn" : live ? "live" : "idle"};
+    const specific = !live || priority < 3 || ["Waiting for CI","Queued"].includes(state);
+    return {label, estimate, priority, specific, tone:priority < 3 ? "warn" : specific ? "idle" : "live"};
 }
 
 function taskBrief(task, plan, work, requests, now) {
@@ -2292,9 +2355,8 @@ function taskBrief(task, plan, work, requests, now) {
     header.append(status, briefAction(task, "Details", "inspect"));
     const notice = node("span", "", "brief-alert");
     const facts = node("div", "", "brief-monitor");
-    name.append(notice);
     panel.append(facts);
-    monitorRows.set(task.id, {notice, facts, inactive:task.liveness !== "running"});
+    monitorRows.set(task.id, {state, signal, notice, facts, inactive:task.liveness !== "running"});
     if (!plan) {
         panel.append(node("p", "Plan unavailable. Retrying…", "brief-warning"));
         return row;
@@ -2605,6 +2667,8 @@ function evidence(item) {
 // the affected row, keeping its open state and focused actions intact.
 const monitorRows = new Map();
 let lastHealth, readings = new Map();
+const waitLabels = {ci:"Waiting for CI", review:"Awaiting review", user:"Awaiting decision",
+    resources:"Waiting for resources", build:"Waiting for build", dependency:"Waiting on dependency", external:"Waiting on service"};
 function showTaskReadings() {
     let inactive = 0;
     for (const [id, row] of monitorRows) {
@@ -2614,16 +2678,28 @@ function showTaskReadings() {
         const signature = JSON.stringify(item || null);
         if (signature === row.signature) continue;
         row.signature = signature;
-        row.notice.hidden = !alert;
-        row.notice.dataset.level = item?.level || "";
-        const stalled = item?.reason === "stalled" && Number.isFinite(item.metrics?.seconds);
-        row.notice.textContent = !alert ? "" : stalled ?
-            "No verified progress for " + age(item.metrics.seconds) : healthLabel(item) + " · " + item.summary;
-        // The monitor may count open-ended work. Its raw numbers belong in
-        // evidence and never replace the finite completion meter.
+        // Decisions and blockers tell the user more than the age of a sample.
+        // Never pair a healthy-looking Running badge with a progress warning.
+        const {signal, state, notice} = row;
+        const wait = Object.hasOwn(waitLabels, item?.wait_reason) && waitLabels[item.wait_reason];
+        const stalled = alert && item.reason === "stalled";
+        const issue = stalled ? "No progress seen" : "Check progress";
+        const label = signal.specific ? signal.label : wait || (alert ? issue : signal.label);
+        if (state.textContent !== label) state.textContent = label;
+        state.dataset.tone = signal.specific ? signal.tone :
+            alert ? (item.level === "critical" ? "critical" : "warn") : wait ? "idle" : signal.tone;
+        const elapsed = stalled && Number.isFinite(item.metrics?.seconds) ? age(item.metrics.seconds) : "";
+        const detail = elapsed ? "No new progress detected in " + elapsed + " of active time. Recorded waits are excluded." :
+            alert ? healthLabel(item) + " · " + item.summary : "";
+        state.title = detail;
+        notice.hidden = !alert;
+        notice.dataset.level = item?.level || "";
+        notice.textContent = detail;
+        // Keep the timing and monitor evidence together in the expanded task.
         row.facts.hidden = !item;
         const lines = item ? evidence(item) : [];
         if (item && !alert) lines.unshift(node("p", healthLabel(item) + (item.summary ? " · " + item.summary : "")));
+        lines.unshift(notice);
         row.facts.replaceChildren(...lines);
     }
     el("inactive-alerts").textContent = alertCount(inactive);
@@ -2705,7 +2781,8 @@ const closedPage = 20;
 let closedShown = closedPage;
 el("older-conversations").onclick = () => { closedShown += closedPage; return refreshTasks().catch(() => {}); };
 async function refreshTasks() {
-    const response = await fetch("/api/tasks" + (closedShown > closedPage ? "?closed=" + closedShown : ""), {cache:"no-store"});
+    const response = await fetch("/api/tasks" + (closedShown > closedPage ? "?closed=" + closedShown : ""), {
+        cache:"no-store", signal:typeof AbortSignal !== "undefined" ? AbortSignal.timeout?.(15000) : undefined});
     if (!response.ok) throw Error();
     const frame = await response.json();
     if (stopped) return null;
@@ -2716,14 +2793,26 @@ async function refreshTasks() {
     return frame;
 }
 
+function pollTranscript() {
+    if (stopped || document.hidden) return;
+    return channelsOpen ? channels.refresh() : refreshMessages();
+}
+document.addEventListener?.("visibilitychange", pollTranscript);
+
+let fetchingTasks = false;
 async function poll() {
+    if (stopped) return;
+    // A slow task census or health probe must not stall the open conversation.
+    setTimeout(poll, 1500);
+    const transcript = pollTranscript();
+    if (fetchingTasks) return transcript;
+    fetchingTasks = true;
     try {
         const frame = await refreshTasks();
         if (!frame) return;
         meters(frame.system);
         if (section === "overview") refreshDispatch();
         else refreshActivity();
-        await refreshMessages();
         el("warning").textContent = [frame.warning, frame.skipped ? "Some task records are unavailable." : ""].filter(Boolean).join(" ");
     } catch {
         meters();
@@ -2734,11 +2823,11 @@ async function poll() {
             if (channelsOpen) channels.offline();
             else if (briefing) el("brief-notice").textContent = "Task list unavailable. These results may be out of date.";
             el("warning").textContent = "Conversation list unavailable. Retrying…";
-            await refreshMessages();
         }
     } finally {
-        if (!stopped) setTimeout(poll, 1500);
+        fetchingTasks = false;
     }
+    await transcript;
 }
 el("retry").onclick = () => select(selected, true);
 window.addEventListener("pagehide", () => {

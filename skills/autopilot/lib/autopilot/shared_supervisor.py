@@ -248,20 +248,22 @@ class SharedSupervisor:
         agent, state = self.agent, self.messages.direct_state()
         pending = bool(state["unread"] or state["awaiting"])
         session, reason = (live or census(self.runner)).state(self.session)
-        # Check the live owner, never the version on disk or the existence of a
-        # stale file. A pre-upgrade watchdog cannot wake an idle direct chat.
+        # The live session receives messages. When idle, the watchdog must
+        # know how to wake it. Neither lock tells us which release is running.
+        # Keep "legacy" so existing Consoles continue to disable sending.
+        owner = ""
         try:
             if session == RUNNING or self._held(self.root / "session.lock"):
-                legacy = not self._held(self.root / "direct-session.lock")
-            else:
-                legacy = self._held(self.root / "watchdog.lock") and not self._held(self.root / "direct-watchdog.lock")
+                owner = "session"
+            elif self._held(self.root / "watchdog.lock"):
+                owner = "watchdog"
+            if owner and not self._held(self.root / f"direct-{owner}.lock"):
+                return {"state": "legacy", "agent": agent, "pending": pending, "direct_capability": "unavailable",
+                        "detail": f"The current supervisor {owner} does not provide direct messaging."}
         except OSError:
-            return {"state": "legacy", "agent": agent, "pending": pending,
-                    "detail": "Cannot verify direct messaging support. Check the supervisor's session locks."}
-        if legacy:
-            name, detail = "legacy", ("The running supervisor is too old for direct messages. "
-                                      "Upgrade the supervisor when current tasks can be interrupted safely.")
-        elif self.paused.exists():
+            return {"state": "legacy", "agent": agent, "pending": pending, "direct_capability": "unverified",
+                    "detail": "Cannot verify whether the supervisor supports direct messaging."}
+        if self.paused.exists():
             name, detail = "paused", ("The supervisor is paused. Messages are kept and answered after "
                                       "`autopilot supervisor resume`.")
         elif not self.runner.which(agent):

@@ -262,6 +262,38 @@ class ConsoleTest(Case):
                 task.data["quality_bars"]["1"] = frozen_bar({"contract": plan})[1]
                 self.assertIsNone(acceptance(task, db, self.console.activity_text))
 
+    def test_live_preview_pages_by_revision_without_acknowledging_or_mixing_channels(self):
+        from autopilot.messaging import Principal, INNER, SUPERVISOR, USER
+        task = Task.create(self.home, "Live", 10, "live")
+        Task.create(self.home, "Other", 10, "other")
+        store = self.console.messages
+        boss = Principal(SUPERVISOR)
+
+        def preview(after):
+            path = "/api/preview/live?after=" + str(after)
+            return json.loads(self.request(path, headers={"X-Autopilot-Console": "1"})[0])
+
+        self.assertEqual(preview(0)["messages"], [])
+        mine = store.send(Principal(USER), task.id, SUPERVISOR, "Check #8")
+        first = preview(0)
+        self.assertEqual(first["messages"][0]["status"], "unread")
+        store.receive(boss)
+        store.send(boss, "other", USER, "Other task")
+        store.send(boss, task.id, INNER, "Worker only")
+        for i in range(54):
+            store.send(boss, task.id, USER, "Reply " + str(i))
+        second = preview(first["cursor"])
+        third = preview(second["cursor"])
+        rows = second["messages"] + third["messages"]
+        self.assertEqual(len(second["messages"]), 50)
+        self.assertEqual((rows[0]["id"], rows[0]["status"]), (mine["id"], "read"))
+        self.assertEqual([r["content"] for r in rows[1:]], ["Reply " + str(i) for i in range(54)])
+        self.assertTrue(all(r["status"] == "unread" for r in rows[1:]))
+        self.assertEqual(preview(third["cursor"])["messages"], [])
+        self.assertEqual(store.unread(USER)[task.id][0], 54)
+        channel = json.loads(self.request("/api/channel/live?after=0", headers={"X-Autopilot-Console": "1"})[0])
+        self.assertEqual([m["text"] for m in channel["messages"]], ["Worker only"])
+
     def test_dispatch_is_scoped_read_only_and_uses_only_valid_snapshots(self):
         from autopilot.messaging import Principal, INNER, SUPERVISOR, USER
         task = Task.create(self.home, "Queue", 10, "work")
@@ -296,7 +328,7 @@ class ConsoleTest(Case):
         store.send(boss, "work", INNER, "Assignment")
         before = store.history(boss, "work")
         self.request("/api/preview/work", 403)
-        self.request("/api/preview/work?after=1", 404, headers=headers)
+        self.request("/api/preview/work?after=1&before=2", 404, headers=headers)
         self.assertEqual(json.loads(self.request("/api/preview/work?before=1", headers=headers)[0])["messages"], [])
         preview = json.loads(self.request("/api/preview/work", headers=headers)[0])
         self.assertEqual([m["content"] for m in preview["messages"]], ["Unread"])
@@ -696,7 +728,7 @@ class ConsoleTest(Case):
         self.assertIn("`AP serve`", guide)
         self.assertNotIn("AP serve --port 0", guide)
 
-    def test_legacy_supervisor_refuses_direct_post_without_breaking_task_messages(self):
+    def test_direct_post_requires_live_support_without_breaking_task_messages(self):
         from autopilot.lock import locked
         from autopilot.messaging import DIRECT, USER, Principal
         shared = self.app().shared_supervisor
@@ -708,14 +740,19 @@ class ConsoleTest(Case):
         origin = f"http://127.0.0.1:{self.server.server_port}"
         headers = {"X-Autopilot-Console": "1", "Origin": origin, "Content-Type": "application/json"}
         data = '{"content":"Please set up a task.","request":"create-1"}'
-        with locked(shared.root / "session.lock"):
+        def blocked(capability, detail):
             frame = self.snapshot()["supervisor"]
-            self.assertEqual(frame["state"], "legacy")
-            self.assertIn("too old for direct messages", frame["detail"])
+            self.assertEqual((frame["state"], frame["direct_capability"]), ("legacy", capability))
+            self.assertIn(detail, frame["detail"])
             response = self.request(path, 409, "POST", headers, data)[0]
-            self.assertEqual(json.loads(response)["error"], frame["detail"])
+            self.assertEqual(json.loads(response), {"error": frame["detail"], "direct_capability": capability})
             self.console.wake.assert_not_called()
             self.assertEqual(self.console.messages.history(Principal(USER), DIRECT), [])
+
+        with locked(shared.root / "session.lock"):
+            blocked("unavailable", "current supervisor session")
+            with mock.patch.object(shared, "_held", side_effect=PermissionError("private path")):
+                blocked("unverified", "Cannot verify")
             self.request("/api/messages/" + task.id, 201, "POST", headers, '{"content":"Task update"}')
             with locked(shared.root / "direct-session.lock"):
                 self.assertEqual(self.snapshot()["supervisor"]["state"], "running")

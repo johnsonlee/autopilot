@@ -63,13 +63,13 @@ def timestamp(value):
     return value
 
 
-def feed_cursor(query):
-    """Activity and shared channels page by message ID, independent of read receipts."""
+def feed_cursor(query, *, allow_empty=False):
+    """A live feed that opened empty can request its first changes after zero."""
     params = parse_qs(query, keep_blank_values=True, strict_parsing=True) if query else {}
     if set(params) - {"before", "after"} or sum(map(len, params.values())) > 1:
         raise ValueError("invalid activity query")
     cursor = {name: int(values[0]) for name, values in params.items()}
-    if any(not 0 < value < 2**63 for value in cursor.values()):
+    if not (allow_empty and cursor == {"after": 0}) and any(not 0 < value < 2**63 for value in cursor.values()):
         raise ValueError("invalid activity cursor")
     return cursor
 
@@ -85,8 +85,12 @@ def report_version(path):
     return None
 
 
-class LegacySupervisor(Exception):
-    """The running supervisor cannot receive direct messages."""
+class DirectMessagingBlocked(Exception):
+    """The current supervisor has not confirmed direct messaging support."""
+
+    def __init__(self, status):
+        super().__init__(status["detail"])
+        self.capability = status.get("direct_capability", "unavailable")
 
 
 class Console:
@@ -324,23 +328,17 @@ class Console:
             return dispatch(task, db, self.home.root / "shared-supervisor", self.activity_text)
 
     def preview(self, task_id, query):
-        """Rebuild a transcript behind restored details without sending receipts."""
+        """Keep the visible transcript live during inspection without sending receipts."""
         task = self.task(task_id)
-        params = parse_qs(query, strict_parsing=True) if query else {}
-        if set(params) - {"before"} or len(params.get("before", [])) > 1:
-            raise ValueError("invalid preview cursor")
-        before = int(params["before"][0]) if params else 2**63 - 1
-        with self.messages.connect() as db:
-            rows = list(db.execute("""SELECT id, sender, content, priority, status, created_at
-                                      FROM messages WHERE task_id=? AND channel='user' AND id < ?
-                                      ORDER BY id DESC LIMIT 50""", (task.id, before)))
+        frame = self.messages.conversation(Principal(USER), task.id, acknowledge=False,
+                                           **feed_cursor(query, allow_empty=True))
         messages = []
-        for row in reversed(rows):
-            item = dict(row)
-            item["content"] = self.clean(item["content"])
+        for row in frame["messages"]:
+            item = {k: row[k] for k in ("id", "sender", "priority", "status", "created_at")}
+            item["content"] = self.clean(row["content"])
             item["topics"] = topics(task, item["content"])
             messages.append(item)
-        return dict(messages=messages)
+        return dict(messages=messages, cursor=frame["cursor"])
 
     @staticmethod
     def cursor(query):
@@ -379,7 +377,7 @@ class Console:
     def channel(self, task_id, query):
         """Only the agent exchange and what the user explicitly shared. No read receipts."""
         task = self.task(task_id)
-        rows = self.messages.channel(Principal(USER), task.id, limit=31, **feed_cursor(query))
+        rows = self.messages.channel(Principal(USER), task.id, limit=31, **feed_cursor(query, allow_empty=True))
         return dict(task=task.id, more=len(rows) > 30,
                     messages=[self.channel_message(row) for row in rows[:30]])
 
@@ -484,8 +482,8 @@ class Console:
         if not isinstance(body, dict) or set(body) - {"content", "priority", "request"}:
             raise ValueError("only content, priority and a request key can be submitted")
         status = self.direct_status()
-        if status["state"] == "legacy":
-            raise LegacySupervisor(status["detail"])
+        if status.get("direct_capability") in ("unavailable", "unverified") or status["state"] == "legacy":
+            raise DirectMessagingBlocked(status)
         message = self.messages.send(Principal(USER), DIRECT, SUPERVISOR, **body)
         with suppress(OSError):  # the message is kept; the console says the supervisor is not up
             self.wake()
@@ -575,8 +573,8 @@ def handler(console):
                     return self.deletion(origin, match[2], data)
                 else:
                     body = console.post(match[2], data, channel=match[1] == "channel")
-            except LegacySupervisor as error:
-                detail = json.dumps({"error": str(error)}).encode()
+            except DirectMessagingBlocked as error:
+                detail = json.dumps({"error": str(error), "direct_capability": error.capability}).encode()
                 return self.respond("application/json", detail, POLICY, origin, 409)
             except INVALID:
                 self.send_error(400)

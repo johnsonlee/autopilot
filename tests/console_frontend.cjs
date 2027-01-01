@@ -83,6 +83,7 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
     const fonts = {ready:new Promise(resolve => readyFonts=resolve),
         addEventListener(event,fn) { this[event]=fn; },removeEventListener(event) { delete this[event]; }};
     document.fonts = fonts;
+    document.addEventListener=(name,handler)=>{ document["on"+name]=handler; };
     const visual = {width:1200,offsetLeft:0,addEventListener(event,fn) { this[event]=fn; },
         removeEventListener(event) { delete this[event]; }};
     const handlers = new Map();
@@ -107,7 +108,8 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
         const direct=url.split("?")[0]==="/api/supervisor/messages";
         if (direct || url.startsWith("/api/messages/") || url.startsWith("/api/preview/")) h.endpoints.push(url);
         if (url.startsWith("/api/deletion/")) return h.deletion(url,options);
-        if (url.startsWith("/api/preview/")) return {ok:true,json:async()=>({messages:[]})};
+        if (url.startsWith("/api/preview/")) return h.preview ? h.preview(url,options) :
+            {ok:true,json:async()=>({messages:[],cursor:0})};
         if (url.startsWith("/api/dispatch/")) return h.dispatch ? h.dispatch(url,options) : {ok:false};
         if (url.startsWith("/api/channel/")) return h.channel(url,options);
         if (url.startsWith("/api/assistant/")) return h.assistant(url,options);
@@ -127,9 +129,11 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
                 h.chat[name].push(message);
                 return {ok:true,json:async()=>message};
             }
+            if(h.conversation) return h.conversation(url,options);
             return {ok:!h.offline && !h.chatOffline,json:async()=>({messages:h.chat[name],cursor:2})};
         }
         h.lists.push(url);
+        if(h.taskList) return h.taskList(url,options);
         const page = typeof h.tasks === "function" ? h.tasks(url) : {tasks:h.tasks};
         return {ok:!h.offline,json:async()=>({supervisor:h.supervisor,...page,system:h.system})};
     };
@@ -147,6 +151,7 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
 }
 
 const firstProject = ids => ids["project-switcher"].firstElementChild;
+const openProject = ids => firstProject(ids).querySelector(".project-label").onclick();
 const projectTasks = ids => firstProject(ids).querySelector(".project-tasks");
 const one = {id:"one", title:"<sample>",session:"autopilot-one",report:true,liveness:"running"};
 const two = {...one,id:"two",title:"Second",session:"autopilot-two"};
@@ -309,9 +314,9 @@ test("the README carries the console brand and Supervisor has its own shared mar
     const brand = html.match(/class="app-brand">\s*<svg[^>]*><path [^>]*d="([^"]+)"/)[1];
     assert.ok(logo.includes('d="' + brand + '"'));
     assert.match(html,/<symbol id="i-supervisor"/);
-    for (const id of ["brief-heading","channel-hub"]) {
-        assert.match(html.split('id="'+id+'"')[1],/^[^>]*>\s*<svg[^>]*><use href="#i-supervisor"/);
-    }
+    assert.match(html,/<div id="channel-hub">\s*<svg[^>]*><use href="#i-supervisor"/);
+    assert.doesNotMatch(html, /id="(open-map|channels-link|project-title)"/);
+    assert.match(html, /<h1 id="workspace-title" hidden>Briefing<\/h1>/);
 });
 
 function composerKey(ids, prefix="") {
@@ -366,7 +371,7 @@ test("Enter respects supervisor availability and the explicit project join bound
         posts.push([url,JSON.parse(options.body)]);
         return response({task:"one",...channelNote(7,"Shared","user")});
     };
-    await ids["channels-link"].onclick();await projectMember(ids).onclick();await settle();
+    await openProject(ids);await projectMember(ids).onclick();await settle();
     const shared=composerKey(ids,"channel-");
     ids["channel-draft"].value="Shared";shared();
     ids["channel-join"].onclick();
@@ -713,7 +718,7 @@ test("only default details width is capped, manual sizing reserves a readable th
 test("sidebar toggle sits on the divider side, clear of the brand, and details follows the tabs",()=>{
     const toolbar=html.slice(html.indexOf('<header class="toolbar">'),html.indexOf('</header>'));
     assert.deepEqual([...toolbar.matchAll(/<button id="([^"]+)"/g)].map(match=>match[1]),
-        ["toggle","task-picker-toggle","open-map","conversation-tab","report-tab","details"]);
+        ["toggle","task-picker-toggle","conversation-tab","report-tab","details"]);
     assert.match(toolbar,/<div class="app-brand">\s*<svg[^>]*>.*<\/svg><span>Autopilot<\/span>\s*<button id="toggle"/);
     assert.equal([...html.matchAll(/id="toggle"/g)].length,1);
     const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
@@ -768,6 +773,145 @@ test("dispatch separates the selected plan, issue snapshot and multi-topic evide
     assert.equal(ids.dispatch.hidden,true);assert.equal(work.children.length,0);
 });
 
+const liveReply = id => ({id,sender:"supervisor",content:"Reply "+id,status:"read",created_at:id});
+
+test("the docked overview and activity follow revisions without advancing the inbox cursor",async()=>{
+    const h=harness(),{ids}=h;await settle();
+    h.tasks=[one];
+    h.conversation=async()=>response({messages:[liveReply(1)],cursor:14});
+    h.dispatch=async()=>response({task:"one",todos:[],blocks:[]});
+    h.topics=async()=>response({task:"one",messages:[],more:false});
+    h.activity=async()=>response({task:"one",messages:[],more:false});
+    await h.tick();await settle();
+    const paths=h.endpoints.length;
+    const second={...liveReply(2),status:"unread"},third={...liveReply(3),status:"unread"};
+    h.preview=async url=>url.endsWith("after=14")?response({messages:[second],cursor:25}):
+        url.endsWith("after=25")?response({messages:[third],cursor:42}):response({messages:[],cursor:42});
+    ids.details.onclick();await h.tick();await settle();
+    assert.equal(ids.messages.children.length,2);
+    ids["show-activity"].onclick();await h.tick();await settle();
+    await h.tick();await settle();
+    assert.deepEqual(h.endpoints.slice(paths),["/api/preview/one?after=14","/api/preview/one?after=25",
+        "/api/preview/one?after=42"]);
+    const rows=ids.messages.children;
+    assert.match(ids.messages.text(),/Reply 1.*Reply 2.*Reply 3/);
+    assert.equal(rows[1].querySelector(".receipt")["aria-label"],"Unread");
+    const beforeClose=h.endpoints.length;
+    h.conversation=async()=>response({messages:[liveReply(2),liveReply(3),liveReply(4)],cursor:50});
+    ids["close-details"].onclick();await h.tick();await settle();
+    assert.equal(h.endpoints[beforeClose],"/api/messages/one?after=14");
+    assert.equal(ids.messages.children.length,4);
+    assert.equal(rows[1].querySelector(".receipt")["aria-label"],"Read");
+    assert.match(ids.messages.text(),/Reply 3.*Reply 4/);
+});
+
+test("a restored nonempty preview catches up over a page then acknowledges the exact displayed history",async()=>{
+    const tab=new Map([["autopilot.selection",JSON.stringify({id:"one"})],
+        ["autopilot.desk.one",JSON.stringify({section:"overview"})]]);
+    const h=harness(null,false,tab),{ids}=h;await settle();
+    h.tasks=[one];
+    const responses=(url,status)=>{
+        const [first,count,cursor]=url.endsWith("after=99")?[3,50,175]:
+            url.endsWith("after=175")?[53,1,190]:[1,2,status==="read"?200:99];
+        const messages=Array.from({length:count},(_,i)=>({...liveReply(first+i),status}));
+        return response({messages,cursor});
+    };
+    h.preview=url=>responses(url,"unread");
+    h.conversation=url=>responses(url,"read");
+    await h.tick();await settle();
+    assert.equal(ids.messages.children.length,2);
+    await h.tick();await settle();
+    assert.deepEqual(h.endpoints,["/api/preview/one","/api/preview/one?after=99","/api/preview/one?after=175"]);
+    assert.equal(ids.messages.children.length,53);
+    assert.ok(ids.messages.children.every(row=>row.querySelector(".receipt").dataset.state==="unread"));
+    ids["close-details"].onclick();await h.tick();await settle();
+    assert.deepEqual(h.endpoints.slice(3),["/api/messages/one?before=3","/api/messages/one?after=99",
+        "/api/messages/one?after=175"]);
+    assert.equal(ids.messages.children.length,53);
+    assert.ok(ids.messages.children.every(row=>row.querySelector(".receipt").dataset.state==="read"));
+});
+
+test("a pending task list does not stall the selected conversation or duplicate list requests",async()=>{
+    const h=harness(),{ids}=h;await settle();
+    h.tasks=[one];await h.tick();await settle();
+    let finish;
+    h.taskList=()=>new Promise(resolve=>finish=resolve);
+    const lists=h.lists.length;
+    const pending=h.tick();await settle();
+    h.chat.one.push(liveReply(1));
+    await h.tick();await settle();
+    assert.equal(h.lists.length,lists+1);
+    assert.equal(ids.messages.children.length,1);
+    finish(response({tasks:[one],system:{}}));
+    await pending;
+});
+
+test("a fast local send does not suppress an earlier reply in a previously empty conversation",async()=>{
+    const h=harness(),{ids}=h;await settle();
+    h.tasks=[one];await h.tick();await settle();
+    ids.draft.value="Sent locally";ids.draft.oninput();
+    await ids.compose.onsubmit({preventDefault(){}});
+    assert.equal(h.chat.one[0].id,101);
+    h.conversation=async()=>response({messages:[liveReply(100),h.chat.one[0]],cursor:45});
+    await h.tick();await settle();
+    assert.equal(ids.messages.children.length,2);
+    assert.match(ids.messages.text(),/Reply 100.*Sent locally/);
+});
+
+test("late replies respect the reading position at render time and receipts do not count as new",async()=>{
+    const h=harness(),{ids}=h,{viewport,messages}=ids;await settle();
+    h.tasks=[one];
+    viewport.clientHeight=300;
+    let offset=0;
+    Object.defineProperties(viewport,{
+        scrollHeight:{get:()=>messages.children.length*100},
+        scrollTop:{get:()=>offset,set:value=>offset=Math.max(0,Math.min(value,viewport.scrollHeight-300))}
+    });
+    const sent={...liveReply(8),sender:"user",status:"unread",content:"My message"};
+    h.chat.one=[...Array.from({length:7},(_,i)=>liveReply(i+1)),sent];
+    await h.tick();await settle();
+    const button=ids["new-messages"];
+    assert.equal(viewport.scrollTop,500);
+    const request=async(top,updates,cursor)=>{
+        let finish;
+        h.conversation=()=>new Promise(resolve=>finish=resolve);
+        const pending=h.tick();await settle();
+        viewport.scrollTop=top;
+        viewport.onscroll?.();
+        finish(response({messages:updates,cursor}));
+        await pending;await settle();
+    };
+    await request(120,[{...sent,status:"read"}],10);
+    assert.equal(viewport.scrollTop,120);
+    assert.equal(button.hidden,true);
+    assert.equal(messages.children[7].querySelector(".receipt")["aria-label"],"Read by supervisor");
+    viewport.scrollTop=500;
+    await request(110,[liveReply(9)],11);
+    assert.equal(viewport.scrollTop,110);
+    assert.equal(button.hidden,false);
+    button.onclick();
+    assert.equal(viewport.scrollTop,600);
+    assert.equal(button.hidden,true);
+    viewport.scrollTop=110;
+    await request(600,[liveReply(10)],12);
+    assert.equal(viewport.scrollTop,700);
+    assert.equal(button.hidden,true);
+});
+
+test("a hidden tab pauses automatic inbox reads until it becomes visible",async()=>{
+    const h=harness(),{ids}=h;await settle();
+    h.tasks=[one];await h.tick();await settle();
+    const before=h.endpoints.length;
+    h.document.hidden=true;
+    h.chat.one=[liveReply(1)];
+    await h.tick();await settle();
+    assert.equal(h.endpoints.length,before);
+    assert.equal(ids.messages.children.length,0);
+    h.document.hidden=false;
+    h.document.onvisibilitychange();await settle();
+    assert.equal(ids.messages.children.length,1);
+});
+
 test("restoring an open panel uses preview and preserves drafts without reading the conversation",async()=>{
     const tab=new Map([["autopilot.selection",JSON.stringify({id:"two",other:true})],
         ["autopilot.desk.two",JSON.stringify({section:"overview",scope:"issues"})],
@@ -780,7 +924,7 @@ test("restoring an open panel uses preview and preserves drafts without reading 
     assert.equal(ids.priority.value,"high");
     assert.deepEqual(h.endpoints,["/api/preview/two"]);
     ids["close-details"].onclick();await h.tick();
-    assert.equal(h.endpoints.at(-1),"/api/messages/two");
+    assert.equal(h.endpoints.at(-1),"/api/messages/two?after=0");
     h.listeners.pagehide();
     assert.equal(JSON.parse(tab.get("autopilot.desk.two")).section,"");
     assert.equal(JSON.parse(tab.get("autopilot.reading.two")).draft,"keep me");
@@ -1459,7 +1603,11 @@ test("a removed task never falls through to a different inbox across tabs or rel
     const stale=new Map([["autopilot.selection", JSON.stringify({id:"two"})]]);
     h.tasks=[running];await h.tick();await settle();
     assert.equal(h.ids.briefing.hidden,false);
-    assert.deepEqual(h.endpoints,["/api/messages/two"]);
+    // The task list refresh runs in parallel with the previously selected
+    // transcript. After removal is known, no inbox should be polled.
+    assert.deepEqual(h.endpoints,["/api/messages/two","/api/messages/two?after=2"]);
+    await h.tick();await settle();
+    assert.equal(h.endpoints.length,2);
     const other=freshBrief(stale);await settle();other.tasks=[running];await other.tick();await settle();
     assert.equal(other.ids.briefing.hidden,false);
     assert.deepEqual(other.endpoints,[]);
@@ -1544,6 +1692,25 @@ test("project search temporarily reveals matching tasks and history, respecting 
     assert.deepEqual(h.endpoints,[]);
 });
 
+test("the sidebar opens one shared title for Briefing, Supervisor and each project",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[{...running,projects:["org/app"],worker_messages:1}];h.supervisor={state:"running"};
+    await h.tick();
+    const title=ids["workspace-title"];
+    assert.equal(title.textContent,"Briefing");
+    ids["supervisor-link"].onclick();await settle();
+    assert.equal(title.textContent,"Supervisor");assert.equal(title.hidden,false);
+    await openProject(ids);
+    assert.equal(title.textContent,"org/app");assert.equal(title.hidden,false);
+    assert.equal(firstProject(ids).querySelector(".project-label")["aria-current"],"true");
+    ids.toggle.onclick();ids["find-project"].onclick();
+    assert.equal(h.document.activeElement,ids.search);
+    assert.equal(title.textContent,"org/app");
+    ids["brief-link"].onclick();await settle();
+    assert.equal(title.textContent,"Briefing");assert.equal(title.hidden,false);
+    assert.equal(firstProject(ids).querySelector(".project-label")["aria-current"],"false");
+});
+
 test("50 projects are searchable by repository or task and choosing a team never reads its inbox",async()=>{
     const h=freshBrief(),{ids}=h;await settle();
     h.tasks=Array.from({length:50},(_,i)=>({...running,worker_messages:1,id:"task-"+i,title:"Job "+i,
@@ -1561,11 +1728,11 @@ test("50 projects are searchable by repository or task and choosing a team never
     }
     ids.search.onkeydown({key:"Enter",preventDefault(){}});
     await settle();
-    assert.equal(ids["project-title"].textContent,"Acme/Repo-39");
+    assert.equal(ids["workspace-title"].textContent,"Acme/Repo-39");
     assert.equal(projectMembers(ids)[0].dataset.task,"task-39");
     ids.search.value="missing";ids.search.oninput();
     assert.equal(ids["search-empty"].hidden,false);
-    await h.tick();assert.equal(ids["project-title"].textContent,"Acme/Repo-39");
+    await h.tick();assert.equal(ids["workspace-title"].textContent,"Acme/Repo-39");
     assert.deepEqual(h.endpoints,[]);
 });
 
@@ -1887,11 +2054,27 @@ function projectMember(ids,task="one",slot="") {
     return found[0];
 }
 
+test("an initially empty project conversation polls after zero instead of taking a new tail page",async()=>{
+    const h=freshBrief(),{ids}=h,paths=[];await settle();
+    h.tasks=[{...running,worker_messages:0}];
+    h.channel=async url=>{
+        paths.push(url);
+        return channelPage("one",url.endsWith("?after=0")?[channelNote(75,"First reply")]:[]);
+    };
+    await h.tick();await openProject(ids);
+    await projectMember(ids).onclick();await settle();
+    assert.equal(ids["channel-log"].children.length,0);
+    await h.tick();await settle();
+    assert.deepEqual(paths,["/api/channel/one","/api/channel/one?after=0"]);
+    assert.match(ids["channel-log"].text(),/First reply/);
+    assert.deepEqual(h.endpoints,[]);
+});
+
 test("read-only worker channels label explicit topics and keep the source for copy",async()=>{
     const h=freshBrief(),{ids}=h;await settle();h.tasks=roomTasks;
     const source="[topic:example/project#300] [topic:build] **Verified**";
     h.channel=async()=>channelPage("one",[channelNote(1,source,"supervisor")]);
-    await h.tick();await ids["open-map"].onclick();await settle();
+    await h.tick();await openProject(ids);await settle();
     await projectMember(ids).onclick();await settle();
     const row=ids["channel-log"].children[0];
     assert.doesNotMatch(row.text(),/\[topic:/);
@@ -1914,9 +2097,9 @@ test("a graph edge shows the full agent count and opens only its read-only paged
         if(url.includes("?after=4")) return channelPage("one",[channelNote(5,"Newest")]);
         return channelPage("one",[channelNote(4,"Latest"),channelNote(3,"Request","supervisor")],true);
     };
-    await h.tick();await ids["open-map"].onclick();await settle();
+    await h.tick();await openProject(ids);await settle();
     const log=ids["channel-log"];
-    assert.equal(ids["workspace-title"].textContent,"Projects");
+    assert.equal(ids["workspace-title"].textContent,"Unassigned");
     assert.equal(projectMembers(ids).length,2);
     assert.equal(projectMember(ids).querySelector(".channel-edge").textContent,"240");
     assert.equal(projectMember(ids,"two").dataset.live,"false");
@@ -1950,7 +2133,7 @@ test("joining a channel uses an isolated draft and never posts into private conv
         }
         return channelPage(url.includes("two")?"two":"one");
     };
-    await h.tick();await ids["channels-link"].onclick();
+    await h.tick();await openProject(ids);
     await projectMember(ids).onclick();await settle();
     const submit=()=>ids["channel-compose"].onsubmit({preventDefault(){}});
     const draft=ids["channel-draft"];
@@ -1977,7 +2160,7 @@ test("a late channel response and failed send cannot leak into a different worke
         if(url.endsWith("one"))return new Promise(resolve=>finish=resolve);
         return channelPage("two",[channelNote(1,"Beta only")]);
     };
-    await h.tick();ids["channels-link"].onclick();await settle();
+    await h.tick();openProject(ids);await settle();
     const loading=projectMember(ids).onclick();await settle();
     ids["channel-join"].onclick();
     ids["channel-draft"].value="Alpha draft";ids["channel-draft"].oninput();
@@ -2035,7 +2218,7 @@ test("Projects shows both owners' assistants and reads only the selected member'
         const member=team.assistants.find(item=>url.endsWith("?slot="+item.slot));
         return response({task:"one",...member,brief:"Review for "+member.owner,answer:"Result "+member.turn});
     };
-    await h.tick();await ids["channels-link"].onclick();await settle();
+    await h.tick();await openProject(ids);await settle();
     assert.equal(projectMembers(ids).length,4);
     assert.match(ids["worker-count"].text(),/1 active.*2 workers.*2 assistants/);
     const worker=projectMember(ids);
@@ -2090,7 +2273,7 @@ test("same-number assistants on two tasks stay beside their own worker regardles
         requests.push(url);
         return response({task:"two",...h.tasks[1].assistants[0],answer:"Second result"});
     };
-    await h.tick();await ids["channels-link"].onclick();
+    await h.tick();await openProject(ids);
     const first=projectMember(ids,"one",1), second=projectMember(ids,"two",1);
     assert.notEqual(first.parent,second.parent);
     assert.equal(second.parent,projectMember(ids,"two").parent);
@@ -2112,7 +2295,7 @@ test("Projects rejects mismatched assistant turns and never opens a replacement 
         return response({task:"one",...slot,...(paths.length===1 ?
             {turn:0,brief:"Obsolete assignment",answer:"Old result"} : {brief:"Current assignment",answer:"Current result"})});
     };
-    await h.tick();await ids["channels-link"].onclick();await projectMember(ids,"one",1).onclick();await settle();
+    await h.tick();await openProject(ids);await projectMember(ids,"one",1).onclick();await settle();
     assert.doesNotMatch(ids["channel-log"].text(),/Obsolete|Old result/);
     assert.match(ids["channel-error"].textContent,/Retrying/);
     await h.tick();await settle();
@@ -2141,7 +2324,7 @@ test("switching projects cancels the outstanding member read and leaves the next
         return new Promise(resolve=>release=resolve);
     };
     h.channel=async url=>{paths.push(url);return channelPage("two",[channelNote(5,"Beta work")]);};
-    await h.tick();await ids["open-map"].onclick();await settle();
+    await h.tick();await openProject(ids);await settle();
     const project=label=>ids["project-switcher"].querySelectorAll("button").find(button=>button.text().includes(label));
     await project("alpha").onclick();await settle();
     assert.equal(projectMembers(ids).length,3);
@@ -2167,7 +2350,7 @@ test("a worker send completing after a switch to its assistant cannot appear in 
     let finish;
     h.channel=async(url,options)=>options.method==="POST" ? new Promise(resolve=>finish=resolve) : channelPage("one");
     h.assistant=async()=>response({task:"one",...team.assistants[1],brief:"Check patch",answer:"Verified"});
-    await h.tick();await ids["open-map"].onclick();await projectMember(ids).onclick();
+    await h.tick();await openProject(ids);await projectMember(ids).onclick();
     ids["channel-join"].onclick();
     ids["channel-draft"].value="Only for worker";ids["channel-draft"].oninput();
     const pending=ids["channel-compose"].onsubmit({preventDefault(){}});
@@ -2256,7 +2439,7 @@ test("agent channel grouping keeps sender changes and an open message while load
     const pages=[channelPage("one",[channelNote(2,text)],true),
         channelPage("one",[channelNote(1,"[topic:build] Start","supervisor")])];
     h.channel=async()=>pages.shift();
-    await h.tick();await ids["channels-link"].onclick();
+    await h.tick();await openProject(ids);
     await projectMember(ids).onclick();await settle();
     const rows=ids["channel-log"].children, detail=rows[0].querySelector(".message-detail");
     detail.open=true;
@@ -2302,7 +2485,7 @@ test("channel folds span pages and live appends while preserving expansion and o
     const repeat=id=>channelNote(id,"poll result");
     const pages=[channelPage("one",[repeat(4),repeat(3)],true),channelPage("one",[repeat(2),repeat(1)]),
         channelPage("one",[repeat(5)]),channelPage("one",[repeat(6),channelNote(7,"response","supervisor"),repeat(8)])];
-    h.channel=async()=>pages.shift();await h.tick();await ids["channels-link"].onclick();
+    h.channel=async()=>pages.shift();await h.tick();await openProject(ids);
     await projectMember(ids).onclick();await settle();
     const rows=ids["channel-log"].children, button=()=>rows[0].querySelector(".repeat-toggle");
     assert.equal(rows[1].hidden,true);
@@ -2324,7 +2507,7 @@ test("withheld runs are labelled as placeholders and respect owner and urgency b
     const h=freshBrief(),{ids}=h;await settle();h.tasks=roomTasks;
     const hidden=(id,sender="inner",priority=1)=>({...channelNote(id,"Content withheld",sender),priority});
     h.channel=async()=>channelPage("one",[hidden(5,"supervisor"),hidden(4,"inner",3),hidden(3),hidden(2),hidden(1)]);
-    await h.tick();await ids["channels-link"].onclick();
+    await h.tick();await openProject(ids);
     await projectMember(ids).onclick();await settle();
     const rows=ids["channel-log"].children;
     const button=rows[0].querySelector(".repeat-toggle");
@@ -2444,6 +2627,34 @@ test("System resources shows only an active impact, distinguishing applied limit
     assert.doesNotMatch(html,/system-facts|system-stat|compounding-stat|review-signal/);
 });
 
+test("one task status keeps blockers ahead of waiting and progress samples",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    const health={progress:[]};
+    h.tasks=()=>({tasks:[running,{...two,status:"open"}],health});
+    h.dispatch=async url=>response({task:url.split("/").at(-1),todos:[],
+        blocks:url.endsWith("two")?[{title:"Waiting",reason:"Confirmation"}]:[]});
+    const sample={level:"critical",reason:"stalled",metrics:{seconds:9420}};
+    health.progress=["one","two"].map(task=>({...sample,task}));
+    await h.tick();await settle();
+    const [blocked,active]=ids["brief-active"].querySelectorAll("article");
+    const state=row=>row.querySelector(".brief-state");
+    assert.equal(state(blocked).textContent,"1 blocker");
+    assert.equal(state(active).textContent,"No progress seen");
+    assert.equal(state(active).dataset.tone,"critical");
+    assert.doesNotMatch(active.firstElementChild.firstElementChild.text(),/Running|2h 37m/);
+    assert.match(active.querySelector(".brief-monitor").text(),/2h 37m of active time/);
+    health.progress=["one","two"].map(task=>({task,level:"ok",wait_reason:"external",summary:"Arbitrary summary"}));
+    await h.tick();
+    assert.equal(state(blocked).textContent,"1 blocker");
+    assert.equal(state(active).textContent,"Waiting on service");
+    assert.equal(state(active).dataset.tone,"idle");
+    health.progress=[{task:"one",level:"ok",summary:"Waiting for CI"}];
+    await h.tick();
+    assert.equal(state(active).textContent,"Running");
+    assert.equal(state(active).title,"");
+    assert.equal(state(active).dataset.tone,"live");
+});
+
 test("health distinguishes missing, waiting and stalled tasks and keeps disclosure through refresh",async () => {
     const h=freshBrief(), {ids}=h;
     await settle();
@@ -2498,7 +2709,7 @@ test("monitored task rows leave Projects and reports without reading any other c
     const progress=roomTasks.map(task=>({task:task.id,level:"warning",summary:"Check progress"}));
     h.tasks=()=>({tasks:roomTasks,health:{progress}});
     h.channel=async()=>channelPage("one");
-    await h.tick();await ids["open-map"].onclick();await settle();
+    await h.tick();await openProject(ids);await settle();
     ids["brief-link"].onclick();await settle();
     await h.tick();
     assert.deepEqual(h.endpoints,[]);
@@ -2605,7 +2816,7 @@ test("Projects disambiguates duplicate task titles and keeps the draft on a mism
     h.tasks=[{...roomTasks[0],title:"Review",projects:["Org/Repo"]},{...roomTasks[1],title:"Review",projects:["org/repo"]}];
     h.channel=async(url,options)=>options.method==="POST" ?
         response({task:"two",...channelNote(10,"Wrong receipt","user")}) : channelPage("one");
-    await h.tick();await ids["channels-link"].onclick();
+    await h.tick();await openProject(ids);
     assert.equal(ids["project-switcher"].children.length,1);
     assert.match(projectMember(ids,"one")["aria-label"],/Review · one/);
     assert.match(projectMember(ids,"two")["aria-label"],/Review · two/);
@@ -2726,16 +2937,30 @@ test("Supervisor explains stored messages and blocks incompatible sessions witho
     const notice=ids["supervisor-notice"];
     assert.equal(ids.send.disabled,true);
     ids.draft.value="Keep my message";ids.draft.oninput();
-    h.supervisor={state:"legacy",detail:"Older session cannot read direct messages."};await h.tick();
+    h.supervisor={state:"legacy",direct_capability:"unavailable",detail:"The current session has no direct messaging."};
+    await h.tick();await settle();
+    assert.equal(ids["workspace-title"].textContent,"Supervisor");
+    assert.equal(ids["task-heading"].hidden,true);
+    assert.equal(ids.empty.hidden,true);
     assert.equal(ids.send.disabled,true);assert.equal(notice.hidden,false);
     assert.equal(notice.textContent,h.supervisor.detail);
     await ids.compose.onsubmit({preventDefault(){}});
     assert.equal(h.sent.length,0);
     h.supervisor={state:"running"};await h.tick();
     assert.equal(ids.send.disabled,false);assert.equal(notice.hidden,true);
-    h.directPost=async()=>({ok:false,status:409});
+    h.directPost=async()=>({ok:false,status:409,json:async()=>({
+        direct_capability:"unverified",error:"Cannot verify direct messaging."})});
     await ids.compose.onsubmit({preventDefault(){}});
-    assert.equal(ids.send.disabled,true);assert.match(notice.textContent,/cannot receive/);
+    assert.equal(ids.send.disabled,true);assert.match(notice.textContent,/Cannot verify/);
+    assert.equal(ids.empty.hidden,true);
+    await h.tick();
+    h.directPost=async()=>({ok:false,status:409,json:async()=>({error:"Upgrade an older session."})});
+    await ids.compose.onsubmit({preventDefault(){}});
+    assert.equal(ids.send.disabled,true);assert.match(notice.textContent,/unverified/);
+    h.supervisor={state:"legacy",detail:"The previous server assumed an older session."};
+    await h.tick();
+    assert.equal(ids.empty.hidden,true);
+    assert.doesNotMatch(notice.textContent,/older|upgrade/i);
     assert.equal(ids.draft.value,"Keep my message");assert.equal(ids.messages.children.length,0);
     h.directPost=null;
     for (const state of ["paused","unavailable","waiting"]) {

@@ -142,20 +142,28 @@ class SharedSupervisorTest(Case):
     def test_live_direct_support_is_checked_before_wakeup_even_without_a_running_pane(self):
         import fcntl
         status = self.shared.direct_status
+
+        def unavailable(owner):
+            frame = status()
+            self.assertEqual((frame["state"], frame["direct_capability"]), ("legacy", "unavailable"))
+            self.assertEqual(frame["detail"], f"The current supervisor {owner} does not provide direct messaging.")
+
         with locked(self.shared.root / "watchdog.lock"):
-            self.assertEqual(status()["state"], "legacy")
+            unavailable("watchdog")
             with locked(self.shared.root / "direct-watchdog.lock"):
                 self.assertEqual(status()["state"], "idle")
                 with locked(self.shared.root / "session.lock"):
-                    self.assertEqual(status()["state"], "legacy")
+                    unavailable("session")
                     capability = self.shared.root / "direct-session.lock"
                     with capability.open("w") as reader:
                         fcntl.flock(reader, fcntl.LOCK_SH)
-                        self.assertEqual(status()["state"], "legacy")
+                        unavailable("session")
                     capability.unlink()
                     capability.symlink_to("session.lock")
-                    self.assertIn("Cannot verify", status()["detail"])
-            self.assertEqual(status()["state"], "legacy")
+                    frame = status()
+                    self.assertEqual((frame["state"], frame["direct_capability"]), ("legacy", "unverified"))
+                    self.assertIn("Cannot verify", frame["detail"])
+            unavailable("watchdog")
         self.assertEqual(status()["state"], "idle")
 
     def test_a_paused_or_missing_supervisor_is_not_started_and_is_reported_as_such(self):

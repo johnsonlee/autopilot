@@ -22,7 +22,7 @@ release workflow turns that section into a version when it is merged, and sets
   edits, untracked files and ignored files without a backup. The local task
   branch retains its commits, including those that have never been pushed.
 
-- Search **Projects** in the sidebar. Expand a project and select a task to
+- Select a project name in the sidebar for its team. Expand a project and select a task to
   open a private conversation. For tasks without a repository, Projects can
   identify a standalone skill when the current acceptance check and the
   task’s own skill manifest agree on its name. The project view groups tasks
@@ -66,7 +66,8 @@ release workflow turns that section into a version when it is merged, and sets
 - Briefing puts pending decisions first. Show steps adds the current action
   to compact task rows. Expanded rows separate blockers and their causes from
   the execution plan. Keyboard focus follows a task across refreshes.
-  Progress alerts appear on task rows. The console omits internal learning
+  Status prioritizes decisions, blockers, waits and progress alerts over worker
+  liveness. Expand a task for the evidence. The console omits internal learning
   metrics and retrospective summaries. The supervisor still receives
   compounding alerts. The System resources panel shows worker limits and puts
   upload (↑) and download (↓) rates on one line. System alerts remain visible
@@ -91,6 +92,11 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Fixed
 
+- Keep task conversations live while viewing details without marking replies
+  read. Catch up on bursts in shared and private conversations without moving
+  readers who have scrolled up.
+- Check direct messaging support on the current Supervisor session or watchdog.
+  Report unavailable or unverified support without guessing the release.
 - List closed tasks with registered worktrees in History even when they have
   no user messages.
 - Check linked worktrees independently of project directories in the shared
