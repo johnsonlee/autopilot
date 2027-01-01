@@ -312,8 +312,10 @@ test("independent keyboard resizing, responsive details, focus and draft recover
 
 test("the README carries the console brand and Supervisor has its own shared mark",()=>{
     const logo = fs.readFileSync(path.join(__dirname,"../.github/autopilot.svg"),"utf8");
-    const brand = html.match(/class="app-brand">\s*<svg[^>]*><path [^>]*d="([^"]+)"/)[1];
+    const brand = html.match(/<symbol id="i-autopilot"[^>]*><path [^>]*d="([^"]+)"/)[1];
     assert.ok(logo.includes('d="' + brand + '"'));
+    assert.match(html,/class="app-brand">\s*<svg[^>]*><use href="#i-autopilot"/);
+    assert.match(html,/id="task-picker-title"><svg[^>]*><use href="#i-autopilot"\/><\/svg>Autopilot/);
     assert.match(html,/<symbol id="i-supervisor"/);
     assert.match(html,/<div id="channel-hub">\s*<svg[^>]*><use href="#i-supervisor"/);
     assert.doesNotMatch(html, /id="(open-map|channels-link|project-title)"/);
@@ -725,6 +727,27 @@ test("sidebar toggle sits on the divider side, clear of the brand, and details f
     const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
     assert.match(css,/\n#toggle\s*\{[^}]*margin-left:auto/);
     assert.match(css,/body\[data-collapsed=true\] #toggle\s*\{[^}]*margin:0/);
+});
+
+test("the phone header keeps the brand when the desktop rail is collapsed",async()=>{
+    const h=harness(JSON.stringify({collapsed:true})), {ids}=h;
+    await settle();
+    const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
+    assert.match(css,/@media\(min-width:701px\)\s*\{\s*body\[data-collapsed=true\] \.app-brand > :is\(svg,span\)/);
+    assert.doesNotMatch(css,/\.app-brand\s*\{[^}]*display:none/);
+    for (const width of [700,320]) {
+        h.window.innerWidth=width;
+        h.listeners.resize();
+        assert.equal(ids["task-picker-toggle"].hidden,false);
+        ids["task-picker-toggle"].onclick();
+        assert.equal(ids.sidebar.parent,ids["task-picker"]);
+        h.window.innerWidth=701;
+        h.listeners.resize();
+        assert.equal(ids["task-picker"].open,false);
+        assert.equal(ids["task-picker-toggle"].hidden,true);
+        assert.equal(ids.sidebar.parent,ids["conversation-list"]);
+        assert.equal(h.document.body.dataset.collapsed,"true");
+    }
 });
 
 test("dispatch separates the selected plan, issue snapshot and multi-topic evidence",async()=>{

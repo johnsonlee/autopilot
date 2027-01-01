@@ -10,6 +10,8 @@
 </head>
 <body>
 <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-autopilot" viewBox="0 0 32 32"><path fill="currentColor" d="M3 23 15 5h7L10 23zM16 23l7-11 6 11z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></symbol>
   <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
   <symbol id="i-project" viewBox="0 0 24 24">
     <path d="m12 2 10 5.4L12 13 2 7.4Z" fill="currentColor" stroke="none"/>
@@ -22,7 +24,7 @@
   <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 10a7 7 0 1 0-1 7m2-13v6h-6"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><path d="M10 2h4l.6 2.5 2 .9 2.3-1.2 2.7 3.7-1.8 1.9.2 2.3 2 1.6-1.5 4.2-2.7-.3-1.7 1.5-.2 2.5H8.1l-.2-2.5-1.7-1.5-2.7.3L2 13.7l2-1.6.2-2.3-1.8-1.9 2.7-3.7 2.3 1.2 2-.9Z"/><circle cx="12" cy="12" r="3.5"/></symbol>
   <symbol id="i-supervisor" viewBox="0 0 40 40">
-    <rect width="40" height="40" rx="10" fill="var(--selection)"/>
+    <rect width="40" height="40" rx="3" fill="var(--selection)"/>
     <g fill="var(--accent)">
       <path d="M19 5h2v4h5l2 3H12l2-3h5z"/>
       <path d="M7 14h14l-5 8h-4zM24 14h9l-5 8h-9z"/>
@@ -54,10 +56,9 @@
 <main>
   <header class="toolbar">
     <div class="app-brand">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M3 23 15 5h7L10 23zM16 23l7-11 6 11z"/></svg><span>Autopilot</span>
+      <svg aria-hidden="true"><use href="#i-autopilot"/></svg><span>Autopilot</span>
       <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse navigation sidebar" aria-label="Collapse navigation sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
     </div>
-    <button id="task-picker-toggle" class="icon-button" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="task-picker" hidden><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
     <div class="flight" aria-hidden="true">
       <svg viewBox="0 0 920 140" preserveAspectRatio="none">
         <defs>
@@ -118,6 +119,7 @@
         <div id="task-meter" class="meter" role="progressbar" aria-label="Finite tasks completed"><i></i><span id="done-count" class="meter-value"></span></div>
       </div>
     </div>
+    <button id="task-picker-toggle" class="icon-button" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="task-picker" hidden><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
     <div class="workspace-tabs" id="workspace-tabs" role="tablist" aria-label="Task workspace">
       <button id="conversation-tab" aria-label="Conversation" title="Conversation" role="tab" aria-selected="true" aria-controls="conversation-panel" type="button"><svg aria-hidden="true"><use href="#i-chat"/></svg><span>Conversation</span></button>
       <button id="report-tab" aria-label="Report" title="Report" role="tab" aria-selected="false" aria-controls="report-panel" tabindex="-1" type="button"><svg aria-hidden="true"><use href="#i-report"/></svg><span>Report</span></button>
@@ -460,8 +462,8 @@
 </dialog>
 <dialog id="task-picker" aria-labelledby="task-picker-title">
   <header>
-    <h2 id="task-picker-title">Navigation</h2>
-    <button id="task-picker-close" class="action" type="button" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg>Close</button>
+    <h2 id="task-picker-title"><svg aria-hidden="true"><use href="#i-autopilot"/></svg>Autopilot<span class="sr"> navigation</span></h2>
+    <button id="task-picker-close" class="icon-button" aria-label="Close navigation" type="button" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg></button>
   </header>
 </dialog>
 </body>

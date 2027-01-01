@@ -66,6 +66,8 @@ release workflow turns that section into a version when it is merged, and sets
 - Redesigned the Console with consistent headers, project markers, team
   connections and high-contrast chat and inspector views. New installations
   use dark mode. Saved light, dark and system preferences still apply.
+  Phone headers keep the Autopilot logo on the left and navigation on the
+  right. Briefing and task details use dividers to separate rows and sections.
   Press `/` outside an editor to search the sidebar.
 - Briefing shows the project and finite step count with each task. Progress
   rings exclude ongoing and cancelled steps. Tasks without a finite plan

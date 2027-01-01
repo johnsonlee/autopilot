@@ -626,7 +626,7 @@ To delete the listed worktrees too, select **Also remove worktrees**, review the
 
 Press `/` outside a text field to find a project or task. The Console opens in dark mode unless you saved another theme. Each progress ring shows the share of completed steps, excluding cancelled steps and ongoing monitoring. Acceptance is tracked separately.
 
-Use the sidebar button to collapse the navigation or open it on a phone. Switch between **Conversation** and **Report** to read the selected task’s chat or sandboxed report. Drag a divider or focus it and use the arrow keys, Home, or End to resize a panel. Polling preserves report scroll until the report changes. **Settings** saves the theme and layout in this browser. A notice appears in the conversation if the message connection drops.
+On a desktop, collapse the sidebar with the button on its right edge. On a phone, open navigation from the upper-right menu. Switch between **Conversation** and **Report** to read the selected task’s chat or sandboxed report. Drag a divider or focus it and use the arrow keys, Home, or End to resize a panel. Polling preserves report scroll until the report changes. **Settings** saves the theme and layout in this browser. A notice appears in the conversation if the message connection drops.
 
 Expand **System resources** in the sidebar to inspect system health. Alerts remain visible when the panel is collapsed. Below CPU, memory and disk usage, one row shows upload (↑) and download (↓) rates excluding loopback traffic. Expand the logical core count to see each CPU core’s utilization. Linux reports available memory through `MemAvailable`. On macOS, the estimate uses free, inactive and speculative pages. CPU and network rates need two samples.
 
