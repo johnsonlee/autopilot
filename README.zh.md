@@ -43,13 +43,15 @@ npx --version
 Shell：
 
 ```sh
-npx skills add johnsonlee/autopilot -g -a claude-code
+npx skills add johnsonlee/autopilot --skill autopilot -g -a claude-code
 npx skills list -g
 ```
 
 autopilot 是一个 skill：一个由你的 agent CLI 加载的文件夹，里面是指令和一个 CLI。第一条命令把它放到 agent CLI 查找 skill 的位置：`-g` 表示为你的用户账户安装，这样无论在哪个目录启动 agent CLI 都能用到它；`-a claude-code` 表示为 Claude Code 安装（请换成你自己的 agent CLI）。第二条命令列出为你的用户账户安装的 skill；列表里出现 `autopilot` 后再继续。
 
 不带 `-g` 时，安装程序会把 skill 放进当前目录所在的项目，只有在同一目录启动的 agent CLI 才能用到它；这种安装方式用 `npx skills list` 检查。既不带 `-a` 也不带 `-g` 时，它会询问要安装到哪些 agent CLI、采用哪种范围。`npx skills --help` 列出全部选项。以后用 `npx skills update autopilot` 更新已安装的副本。
+
+`--skill autopilot` 表示只安装这一个 skill。仓库里还有 `report`，它是一个独立的 skill，用于撰写、改写和评审报告，不依赖 autopilot 的任何内容。用 `npx skills add johnsonlee/autopilot --skill report -g -a claude-code` 安装它，然后让你的 agent CLI 写一份报告或评审一份报告：它会在动笔前先读 [skills/report/SKILL.md](skills/report/SKILL.md)。
 
 ### 3. 运行第一个任务
 

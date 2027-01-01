@@ -53,7 +53,7 @@ A command that is not found names what to install. On macOS with Homebrew, for e
 Shell:
 
 ```sh
-npx skills add johnsonlee/autopilot -g -a claude-code
+npx skills add johnsonlee/autopilot --skill autopilot -g -a claude-code
 npx skills list -g
 ```
 
@@ -67,6 +67,12 @@ Without `-g`, the installer puts the skill into the project in the current direc
 an agent CLI started in that same directory has it; check that form with `npx skills list`.
 Without `-a` or `-g`, it asks which agent CLIs and which scope. `npx skills --help` lists
 every option. Update an installed copy later with `npx skills update autopilot`.
+
+`--skill autopilot` installs this skill alone. The repository also holds `report`, a separate
+skill for writing, revising and reviewing reports, which needs nothing from autopilot. Install
+it with `npx skills add johnsonlee/autopilot --skill report -g -a claude-code`, then ask your
+agent CLI for a report or for a review of one: it reads
+[skills/report/SKILL.md](skills/report/SKILL.md) before it writes.
 
 ### 3. Run a first task
 

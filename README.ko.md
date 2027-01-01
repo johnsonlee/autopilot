@@ -43,13 +43,15 @@ npx --version
 Shell:
 
 ```sh
-npx skills add johnsonlee/autopilot -g -a claude-code
+npx skills add johnsonlee/autopilot --skill autopilot -g -a claude-code
 npx skills list -g
 ```
 
 autopilot은 스킬입니다. 스킬은 에이전트 CLI가 불러오는, 지침과 CLI가 담긴 폴더입니다. 첫 번째 명령은 에이전트 CLI가 스킬을 찾는 위치에 autopilot을 설치합니다. `-g`는 사용자 계정 단위로 설치하므로 어느 디렉터리에서 에이전트 CLI를 시작하든 사용할 수 있고, `-a claude-code`는 Claude Code용으로 설치합니다(사용하는 에이전트 CLI의 이름으로 바꾸세요). 두 번째 명령은 사용자 계정에 설치된 스킬을 나열합니다. 목록에 `autopilot`이 있으면 다음으로 넘어갑니다.
 
 `-g`가 없으면 설치 프로그램은 현재 디렉터리의 프로젝트에 스킬을 넣고, 같은 디렉터리에서 시작한 에이전트 CLI만 그 스킬을 사용할 수 있습니다. 이 방식은 `npx skills list`로 확인합니다. `-a`와 `-g`가 모두 없으면 어떤 에이전트 CLI에, 어떤 범위로 설치할지 묻습니다. `npx skills --help`는 모든 옵션을 보여 줍니다. 설치된 스킬은 나중에 `npx skills update autopilot`으로 업데이트합니다.
+
+`--skill autopilot`은 이 스킬만 설치합니다. 이 저장소에는 `report`도 있습니다. 보고서를 작성하고 고쳐 쓰고 검토하기 위한 별도의 스킬이며, autopilot의 어떤 것도 필요로 하지 않습니다. `npx skills add johnsonlee/autopilot --skill report -g -a claude-code`로 설치한 다음 에이전트 CLI에 보고서 작성이나 검토를 요청하세요. 에이전트 CLI는 쓰기 전에 [skills/report/SKILL.md](skills/report/SKILL.md)를 읽습니다.
 
 ### 3. 첫 작업 실행하기
 

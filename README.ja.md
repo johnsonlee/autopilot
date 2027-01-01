@@ -43,13 +43,15 @@ npx --version
 Shell:
 
 ```sh
-npx skills add johnsonlee/autopilot -g -a claude-code
+npx skills add johnsonlee/autopilot --skill autopilot -g -a claude-code
 npx skills list -g
 ```
 
 autopilot はスキルです。スキルとは、エージェント CLI が読み込む、指示と CLI を収めたフォルダーです。1 つ目のコマンドは、エージェント CLI がスキルを探す場所に autopilot を置きます。`-g` はユーザーアカウント単位でインストールする指定で、どのディレクトリでエージェント CLI を起動しても使えるようになります。`-a claude-code` は Claude Code 向けにインストールする指定です（お使いのエージェント CLI の名前に置き換えてください）。2 つ目のコマンドは、ユーザーアカウントにインストールされているものを一覧表示します。一覧に `autopilot` があれば先へ進みます。
 
 `-g` を付けないと、インストーラーはカレントディレクトリのプロジェクトにスキルを置き、同じディレクトリで起動したエージェント CLI だけがそれを使えます。この形式は `npx skills list` で確認します。`-a` も `-g` も付けない場合は、どのエージェント CLI に、どのスコープで入れるかを尋ねられます。`npx skills --help` ですべてのオプションを確認できます。インストール済みのスキルは、後から `npx skills update autopilot` で更新します。
+
+`--skill autopilot` は、このスキルだけをインストールする指定です。このリポジトリには `report` もあります。レポートの作成、書き直し、レビューのための独立したスキルで、autopilot のものは何も必要としません。`npx skills add johnsonlee/autopilot --skill report -g -a claude-code` でインストールし、エージェント CLI にレポートの作成またはレビューを頼んでください。エージェント CLI は書き始める前に [skills/report/SKILL.md](skills/report/SKILL.md) を読みます。
 
 ### 3. 最初のタスクを実行する
 
