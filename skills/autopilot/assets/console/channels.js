@@ -254,6 +254,13 @@ function projectTeams() {
         button.focus();
     };
 
+    function messageCount(total) {
+        const count = node("span", String(total), "channel-edge");
+        count.setAttribute("aria-label", agentCount(total));
+        count.prepend(roleIcon("Conversation"));
+        return count;
+    }
+
     // Assignment ownership scopes access and stale responses. It does not
     // define a reporting hierarchy or prove that the worker received a result.
     function memberButton(projectName, task, slot) {
@@ -275,17 +282,48 @@ function projectTeams() {
             const status = node("small", state, "member-state");
             status.dataset.state = slot.state;
             button.append(status);
-        } else {
-            const count = node("span", String(task.worker_messages), "channel-edge");
-            count.setAttribute("aria-label", agentCount(task.worker_messages));
-            count.prepend(roleIcon("Conversation"));
-            button.append(count);
-        }
+        } else button.append(messageCount(task.worker_messages));
         button.title = [task.title, label, agent, state, exchange, Number.isFinite(at) && stamp(at),
             !slot && agentCount(task.worker_messages)].filter(Boolean).join(" · ");
         button.setAttribute("aria-label",button.title);
         button.onclick = () => openHome(true, key, projectName);
-        return {key, task, slot, button};
+        return {key, task, slot, button, label, state, exchange, at};
+    }
+
+    // A task started from the global Supervisor chat can have a busy team but
+    // no private task messages. Link to the same conversations as the sidebar.
+    function taskLink({key, slot, task, label, state, exchange, at, button}) {
+        const link = node("button");
+        link.dataset.key = key;
+        link.title = button.title;
+        link.setAttribute("aria-label", button.title);
+        link.onclick = button.onclick;
+        const name = node("strong", label);
+        if (!slot) name.append(messageCount(task.worker_messages));
+        const heading = node("span"), detail = node("span");
+        heading.append(name, node("span", state));
+        detail.append(node("span", exchange), node("time", Number.isFinite(at) ? shortStamp(at) : ""));
+        link.append(roleIcon(slot ? "assistant" : "inner"), heading, detail);
+        return link;
+    }
+
+    let listed;
+    function showTaskThreads(id) {
+        const group = id && [...directory.values()].find(item => item.members.has(id));
+        const worker = group && group.members.get(id);
+        const panel = el("task-conversations"), list = el("task-members");
+        // renderRow replaces all members of a task together when any of them changes.
+        if (worker !== listed) {
+            listed = worker;
+            const focus = list.contains(document.activeElement) && document.activeElement.dataset.key;
+            const buttons = group ? [...group.members.values()]
+                .filter(({task, slot}) => task.id === id && (slot || task.worker_messages))
+                .map(taskLink) : [];
+            panel.hidden = !buttons.length;
+            list.replaceChildren(...buttons);
+            if (focus) (buttons.find(btn => btn.dataset.key === focus) || viewport).focus({preventScroll:true});
+        }
+        return !panel.hidden;
     }
 
     // Each project owns its buttons, even for tasks shared by several projects.
@@ -347,5 +385,5 @@ function projectTeams() {
         }
         el("channel-error").textContent = "Connection lost. Project information may be out of date.";
     }
-    return {update, close, offline, refresh, renderRow};
+    return {update, close, offline, refresh, renderRow, showTaskThreads};
 }

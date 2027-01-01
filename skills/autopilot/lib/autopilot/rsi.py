@@ -29,6 +29,19 @@ class RSI:
     def event(self):
         return self.review.event() if self.config.exists() else None
 
+    def progress(self, live):
+        """Share the console's census without waking the reviewer or opening an inbox."""
+        name = self.session()
+        state = live.state(name)[0] if name else ("unknown" if self.config.exists() else "disabled")
+        info = self.review.progress()
+        if state == "disabled":
+            info["phase"] = "disabled"
+        elif self.shared.paused.exists():
+            info["phase"] = "paused"
+        elif state != "running":
+            info["phase"] = "offline" if state == ENDED else "unknown"
+        return dict(info, state=state, agent=self.shared.agent)
+
     def ensure(self):
         with locked(self.lock):
             name = self.session()

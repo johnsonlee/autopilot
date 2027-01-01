@@ -6,6 +6,13 @@ release workflow turns that section into a version when it is merged, and sets
 
 ## [0.24.1] - 2027-01-01
 
+### Added
+
+- Select **RSI** on the Supervisor page to see the review stage, evidence counts
+  and latest proposal or error. The result stays available after acknowledgement.
+- Tasks with no direct replies show the available worker conversation and
+  assistant results while you wait for the supervisor.
+
 ### Changed
 
 - Workers and supervisors now receive the same instructions to give the criterion and

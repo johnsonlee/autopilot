@@ -42,6 +42,7 @@ const settings = el("settings");
 const taskPicker = el("task-picker");
 const deleteDialog = el("delete-dialog");
 const promptDialog = el("prompt-dialog");
+const rsiDialog = el("rsi-dialog");
 const taskList = el("sidebar");
 const inspector = el("inspector");
 const details = el("details");
@@ -157,7 +158,7 @@ for (const id of ["show-overview","show-activity"]) el(id).onkeydown = event => 
 };
 inspector.oncancel = event => { event.preventDefault(); closePanel(); };
 window.addEventListener("keydown", event => {
-    if (event.key === "Escape" && section && docked && !settings.open && !deleteDialog.open && !promptDialog.open && !event.defaultPrevented) closePanel();
+    if (event.key === "Escape" && section && docked && !settings.open && !deleteDialog.open && !promptDialog.open && !rsiDialog.open && !event.defaultPrevented) closePanel();
 });
 window.addEventListener("resize", layout);
 function preference(key, value) {
@@ -321,6 +322,8 @@ el("report-refresh").onclick = () => syncReport(tasks.find(t => t.id === selecte
 
 function status(text, state, message = "") {
     const indicator = el("status");
+    const emptyTask = state === "attached" && selected !== DIRECT && !conversation.rows.size;
+    if (channels.showTaskThreads(emptyTask ? selected : null)) message = "";
     if (indicator.textContent !== text) indicator.textContent = text;
     indicator.dataset.state = state;
     if (el("empty").textContent !== message) el("empty").textContent = message;
@@ -354,12 +357,88 @@ function endpoint(task) {
 
 function showSupervisor(info) {
     supervisor = info;
+    showRsi();
     const button = el("supervisor-link");
     const unread = info?.unread || 0;
     button.setAttribute("aria-label", "Supervisor" + (unread ? " · " + unread + " unread" : ""));
     el("supervisor-unread").textContent = String(unread);
     el("supervisor-unread").hidden = !unread;
 }
+
+// The review travels with the task census. Reading it never opens an inbox
+// or acknowledges a suggestion on behalf of the supervisor.
+const rsiPhases = {
+    disabled:["Off", "To enable reviews, run"],
+    paused:["Paused", "Reviews resume with the supervisor."],
+    offline:["Offline", "The review session is not running."],
+    unknown:["Unknown", "Review status is unavailable."],
+    idle:["Idle", "Waiting for new evidence. RSI checks every minute for recurring obstacles, relapses and validated lessons."],
+    queued:["Queued", "New evidence is waiting for review."],
+    reviewing:["Reviewing", "Checking the evidence for improvements. Proposals are advisory only."],
+    pending:["Pending", "Waiting for the supervisor to review the proposal."],
+    error:["Error", "The review could not finish."],
+    acknowledged:["Acknowledged", "The supervisor confirmed receipt. Changes still need verification."]
+};
+function rsiSignals(signals) {
+    return [["repeated","recurring obstacle"],["relapsed","relapse"],["validated","validated lesson"]]
+        .flatMap(([key,label]) => {
+            const n = signals?.[key];
+            return Number.isSafeInteger(n) && n > 0 ? [n + " " + label + (n === 1 ? "" : "s")] : [];
+        }).join(" · ");
+}
+function showRsi(opening = false) {
+    const button = el("rsi-status");
+    const info = selected === DIRECT && supervisor?.rsi;
+    button.hidden = !info;
+    if (!info) {
+        if (rsiDialog.open) rsiDialog.close();
+        return;
+    }
+    const phase = Object.hasOwn(rsiPhases,info.phase) ? info.phase : "unknown";
+    const [label,detail] = rsiPhases[phase];
+    function write(id,text) {
+        const target = el(id);
+        if (target.textContent !== text) target.textContent = text;
+    }
+    button.dataset.phase = phase;
+    button.setAttribute("aria-label", "RSI progress · " + label);
+    write("rsi-phase",label);
+    if (!opening && !rsiDialog.open) return;
+    const {agent,started_at,latest} = info;
+    const name = ["codex","claude","devin"].includes(agent) ? agent[0].toUpperCase() + agent.slice(1) : "";
+    const started = phase === "reviewing" && Number.isFinite(started_at) && "Started " + stamp(started_at);
+    const current = ["pending","error","acknowledged"].includes(phase);
+    write("rsi-current",[label,name,started].filter(Boolean).join(" · "));
+    write("rsi-detail",detail);
+    el("rsi-start").hidden = phase !== "disabled";
+    const retro = supervisor.retro;
+    const sample = phase === "idle" && Number.isFinite(retro?.at) && retro.sample > 0 ?
+        "Latest retrospective · " + stamp(retro.at) + " · " + retro.sample +
+        (retro.sample === 1 ? " task" : " tasks") + (retro.incomplete ? " · Partial data" : "") : "";
+    write("rsi-signals",sample || (current ? "" : rsiSignals(info.signals)));
+    const result = latest?.proposal || latest?.error;
+    el("rsi-latest").hidden = typeof result !== "string" || !result.trim();
+    if (el("rsi-latest").hidden) return;
+    const at = Number.isFinite(latest.at) && stamp(latest.at);
+    const received = !current && latest.acknowledged && "Receipt acknowledged";
+    const signals = rsiSignals(latest.signals ?? (current ? info.signals : null));
+    write("rsi-result-title",latest.proposal ? "Latest proposal" : "Latest review error");
+    write("rsi-result-meta",[at,received,signals].filter(Boolean).join(" · "));
+    const body = el("rsi-result");
+    if (body.proposal !== latest.proposal || body.error !== latest.error) {
+        body.proposal = latest.proposal;
+        body.error = latest.error;
+        body.replaceChildren(latest.proposal ? markdown(result) : node("p",result));
+    }
+}
+el("rsi-status").onclick = () => {
+    if (selected !== DIRECT || !supervisor?.rsi || rsiDialog.open) return;
+    showRsi(true);
+    rsiDialog.showModal();
+    el("rsi-reader").scrollTop = 0;
+};
+el("rsi-close").onclick = () => rsiDialog.close();
+
 const directBlocked = () => directSending || !supervisor || Boolean(chatLimit());
 function supervisorStatus() {
     const state = supervisor?.state || "unknown";
@@ -1889,7 +1968,7 @@ const latest = latestMessages(viewport, el("new-messages"));
 async function refreshMessages(older = false) {
     const thread = conversation;
     if (!thread || thread.pending || stopped || document.hidden || activeTab !== "conversation" ||
-        settings.open || taskPicker.open || deleteDialog.open || promptDialog.open) return;
+        settings.open || taskPicker.open || deleteDialog.open || promptDialog.open || rsiDialog.open) return;
 
     // Inspecting Details must not acknowledge replies. Track the read-only
     // revision separately so returning to the conversation can still mark them.
@@ -2119,6 +2198,7 @@ function select(id, force = false, mode = "") {
     if (changed && promptRequest) closePrompt();
     if (changed) remember();
     selected = id;
+    if (changed) showRsi();
     for (const row of rows.values()) row.firstElementChild.setAttribute("aria-current", String(row.dataset.task === id));
     el("supervisor-link").setAttribute("aria-current", String(direct));
     document.title = title + " · Autopilot";
@@ -2203,6 +2283,7 @@ function select(id, force = false, mode = "") {
     if (task) refreshSummary();
     if (!conversation) status("Idle", "idle", "No open conversations");
     else if (changed || force) refreshMessages();
+    else if (task && !conversation.rows.size && el("status").dataset.state === "attached") transcriptStatus(conversation);
 }
 
 const deletedTasks = new Set();
@@ -2445,7 +2526,7 @@ function findProject() {
 el("find-project").onclick = findProject;
 window.addEventListener("keydown", event => {
     if (event.key !== "/" || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
-        event.isComposing || event.repeat || settings.open || deleteDialog.open || promptDialog.open || (inspector.open && !docked) ||
+        event.isComposing || event.repeat || settings.open || deleteDialog.open || promptDialog.open || rsiDialog.open || (inspector.open && !docked) ||
         event.target?.isContentEditable || ["TEXTAREA","INPUT","SELECT"].includes(event.target?.tagName)) return;
     event.preventDefault();
     findProject();
@@ -3072,7 +3153,7 @@ async function refreshTasks() {
     if (!response.ok) throw Error();
     const frame = await response.json();
     if (stopped) return null;
-    showSupervisor(frame.supervisor);
+    showSupervisor(frame.supervisor && {...frame.supervisor, retro:frame.retro});
     reconcile(frame.tasks);
     showHealth(frame.health);
     el("older-conversations").hidden = !frame.older;
@@ -3118,6 +3199,7 @@ async function poll() {
 el("retry").onclick = () => select(selected, true);
 window.addEventListener("pagehide", () => {
     if (promptRequest) closePrompt();
+    if (rsiDialog.open) rsiDialog.close();
     if (briefing) saveBriefing();
     else remember();
     channels.close();

@@ -734,7 +734,7 @@ test("only default details width is capped, manual sizing reserves a readable th
 test("sidebar toggle sits on the divider side, clear of the brand, and details follows the tabs",()=>{
     const toolbar=html.slice(html.indexOf('<header class="toolbar">'),html.indexOf('</header>'));
     assert.deepEqual([...toolbar.matchAll(/<button id="([^"]+)"/g)].map(match=>match[1]),
-        ["toggle","task-picker-toggle","conversation-tab","report-tab","details"]);
+        ["toggle","rsi-status","task-picker-toggle","conversation-tab","report-tab","details"]);
     assert.match(toolbar,/<div class="app-brand">\s*<svg[^>]*>.*<\/svg><span>Autopilot<\/span>\s*<\/div>\s*<button id="toggle"/);
     assert.equal([...html.matchAll(/id="toggle"/g)].length,1);
     const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
@@ -2886,6 +2886,77 @@ function projectTeam() {
         assistants:[slot(1,"supervisor"),slot(2,"worker")]};
 }
 
+test("a task without private messages links only to its existing team conversations",async()=>{
+    const h=harness(),{ids}=h,team=projectTeam(),requests=[];await settle();
+    h.tasks=[team,{...roomTasks[1],projects:team.projects}];
+    h.channel=async url=>{requests.push(url);return channelPage("one",[channelNote(2,"Checking the build")]);};
+    h.assistant=async url=>{
+        requests.push(url);
+        return response({task:"one",...team.assistants[1],brief:"Inspect output",answer:"All clear"});
+    };
+    await h.tick();await settle();
+    const panel=ids["task-conversations"],list=ids["task-members"];
+    assert.equal(panel.hidden,false);
+    assert.equal(ids.empty.hidden,true);
+    assert.equal(ids.messages.children.length,0);
+    assert.deepEqual(list.children.map(row=>row.dataset.key),["one","one:supervisor:1","one:worker:2"]);
+    assert.match(list.children[0].text(),/Worker.*240.*Running.*Worker → Supervisor/);
+    assert.ok(list.children[0].querySelectorAll("time")[0].textContent);
+    assert.match(list.children[1].text(),/Assistant 1.*Result ready.*Assigned by Supervisor/);
+    assert.match(list.children[2].text(),/Assigned by Worker/);
+    assert.deepEqual(requests,[]);
+    assert.deepEqual(h.endpoints,["/api/messages/one"]);
+    ids.draft.value="Question for Supervisor";ids.draft.oninput();
+    await list.children[0].onclick();await settle();
+    assert.equal(panel.hidden,true);
+    assert.match(ids["channel-log"].text(),/Checking the build/);
+    assert.equal(ids["channel-compose"].hidden,true);
+    assert.equal(ids["channel-draft"].value,"");
+    taskRow(ids,"one").firstElementChild.onclick();await settle();
+    assert.equal(ids.draft.value,"Question for Supervisor");
+    await list.children[2].onclick();await settle();
+    assert.match(ids["channel-log"].text(),/Inspect output.*All clear/);
+    assert.equal(ids["channel-join"].hidden,true);
+    assert.deepEqual(requests,["/api/channel/one","/api/assistant/one?slot=2"]);
+    taskRow(ids,"one").firstElementChild.onclick();await settle();
+    await ids.compose.onsubmit({preventDefault(){}});
+    assert.equal(h.sent[0][0],"one");
+    assert.equal(panel.hidden,true);
+    assert.match(ids.messages.text(),/Question for Supervisor/);
+});
+
+test("team links track the selected task across updates, disconnection and the first reply",async()=>{
+    const h=harness(),{ids}=h,team=projectTeam();await settle();
+    const panel=ids["task-conversations"],list=ids["task-members"];
+    const task={...team,projects:[],worker_messages:0,assistants:[],last_exchange:null};
+    h.tasks=[task,roomTasks[1]];await h.tick();await settle();
+    assert.equal(panel.hidden,true);
+    assert.match(ids.empty.text(),/Start a conversation/);
+    task.assistants=[team.assistants[0]];await h.tick();
+    assert.equal(panel.hidden,false);
+    assert.equal(list.children.length,1);
+    const first=list.firstElementChild;first.focus();
+    await h.tick();assert.equal(first,list.firstElementChild);
+    task.worker_messages=4;task.last_exchange={sender:"supervisor",at:100};
+    task.assistants[0].pending_ack=false;await h.tick();
+    assert.match(list.text(),/Worker.*4.*Supervisor → Worker.*Acknowledged/);
+    assert.equal(h.document.activeElement,list.children[1]);
+    h.chatOffline=true;await h.tick();
+    assert.equal(panel.hidden,true);assert.match(ids.empty.text(),/Retrying/);
+    h.chatOffline=false;await h.tick();
+    assert.equal(panel.hidden,false);
+    ids["supervisor-link"].onclick();await settle();
+    assert.equal(panel.hidden,true);
+    taskRow(ids,"two").firstElementChild.onclick();await settle();
+    assert.deepEqual(list.children.map(row=>row.dataset.key),["two"]);
+    h.chat.two=[{id:7,sender:"supervisor",content:"Ready",created_at:4,status:"read"}];await h.tick();
+    assert.equal(panel.hidden,true);assert.match(ids.messages.text(),/Ready/);
+    task.status="closed";await h.tick();
+    taskRow(ids,"one").firstElementChild.onclick();await settle();
+    assert.equal(panel.hidden,true);
+    assert.equal(ids["compose-fields"].hidden,true);
+});
+
 test("Projects shows both owners' assistants and reads only the selected member's latest exchange",async()=>{
     const h=freshBrief(),{ids}=h,requests=[],team=projectTeam();await settle();
     h.tasks=[team,{...roomTasks[1],projects:["org/alpha"],assistants:[]}];
@@ -3603,6 +3674,97 @@ test("Projects disambiguates duplicate task titles and keeps the draft on a mism
     assert.equal(ids["channel-draft"].value,"First task");
     assert.match(ids["channel-send-error"].textContent,/unconfirmed/);
     assert.doesNotMatch(ids["channel-log"].text(),/Wrong receipt/);
+});
+
+test("RSI belongs only to Supervisor and stays out of the mobile navigation and drafts",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    const button=ids["rsi-status"],dialog=ids["rsi-dialog"];
+    h.window.innerWidth=320;h.listeners.resize();
+    h.tasks=[running];h.dispatch=async()=>response({task:"one",blocks:[],todos:[]});
+    h.supervisor={state:"running"};await h.tick();
+    ids["supervisor-link"].onclick();await settle();
+    assert.equal(button.hidden,true);
+    button.onclick();assert.equal(dialog.open,false);
+    h.supervisor.rsi={phase:"disabled",state:"disabled",agent:"codex"};await h.tick();
+    assert.equal(button.hidden,false);assert.equal(ids["rsi-phase"].textContent,"Off");
+    ids.draft.value="Keep this draft";ids.draft.oninput();
+    button.onclick();assert.ok(dialog.modal);assert.equal(ids["rsi-start"].hidden,false);
+    assert.match(html,/<code id="rsi-start" hidden>autopilot supervisor rsi start<\/code>/);
+    assert.equal(ids["rsi-latest"].hidden,true);
+    h.listeners.keydown({key:"/",preventDefault(){assert.fail("Search intercepted the open dialog");}});
+    assert.equal(ids["task-picker"].open,false);
+    ids["rsi-close"].onclick();assert.equal(dialog.open,false);
+    assert.equal(ids.draft.value,"Keep this draft");assert.deepEqual(h.sent,[]);
+    ids["brief-link"].onclick();await settle();
+    assert.ok(button.hidden);
+    ids["supervisor-link"].onclick();await settle();assert.equal(button.hidden,false);
+    taskRow(ids,"one").firstElementChild.onclick();await settle();assert.ok(button.hidden);
+    ids["supervisor-link"].onclick();await settle();button.onclick();
+    h.listeners.pagehide();assert.equal(dialog.open,false);
+});
+
+test("RSI updates in the task poll without marking private messages read or resetting scroll and focus",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    const rsi={state:"running",agent:"claude",phase:"idle",signals:null,latest:null};
+    h.supervisor={state:"running",rsi};
+    h.tasks=()=>({tasks:[],retro:{at:12340,sample:10,incomplete:true}});
+    await h.tick();assert.equal(ids["rsi-status"].hidden,true);
+    ids["supervisor-link"].onclick();await settle();
+    const reads=h.endpoints.slice(),button=ids["rsi-status"],dialog=ids["rsi-dialog"],reader=ids["rsi-reader"];
+    button.onclick();assert.equal(dialog.open,true);
+    assert.equal(ids["rsi-phase"].textContent,"Idle");
+    assert.match(ids["rsi-current"].textContent,/Idle · Claude/);
+    assert.match(ids["rsi-detail"].textContent,/every minute/);
+    assert.match(ids["rsi-signals"].textContent,/Latest retrospective .*10 tasks · Partial data/);
+    assert.equal(ids["rsi-start"].hidden,true);
+    reader.focus();reader.scrollTop=27;
+    const signals={repeated:2,relapsed:1,validated:0};
+    rsi.signals=signals;rsi.phase="queued";await h.tick();
+    assert.equal(ids["rsi-phase"].textContent,"Queued");
+    assert.equal(ids["rsi-signals"].textContent,"2 recurring obstacles · 1 relapse");
+    rsi.phase="reviewing";rsi.started_at=12345;await h.tick();
+    assert.match(ids["rsi-current"].textContent,/Reviewing · Claude · Started /);
+    assert.match(button["aria-label"],/RSI progress · Reviewing/);
+    assert.match(ids["rsi-detail"].textContent,/advisory/);
+    const proposal='<img src=x> **Investigate**\nReview bottlenecks.';
+    rsi.phase="pending";rsi.latest={at:12450,proposal,signals,acknowledged:false};await h.tick();
+    assert.equal(ids["rsi-result"].querySelectorAll("strong")[0].text().trim(),"Investigate");
+    assert.equal(ids["rsi-result"].querySelectorAll("img").length,0);
+    const rendered=ids["rsi-result"].firstElementChild;
+    assert.equal(ids["rsi-latest"].hidden,false);assert.equal(ids["rsi-signals"].textContent,"");
+    assert.match(ids["rsi-result-meta"].textContent,/2 recurring obstacles · 1 relapse/);
+    assert.doesNotMatch(ids["rsi-current"].textContent,/Started/);
+    rsi.phase="acknowledged";rsi.latest.acknowledged=true;await h.tick();
+    assert.match(ids["rsi-detail"].textContent,/confirmed receipt.*verification/);
+    assert.equal(ids["rsi-phase"].textContent,"Acknowledged");
+    assert.equal(ids["rsi-result"].firstElementChild,rendered);
+    rsi.phase="reviewing";rsi.signals={repeated:0,relapsed:0,validated:1};await h.tick();
+    assert.equal(ids["rsi-signals"].textContent,"1 validated lesson");
+    assert.match(ids["rsi-result-meta"].textContent,/Receipt acknowledged · 2 recurring obstacles/);
+    assert.equal(h.document.activeElement,reader);assert.equal(reader.scrollTop,27);
+    assert.deepEqual(h.endpoints,reads);assert.deepEqual(h.sent,[]);
+    ids["rsi-close"].onclick();await h.tick();
+    assert.equal(h.endpoints.length,reads.length+1);
+    assert.match(h.endpoints.at(-1),/^\/api\/supervisor\/messages/);
+});
+
+test("RSI errors stay plain text and stale results disappear with the review",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    const error="<script>failure</script>";
+    const rsi={state:"running",agent:"devin",phase:"error",latest:{error,at:null,signals:null}};
+    h.supervisor={state:"running",rsi};
+    await h.tick();ids["supervisor-link"].onclick();await settle();ids["rsi-status"].onclick();
+    assert.equal(ids["rsi-result"].text().trim(),error);assert.equal(ids["rsi-result"].querySelectorAll("script").length,0);
+    assert.equal(ids["rsi-result-meta"].textContent,"");
+    assert.match(ids["rsi-result-title"].textContent,/error/);
+    rsi.latest=null;
+    for(const [phase,label] of [["paused","Paused"],["offline","Offline"],["unknown","Unknown"],["bogus","Unknown"]]){
+        rsi.phase=phase;await h.tick();assert.equal(ids["rsi-phase"].textContent,label);
+        assert.ok(ids["rsi-latest"].hidden);
+    }
+    delete h.supervisor.rsi;await h.tick();
+    assert.ok(ids["rsi-status"].hidden);assert.equal(ids["rsi-dialog"].open,false);
+    assert.equal(ids.send.disabled,false);
 });
 
 test("Supervisor accepts the first task request without a project and only links confirmed task IDs",async()=>{

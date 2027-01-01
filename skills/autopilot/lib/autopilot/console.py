@@ -285,6 +285,8 @@ class Console:
                              projects=projects(task, self.activity_text),
                              unread=unread.get(task.id, (0, 0))[0], report=bool(version), report_version=version))
         status = self.direct_status(live)
+        if self.supervisor is not None:
+            status = dict(status, rsi=self.supervisor.rsi.progress(live))
         return {"tasks": rows, "skipped": skipped, "warning": warning, "older": older,
                 "supervisor": dict(status, id=DIRECT, detail=self.clean(status["detail"]),
                                    unread=unread.get(DIRECT, (0, 0))[0]),

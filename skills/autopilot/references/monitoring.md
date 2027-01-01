@@ -191,6 +191,11 @@ directory. It uses the supervisor's CLI and keeps its own bounded history across
 restarts. Check `AP supervisor rsi status` or disable it with `AP supervisor rsi stop`.
 Supervisor pause and resume also suspend and restore this session.
 
+In the console, open **Supervisor** and select **RSI** to see the current review
+stage, signal counts and latest proposal or error. Opening this view has no effect
+on the inbox. **Acknowledged** means the supervisor received the result. Adoption
+and verification are separate decisions.
+
 The reviewer checks once a minute for new evidence that needs synthesis. Only a
 new evidence ID with available capacity starts a review. An interrupted Codex
 review resumes the same pending evidence ID on its private goal. Its inputs are
