@@ -24,7 +24,7 @@ function theme() {
     const name = mode === "system" ? (media.matches ? "dark" : "light") : mode;
     document.documentElement.dataset.theme = name;
 }
-prefs.theme = ["light","dark"].includes(prefs.theme) ? prefs.theme : "system";
+prefs.theme = ["system","light","dark"].includes(prefs.theme) ? prefs.theme : "dark";
 for (const mode of ["system","light","dark"]) {
     const input = el("theme-" + mode);
     input.checked = prefs.theme === mode;
@@ -329,7 +329,17 @@ const headers = {"X-Autopilot-Console": "1"};
 const viewport = el("viewport");
 const messages = el("messages");
 const drafts = new Map();
+function placeSupervisorNotice() {
+    const notice = el("supervisor-notice");
+    const empty = conversation?.id === DIRECT && !conversation.rows.size && chatLimit();
+    const host = el(empty ? "chat-prompt" : "compose");
+    if (notice.parentNode !== host) {
+        if (empty) host.append(notice);
+        else host.prepend(notice);
+    }
+}
 function transcriptStatus(thread) {
+    if (thread.id === DIRECT) placeSupervisorNotice();
     const prompt = thread.id === DIRECT ?
         (chatLimit() || !supervisor ? "" : "Ask the Supervisor a question or describe a task to create.") :
         "Start a conversation with your supervisor.";
@@ -353,6 +363,7 @@ function supervisorStatus() {
     const state = supervisor?.state || "unknown";
     const limit = chatLimit();
     const notice = el("supervisor-notice");
+    placeSupervisorNotice();
     const detail = limit && !supervisor?.direct_capability ? "Direct messaging support is unverified." :
         supervisor?.detail || (state === "unknown" ? "Supervisor availability is unknown." : "");
     if (conversation?.id === DIRECT && !conversation.rows.size && el("status").dataset.state === "attached")
@@ -424,7 +435,7 @@ function roleIcon(role) {
     icon.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(svgNamespace, "use");
     if (role === "supervisor") icon.setAttribute("class", "supervisor-mark");
-    const names = {assistant:"agents", inner:"code", user:"user", supervisor:"supervisor", Todo:"report", Obstacle:"alert", Conversation:"chat", Delete:"trash"};
+    const names = {monitor:"metrics", project:"project", assistant:"agents", inner:"code", user:"user", supervisor:"supervisor", Todo:"report", Obstacle:"alert", Conversation:"chat", Delete:"trash"};
     use.setAttribute("href", "#i-" + names[role]);
     icon.append(use);
     return icon;
@@ -1872,6 +1883,7 @@ function select(id, force = false, mode = "") {
     if (changed) closePanel();
     details.disabled = !task;
     details.hidden = el("workspace-tabs").hidden = direct;
+    el("conversation-panel").dataset.direct = String(direct);
     el("task-heading").hidden = direct;
     el("workspace-title").hidden = !direct;
     if (direct && el("workspace-title").textContent !== title) el("workspace-title").textContent = title;
@@ -1979,6 +1991,16 @@ function taskRow(id) {
 function pendingCount(task) {
     return task.status === "closed" ? 0 : task.decisions || 0;
 }
+// Use the same marker for a repository in navigation and its task rows.
+// Keep the label as the identifier. Colors can repeat in large workspaces.
+function projectMark(label) {
+    const icon = roleIcon("project");
+    let value = 0;
+    for (const ch of label.toLowerCase()) value = (value * 31 + ch.codePointAt(0)) >>> 0;
+    icon.setAttribute("class", "project-mark");
+    icon.setAttribute("data-color", String(value % 6));
+    return icon;
+}
 function projectRow(name, label) {
     const group = node("div", "", "project-group");
     const head = node("div", "", "project-head");
@@ -1986,7 +2008,7 @@ function projectRow(name, label) {
     caret.setAttribute("aria-label", "Tasks in " + label);
     const button = node("button", "", "project-label");
     const count = node("span", "", "project-count");
-    button.append(node("span", label), count);
+    button.append(projectMark(label), node("span", label), count);
     button.title = label;
     button.setAttribute("aria-controls", "channels");
     const list = node("div", "", "project-tasks");
@@ -2070,7 +2092,8 @@ function reconcile(list) {
         directory.set(name, item);
         item.tasks = group.sort(byDecision);
         const needs = group.reduce((n,t) => n + pendingCount(t), 0);
-        item.count.textContent = needs ? "Needs you · " + needs : String(group.length);
+        item.count.textContent = String(needs || group.length);
+        item.count.title = needs ? "Needs you · " + needs : group.length + (group.length === 1 ? " task" : " tasks");
         item.count.dataset.needs = String(Boolean(needs));
         item.button.setAttribute("aria-label", item.label + " · " + group.length +
             (group.length === 1 ? " task" : " tasks") + (needs ? " · Needs you · " + needs : ""));
@@ -2153,10 +2176,19 @@ el("supervisor-link").onclick = () => {
     if (taskPicker.open) taskPicker.close();
     openConversation(DIRECT);
 };
-el("find-project").onclick = () => {
-    preference("collapsed", false);
+function findProject() {
+    if (phoneLayout && !taskPicker.open) taskPicker.showModal();
+    else if (!phoneLayout && prefs.collapsed) preference("collapsed", false);
     search.focus();
-};
+}
+el("find-project").onclick = findProject;
+window.addEventListener("keydown", event => {
+    if (event.key !== "/" || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+        event.isComposing || event.repeat || settings.open || deleteDialog.open || (inspector.open && !docked) ||
+        event.target?.isContentEditable || ["TEXTAREA","INPUT","SELECT"].includes(event.target?.tagName)) return;
+    event.preventDefault();
+    findProject();
+});
 function openConversation(id, mode, todo) {
     if (id !== DIRECT && !tasks.some(t => t.id === id)) return;
     displayBriefing(false);
@@ -2286,11 +2318,18 @@ function taskBrief(task, plan, work, requests, now) {
     const name = node("span", "", "brief-subject");
     name.append(title);
     const result = deliverySummary(plan);
+    const origin = node("span", "", "brief-origin");
+    for (const project of task.projects || []) {
+        const repo = node("span", "", "brief-project");
+        repo.append(projectMark(project), node("span", project));
+        origin.append(repo);
+    }
     if (result) {
         const outcome = node("span", result, "brief-outcome");
         outcome.title = result;
-        name.append(outcome);
+        origin.append(outcome);
     }
+    name.append(origin);
     const current = work.find(todo => workState(todo) === "In progress" && !monitoring(todo));
     if (current && brief(current.text) !== task.title && task.liveness === "running") {
         const preview = node("span", brief(current.text), "brief-now");
@@ -2301,17 +2340,25 @@ function taskBrief(task, plan, work, requests, now) {
     const total = plan?.todos.length || 0;
     const cancelled = plan?.todos.filter(t => t.status === "cancelled").length || 0;
     const {finite, label} = progressCounts(total, done.length, work.filter(monitoring).length, cancelled);
+    // A task may be monitoring continuously or have no recorded plan. Neither
+    // is zero progress. Only give a percentage to a measured, finite plan.
     const progress = node("span", "", "brief-progress");
-    if (!total) progress.append(node("span", plan ? "No steps recorded" : "Progress unavailable", "sr"));
-    if (label) {
-        progress.textContent = signal.estimate === "Ongoing" ? done.length + " done" : label;
-    } else if (finite) {
-        const meter = node("progress");
-        meter.max = finite;
-        meter.value = done.length;
-        // The adjacent text gives the same count to screen readers.
-        meter.setAttribute("aria-hidden", "true");
-        progress.append(meter, node("span", done.length + "/" + finite + " done"));
+    progress.setAttribute("aria-hidden", "true");
+    if (label || !finite) {
+        const text = label ? (signal.estimate === "Ongoing" ? done.length + " done" : label) :
+            plan ? "No steps recorded" : "Progress unavailable";
+        origin.append(node("span", text, label ? "step-count" : "sr"));
+        progress.append(roleIcon(label && signal.estimate === "Ongoing" ? "monitor" : "Todo"));
+        progress.title = text;
+    } else {
+        const ratio = done.length / finite;
+        const percent = done.length === finite ? 100 : Math.min(99, Math.round(100 * ratio));
+        const count = done.length + "/" + finite + " done";
+        progress.style.setProperty("--angle", ratio + "turn");
+        progress.dataset.complete = String(done.length === finite);
+        progress.append(node("span", percent + "%"));
+        progress.title = count;
+        origin.append(node("span", count, "step-count"));
     }
     const state = node("span", signal.label, "brief-state");
     state.dataset.tone = signal.tone;
@@ -2332,7 +2379,7 @@ function taskBrief(task, plan, work, requests, now) {
         updated.setAttribute("datetime", new Date(at * 1000).toISOString());
         updated.setAttribute("aria-label", updated.title);
     }
-    summary.append(name, progress, activity, updated);
+    summary.append(progress, name, activity, updated);
     const header = node("header");
     const chat = briefAction(task, "Conversation", "read");
     chat.className = "brief-chat icon-button";
@@ -2505,8 +2552,8 @@ function renderBriefing(frames) {
 // Fetch at most three open plans at a time. No histories for ordinary plans.
 // For legacy blocks check the latest read-only evidence, never the inbox.
 async function refreshBriefing() {
-    const open = tasks.filter(t => t.status === "open").map(({id,title,liveness,supervisor,worker_messages,decisions}) =>
-        ({id,title,liveness,supervisor,worker_messages,decisions}));
+    const open = tasks.filter(t => t.status === "open").map(({id,title,liveness,supervisor,worker_messages,decisions,projects}) =>
+        ({id,title,liveness,supervisor,worker_messages,decisions,projects}));
     const key = JSON.stringify(open);
     const changed = key !== briefKey;
     if (!changed && (briefRequest || Date.now() < briefRefresh)) return;

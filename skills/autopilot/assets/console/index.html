@@ -11,6 +11,11 @@
 <body>
 <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-project" viewBox="0 0 24 24">
+    <path d="m12 2 10 5.4L12 13 2 7.4Z" fill="currentColor" stroke="none"/>
+    <path d="m2 9.3 9.1 5v8L2 17Z" fill="currentColor" fill-opacity=".62" stroke="none"/>
+    <path d="m22 9.3-9.1 5v8L22 17Z" fill="currentColor" fill-opacity=".85" stroke="none"/>
+  </symbol>
   <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9-1h7"/></symbol>
   <symbol id="i-report" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8m-8 4h6"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
@@ -53,6 +58,57 @@
       <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse navigation sidebar" aria-label="Collapse navigation sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
     </div>
     <button id="task-picker-toggle" class="icon-button" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="task-picker" hidden><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
+    <div class="flight" aria-hidden="true">
+      <svg viewBox="0 0 920 140" preserveAspectRatio="none">
+        <defs>
+          <radialGradient id="orbit-halo">
+            <stop stop-color="#77f6ff" stop-opacity=".64"/><stop offset=".22" stop-color="#158efd" stop-opacity=".42"/>
+            <stop offset=".62" stop-color="#4250f1" stop-opacity=".26"/><stop offset="1" stop-color="#602afa" stop-opacity="0"/>
+          </radialGradient>
+          <linearGradient id="orbit-rim">
+            <stop stop-color="#734aec" stop-opacity="0"/><stop offset=".38" stop-color="#7e68ff"/>
+            <stop offset=".69" stop-color="#c3fdff"/><stop offset=".85" stop-color="#53bdfa"/>
+            <stop offset="1" stop-color="#497cff" stop-opacity=".35"/>
+          </linearGradient>
+          <linearGradient id="orbit-surface" x2="0" y2="1">
+            <stop stop-color="#217df4" stop-opacity=".42"/><stop offset=".58" stop-color="#1c45c8" stop-opacity=".2"/>
+            <stop offset="1" stop-color="#152357" stop-opacity=".05"/>
+          </linearGradient>
+          <linearGradient id="orbit-trail">
+            <stop stop-color="#6265ff" stop-opacity="0"/><stop offset=".57" stop-color="#8aa6ff"/>
+            <stop offset="1" stop-color="#c2f8ff"/>
+          </linearGradient>
+          <pattern id="stars" width="183" height="103" patternUnits="userSpaceOnUse" fill="#c6e7ff">
+            <circle cx="19" cy="26" r=".88"/><circle cx="89" cy="51" r=".66"/>
+            <circle cx="43" cy="92" r=".58"/><circle cx="101" cy="13" r=".48"/>
+            <circle cx="166" cy="36" r=".7"/><circle cx="138" cy="86" r=".94"/>
+          </pattern>
+          <pattern id="land" width="5" height="4" patternUnits="userSpaceOnUse" patternTransform="skewX(-24)">
+            <circle cx="2" cy="2" r=".86" fill="#7cb6ff"/>
+          </pattern>
+          <clipPath id="horizon"><ellipse cx="723" cy="403" rx="534" ry="333"/></clipPath>
+        </defs>
+        <path fill="url(#stars)" opacity=".66" d="M0 0h920v140H0z"/>
+        <ellipse cx="701" cy="89" rx="419" ry="136" fill="url(#orbit-halo)"/>
+        <g clip-path="url(#horizon)">
+          <path fill="var(--base)" d="M0 0h920v140H0z"/>
+          <path fill="url(#orbit-surface)" d="M0 70h920v70H0z"/>
+          <path fill="url(#land)" opacity=".56" d="m556 72 39 17 41 1-12 7-29 3 6 6-48 3-25 16-69 19-46-23 53-39zM635 72l24 8 47 3 23 9-10 5 8 4-16 6-39-3 1 6-24 7 6 14-13 9-41 3 6-20 18-4-16-10 42-16-9-10zM744 67l57-2 140 27-2 42-60-6-33 12-29-12-8-10-26-2-33-13 9-6 23 2-13-9-23-4z"/>
+          <path stroke="#80b8ff" opacity=".32" fill="none" stroke-width=".7" d="M322 142Q600 60 956 94M381 160Q653 88 961 113M405 187Q738 98 995 157M551 57Q477 94 453 156M591 57Q518 117 522 156M626 57Q575 119 593 156M660 57Q629 114 676 156M695 57Q694 112 760 156M730 57Q758 115 855 156M762 57Q815 107 953 156"/>
+        </g>
+        <path d="M386 144A534 333 0 0 1 953 102" fill="none" stroke="url(#orbit-rim)" stroke-width="1.4"/>
+        <g fill="none" stroke-width=".85">
+          <path stroke="url(#orbit-trail)" opacity=".34" d="M140 140Q575 -58 936 112"/>
+          <path stroke="url(#orbit-trail)" opacity=".5" stroke-dasharray="3 6" d="M218 160Q439 30 968 33"/>
+          <path stroke="url(#orbit-trail)" stroke-width="1.55" d="M88 123C329 169 501 32 748 31"/>
+          <path stroke="url(#orbit-trail)" opacity=".5" stroke-dasharray="4 5" d="M784 31Q866 34 954 61"/>
+        </g>
+        <g fill="#e4fbff">
+          <circle cx="404" cy="93" r="2.4"/><circle cx="576" cy="49" r="2.2"/><circle cx="855" cy="81" r="1.7"/>
+          <path class="craft" d="m781 31-33-13 7 13-7 13z"/>
+        </g>
+      </svg>
+    </div>
     <h1 id="workspace-title" hidden>Briefing</h1>
     <div class="task-heading" id="task-heading">
       <strong id="task-name">Conversations</strong><span id="state-dot"></span>
@@ -81,7 +137,8 @@
         <button id="find-project" aria-label="Find project or task" title="Find project or task" aria-controls="project-switcher">
           <svg aria-hidden="true"><use href="#i-search"/></svg>
         </button>
-        <label class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="Project or task" aria-label="Search projects, tasks and loaded history"></label>
+        <span class="index-label" aria-hidden="true">Projects</span>
+        <label class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="Search…" aria-keyshortcuts="/" aria-label="Search projects, tasks and loaded history"><kbd aria-hidden="true">/</kbd></label>
         <div class="groups">
           <nav id="project-switcher" aria-label="Projects and tasks"></nav>
           <p id="search-empty" role="status" hidden>No matching projects or tasks</p>
@@ -153,12 +210,9 @@
           </details>
           <div class="brief-list">
             <section aria-labelledby="following">
-              <div class="brief-columns">
-                <div class="brief-heading-row">
-                  <h2 id="following" tabindex="-1">Active</h2>
-                  <label><input id="show-steps" type="checkbox" aria-controls="brief-active">Show steps</label>
-                </div>
-                <span>Progress</span><span>Status</span><span>Updated</span>
+              <div class="brief-heading-row">
+                <h2 id="following" tabindex="-1">Active</h2>
+                <label><input id="show-steps" type="checkbox" aria-controls="brief-active">Show steps</label>
               </div>
               <div id="brief-active"></div>
             </section>
@@ -216,7 +270,10 @@
         <section id="viewport" class="surface" tabindex="0" aria-label="Conversation with supervisor">
           <button id="older" class="action" hidden>Load older messages</button>
           <div id="messages" role="log" aria-label="Messages"></div>
-          <p id="empty" role="status">Loading conversations…</p>
+          <div id="chat-prompt">
+            <div class="chat-beacon" aria-hidden="true"><svg><use href="#i-supervisor"/></svg></div>
+            <p id="empty" role="status">Loading conversations…</p>
+          </div>
         </section>
         <button type="button" class="new-messages" id="new-messages" hidden><svg aria-hidden="true"><use href="#i-down"/></svg>New messages</button>
         <form id="compose" hidden>

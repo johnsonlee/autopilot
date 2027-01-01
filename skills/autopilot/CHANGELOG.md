@@ -63,6 +63,13 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Changed
 
+- Redesigned the Console with consistent headers, project markers, team
+  connections and high-contrast chat and inspector views. New installations
+  use dark mode. Saved light, dark and system preferences still apply.
+  Press `/` outside an editor to search the sidebar.
+- Briefing shows the project and finite step count with each task. Progress
+  rings exclude ongoing and cancelled steps. Tasks without a finite plan
+  have no percentage. Acceptance remains a separate assessment.
 - Briefing puts pending decisions first. Show steps adds the current action
   to compact task rows. Expanded rows separate blockers and their causes from
   the execution plan. Keyboard focus follows a task across refreshes.

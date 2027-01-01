@@ -40,6 +40,7 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
         find(selector) { return "." + this.className === selector ? this : this.querySelector(selector); }
         prepend(...items) { for (const item of items.reverse()) this.insertBefore(item, this.children[0]); }
         getBoundingClientRect() { return this.bounds || {left:0,right:640,width:640}; }
+        get parentNode() { return this.parent; }
         get firstElementChild() { return this.children[0]; }
         replaceChildren(...items) { this.children = items; this.textContent = ""; }
         setAttribute(key, value) { this[key] = value; }
@@ -1003,12 +1004,23 @@ test("local progress shares the conversation toolbar with a single bottom rule",
     assert.doesNotMatch(css,/#progress\s*\{[^}]*border-bottom/);
 });
 
-test("dark surfaces and appearance samples stay neutral with the same scrim opacity",()=>{
+test("appearance previews match the workspace and explicit system mode follows the OS",async()=>{
     const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
-    assert.match(css,/--base:#101112; --terminal:#18191b; --rail:#141516/);
-    assert.match(css,/data-theme=dark\] #settings::backdrop \{background:rgba\(0,0,0,\.65\)/);
-    assert.match(css,/data-theme=dark\] #settings \{background:#262729/);
-    assert.match(css,/\.dark-card \.mini,\.system-card \.mini:last-child\{--bg:#18191b;--line:#53555a;--panel:#141516/);
+    const [dark,light]=css.split(":root[data-theme=light] {",2);
+    const colors=source=>[...source.split("}")[0].matchAll(/--(terminal|rail):(#[a-f0-9]+)/g)].map(match=>match[2]);
+    const check=(palette,preview)=>{
+        const [surface,rail]=colors(palette);
+        assert.ok(surface && rail && surface!==rail);
+        assert.ok(preview.includes("--bg:"+surface+";") && preview.includes("--panel:"+rail+";"));
+    };
+    check(dark,css.split(".dark-card .mini,.system-card .mini:last-child{")[1].split("}")[0]);
+    check(light,css.split(".mini{")[1].split("}")[0]);
+    const fresh=harness(),system=harness('{"theme":"system"}');await settle();
+    for(const h of [fresh,system]) { h.media.matches=false;h.media.change(); }
+    assert.equal(fresh.ids["theme-dark"].checked,true);
+    assert.equal(fresh.document.documentElement.dataset.theme,"dark");
+    assert.equal(system.document.documentElement.dataset.theme,"light");
+    assert.match(css,/prefers-reduced-motion: *no-preference/);
 });
 
 test("the one-pixel toolbar rule crosses the full interactive details divider",()=>{
@@ -1340,14 +1352,18 @@ test("pending decisions outrank historical unread activity without reading the i
     h.tasks=[routine,{...two,status:"open",decisions:2},{...two,id:"closed",liveness:"closed",status:"closed",decisions:4}];
     h.dispatch=async url=>response({task:url.split("/").at(-1),blocks:[],todos:[]});
     await h.tick();await settle();
-    assert.equal(firstProject(ids).querySelector(".project-count").textContent,"Needs you · 2");
+    const count=firstProject(ids).querySelector(".project-count");
+    assert.equal(count.textContent,"2");
+    assert.equal(count.dataset.needs,"true");
+    assert.equal(count.title,"Needs you · 2");
+    assert.match(firstProject(ids).querySelector(".project-label")["aria-label"],/Needs you · 2/);
     assert.equal(ids["other-needs"].textContent,"");
     assert.match(projectTasks(ids).firstElementChild.text(),/Second.*Needs you · 2/);
     assert.doesNotMatch(projectTasks(ids).text(),/unread|311/);
     assert.match(projectTasks(ids).children[1].firstElementChild.title,/311 unread/);
     h.tasks=[routine,{...two,status:"open",decisions:0}];
     await h.tick();await settle();
-    assert.equal(firstProject(ids).querySelector(".project-count").textContent,"2");
+    assert.equal(count.textContent,"2");assert.equal(count.dataset.needs,"false");
     assert.match(projectTasks(ids).firstElementChild.text(),/<sample>/);
     assert.deepEqual(h.endpoints,[]);
 });
@@ -1709,6 +1725,53 @@ test("the sidebar opens one shared title for Briefing, Supervisor and each proje
     ids["brief-link"].onclick();await settle();
     assert.equal(title.textContent,"Briefing");assert.equal(title.hidden,false);
     assert.equal(firstProject(ids).querySelector(".project-label")["aria-current"],"false");
+});
+
+test("slash opens project search without stealing typing or changing selection",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    const key=(props={})=>{
+        let handled=false;
+        h.listeners.keydown({key:"/",preventDefault(){handled=true;},...props});
+        return handled;
+    };
+    for(const tagName of ["INPUT","TEXTAREA","SELECT"]) assert.equal(key({target:{tagName}}),false);
+    for(const props of [{altKey:true},{ctrlKey:true},{isComposing:true},{target:{isContentEditable:true}}])
+        assert.equal(key(props),false);
+    ids["settings-toggle"].onclick();assert.equal(key(),false);ids["settings-close"].onclick();
+    ids.toggle.onclick();
+    assert.equal(key(),true);assert.equal(h.document.activeElement,ids.search);
+    assert.equal(ids.toggle["aria-expanded"],"true");
+    h.window.innerWidth=390;h.listeners.resize();
+    assert.equal(key(),true);assert.equal(ids["task-picker"].open,true);
+    assert.equal(h.document.activeElement,ids.search);
+    assert.deepEqual(h.endpoints,[]);
+});
+
+test("task rings exclude ongoing and cancelled work and never round an open step to complete",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[{...running,projects:["example/One"]},{...two,status:"open"}];
+    let steps=[todo(1,"Ship","done"),todo(2,"Review"),todo(3,"[ongoing] Watch"),
+        todo(4,"Retired","cancelled")];
+    h.dispatch=async url=>response({task:url.split("/").at(-1),todos:url.endsWith("one")?steps:[],blocks:[]});
+    await h.tick();await settle();
+    const rows=()=>ids["brief-active"].querySelectorAll("article");
+    const ring=()=>rows()[0].querySelector(".brief-progress");
+    assert.equal(ring().style["--angle"],"0.5turn");assert.equal(ring().text().trim(),"50%");
+    assert.match(rows()[0].text(),/example\/One.*1\/2 done/);
+    const project=rows()[0].querySelector(".brief-project");
+    const item=ids["project-switcher"].querySelectorAll("button").find(b=>b.title==="example/One");
+    assert.equal(project.firstElementChild["data-color"],item.firstElementChild["data-color"]);
+    assert.equal(rows()[1].querySelector(".brief-progress").style["--angle"],undefined);
+    steps=Array.from({length:201},(_,i)=>todo(i+1,"Step "+i,i===200?"pending":"done"));
+    h.tasks[0].worker_messages=1;await h.tick();await settle();
+    assert.equal(ring().text().trim(),"99%");
+    steps[200].status="done";
+    h.tasks[0].worker_messages=2;await h.tick();await settle();
+    assert.equal(ring().text().trim(),"100%");
+    steps=[todo(1,"[ongoing] Monitor")];
+    h.tasks[0].worker_messages=3;await h.tick();await settle();
+    assert.equal(ring().style["--angle"],undefined);
+    assert.doesNotMatch(ring().text().trim(),/%/);
 });
 
 test("50 projects are searchable by repository or task and choosing a team never reads its inbox",async()=>{
@@ -2944,10 +3007,12 @@ test("Supervisor explains stored messages and blocks incompatible sessions witho
     assert.equal(ids.empty.hidden,true);
     assert.equal(ids.send.disabled,true);assert.equal(notice.hidden,false);
     assert.equal(notice.textContent,h.supervisor.detail);
+    assert.equal(notice.parentNode,ids["chat-prompt"]);
     await ids.compose.onsubmit({preventDefault(){}});
     assert.equal(h.sent.length,0);
     h.supervisor={state:"running"};await h.tick();
     assert.equal(ids.send.disabled,false);assert.equal(notice.hidden,true);
+    assert.equal(notice.parentNode,ids.compose);
     h.directPost=async()=>({ok:false,status:409,json:async()=>({
         direct_capability:"unverified",error:"Cannot verify direct messaging."})});
     await ids.compose.onsubmit({preventDefault(){}});
