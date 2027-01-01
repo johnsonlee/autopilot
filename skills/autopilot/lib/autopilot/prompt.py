@@ -53,7 +53,7 @@ def file_backed_goal(objective: str, sections: Sequence[str], path: str, limit: 
     return outline
 
 
-NO_SUBAGENTS = "Do not start subagents; do all the work in this session."
+NO_SUBAGENTS = "Do not start native subagents."
 SIMPLIFY = ("Always simplify first. Test the premise against the user's goal. Prune false assumptions, "
             "irrelevant work and needless dependencies before tackling the remaining core problem.")
 DECISION_POLICY = (

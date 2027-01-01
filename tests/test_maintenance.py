@@ -999,6 +999,53 @@ class MaintenanceTest(Case):
         self.assertTrue((task.dir / REPORT).is_file())
         self.assertFalse((task.dir / EXPIRY_REPORT).exists())
 
+    def test_fetch_head_requires_published_records_and_a_stable_final_read(self):
+        from autopilot.git_storage import GitProof
+
+        _, clone, _ = self.stage_clone()
+        checkout = self.home.worktree("fetch", "source")
+        checkout.parent.mkdir(parents=True)
+        self.git("worktree", "add", "-b", "fixture", checkout, cwd=clone)
+        self.git("fetch", "origin", "main", cwd=checkout)
+        admin = Path((checkout / ".git").read_text().strip().partition("gitdir: ")[2])
+        path = admin / "FETCH_HEAD"
+        original = path.read_bytes()
+        oid = self.git("rev-parse", "HEAD", cwd=checkout).strip().encode()
+        self.assertTrue(original.startswith(oid + b"\t\t"))
+        proof = GitProof(clone)
+        protocols = proof.env["GIT_ALLOW_PROTOCOL"]
+        with mock.patch.object(proof, "published", side_effect=AssertionError("unexpected network")):
+            proof.inspect_worktree(checkout, "fixture")
+            (checkout / "private-name").write_text("private")
+            (checkout / "tracked.txt").write_text("edited")
+            with self.assertRaisesRegex(Preserve, "tracked changes, untracked") as raised:
+                proof.inspect_worktree(checkout, "fixture")
+            self.assertNotIn("private-name", str(raised.exception))
+            (checkout / "private-name").unlink()
+            self.git("restore", "tracked.txt", cwd=checkout)
+        self.assertEqual(proof.env["GIT_ALLOW_PROTOCOL"], protocols)
+        self.assertGreater(proof.remove_worktree(checkout, dry=True), 0)
+        secondary = b"\tnot-for-merge\tbranch 'side' of private-location\n"
+        path.write_bytes(original + b"f" * len(oid) + secondary)
+        with self.assertRaisesRegex(Preserve, "FETCH_HEAD.*not verified") as raised:
+            proof.remove_worktree(checkout)
+        self.assertNotIn("private-location", str(raised.exception))
+        path.write_bytes(original + oid + secondary)
+        # The ref list can change even when the set of reachable objects does not.
+        def changed():
+            result = GitProof(clone).published()
+            path.write_bytes(original)
+            return result
+
+        with mock.patch.object(proof, "published", side_effect=changed), \
+                self.assertRaisesRegex(Preserve, "FETCH_HEAD.*changed"):
+            proof.remove_worktree(checkout)
+        self.assertTrue(checkout.exists())
+        path.write_bytes(original + oid + secondary)
+        self.assertGreater(proof.remove_worktree(checkout), 0)
+        self.assertFalse(checkout.exists())
+        self.assertEqual(self.git("rev-parse", "fixture", cwd=clone).strip().encode(), oid)
+
     def test_newer_git_empty_worktree_refs_stub_is_safe_but_private_refs_are_preserved(self):
         from autopilot.git_storage import GitProof
 

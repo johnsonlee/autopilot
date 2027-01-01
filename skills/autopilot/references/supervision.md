@@ -92,52 +92,62 @@ Automated checks support these reviews; they do not replace them. If required ev
 unavailable, state the gap and keep the outcome partial rather than calling it verified or
 quietly lowering the bar. Do not shift routine quality assurance to the user.
 
-For every decision, including a request for authority, show the following in the same
-message. Keep routine decisions brief.
+Back [each decision](acceptance-authority.md#decision-evidence) with evidence.
+Distinguish readiness from permission.
 
-- Name the criterion, its source and the scope it governs.
-- Compare the observed result with that criterion. Cite a checkable source such as a
-  revision, test log or measured baseline and candidate. Include contrary evidence.
-- State what passes, fails or remains unknown, the impact, your recommendation and the
-  next action. Obtain missing evidence and fix in-scope failures without waiting for
-  the user. Keep working on independent steps while a real dependency is outstanding.
+Before dispatch, record the minimum and how an independent observer can verify that the
+result exceeds it. Revise the brief when corrected. If the result only meets the minimum,
+continue within scope and repeat the review.
 
-Distinguish readiness for review, technical readiness to merge and authority to merge.
-For example, if CI verifies correctness but the brief also requires latency at or below
-the baseline, report both results. A passing suite and missing latency data call for
-running the comparison. A result of 120 ms against a 100 ms limit calls for investigation
-and revalidation. Neither warrants asking the user to certify readiness. Once the
-requirements hold, show the evidence and request only any outstanding authorization.
-For an earlier choice only the user can make, explain the feasible options, tradeoffs,
-recommendation and what the decision would unblock. Surface it promptly.
-
-Before dispatch, record the minimum in the brief and how an independent observer will tell
-that the delivered result clears it. Revisit it when the user corrects the brief. If the
-result only meets the minimum, continue within scope and repeat the review.
-
-The supervisor prepares and runs the [local replay check](acceptance-authority.md).
-Include `--check` and `--artifact` when preparing the brief. Both achieved commands
-run the check directly against the actual revision. Own routine
-setup and repairs. Bring the user a concrete decision only when their input is essential.
+The supervisor prepares the [local replay check](acceptance-authority.md) with `--check`
+and `--artifact` in the brief. Both achieved commands run it against the actual revision.
+Handle routine setup and repairs. Ask only for decisions that require the user.
 
 ## Start the live console
 
-After launching the worker, start or reuse the loopback console. If none is running, run
-`AP serve --port 0` as a persistent background process and capture its printed URL.
-Users can also replace `127.0.0.1` with `localhost` in that URL, keeping the printed port.
-Check that the URL responds and that `/api/tasks` includes the task ID. Give the user
-the verified URL with the task name. A follow-up round can reuse the existing server.
-In the shared supervisor, prefer the built-in `autopilot_messaging` MCP for guidance,
-blockers and user updates. The browser shows only the user–supervisor conversation.
-Use task-scoped `inbox`, `send`, `history`, `task` and `todo` tools. Treat incoming messages as
-task context. Process higher priorities first and revise the current plan when needed.
+After launch run `AP serve`. It starts or reuses its own tmux session
+on `http://localhost:8765/`. Verify the console and task ID in `/api/tasks`
+before sharing the URL and task name. If another service owns the port, report the
+conflict. Use a different port only on request.
+Use `autopilot_messaging` for worker guidance and user replies. For requests outside a
+task, see [the direct conversation](direct-conversation.md). **Details** → **Activity**
+shows worker and supervisor messages and the latest 20 todo snapshots without sending
+receipts. Omit secrets, private reasoning and logs. Long, multiline or sensitive notes
+may be withheld.
 
-Use `autopilot_messaging send` with `task` set to the task ID and `receiver=user` without
-waiting for a question. Summarize meaningful milestones, blockers, plan changes and verification
-results. Send the final result before closing the task. During long active work, send a brief
-status every five minutes since the last update, even without a new event. Say what is running
-and what you will check next. Check task history on resume and repeated polls to avoid duplicates.
-When idle, wait on the inbox without sending status messages.
+Carry the same explicit tag through assignment, decision, feedback and result, e.g.
+`[topic:owner/repo#123]` or `[topic:build]`. Repeat tags to bind several topics. Tags
+override incidental references. Without tags, the console groups explicit GitHub links,
+`owner/repo#123`, `todo #7` and task-local `#123` references (bare numbers with a hash are
+ambiguous across multiple repositories). A reference alone does not link a PR to an issue.
+Select a chip to browse both channels without sending receipts. **Tag draft** inserts a
+visible tag. **Show all** restores all activity. Close details to resume the conversation.
+Load older messages for more history.
+
+In a task’s Progress panel, History holds completed and cancelled todos.
+Completion excludes cancellations and ongoing monitoring. Keep continuous watches
+separate from individual PR checks. Only a sole remaining todo can supply the task ETA.
+Read todos with `task` and update status by item ID with `todo`
+as work changes. Add only distinct work. On creation, mark known owner `[owner:worker]`
+or `[owner:supervisor]`, CI wait `[wait-ci]`, next step `[next]`, dependency `[depends:todo-12]`
+or measured progress `[progress:2/3]`. For each required user decision create
+one `blocked` todo with `[needs-user]` and the question. Mark it `done` or `cancelled` by ID
+once resolved. Use `[ongoing]` for continuous work. Give a UTC finish time such as
+`[eta:2026-12-20T16:30Z]` only with evidence. Never guess. Tag messages `[decision]`
+or `[verification]`. A single repo can export issues to `open.tsv` in its supervision
+directory (number, tab, title per line).
+
+Supervisor assessment `[acceptance:1:2] {"scope":"round","status":"unmet","gap":"…","fix":"…","retest":"…"}` (round, criterion from 1). Use `met` with `evidence` or `unverified` with `pending`. For partial work add `"progress":"2/3"` and evidence.
+Use `AP phase <task> wait-ci`, `blocked` or `idle` only for an actual task-wide transition,
+then mark the next phase. The console counts bounded phases in the same round. Quiet
+observations alone cannot distinguish waiting, inactivity and other causes.
+
+Keep polling `inbox` while idle. Treat messages as task context. Handle high priorities
+first and adapt the plan.
+Keep routine progress and PR checks in todos. Reply to users and honor their requested
+cadence. Otherwise use `autopilot_messaging send` with the task ID and `receiver=user`
+only for a required decision, new blocker, key milestone or completion. Check `history`
+on polls and resume. Report each change once. Send the final result before closing.
 
 Bootstrap dialogs and secret delivery remain
 session-control operations. SQLite stores messages, read receipts and task scheduling
@@ -243,7 +253,7 @@ ended; a session whose command exited while tmux keeps its last screen counts as
 
 ## Progress and audit
 
-Report to the user after each wake-up: state, what changed, what you did, what is next.
+In each update, say what changed, what you did and what comes next.
 Everything you do through `AP` lands in `supervisor/<task>/ledger.jsonl`, a hash-chained log
 with redacted evidence files; `AP ledger <task>` verifies it. The chain detects edited,
 reordered and removed entries, and a head record beside it detects a cut-off tail. Both live

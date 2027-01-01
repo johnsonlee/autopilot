@@ -18,6 +18,7 @@ from .home import Home
 DAY = 86400
 MAX_METADATA = 1024 * 1024
 MAX_FILES = 16384
+MAX_CHECKOUT_PATHS = 262144
 MAX_BYTES = 512 * 1024 * 1024
 
 
@@ -295,6 +296,12 @@ def open_directory(path: Path) -> Iterator[int]:
         os.close(fd)
 
 
+def remove_empty_worktree_dir(home: Home, task_id: str) -> None:
+    """Retire only the empty task directory. Sibling checkouts and files stay."""
+    with contextlib.suppress(OSError, Preserve), open_directory(home.data / "worktrees") as parent:
+        os.rmdir(component(task_id), dir_fd=parent)
+
+
 def unlink_regular(path: Path, expected: os.stat_result) -> None:
     """Unlink from a validated directory descriptor after checking file identity."""
     with open_directory(path.parent) as parent:
@@ -311,14 +318,21 @@ class Inventory:
     paths: int = 0
     bytes: int = 0
     allocated: int = 0
+    fingerprint: bytes = b""
 
 
-def tree_files(root: Path, inventory: Inventory, *, directories: bool = False) -> Iterator[Path]:
+def tree_files(root: Path, inventory: Inventory, *, directories: bool = False,
+               discard_checkout: bool = False) -> Iterator[Path]:
     """Walk without following links or crossing devices, with a bounded stack and count."""
     checked(root)
     device = root.lstat().st_dev
     if root.is_mount() or device != root.parent.lstat().st_dev:
         raise Preserve("candidate crosses a filesystem")
+    # A user-confirmed checkout discard only unlinks entries. Build trees can
+    # include large outputs, hard links and virtualenv symlinks. Keep the
+    # original limits for automatic maintenance and private Git metadata.
+    fingerprint = hashlib.sha256()
+    limit = MAX_CHECKOUT_PATHS if discard_checkout else MAX_FILES
     deadline = time.monotonic() + 2
 
     def walk(path: Path, depth: int) -> Iterator[Path]:
@@ -327,20 +341,29 @@ def tree_files(root: Path, inventory: Inventory, *, directories: bool = False) -
         with os.scandir(path) as entries:
             for entry in entries:
                 inventory.paths += 1
-                if inventory.paths > MAX_FILES or time.monotonic() >= deadline:
+                if inventory.paths > limit or time.monotonic() >= deadline:
                     raise Preserve("candidate traversal exceeds inspection budget")
+                if discard_checkout and depth and entry.name.lower() == ".git":
+                    raise Preserve("checkout contains a nested Git repository")
                 info = entry.stat(follow_symlinks=False)
                 child = Path(entry.path)
                 if info.st_dev != device:
                     raise Preserve("candidate crosses a filesystem")
+                if discard_checkout:
+                    # Git status collapses ignored directories. Detect even a
+                    # same-size replacement inside them during the remote check.
+                    fingerprint.update(repr((entry.path, info.st_ino, info.st_mode, info.st_size,
+                                             info.st_mtime_ns, info.st_ctime_ns)).encode())
                 if stat.S_ISDIR(info.st_mode):
                     if directories:
                         yield child
                     yield from walk(child, depth + 1)
-                elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                elif discard_checkout and stat.S_ISLNK(info.st_mode):
+                    yield child
+                elif stat.S_ISREG(info.st_mode) and (info.st_nlink == 1 or discard_checkout):
                     inventory.bytes += info.st_size
                     inventory.allocated += info.st_blocks * 512
-                    if inventory.bytes > MAX_BYTES:
+                    if inventory.bytes > MAX_BYTES and not discard_checkout:
                         raise Preserve("candidate byte size exceeds inspection budget")
                     yield child
                 else:
@@ -348,3 +371,5 @@ def tree_files(root: Path, inventory: Inventory, *, directories: bool = False) -
     if not root.is_dir():
         raise Preserve("candidate is not a directory")
     yield from walk(root, 0)
+    if discard_checkout:
+        inventory.fingerprint = fingerprint.digest()

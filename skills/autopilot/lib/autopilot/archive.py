@@ -506,6 +506,21 @@ class Archive:
                                              separators=(",", ":")) + "\n").encode("utf-8"))
 
     @contextlib.contextmanager
+    def deletion(self, task_id: str) -> Iterator[tuple]:
+        """Plan removal of this task's manifest entry and exact payloads under both writer locks."""
+        check_task_id(task_id)
+        for path in (self.supervisor / task_id / LOCK, self.root / LOCK, self.index):
+            checked(path, missing=True)
+        with self._locked(task_id, blocking=False):
+            manifest = self.manifest()
+            entry = manifest["tasks"].pop(task_id, None)
+            if entry and not _archive_name_matches_digest(task_id, entry["archive"], entry["archive_sha256"]):
+                raise ArchiveCorrupt("invalid archive identity for " + task_id)
+            pattern = re.compile(rf"{re.escape(task_id)}\.[0-9a-f]{{12}}{re.escape(PACKED)}")
+            payloads = [path for path in self.root.iterdir() if pattern.fullmatch(path.name)]
+            yield payloads, {self.index: manifest} if entry is not None else {}
+
+    @contextlib.contextmanager
     def _locked(self, task_id: str, *, blocking: bool = True) -> Iterator[None]:
         """The task's lock, which every writer of its records holds while it writes
         (``lock``), then the archive's own (one change to the manifest at a time).

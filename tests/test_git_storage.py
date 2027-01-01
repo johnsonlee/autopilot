@@ -111,6 +111,34 @@ class GitProofTest(Case):
         head.write_bytes((b"0" * 40) + b" " + self.oid + b" nominal entry\n")
         self.assertEqual(self.proof.reflogs(logs), {self.oid})
 
+    def test_fetch_head_is_bounded_regular_data_and_an_exact_record_sequence(self):
+        path = self.root / "FETCH_HEAD"
+        for data in (b"", self.oid + b"\t\tremote\n", b"a" * 64 + b"\tnot-for-merge\tbranch\n"):
+            path.write_bytes(data)
+            self.assertEqual(GitProof._fetch_head(path), data)
+        for data in (b"private\n", self.oid + b"\t", self.oid + b"\tunknown\tprivate\n",
+                     self.oid + b"\t\ttruncated", self.oid + b"\t\tprivate\x00\n",
+                     self.oid + b"\t\tvalid\nprivate\n"):
+            path.write_bytes(data)
+            with self.assertRaisesRegex(Preserve, "unrecognized worktree FETCH_HEAD") as raised:
+                GitProof._fetch_head(path)
+            self.assertNotIn("private", str(raised.exception))
+        path.unlink()
+        other = self.root / "keep"
+        other.write_bytes(self.oid + b"\t\tremote\n")
+        for link in (os.link, os.symlink):
+            link(other, path)
+            with self.assertRaisesRegex(Preserve, "unsafe worktree FETCH_HEAD"):
+                GitProof._fetch_head(path)
+            path.unlink()
+        path.write_bytes(b"x" * (1024 * 1024 + 1))
+        with self.assertRaisesRegex(Preserve, "unsafe worktree FETCH_HEAD"):
+            GitProof._fetch_head(path)
+        path.unlink()
+        path.mkdir()
+        with self.assertRaisesRegex(Preserve, "unsafe worktree FETCH_HEAD"):
+            GitProof._fetch_head(path)
+
     def test_worktree_admin_paths_and_branch_identity_must_match(self):
         worktree = self.root / "worktree"
         worktree.mkdir()

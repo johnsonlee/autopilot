@@ -93,7 +93,8 @@ class ResourceProbe:
         self.disk_free = disk_free or (lambda path: shutil.disk_usage(path).free)
         self.rtt = rtt or (lambda host: tcp_rtt(host))
 
-    def snapshot(self, path: str, *, sample: float = 1.0, host: str = "") -> Snapshot:
+    def snapshot(self, path: str, *, sample: float = 1.0, host: str = "",
+                 inventory: bool = True) -> Snapshot:
         """``sample`` seconds between the two network counter reads; ``host``
         (optional) is probed for reachability and latency."""
         load1, load5, load15 = self.loadavg()
@@ -104,17 +105,24 @@ class ResourceProbe:
             memory_total=total, memory_available=available,
             disk_free=self.disk_free(path), rx_bps=rx, tx_bps=tx,
             rtt_ms=self.rtt(host) if host else None, network_probed=bool(host),
-            sessions=tuple(sessions(self.runner)), top=self._top())
+            sessions=tuple(sessions(self.runner)) if inventory else (),
+            top=self._top() if inventory else ())
 
     def _memory(self) -> Tuple[int, int]:
         if self.system == "Darwin":
             total = int(self.runner.run(["sysctl", "-n", "hw.memsize"]).out.strip() or 0)
-            report = self.runner.run(["vm_stat"]).out
+            result = self.runner.run(["vm_stat"])
+            report = result.out if result.ok else ""
             page = re.search(r"page size of (\d+) bytes", report)
-            pages = sum(int(count) for count in re.findall(
-                r"Pages (?:free|inactive|speculative|purgeable):\s+(\d+)", report))
-            return total, pages * (int(page.group(1)) if page else 4096)
+            counts = re.findall(
+                r"Pages (?:free|inactive|speculative|purgeable):\s+(\d+)", report)
+            # An unavailable counter is not evidence that the last page is in use.
+            if not counts:
+                return 0, 0
+            return total, sum(map(int, counts)) * (int(page.group(1)) if page else 4096)
         fields = dict(re.findall(r"^(\w+):\s+(\d+) kB", self.read("/proc/meminfo"), re.M))
+        if not ({"MemAvailable", "MemFree"} & fields.keys()):
+            return 0, 0
         total = int(fields.get("MemTotal", 0)) * 1024
         return total, int(fields.get("MemAvailable", fields.get("MemFree", 0))) * 1024
 

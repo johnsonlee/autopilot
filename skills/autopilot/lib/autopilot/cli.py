@@ -22,26 +22,31 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 
 from .acceptance import authority, check_receipt, frozen_bar, required
-from .agent_messaging import AGENTS, STATE, WORKER_GUIDANCE, run_worker
+from .agent_messaging import AGENTS, STATE, TOKEN, WORKER_GUIDANCE, run_worker
 from .archive import (Archive, ArchiveCorrupt, ArchiveExpired, ArchiveMissing, MAX_EXPIRY_PACKED,
                       revive, sha256, write_atomic)
+from .assistants import MARKER, Assistants
 from .checkpoint import ACKNOWLEDGED, ENTERED, POLL, RELEASE, REVISE, WAIT, WAITING, Checkpoints
 from .console import Console, serve
 from .crossreport import CrossAnalysis, CrossReport
 from .discovery import automatic, give_catalog, search, task_catalog
 from .doctor import Check, Doctor
+from .evaluation import preview, search as search_evaluations
+from .evaluation_input import validate as validate_evaluation
+from .evaluation_metrics import COHORT, compare, summary as comparison_lines
 from .home import Home
-from .ledger import RECOVERY, Ledger, iso
+from .ledger import RECOVERY, Ledger, display_data, iso
 from .liveness import CLOSED, NOT_LAUNCHED, ORDER, OUTCOME, Standing
-from .local_acceptance import prepare as prepare_check, verify as verify_check
+from .local_acceptance import RejectedArtifact, prepare as prepare_check, verify as verify_check
 from .lock import task_lock
 from .maintenance import Maintenance, catalog, register, repository_use
 from .message_mcp import serve_messaging
-from .messaging import Messaging
+from .messaging import SUPERVISOR, Messaging, Principal
 from .playbook import (AUDIENCES, BUILT_IN, CANDIDATE, KINDS, PATTERNS, PROSE, Entry, LessonBook,
                        exposure_line, script_avoidance)
 from .pr import PrStatus, PullRequest
 from .pr_template import PullRequestTemplate
+from .progress_evidence import PROBE_KINDS
 from .prompt import GoalPrompt, PR_CRITERION
 from .redact import PngImage, Redactor
 from .release import Releaser
@@ -50,12 +55,14 @@ from .repo import SharedRepository, split_branch
 from .resources import Capacity, ResourceProbe
 from .retro import DEFAULT_SCOPE, ORIGINS, Retro
 from .runner import CommandError, Runner
+from .monitoring import GLOBAL, Health
 from .shared_supervisor import SUPERVISOR_AGENTS, SharedSupervisor
 from .skill import LOCAL, PUSHED, SETTLED, Contribution, Contributions, Origin, Skill
 from .supervisor import SEND_WAIT, Refused, Supervisor
 from .storage import Policy, Preserve, durable_json, lease, read_regular, storage_state
 from .task import OUTCOMES, SCOPES, STATUSES, Task, check_task_id, new_task_id
 from .tmux import ENDED, RUNNING, UNKNOWN, census
+from .worker_progress import WAITS, report as worker_report
 
 Outcome = Tuple[int, Dict[str, Any]]
 DEFAULT_EFFORT = "medium"
@@ -146,15 +153,61 @@ class App:
         status, reason = census(self.runner).state(shared.session)
         return 0, {"session": shared.session, "agent": shared.agent, "state": status, "detail": reason,
                    "thread": shared.thread().get("id", ""), "paused": shared.paused.exists(),
-                   "tasks": [task.id for task in shared.tasks()],
+                   "tasks": [task.id for task in shared.tasks()], "direct": shared.direct_status(),
                    "watchdog_log": str(shared.root / "watchdog.log")}
 
+    def cmd_rsi(self, args: argparse.Namespace) -> Outcome:
+        return 0, self.shared_supervisor.rsi.command(args.operation)
+
+    def cmd_shared_health(self, args: argparse.Namespace) -> Outcome:
+        tasks = [task.id for task in self.shared_supervisor.tasks() if task.data.get("shared_dispatched")]
+        return 0, Health(self.home, self.clock()).snapshot(tasks)
+
     def cmd_shared_inbox(self, args: argparse.Namespace) -> Outcome:
+        Assistants(self.shared_supervisor).authorize()
         return 0, self.shared_supervisor.inbox(args.timeout)
 
     def cmd_shared_ack(self, args: argparse.Namespace) -> Outcome:
+        Assistants(self.shared_supervisor).authorize()
         self.shared_supervisor.ack(args.task, args.token)
         return 0, {"task": args.task, "acknowledged": args.token}
+
+    def cmd_shared_follow(self, args: argparse.Namespace) -> Outcome:
+        helpers = Assistants(self.shared_supervisor)
+        helpers.authorize()
+        assistant = ""
+        if args.assistant is not None:
+            task, _, slot = args.assistant.partition(":")
+            if args.scope not in GLOBAL and args.scope != task:
+                raise ValueError("use an assistant on the affected task")
+            helpers.active_task(task)
+            record = helpers.status(task, int(slot))
+            if record["state"] != "busy" or record["owner"] != "supervisor":
+                raise ValueError("start a supervisor assistant with the investigation brief first")
+            assistant = f'{task}:{record["slot"]} turn {record["turn"]} ({record["session"]})'
+        incident = Health(self.home, self.clock()).follow(args.scope, args.token, args.action, assistant)
+        return 0, {"scope": args.scope, "incident": incident}
+
+    def cmd_shared_resolve(self, args: argparse.Namespace) -> Outcome:
+        Assistants(self.shared_supervisor).authorize()
+        incident = Health(self.home, self.clock()).resolve(args.scope, args.token, args.evidence)
+        return 0, {"scope": args.scope, "incident": incident}
+
+    def cmd_assistant(self, args: argparse.Namespace) -> Outcome:
+        assistants = Assistants(self.shared_supervisor)
+        if args.operation == "run":
+            assistants.run(args.task, args.slot)
+            return 0, {}
+        if args.operation == "expand":
+            return 0, assistants.expand(args.task, args.count)
+        assistants.authorize()
+        if args.operation == "list":
+            return 0, assistants.team(args.task)
+        if args.operation == "status":
+            return 0, assistants.status(args.task, args.slot)
+        if args.operation == "stop":
+            return 0, assistants.stop(args.task, args.slot)
+        return 0, assistants.submit(args.task, self._read(args.file), self.probe, args.operation == "start", args.slot)
 
     def cmd_shared_track(self, args: argparse.Namespace) -> Outcome:
         task = Task.load(self.home, args.task)
@@ -165,12 +218,15 @@ class App:
         shared = self.shared_supervisor
         shared.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         shared.paused.touch()
+        shared.rsi.suspend()
         return 0, {"paused": True, "session": shared.session}
 
     def cmd_shared_resume(self, args: argparse.Namespace) -> Outcome:
         shared = self.shared_supervisor
         shared.paused.unlink(missing_ok=True)
         shared.ensure()
+        if shared.rsi.config.exists():
+            shared.rsi.ensure()
         return 0, {"paused": False, "session": shared.session}
 
     @property
@@ -603,14 +659,62 @@ class App:
     # -- tasks -----------------------------------------------------------
 
     def cmd_task_new(self, args: argparse.Namespace) -> Outcome:
-        agent = args.agent
         self.home.ensure()
         now = self.clock()
         task_id = args.id or new_task_id(args.title, now)
+        cohort = validate_evaluation(dict(zip(COHORT, args.cohort))) if args.cohort else {}
+        if args.direct_request is None:
+            return 0, self._create_task(args, task_id, now, cohort)
+        # A task the user asked for in the direct conversation. The request is tied to its
+        # task before anything is created, under one lease, so asking again after an
+        # interruption returns that task, and a failed creation frees the request.
+        Assistants(self.shared_supervisor).authorize()
+        store = self.shared_supervisor.messages
+        request = args.direct_request
+        check_task_id(task_id)
+        with lease(self.home, "direct-request:%d" % request, exclusive=True):
+            reserved, new = store.reserve_task(request, task_id)
+            if not new and store.deleted(reserved):
+                # Keep the reservation. A retry must never undo an explicit deletion.
+                raise ValueError("the task for this request was permanently deleted")
+            if not new and (self.home.supervision(reserved) / "task.json").exists():
+                task = Task.load(self.home, reserved)
+                # The record says whose it is. Only this request's own task, created whole,
+                # is its answer: an id another task took meanwhile, or the record a failed
+                # creation left when it was cut off before freeing the request, is not.
+                if task.data.get("direct_request") == request and not task.data.get("creation_failed"):
+                    # The file rename may have succeeded just before SQLite rolled back.
+                    store.save_task(task.data, import_only=True)
+                    return 0, {"task": task.id, "agent": task.data["agent"], "supervisor_dir": str(task.dir),
+                               "work_dir": str(task.work_dir), "existing": True, "status": task.data["status"],
+                               "launched": bool(task.data["session"]),
+                               "worktrees": [repo["path"] for repo in task.data["repos"]]}
+                store.release_task(request)
+                reserved, new = store.reserve_task(request, task_id)
+            try:
+                return 0, dict(self._create_task(args, reserved, now, cohort, request),
+                               existing=False, status="open", launched=False)
+            except (Exception, KeyboardInterrupt):
+                # Task.save publishes task.json before committing SQLite. Keep the
+                # reservation if publication succeeded or the outcome is uncertain.
+                path = self.home.supervision(reserved) / "task.json"
+                try:
+                    failed = json.loads(path.read_text(encoding="utf-8")).get("creation_failed")
+                except FileNotFoundError:
+                    failed = True
+                if failed:
+                    store.release_task(request)
+                raise
+
+    def _create_task(self, args: argparse.Namespace, task_id: str, now: float,
+                     cohort: Dict[str, Any], request: Optional[int] = None) -> Dict[str, Any]:
+        agent = args.agent
         with lease(self.home, "task-creation:" + task_id, exclusive=True):
             task = Task.create(self.home, args.title, now, task_id, persist=False)
             task.data.update(agent=agent, model=args.model or "", effort=args.effort,
                              allow_subagents=args.allow_subagents)
+            if request is not None:
+                task.data["direct_request"] = request  # the user's message that asked for it
             try:
                 for source in args.repo:
                     spec, branch = split_branch(source)
@@ -623,16 +727,18 @@ class App:
                         with catalog(self.home) as db, db:
                             register(db, "worktree", task.id + "/" + path.name, path, self.clock(), touch=True)
                 Ledger(task.dir, self.clock).append("task", {
+                    "track_checks": True, "cohort": cohort,
                     "title": args.title, "agent": agent, "model": args.model or "(cli default)",
                     "effort": args.effort, "repos": [repo["slug"] for repo in task.data["repos"]]})
             except (Exception, KeyboardInterrupt):
                 task.close("failed", self.clock())
+                task.data["creation_failed"] = True
                 task.save()
                 raise
             task.save()
-        return 0, {"task": task.id, "agent": agent, "supervisor_dir": str(task.dir),
-                   "work_dir": str(task.work_dir),
-                   "worktrees": [repo["path"] for repo in task.data["repos"]]}
+        return {"task": task.id, "agent": agent, "supervisor_dir": str(task.dir),
+                "work_dir": str(task.work_dir),
+                "worktrees": [repo["path"] for repo in task.data["repos"]]}
 
     def cmd_message_worker(self, args: argparse.Namespace) -> Outcome:
         if not args.extra:
@@ -642,9 +748,17 @@ class App:
         return 0, {}
 
     def cmd_serve(self, args: argparse.Namespace) -> Outcome:
+        from .console_session import detach, notifier
+
+        shared = self.shared_supervisor
+        if args.supervisor_agent:
+            shared.configure(args.supervisor_agent)
+        if not args.foreground:
+            name, url = detach(shared, args.port, args.open)
+            return 0, {"session": name, "url": url} if args.json else {"notes": url + "\n"}
         console = Console(self.home, self.runner, self.installed.root / "assets" / "console",
-                          self.refresh_report)
-        serve(console, args.port, args.open, self.out)
+                          self.refresh_report, shared)
+        serve(console, args.port, args.open, self.out, ready=notifier(shared, args.port))
         return 0, {}
 
     def _reported(self, payload: Dict[str, Any], standings: Sequence[Standing]) -> Dict[str, Any]:
@@ -948,6 +1062,17 @@ class App:
 
     # -- recording ---------------------------------------------------------
 
+    def cmd_progress(self, args: argparse.Namespace) -> Outcome:
+        if MARKER in self.env:
+            raise PermissionError("assistants cannot report worker progress")
+        store = self.shared_supervisor.messages
+        actor = store.principal(self.env[TOKEN]) if TOKEN in self.env else Principal(SUPERVISOR)
+        outputs = [dict(kind=kind, path=path) for kind in PROBE_KINDS for path in getattr(args, kind)]
+        if args.clear_outputs and outputs:
+            raise ValueError("choose new outputs or --clear-outputs")
+        return 0, worker_report(store, actor, task=args.task, wait=args.wait, seconds=args.seconds,
+                                outputs=outputs if args.clear_outputs or outputs else None)
+
     def cmd_phase(self, args: argparse.Namespace) -> Outcome:
         supervisor = self.supervisor(args.task)
         task = supervisor.task
@@ -988,6 +1113,29 @@ class App:
                    "lesson": "%s (%s)" % (lesson[0].title, lesson[2]) if lesson else
                    "(none yet: search with `playbook search` before writing a reusable script)"}
 
+    def cmd_dismiss(self, args: argparse.Namespace) -> Outcome:
+        """Adjudicate a false positive without rewriting history or claiming an avoidance."""
+        Assistants(self.shared_supervisor).authorize()
+        if not args.evidence.strip():
+            raise ValueError("describe the evidence that disproves the detector hit")
+        with lease(self.home, "retro-membership", exclusive=True):
+            task = Task.load(self.home, args.task)
+            hit = task.obstacles.dismiss(args.key, args.round)
+            ledger = self._ledger(task)
+            if ledger.verify() or not any(
+                    entry["kind"] == "obstacle" and entry["data"].get("key") == args.key
+                    and all(entry["data"].get(k) == hit.get(k) for k in ("by", "round", "status", "revision"))
+                    for entry in ledger.entries()):
+                raise Refused("cannot verify this detector hit against the task ledger")
+            entry = ledger.append("false-positive", {"key": args.key, "sighting": hit,
+                                                     "evidence": args.evidence.strip()})
+            task.data.setdefault("dismissals", []).append({"key": args.key, "round": args.round,
+                                                          "entry": entry["seq"]})
+            task.save()
+        self.refresh_report(task.id)
+        return 0, {"dismissed": args.key, "round": args.round, "entry": entry["seq"],
+                   "retro": self._retro_trigger("correction", task.id, False)}
+
     def cmd_resolve(self, args: argparse.Namespace) -> Outcome:
         supervisor = self.supervisor(args.task)
         supervisor.task.obstacles.resolve(args.key, self.clock())
@@ -1025,7 +1173,7 @@ class App:
             return 0, {"entries": 0, "records": "new", "chain": "new", "tip": "",
                        "problems": [], "recoveries": [], "tail": []}
         lines = ["#%05d %s %-11s %s" % (entry["seq"], entry["ts"], entry["kind"],
-                                        json.dumps(entry["data"], ensure_ascii=False)[:120])
+                                        json.dumps(display_data(entry), ensure_ascii=False)[:120])
                  for entry in entries[-args.tail:]] if args.tail else []
         recoveries = ["#%05d %s" % (entry["seq"], entry["data"]["reason"])
                       for entry in entries if entry["kind"] == RECOVERY]
@@ -1044,8 +1192,16 @@ class App:
                 supervisor = self.supervisor(args.task)
                 # a task that is closed already was verified when it was closed
                 if args.outcome == "achieved" and supervisor.task.data["status"] != "closed":
+                    # A closed task leaves the progress sampling set. Do not
+                    # orphan its outstanding alert by declaring success.
+                    health = Health(self.home, self.clock())
+                    incident = health.snapshot([args.task])["progress"][0].get("incident")
+                    if incident and incident["status"] != "verified":
+                        raise Refused("verify the progress alert before success with supervisor follow "
+                                      "and supervisor resolve")
                     delivery = self._verify_delivery(supervisor, args.pr or "")
                     self._quality_review(supervisor, args.quality_review, delivery)
+                Assistants(self.shared_supervisor).stop_all(args.task)
                 result = supervisor.stop(args.outcome)
         if args.remove_worktrees:
             result["worktrees"] = [self.maintenance.stop_worktree(args.task, repo)
@@ -1062,10 +1218,16 @@ class App:
         if "check" in floor:
             if filename:
                 raise Refused("this round uses its frozen check; omit --quality-review")
-            revision, observation = verify_check(task, floor, delivery)
+            try:
+                revision, observation = verify_check(task, floor, delivery)
+            except RejectedArtifact as error:
+                supervisor.record("quality_review", {"round": task.round, "revision": error.revision,
+                                                     "accepted": False, "check": floor["check"]["argv"]})
+                raise
             task.data.setdefault("reviewed_revisions", {})[str(task.round)] = revision
             supervisor.record("quality_review", {"round": task.round, "revision": revision,
-                                                 "check": floor["check"]["argv"]}, evidence=observation)
+                                                 "accepted": True, "check": floor["check"]["argv"]},
+                              evidence=observation)
             return
         if floor and not filename:
             raise Refused("no pre-dispatch check; prepare a follow-up round with --check and --artifact")
@@ -1119,6 +1281,49 @@ class App:
             raise Refused(f"{pr} is {status.state} ({blockers}); keep watching until MERGED")
         supervisor.record("delivery", {"pr": status.url, "state": status.state})
         return status
+
+    # -- task evaluation ---------------------------------------------------
+
+    def cmd_eval_record(self, args: argparse.Namespace) -> Outcome:
+        fields = validate_evaluation(json.loads(self._read(args.file)))
+        if set(COHORT) & fields.keys():
+            raise ValueError("set comparison labels with task new --cohort before work begins")
+        with lease(self.home, "retro-membership", exclusive=True):
+            task = Task.load(self.home, args.task)
+            ledger = self._ledger(task)
+            entries = ledger.entries()
+            if not entries or ledger.verify():
+                raise Refused("cannot record an evaluation on a missing or broken ledger")
+            previous = any(entry["kind"] == "evaluation" for entry in entries)
+            if previous and not args.replace:
+                raise Refused("evaluation exists. Use --replace with the full corrected record")
+            entry = ledger.append("evaluation", fields)
+        payload = {"task": task.id, "entry": entry["seq"]}
+        if task.data["status"] == "closed":
+            self.refresh_report(task.id)
+            payload["retro"] = self._retro_trigger("evaluation", task.id, False)
+        return 0, payload
+
+    def cmd_eval_search(self, args: argparse.Namespace) -> Outcome:
+        retro = self.retro
+        retro.reconcile()
+        matches = search_evaluations(self.home, self._ledger, retro.closed(args.repo),
+                                     args.terms, args.golden, args.limit)
+        if args.json:
+            return 0, {"matches": matches}
+        return 0, {"matches": [preview(item) for item in matches]}
+
+    def cmd_eval_compare(self, args: argparse.Namespace) -> Outcome:
+        retro = self.retro
+        scope = retro.scope(DEFAULT_SCOPE, args.window, args.repo)
+        size = scope["window"]
+        retro.reconcile()
+        tasks = retro.closed(scope["repo"])
+        report = compare(tasks[-size:], tasks[-2 * size:-size])
+        if not args.json:
+            report["previous -> current (medians)"] = comparison_lines(report)
+            del report["groups"]
+        return 0, report
 
     # -- compounding -------------------------------------------------------
 
@@ -1535,14 +1740,46 @@ def build_parser() -> argparse.ArgumentParser:
         sub = commands.add_parser(name, help=summary)
         return sub.add_subparsers(dest="action", required=True)
 
-    sub = add("serve", "cmd_serve", "open local task conversations with the supervisor")
+    def supervisor_agent(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument("--agent", dest="supervisor_agent", choices=SUPERVISOR_AGENTS,
+                         help="choose the shared supervisor CLI (default: reuse the existing choice or codex)")
+
+    sub = add("serve", "cmd_serve", "run the local console in a dedicated tmux session")
+    sub.add_argument("--foreground", action="store_true", help="run in this process without starting tmux")
     sub.add_argument("--port", type=int, default=8765, help="loopback port (0 picks a free port)")
     sub.add_argument("--open", action="store_true", help="open the URL in your browser")
+    supervisor_agent(sub)
     messaging = group("messaging", "run the built-in messaging MCP")
     add("mcp", "cmd_messaging_mcp", "serve messaging over stdio", messaging)
     sub = add("worker", "cmd_message_worker", "launch an inner agent with a task-scoped MCP", messaging)
     sub.add_argument("task")
+    sub = add("progress", "cmd_progress", "register verifiable outputs or a bounded wait for this round")
+    sub.add_argument("task")
+    for kind in PROBE_KINDS:
+        sub.add_argument("--" + kind, action="append", default=[], metavar="PATH",
+                         help="task-relative path, repeat to replace the output set")
+    sub.add_argument("--clear-outputs", action="store_true")
+    sub.add_argument("--wait", choices=(*WAITS, "none"), help="choose none on resumption")
+    sub.add_argument("--seconds", type=int, help="time to recheck a declared wait (1-7200)")
     shared = group("supervisor", "inspect and control the shared supervisor")
+    assistant = shared.add_parser("assistant", help="delegate read-only work to an independent session")
+    operations = assistant.add_subparsers(dest="operation", required=True)
+    for name, summary in (("list", "show the task limit and assigned assistants"),
+                          ("expand", "approve a larger total assistant count for this task"),
+                          ("start", "launch a task assistant"), ("send", "submit a follow-up"),
+                          ("status", "inspect the latest result"), ("stop", "retire the assistant"),
+                          ("run", "serve assistant briefs inside its detached session")):
+        sub = add(name, "cmd_assistant", summary, operations)
+        sub.add_argument("task")
+        if name == "expand":
+            sub.add_argument("--count", type=int, required=True, help="new total, not the increment")
+        elif name != "list":
+            sub.add_argument("--slot", type=int, default=1, help="assistant number (default 1)")
+        if name in ("start", "send"):
+            sub.add_argument("--file", required=True, help="task brief file, or - for stdin")
+    sub = add("rsi", "cmd_rsi", "manage the supervisor's dedicated self-improvement session", shared)
+    sub.add_argument("operation", choices=("start", "status", "stop", "run"), nargs="?", default="status")
+    add("health", "cmd_shared_health", "read system, progress and compounding signals", shared)
     add("status", "cmd_shared_status", "show the shared supervisor and assigned tasks", shared)
     add("pause", "cmd_shared_pause", "pause shared supervision without closing tasks", shared)
     add("resume", "cmd_shared_resume", "enable the watchdog and resume shared supervision", shared)
@@ -1550,7 +1787,16 @@ def build_parser() -> argparse.ArgumentParser:
     add("run", "cmd_shared_run", "run the shared goal in the supervisor session", shared)
     sub = add("inbox", "cmd_shared_inbox", "wait for changes across assigned tasks", shared)
     sub.add_argument("--timeout", type=float, default=45)
-    sub = add("ack", "cmd_shared_ack", "acknowledge a handled supervision event", shared)
+    sub = add("follow", "cmd_shared_follow", "take responsibility for a health alert or delegate it", shared)
+    sub.add_argument("scope")
+    sub.add_argument("token")
+    sub.add_argument("--action", required=True, help="what you are doing and how to verify the result")
+    sub.add_argument("--assistant", metavar="TASK:SLOT", help="supervisor assistant investigating this alert")
+    sub = add("resolve", "cmd_shared_resolve", "verify and close a recovered health alert", shared)
+    sub.add_argument("scope")
+    sub.add_argument("token")
+    sub.add_argument("--evidence", required=True, help="independent verification of the fix")
+    sub = add("ack", "cmd_shared_ack", "acknowledge a handled non-health event", shared)
     sub.add_argument("task")
     sub.add_argument("token")
     sub = add("track", "cmd_shared_track", "add a task's PR to the shared inbox", shared)
@@ -1596,6 +1842,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = add("new", "cmd_task_new", "create a task, its directories and worktrees", task)
     sub.add_argument("--title", required=True)
     sub.add_argument("--id")
+    sub.add_argument("--cohort", nargs=3, metavar=("FAMILY", "DIFFICULTY", "RUBRIC"),
+                     help="classify comparable work before seeing the outcome")
     sub.add_argument("--agent", required=True,
                      help="CLI for the inner agent: without a request for one, what `autopilot agents` says")
     sub.add_argument("--model", help="model for the inner agent (default: the CLI's)")
@@ -1605,6 +1853,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--allow-subagents", action="store_true")
     sub.add_argument("--repo", action="append", default=[], metavar="SOURCE[@BRANCH]")
     sub.add_argument("--base", help="ref new branches start from")
+    sub.add_argument("--direct-request", type=int, metavar="MESSAGE",
+                     help="id of the user's message in the direct supervisor conversation that asked "
+                          "for this task: repeating it returns the same task")
     sub = add("status", "cmd_status", "all tasks, or one task in detail: running, session ended and "
                                      "not closed, or closed")
     sub.add_argument("task", nargs="?")
@@ -1650,8 +1901,7 @@ def build_parser() -> argparse.ArgumentParser:
                      help="the text that tells one such prompt from another, when comparing the "
                           "whole screen misjudges this CLI")
     sub.add_argument("--force", action="store_true", help="start even when the machine is saturated")
-    sub.add_argument("--supervisor-agent", choices=SUPERVISOR_AGENTS,
-                     help="choose the shared supervisor on the first launch (defaults to codex)")
+    supervisor_agent(sub)
     sub.add_argument("--cwd")
     sub.add_argument("--ready-timeout", type=float, default=30.0)
     sub = add("dispatch", "cmd_dispatch", "hand the goal prompt to the inner agent (starts a round)")
@@ -1785,6 +2035,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--note")
     sub.add_argument("--note-file", metavar="FILE", help=FROM_FILE % "the note")
     sub.add_argument("--round", type=int)
+    sub = add("dismiss", "cmd_dismiss", "correct a verified false positive from a detector")
+    sub.add_argument("task")
+    sub.add_argument("key")
+    sub.add_argument("--round", type=int, required=True)
+    sub.add_argument("--evidence", required=True, help="what disproves this specific detection")
     sub = add("resolve", "cmd_resolve", "mark an obstacle as no longer open")
     sub.add_argument("task")
     sub.add_argument("key")
@@ -1833,7 +2088,21 @@ def build_parser() -> argparse.ArgumentParser:
     sub = add("remove", "cmd_lesson_remove", "drop a candidate: one the running version ships, or one disproved", lesson)
     sub.add_argument("key")
 
-    playbook = group("playbook", "the compounding system")
+    evaluation = group("eval", "find task evidence and compare similar work")
+    sub = add("record", "cmd_eval_record", "record measured usage, failures or reviewed cases", evaluation)
+    sub.add_argument("task")
+    sub.add_argument("--file", required=True, help=FROM_FILE % "JSON evidence (references/evaluation.md)")
+    sub.add_argument("--replace", action="store_true", help="supersede the previous supplemental record")
+    sub = add("search", "cmd_eval_search", "search closed tasks for goals, failure conditions and outcomes", evaluation)
+    sub.add_argument("terms", nargs="*")
+    sub.add_argument("--golden", action="store_true", help="only tasks with reviewed input/expected pairs, include pairs")
+    sub.add_argument("--repo", default="", help="repository slug")
+    sub.add_argument("--limit", type=int, default=5)
+    sub = add("compare", "cmd_eval_compare", "compare adjacent windows by cohort (--json includes variants)", evaluation)
+    sub.add_argument("--window", type=int, help="closed tasks per window (default: all scope setting)")
+    sub.add_argument("--repo", help="repository slug")
+
+    playbook = group("playbook", "search and publish reusable tools and guidance")
     sub = add("search", "cmd_playbook_search", "find reusable tools by keyword without running them", playbook)
     sub.add_argument("words", nargs="+", help="words in the id, filename, title, tags or description")
     sub.add_argument("--kind", choices=KINDS, default="script", help="defaults to script")
@@ -2003,7 +2272,7 @@ def main(argv: Optional[Sequence[str]] = None, app: Optional[App] = None) -> int
     args = build_parser().parse_args(_arguments_first(argv))
     if args.handler == "cmd_messaging_mcp":
         serve_messaging(Messaging(app.home, app.clock, app.sleep),
-                        app.env.get("AUTOPILOT_MESSAGE_TOKEN", ""), app.stdin, app.out)
+                        app.env.get("AUTOPILOT_MESSAGE_TOKEN", ""), app.stdin, app.out, app=app)
         return 0
     args.extra = extra
     watched = app.report_watch(args)

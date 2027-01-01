@@ -1,0 +1,128 @@
+"""One read-only Codex service goal per helper directory, active only for a new brief."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import threading
+from pathlib import Path
+from uuid import UUID
+
+from .agent_messaging import TOKEN
+from .runner import Result
+from .storage import durable_json, read_regular
+
+
+_ERRORS = (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError)
+
+
+def _saved(cwd):
+    record = json.loads(read_regular(cwd / "thread.json"))
+    return str(UUID(record["id"])), record.get("pending")
+
+
+def pending_goal(cwd: Path, request: str) -> bool:
+    """Only an acknowledged injection into an identified thread is resumable."""
+    try:
+        return bool(request and _saved(cwd)[1] == request)
+    except _ERRORS:
+        return False
+
+
+def _park(rpc, thread, objective, recovering=False):
+    # An interrupted process can leave the goal active. Park it BEFORE resume,
+    # which would otherwise start a turn on the previous brief automatically.
+    goal = rpc.call("thread/goal/get", {"threadId": thread})["goal"]
+    if not goal or goal["objective"] != objective or goal["status"] not in ("paused", "active", "complete"):
+        raise RuntimeError("service goal unavailable")
+    if recovering and goal["status"] == "complete":
+        # No observed turn ID ties a historical answer to the interrupted brief.
+        raise RuntimeError("cannot attribute a completed goal to this brief")
+    if goal["status"] != "paused":
+        rpc.call("thread/goal/set", {"threadId": thread, "status": "paused"})
+
+
+def _brief(rpc, cwd, objective, prompt, request):
+    rpc.call("initialize", {"clientInfo": {"name": "autopilot", "version": "1"},
+                            "capabilities": {"experimentalApi": True}})
+    rpc.send({"method": "initialized"})
+    options = {"cwd": str(cwd), "sandbox": "read-only", "approvalPolicy": "never"}
+    state = cwd / "thread.json"
+    recovering = False
+    try:
+        thread, pending = _saved(cwd)
+    except FileNotFoundError:
+        thread = str(UUID(rpc.call("thread/start", options)["thread"]["id"]))
+        rpc.call("thread/goal/set", {"threadId": thread, "objective": objective, "status": "paused"})
+        durable_json(state, {"id": thread})
+    else:
+        recovering = bool(request and pending == request)
+        _park(rpc, thread, objective, recovering)
+        rpc.call("thread/resume", dict(options, threadId=thread, excludeTurns=True))
+
+    if not recovering:
+        rpc.call("thread/inject_items", {"threadId": thread, "items": [
+            {"type": "message", "role": "user", "content": [{"type": "input_text", "text": prompt}]}]})
+        if request:
+            durable_json(state, {"id": thread, "pending": request})
+    # Activation itself starts the turn. Sending turn/start would duplicate it.
+    rpc.call("thread/goal/set", {"threadId": thread, "status": "active"})
+    answers = {}
+    for frame in rpc.messages():
+        params = frame.get("params", {})
+        if params.get("threadId") != thread:
+            continue
+        if frame["method"] == "item/completed":
+            item = params["item"]
+            if item["type"] == "agentMessage" and item.get("phase") in (None, "final_answer"):
+                answers[params["turnId"]] = item["text"].strip()
+        elif frame["method"] == "turn/completed":
+            turn = params["turn"]
+            if turn["status"] == "interrupted":
+                break
+            if request:
+                # A disconnect while parking an already finished turn cannot retry it.
+                durable_json(state, {"id": thread})
+            _park(rpc, thread, objective)
+            answer = answers.get(turn["id"])
+            if turn["status"] == "completed" and answer:
+                return Result(0, answer)
+            return Result(1)
+    return Result(125 if request else 1)
+
+
+def run_goal(cwd: Path, objective: str, prompt: str, timeout: int, request: str = "") -> Result:
+    """The caller owns the session lock. No supervisor credentials or raw diagnostics escape."""
+    from .shared_supervisor import Protocol, SESSION_ENVIRONMENT
+
+    command = ["codex", "app-server", "--enable", "goals", "--disable", "multi_agent"]
+    env = {key: value for key, value in os.environ.items() if key not in (*SESSION_ENVIRONMENT, TOKEN)}
+    expired = threading.Event()
+    try:
+        with subprocess.Popen(command, cwd=str(cwd), env=env, text=True, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as server:
+            def expire():
+                expired.set()
+                server.kill()
+
+            timer = threading.Timer(timeout, expire)
+            timer.start()
+            try:
+                rpc = Protocol(server.stdout, server.stdin, lambda _: None)
+                result = _brief(rpc, cwd, objective, prompt, request)
+            finally:
+                timer.cancel()
+                timer.join()
+                server.kill()
+    except _ERRORS as error:
+        lost = isinstance(error, ConnectionError) or str(error).startswith("codex disconnected during ")
+        result = Result(125 if lost and pending_goal(cwd, request) else 1)
+    if expired.is_set():
+        result = Result(124)
+    if result.code != 125 and pending_goal(cwd, request):
+        # A terminal error or timeout retires this request, never another brief.
+        try:
+            durable_json(cwd / "thread.json", {"id": _saved(cwd)[0]})
+        except _ERRORS:
+            return Result(1)
+    return result

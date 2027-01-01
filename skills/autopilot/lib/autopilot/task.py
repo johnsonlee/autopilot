@@ -24,6 +24,7 @@ STATUSES = (BLOCKED, INEFFICIENT, AVOIDED)  # most to least severe
 HITS = (BLOCKED, INEFFICIENT)
 SCOPES = ("common", "transient")
 ACTIVE, QUIET, EXITED = "active", "quiet", "exited"
+DEFAULT_ASSISTANTS = 2
 ACHIEVED = "achieved"
 OUTCOMES = (ACHIEVED, "partial", "failed")
 
@@ -170,7 +171,7 @@ class Obstacles:
             item["scope"] = scope or item["scope"]
             item["cause"] = cause or item["cause"]
         item["sightings"].append({"round": round_no, "status": status, "at": round(at, 3),
-                                  "cost": cost, "note": note, "by": by, "revision": revision})
+                                  "cost": cost, "cause": cause, "note": note, "by": by, "revision": revision})
         if status in HITS and item["resolved_at"] is not None:
             # A record resolved before transitions were kept still has that one resolution.
             item.setdefault("history", [{"at": item["resolved_at"], "event": RESOLVED}]).append(
@@ -188,6 +189,36 @@ class Obstacles:
         item["resolved_at"] = round(at, 3)
         item.setdefault("history", []).append({"at": item["resolved_at"], "event": RESOLVED})
         return item
+
+    def dismiss(self, key: str, number: int) -> Dict[str, Any]:
+        """Remove a single detector hit from the effective record, retaining the original for audit."""
+        item = self.get(key)
+        hits = [s for s in (item or {}).get("sightings", [])
+                if s["round"] == number and s.get("by") == "detector" and s["status"] in HITS]
+        if len(hits) != 1:
+            raise ValueError("expected exactly one detector hit for that obstacle and round")
+        hit = hits[0]
+        item["sightings"].remove(hit)
+        if not item["sightings"]:
+            self.items.remove(item)
+        # Preserve unrelated transitions (including equal timestamps).
+        # Move only the reopening caused by this detection to the next
+        # genuine hit before its resolution, if there is one.
+        history = item.get("history", [])
+        for i, move in enumerate(history):
+            if move != {"at": hit["at"], "event": REOPENED}:
+                continue
+            until = history[i + 1]["at"] if i + 1 < len(history) else float("inf")
+            remaining = [s["at"] for s in item["sightings"]
+                         if s["status"] in HITS and hit["at"] <= s["at"] < until]
+            if remaining:
+                move["at"] = min(remaining)
+            else:
+                history.pop(i)
+                if i == len(history):
+                    item["resolved_at"] = history[-1]["at"]
+            break
+        return hit
 
     def cell(self, item: Dict[str, Any], round_no: int) -> str:
         seen = {s["status"] for s in item["sightings"] if s["round"] == round_no}
@@ -248,8 +279,11 @@ class Task:
             raise ValueError("task id %r is reserved: the supervisor keeps a directory of its own by that name" % task_id)
         if (home.supervision(task_id) / "task.json").exists():
             raise ValueError("task %s already exists" % task_id)
+        if Messaging(home).deleted(task_id):
+            raise ValueError("task was permanently deleted, use a new task ID")
         data: Dict[str, Any] = {
             "id": task_id, "title": title, "created": round(now, 3), "status": "open",
+            "assistant_limit": DEFAULT_ASSISTANTS,
             "agent": "", "model": "", "effort": "", "allow_subagents": False, "goal_command": "", "goal_limit": 0, "attention": "", "reported": "", "session": "", "cwd": "", "state": "",
             "repos": [], "rounds": [], "marks": [], "obstacles": [], "applied": {}, "applicable": {},
             "outcome": "", "closed": None,
@@ -268,13 +302,13 @@ class Task:
         return cls(home, json.loads(path.read_text(encoding="utf-8")))
 
     def save(self) -> None:
-        self.dir.mkdir(parents=True, exist_ok=True)
         path = self.dir / "task.json"
         scratch = path.with_suffix(".json.tmp")
         store = Messaging(self.home)
         with store.connect(write=True) as db:  # one writer at a time, from the read to the rename
             self._merge(path)
             store.put_task(db, self.data)
+            self.dir.mkdir(parents=True, exist_ok=True)
             scratch.write_text(json.dumps(self.data, indent=2, ensure_ascii=False) + "\n",
                                encoding="utf-8")
             os.replace(scratch, path)

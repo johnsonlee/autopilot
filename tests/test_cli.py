@@ -334,7 +334,9 @@ class TaskFlowTest(CliCase):
         self.assertTrue(self.home.worktree("broken", "first").is_dir())
         self.assertFalse(self.home.worktree("broken", "second").exists())
         console = Console(self.home, self.runner, SKILL / "assets" / "console")
-        self.assertEqual([row["id"] for row in console.overview()["tasks"]], ["t1"])
+        # The failed task stays closed. Its first checkout is still available for cleanup.
+        rows = console.overview()["tasks"]
+        self.assertEqual([(row["id"], row["status"]) for row in rows], [("t1", "open"), ("broken", "closed")])
 
     def test_prompt_carries_playbook_entries_and_load(self):
         self.new_task()
@@ -420,6 +422,28 @@ class TaskFlowTest(CliCase):
         code, out = self.run_cli("prompt", "t1", "--goal", "Do it", "--accept-file", str(self.root / "absent"))
         self.assertEqual(code, 2)
         self.assertIn("No such file", out)
+
+    def test_serve_and_launch_use_the_same_supervisor_option(self):
+        parser = build_parser()
+        for command in (["serve"], ["launch", "t1"]):
+            self.assertIsNone(parser.parse_args(command).supervisor_agent)
+            for agent in ("codex", "claude", "devin"):
+                self.assertEqual(parser.parse_args(command + ["--agent", agent]).supervisor_agent, agent)
+            for options in (["--agent", "unknown"], ["--supervisor-agent", "claude"]):
+                with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+                    parser.parse_args(command + options)
+
+    def test_launch_agent_selects_the_supervisor_and_preserves_worker_options(self):
+        self.new_task()
+        self.ok("launch", "t1", "--agent", "devin", "--", "claude", "--agent", "reviewer")
+        self.assertEqual(self.app().shared_supervisor.agent, "devin")
+        self.assertEqual(Task.load(self.home, "t1").data["agent"], "claude")
+        self.assertIn("env claude --agent reviewer", self.runner.argvs("tmux", "new-session")[0])
+        with mock.patch("autopilot.cli.serve") as serve:
+            code, error = self.run_cli("serve", "--agent", "codex")
+            self.assertEqual(code, 2)
+            self.assertIn("already uses devin", error)
+            serve.assert_not_called()
 
     def test_launch_dispatch_watch_and_stop(self):
         self.new_task("--model", "fable")

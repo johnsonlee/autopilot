@@ -3,8 +3,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from functools import partial
 
+from .agent_messaging import TODO_UPDATES, USER_NOTIFICATIONS
+from .assistants import MARKER, Assistants
 from .messaging import INNER, PRIORITIES, SUPERVISOR, TODO_STATES
+from .redact import Redactor
+from .progress_evidence import PROBE_KINDS
+from .worker_progress import MAX_WAIT, WAITS, report
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 STRING = {"type": "string"}
@@ -16,10 +22,17 @@ def tool(name, description, required, **properties):
         "type": "object", "properties": properties, "required": required, "additionalProperties": False}}
 
 
-def tools(actor):
-    receivers = ["user", INNER] if actor.role == SUPERVISOR else [SUPERVISOR]
-    return [
-        tool("send", "Send a message inside the assigned task.", ["task", "receiver", "content"],
+def tools(actor, can_assist=False):
+    supervisor = actor.role == SUPERVISOR
+    receivers = ["user", INNER] if supervisor else [SUPERVISOR]
+    send = "Send a message inside the assigned task."
+    todo = "Add a todo or change its status by item ID."
+    if supervisor:
+        send += " Use task=@supervisor with receiver=user for the user's direct conversation."
+        send += " Use todo for routine progress. " + USER_NOTIFICATIONS
+        todo += " " + TODO_UPDATES
+    available = [
+        tool("send", send, ["task", "receiver", "content"],
              task=STRING, receiver={"type": "string", "enum": receivers}, content=STRING, priority=PRIORITY),
         tool("inbox", "Receive unread messages in priority order and mark them read atomically.",
              [], task=STRING, limit={"type": "integer", "minimum": 1, "maximum": 100},
@@ -28,13 +41,51 @@ def tools(actor):
              ["task"], task=STRING, before={"type": "integer", "minimum": 0},
              limit={"type": "integer", "minimum": 1, "maximum": 100}),
         tool("task", "Read the goal, worktrees, outcomes and todo items.", ["task"], task=STRING),
-        tool("todo", "Add a todo or change its status by item ID.", ["task"], task=STRING,
+        tool("todo", todo, ["task"], task=STRING,
              content=STRING, status={"type": "string", "enum": list(TODO_STATES)},
              priority=PRIORITY, item={"type": "integer"}),
     ]
+    if can_assist:
+        available.append(tool(
+            "progress", "Register up to eight task-relative outputs for the watchdog to verify. "
+            "Omit outputs to keep them. Report a bounded wait with seconds, or use wait=none to resume.",
+            ["task"], task=STRING, outputs={"type": "array", "maxItems": 8, "items": {
+                "type": "object", "properties": {"kind": {"type": "string", "enum": list(PROBE_KINDS)}, "path": STRING},
+                "required": ["kind", "path"], "additionalProperties": False}},
+            wait={"type": "string", "enum": [*WAITS, "none"]},
+            seconds={"type": "integer", "minimum": 1, "maximum": MAX_WAIT}))
+        available.append(tool(
+            "assistant", "List this task's assistant slots. Submit a read-only brief to a numbered slot, "
+            "or check its status. To request more slots, give the desired total count and a reason in brief. "
+            "Only the supervisor can approve expansion.", ["task", "action"], task=STRING,
+            action={"type": "string", "enum": ["list", "submit", "status", "request"]},
+            slot={"type": "integer", "minimum": 1}, brief=STRING, count={"type": "integer", "minimum": 1}))
+    return available
 
 
-def serve_messaging(store, token, source, sink):
+def worker_assistant(app, store, actor, *, task, action, slot=None, brief=None, count=None):
+    actor.require(task)
+    helpers = Assistants(app.shared_supervisor)
+    if action == "list":
+        return helpers.team(task)
+    if action in ("submit", "status") and (type(slot) is not int or slot < 1):
+        raise ValueError("specify a positive assistant slot number")
+    if action == "status":
+        return helpers.status(task, slot=slot, worker=True)
+    if action not in ("submit", "request"):
+        raise ValueError("unknown assistant action")
+    if not isinstance(brief, str) or not brief.strip():
+        raise ValueError("a brief is required for an assignment or expansion request")
+    if action == "submit":
+        return helpers.submit(task, brief, app.probe, start=None, slot=slot, worker=True)
+    if type(count) is not int or count <= helpers.team(task)["limit"]:
+        raise ValueError("request a total count above the current assistant limit")
+    content = f"[assistant-request] total={count}\n" + Redactor().redact(brief.strip())
+    message = store.send(actor, task, SUPERVISOR, content)
+    return {"task": task, "requested": count, "message": message["id"]}
+
+
+def serve_messaging(store, token, source, sink, app=None):
     for line in source:
         reply = {"jsonrpc": "2.0", "id": None}
         try:
@@ -46,6 +97,7 @@ def serve_messaging(store, token, source, sink):
                 continue
             method, params = request["method"], request.get("params", {})
             actor = store.principal(token)
+            can_assist = app is not None and actor.role == INNER and actor.task is not None and MARKER not in app.env
             if method == "initialize":
                 version = params.get("protocolVersion")
                 result = {"protocolVersion": version if version in PROTOCOLS else PROTOCOLS[0],
@@ -54,15 +106,18 @@ def serve_messaging(store, token, source, sink):
             elif method == "ping":
                 result = {}
             elif method == "tools/list":
-                result = {"tools": tools(actor)}
+                result = {"tools": tools(actor, can_assist)}
             elif method == "tools/call":
                 functions = {"send": store.send, "inbox": store.receive,
                              "task": store.schedule, "todo": store.todo, "history": store.history}
+                if can_assist:
+                    functions["assistant"] = partial(worker_assistant, app, store)
+                    functions["progress"] = partial(report, store)
                 try:
                     value = functions[params["name"]](actor, **params.get("arguments", {}))
                     result = {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}]}
-                except (PermissionError, ValueError, KeyError, TypeError, sqlite3.Error) as error:
-                    result = {"content": [{"type": "text", "text": str(error)}], "isError": True}
+                except (OSError, RuntimeError, ValueError, KeyError, TypeError, sqlite3.Error) as error:
+                    result = {"content": [{"type": "text", "text": Redactor().redact(str(error))}], "isError": True}
             else:
                 reply["error"] = {"code": -32601, "message": "method not found"}
                 result = None

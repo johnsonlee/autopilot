@@ -1,6 +1,6 @@
 # Where things live, and who owns them
 
-Contents: [The roots](#the-roots) · [Paths a prompt names](#paths-a-prompt-names) · [Storage maintenance](#storage-maintenance)
+Contents: [The roots](#the-roots) · [Paths a prompt names](#paths-a-prompt-names) · [Deleting an inactive task](#deleting-an-inactive-task) · [Storage maintenance](#storage-maintenance)
 
 Three kinds of file. Which kind a file is decides where it is read from and who may write it.
 
@@ -79,6 +79,40 @@ and no prompt names a path in them.
 For a CLI whose reads are not confined (Devin's bypass mode) no option is needed; a recipe
 says which case its CLI is ([agent-clis.md](agent-clis.md#deriving-a-launch-command)).
 
+## Deleting an inactive task
+
+Select the trash icon next to the task under its project in the sidebar.
+Closed tasks with a registered worktree appear there even without a user
+conversation. Check the worker directory and worktrees before typing the
+exact task ID. Copy out any worker scripts or other files you want to reuse
+first. Deleting a task permanently removes its local files, both message
+channels, todos, reports and archive.
+The ID stays reserved to prevent stale writers from recreating the task.
+Shared history, other tasks and the supervisor session remain intact.
+
+The same confirmation deletes the listed worktrees.
+The console checks each checkout locally and shows which
+kinds of changes it contains. Inspect the files with `git status --short --ignored`
+and save anything you need before entering the exact task ID and choosing
+**Delete task**. **Autopilot permanently deletes each listed worktree without
+a backup.** This includes staged and unstaged changes, untracked files and ignored
+files. The shared clone and Git branches remain. The recorded task branch
+keeps all commits reachable from its tip, including unpushed commits. A commit
+left only in the worktree's private reflog after a reset or amend still needs
+proof of publication. If a fetched commit is absent from both the task branch
+and verified remote history, Autopilot retains it in the shared clone under
+`refs/autopilot/fetched/<commit-id>` before removing the worktree.
+
+Confirmation rechecks the reviewed paths, local changes, ownership, worker exit,
+active use and Git metadata. If the review is stale, reopen the dialog.
+Busy worktrees, nested Git repositories and unverifiable history block cleanup.
+If the remote branch is gone, a freshly advertised pull request head can still
+prove the history was published. The console checks all worktrees before
+removing any. If a later checkout changes during removal, earlier removals
+can stand. Review the reported paths before retrying. The task directory under
+`worktrees/` is removed only when empty. Automatic maintenance
+and `stop --remove-worktrees` still require a clean checkout, including ignored files.
+
 ## Storage maintenance
 
 Run `autopilot --json maintenance --dry-run` to inspect one batch. Run
@@ -120,7 +154,7 @@ device and can reflect unrelated activity, compression or deferred reclamation.
 | Managed data | Eligibility |
 | --- | --- |
 | Cache | A producer using the managed cache API owns the blob and publishes it under a writer lease. Readers hold a lease while they use it. Use refreshes the expiry clock. Arbitrary files under the cache root, including pre-existing files, are preserved. v0.10.0 has no cache producer, so the API does not make old unmanaged cache files reclaimable. |
-| Task worktrees | A task has closed and its recorded worktree is idle and clean, including ignored files. Its attached HEAD and private reflog objects must be present in freshly advertised remote history. The worktree is removed without forcing Git and its branch remains. `stop --remove-worktrees` requests immediate removal using the same safety checks and reports its result. |
+| Task worktrees | A task has closed and its recorded worktree is idle and clean, including ignored files. Its HEAD, private reflog and any worktree `FETCH_HEAD` records must be verifiable against freshly advertised remote history. The worktree is removed without forcing Git and its branch remains. `stop --remove-worktrees` requests immediate removal using the same safety checks and reports its result. |
 | Shared clones | The clone has reached the idle age, has no linked worktree, and contains no checkout changes, local-only refs or objects, or unrecognized Git metadata. The worker verifies publication against fresh remote refs. A behind branch tracking the same name on origin can qualify when the clone already has the advertised upstream tip and Git can prove ancestry. Maintenance preserves tracking aliases, divergent branches and branches with a locally unavailable upstream tip. Reused clones record the last managed use. Legacy clones use conservative checkout and Git metadata timestamps. |
 | Raw task archives | The task is closed outside the keep set, current scopes and baselines. Both closure and archive publication must be at least the archive age. The archive and ledger must verify and retrospective synthesis must be settled. The receipt retains the historical result, verified ledger tip and rebuildable facts. The report stays at its original URL. A compact historical report is used when restoring the full HTML would eliminate the disk savings. If the compact report and receipt still leave no net savings, the archive is preserved. Ledger verification and restore report that raw evidence expired. |
 

@@ -257,10 +257,13 @@ class ReadmeLanguagesTest(unittest.TestCase):
                 self.assertEqual(outline(read(name)), source)
 
     def test_every_version_links_the_others_under_the_title(self):
+        title = ('# <img src=".github/autopilot.svg" width="36" height="36" '
+                 'align="absmiddle" alt=""> autopilot')
+        self.assertTrue((ROOT / ".github/autopilot.svg").is_file())
         for name in LANGUAGES:
             with self.subTest(name):
                 lines = read(name).splitlines()
-                self.assertEqual(lines[:3], ["# autopilot", "", switcher(name)])
+                self.assertEqual(lines[:3], [title, "", switcher(name)])
 
     def test_the_tagline_stays_in_english_with_its_translation_below(self):
         below = {}
