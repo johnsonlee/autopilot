@@ -169,8 +169,132 @@ el("toggle").onclick = () => preference("collapsed", !prefs.collapsed);
 el("system-toggle").onclick = () => preference("systemCollapsed", !el("system-panel").hidden);
 el("show-sidebar").onchange = () => preference("collapsed", !el("show-sidebar").checked);
 el("show-system").onchange = () => preference("systemCollapsed", !el("show-system").checked);
-el("settings-toggle").onclick = () => settings.showModal();
 el("settings-close").onclick = el("done").onclick = () => settings.close();
+
+function telegramSettings() {
+    const panel = el("telegram"), token = el("telegram-token"), link = el("telegram-link");
+    const status = el("telegram-status"), error = el("telegram-error"), routing = el("telegram-routing");
+    let ticket = "", timer, revision = 0;
+
+    async function post(body) {
+        const response = await fetch("/api/telegram", {
+            method:"POST", mode:"same-origin", redirect:"error", cache:"no-store",
+            headers:{...headers, "Content-Type":"application/json"}, body:JSON.stringify(body),
+            keepalive:body.action === "cancel",
+            signal:typeof AbortSignal !== "undefined" ? AbortSignal.timeout?.(45000) : undefined
+        });
+        const data = await response.json();
+        return response.ok ? data : {error:data.error || "Telegram request failed."};
+    }
+    function cancel(key) {
+        if (key) post({action:"cancel", ticket:key}).catch(()=>{});
+    }
+    function busy(active) {
+        panel.setAttribute("aria-busy", String(active));
+        for (const name of ["token","continue","confirm","cancel","start","disconnect","retry"])
+            el("telegram-" + name).disabled = active;
+    }
+    function render(data) {
+        const {state, username, owner, topics} = data;
+        const pairing = state === "pairing", confirm = state === "confirm";
+        const stopped = state === "stopped" || state === "error";
+        const connected = state === "connected" || stopped;
+        panel.dataset.state = state;
+        ticket = pairing || confirm ? data.ticket : "";
+        el("telegram-pair").hidden = state !== "disconnected";
+        el("telegram-confirm").hidden = !confirm;
+        el("telegram-cancel").hidden = !ticket;
+        el("telegram-start").hidden = !stopped;
+        el("telegram-disconnect").hidden = !connected;
+        el("telegram-retry").hidden = state !== "unavailable";
+        el("telegram-access").hidden = !confirm;
+        link.hidden = !pairing;
+        if (pairing) link.href = data.link;
+        else link.removeAttribute("href");
+        routing.hidden = !confirm && !connected;
+        routing.textContent = routing.hidden ? "" : topics
+            ? "Each task has its own topic. Use the main chat for Supervisor."
+            : "Reply to a task update to message that task. Other messages go to Supervisor.";
+        error.textContent = data.error || data.detail || "";
+        if (connected) {
+            const label = {error:"Connection error",stopped:"Stopped",connected:"Connected"}[state];
+            status.textContent = label + " · @" + username + " · Account " + owner;
+        } else if (confirm) {
+            // Keep a right-to-left display name separate from the verified numerical ID.
+            status.replaceChildren(document.createTextNode("Approve "), node("bdi", data.account),
+                document.createTextNode(" (ID " + owner + ") for @" + username + "?"));
+        } else if (pairing) status.textContent = "Tap Start in @" + username + ", then return here within 5 minutes.";
+        else if (state === "disconnected") status.textContent = "Connect a bot to message Supervisor from Telegram.";
+        else status.textContent = state === "loading" ? "Checking connection…" : "";
+    }
+    async function update(action) {
+        const request = ++revision;
+        window.clearTimeout(timer);
+        const body = {action};
+        if (action === "pair") {
+            body.token = token.value.trim();
+            token.value = "";
+        } else if (ticket) body.ticket = ticket;
+        if (action === "cancel" || action === "confirm") ticket = "";
+        const polling = action === "poll";
+        if (!polling) busy(true);
+        if (action === "cancel") link.removeAttribute("href");
+        const data = await post(body).catch(()=>({error:"Could not reach Autopilot. Try again."}));
+        // A late response must never reopen pairing or approve a different account.
+        if (request !== revision || !settings.open) {
+            if (action === "pair") cancel(data?.ticket);
+            return;
+        }
+        if (!polling) busy(false);
+        const match = /^https:\/\/t\.me\/([A-Za-z0-9_]{5,32})\?start=[A-Za-z0-9_-]{1,64}$/.exec(data?.link);
+        const valid = polling || action === "pair"
+            ? data?.ticket && (!polling || data.ticket === ticket) &&
+                (data.state === "pairing" && match && match[1] === data.username ||
+                polling && data.state === "confirm" && Number.isSafeInteger(data.owner) && data.owner > 0)
+            : ["disconnected","connected","stopped","error"].includes(data?.state);
+        if (!valid) {
+            if (action !== "cancel") cancel(body.ticket || data?.ticket);
+            render({state:action === "pair" ? "disconnected" : "unavailable",
+                error:data?.error || "Invalid Telegram response. Try again."});
+            (action === "pair" ? token : el("telegram-retry")).focus();
+            return;
+        }
+        // Avoid repeating the same live-region announcement every time we poll.
+        if (!polling || data.state !== "pairing") render(data);
+        if (data.state === "pairing") {
+            if (!polling) link.focus();
+            timer = window.setTimeout(()=>request === revision && update("poll"), 2500);
+        } else if (data.state === "confirm" || action !== "status") {
+            (data.state === "disconnected" ? token : status).focus();
+            (data.state === "confirm" ? el("telegram-actions") : panel).scrollIntoView?.({block:"nearest"});
+        }
+    }
+    function dismiss() {
+        revision++;
+        window.clearTimeout(timer);
+        token.value = "";
+        cancel(ticket);
+        render({state:"loading"});
+    }
+    el("settings-toggle").onclick = () => {
+        render({state:"loading"});
+        settings.showModal();
+        return update("status");
+    };
+    settings.onclose = () => { if (!settings.open) dismiss(); };
+    window.addEventListener("pagehide", dismiss);
+    el("telegram-pair").onsubmit = event => {
+        event.preventDefault();
+        if (token.disabled) return;
+        if (token.value.trim()) return update("pair");
+        token.value = "";
+        token.focus();
+    };
+    for (const action of ["confirm","cancel","disconnect","start","retry"])
+        el("telegram-" + action).onclick = () => update(action === "retry" ? "status" : action);
+}
+telegramSettings();
+
 el("task-picker-toggle").onclick = () => taskPicker.showModal();
 el("task-picker-close").onclick = () => taskPicker.close();
 // Filtering the project tree never changes the selected conversation or reads an inbox.

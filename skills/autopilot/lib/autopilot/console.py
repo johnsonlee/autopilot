@@ -46,6 +46,7 @@ from .storage import Preserve, open_directory, read_regular
 from .task import REOPENED, RESOLVED, STATUSES, Task, check_task_id
 from .task_deletion import TaskDeletion
 from .task_worktrees import task_worktrees
+from .telegram import Telegram
 from .tmux import ENDED, RUNNING, UNKNOWN, census
 
 INVALID = (OSError, Preserve, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError, EOFError, tarfile.TarError, zlib.error)
@@ -106,6 +107,7 @@ class Console:
         # The shared supervisor: says whether a direct message can be answered, and is
         # woken by one. None serves the conversation without either.
         self.supervisor = supervisor
+        self.telegram = Telegram(supervisor)
         self.direct_status = supervisor.direct_status if supervisor else lambda live=None: UNOBSERVED.copy()
         self.wake = supervisor.wake_direct if supervisor else bool
         self.stated = {}  # task id: (report version, the session state that report states)
@@ -121,6 +123,11 @@ class Console:
     def recover_watchdog(self):
         """Restore supervision independently of browser visits. Leave a fresh home untouched."""
         shared = self.supervisor
+        if shared.telegram.enabled.exists():
+            shared.ensure(standby=False)
+            # A running older watchdog may have no Telegram support.
+            shared.telegram.ensure()
+            return
         if shared.paused.exists() or shared._held(shared.root / "watchdog.lock"):
             return
         # Checking demand opens the message database. Never create it just to poll.
@@ -631,7 +638,7 @@ def handler(console):
             if not origin or not self.conversation_request(origin):
                 return
             match = re.fullmatch(r"/api/(messages|channel|deletion)/([a-z0-9][a-z0-9-]{0,63})", self.path)
-            if not match and self.path != DIRECT_PATH:
+            if not match and self.path not in (DIRECT_PATH, "/api/telegram"):
                 self.send_error(404)
                 return
             try:
@@ -642,6 +649,9 @@ def handler(console):
                     raise ValueError("invalid message size")
                 self.connection.settimeout(5)
                 data = json.loads(self.rfile.read(int(sizes[0])))
+                if self.path == "/api/telegram":
+                    code, result = console.telegram.request(data)
+                    return self.respond("application/json", json.dumps(result).encode(), POLICY, origin, code)
                 if not match:
                     body = console.post_direct(data)
                 elif match[1] == "deletion":

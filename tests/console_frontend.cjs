@@ -102,6 +102,8 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
     const sessionStorage={getItem:key=>tab?.get(key) ?? (!fresh && key==="autopilot.selection" ? '{"briefing":false}' : null),
         setItem:(key,value)=>tab?.set(key,value),removeItem:key=>tab?.delete(key)};
     const fetch = async (url,options) => {
+        if (url === "/api/telegram") return h.telegram ? h.telegram(options) :
+            {ok:true,json:async()=>({state:"disconnected"})};
         const direct=url.split("?")[0]==="/api/supervisor/messages";
         if (direct || url.startsWith("/api/messages/") || url.startsWith("/api/preview/")) h.endpoints.push(url);
         if (url.startsWith("/api/deletion/")) return h.deletion(url,options);
@@ -247,6 +249,180 @@ test("workspace tabs keep the task, draft and reading position with keyboard nav
     assert.equal(h.document.activeElement,ids["conversation-tab"]);
     assert.equal(ids.draft.value,"draft for this task");
     assert.equal(viewport.scrollTop,200);
+});
+
+function telegramHarness() {
+    const h = harness(), {ids} = h, requests = [], replies = [];
+    let clock = null;
+    h.window.setTimeout = (fn,delay) => clock = {fn,delay};
+    h.window.clearTimeout = handle => { if (handle === clock) clock = null; };
+    h.telegram = options => {
+        requests.push({...options,body:JSON.parse(options.body)});
+        const item = replies.shift();
+        return item instanceof Promise ? item : {ok:!item?.error,json:async()=>item};
+    };
+    const send = () => {
+        let prevented = false;
+        const result = ids["telegram-pair"].onsubmit({preventDefault(){ prevented = true; }});
+        assert.equal(prevented,true);
+        return result;
+    };
+    return {h,ids,requests,replies,send,poll:()=>clock};
+}
+
+const pairing = {state:"pairing",username:"My_TestBot",topics:true,
+    link:"https://t.me/My_TestBot?start=ABC-123_a",ticket:"temporary-ticket"};
+const approval = {state:"confirm",username:pairing.username,owner:12345,account:"<img> @tester",
+    ticket:pairing.ticket,topics:true};
+const connected = {state:"connected",username:pairing.username,owner:approval.owner,topics:true};
+
+test("Telegram pairs through Settings and requires approval for the specific account",async()=>{
+    const {h,ids,requests,replies,send,poll} = telegramHarness();
+    assert.match(html,/<input id="telegram-token" type="password" [^>]*autocomplete="off"/);
+    assert.match(html,/<a [^>]*id="telegram-link" target="_blank" rel="noreferrer noopener"/);
+    assert.match(html,/control Supervisor[^<]*new Supervisor replies, task updates and RSI proposals/);
+    await settle();
+    assert.equal(requests.length,0);
+    replies.push({state:"disconnected"},pairing,pairing,approval,connected,{state:"disconnected"});
+    await ids["settings-toggle"].onclick();
+    assert.equal(ids["telegram-pair"].hidden,false);
+    ids["telegram-token"].value = "   ";
+    await send();
+    assert.equal(requests.length,1);
+    ids["telegram-token"].value = "  private-credential  ";
+    const started = send();
+    assert.equal(ids["telegram-token"].value,"");
+    assert.equal(ids["telegram-continue"].disabled,true);
+    await started;
+    assert.equal(h.document.activeElement,ids["telegram-link"]);
+    assert.equal(ids["telegram-link"].href,pairing.link);
+    assert.equal(ids["telegram-confirm"].hidden,true);
+    assert.equal(poll().delay,2500);
+    await poll().fn();
+    assert.equal(ids["telegram-confirm"].hidden,true);
+    await poll().fn();
+    assert.equal(poll(),null);
+    assert.equal(ids["telegram-link"].href,undefined);
+    assert.equal(ids["telegram-confirm"].hidden,false);
+    assert.equal(ids["telegram-access"].hidden,false);
+    assert.match(ids["telegram-status"].text(),/<img> @tester .*12345.*My_TestBot/);
+    assert.equal(ids["telegram-status"].querySelectorAll("bdi")[0].textContent,approval.account);
+    assert.match(ids["telegram-routing"].textContent,/own topic/);
+    assert.equal(h.document.activeElement,ids["telegram-status"]);
+    await ids["telegram-confirm"].onclick();
+    assert.equal(ids["telegram-disconnect"].hidden,false);
+    assert.equal(ids["telegram-start"].hidden,true);
+    assert.match(ids["telegram-status"].textContent,/Connected.*12345/);
+    ids["show-system"].onchange();
+    assert.doesNotMatch(JSON.stringify(h.saved),/private-credential|temporary-ticket|t\.me/);
+    await ids["telegram-disconnect"].onclick();
+    assert.equal(ids["telegram-pair"].hidden,false);
+    ids.done.onclick();
+    assert.deepEqual(requests.map(r=>r.body),[{action:"status"},{action:"pair",token:"private-credential"},
+        {action:"poll",ticket:pairing.ticket},{action:"poll",ticket:pairing.ticket},
+        {action:"confirm",ticket:pairing.ticket},{action:"disconnect"}]);
+    for (const request of requests) {
+        assert.equal(request.method,"POST");
+        assert.equal(request.mode,"same-origin");
+        assert.equal(request.redirect,"error");
+        assert.equal(request.cache,"no-store");
+        assert.equal(request.headers["X-Autopilot-Console"],"1");
+        assert.equal(request.headers["Content-Type"],"application/json");
+    }
+});
+
+test("Telegram cancels on close, clears draft tokens and never restores a stale pairing",async()=>{
+    for (const phase of ["token","pair","pairing","poll","confirm","cancel","pagehide"]) {
+        const {h,ids,requests,replies,send,poll} = telegramHarness();
+        let finish;
+        const deferred = new Promise(resolve=>finish=value=>resolve({ok:true,json:async()=>value}));
+        replies.push({state:"disconnected"},phase==="pair"?deferred:pairing);
+        await ids["settings-toggle"].onclick();
+        ids["telegram-token"].value = "secret";
+        let operation;
+        if (phase!=="token") {
+            operation = send();
+            if (phase!=="pair") await operation;
+            if (phase==="poll" || phase==="confirm") {
+                replies.push(phase==="poll"?deferred:approval);
+                operation = poll().fn();
+                if (phase==="confirm") await operation;
+            }
+        }
+        replies.push({state:"disconnected"});
+        if (phase==="cancel") await ids["telegram-cancel"].onclick();
+        if (phase==="pagehide") h.listeners.pagehide();
+        else ids.settings.close();
+        assert.equal(ids["telegram-token"].value,"");
+        assert.equal(poll(),null);
+        assert.equal(ids["telegram-link"].href,undefined);
+        if (phase==="poll" || phase==="pair") {
+            replies.unshift({state:"disconnected"});
+            await ids["settings-toggle"].onclick();
+            finish(phase==="poll"?approval:pairing);
+            await operation;
+            assert.equal(ids["telegram-pair"].hidden,false);
+            assert.equal(ids["telegram-confirm"].hidden,true);
+        }
+        const cancels = requests.filter(r=>r.body.action==="cancel");
+        assert.equal(cancels.length,phase==="token"?0:1,phase);
+        if (cancels.length) assert.equal(cancels[0].body.ticket,pairing.ticket);
+    }
+});
+
+test("Telegram rejects untrusted links and renders safe API failures as plain text",async()=>{
+    const {h,ids,replies,send,poll} = telegramHarness();
+    replies.push({state:"disconnected"},{error:"Invalid <Secret>"});
+    await ids["settings-toggle"].onclick();
+    ids["telegram-token"].value = "secret";
+    await send();
+    assert.equal(ids["telegram-error"].textContent,"Invalid <Secret>");
+    assert.equal(h.document.activeElement,ids["telegram-token"]);
+    for (const link of ["javascript:alert(1)","https://t.me.evil.test/My_TestBot?start=a",
+        "https://t.me/OtherBot?start=a",pairing.link+"&redirect=true"]) {
+        replies.push({...pairing,link},{state:"disconnected"});
+        ids["telegram-token"].value = "secret";
+        await send();
+        assert.equal(ids["telegram-link"].href,undefined);
+        assert.equal(poll(),null);
+        assert.match(ids["telegram-error"].textContent,/Invalid Telegram/);
+    }
+});
+
+test("Telegram ignores queued polls after closing and never accepts a mismatched ticket",async()=>{
+    const {ids,requests,replies,send,poll} = telegramHarness();
+    replies.push({state:"disconnected"},pairing,{...approval,ticket:"other-ticket"},{state:"disconnected"});
+    await ids["settings-toggle"].onclick();
+    ids["telegram-token"].value = "secret";
+    await send();
+    const queued = poll();
+    await queued.fn();
+    assert.equal(ids["telegram-confirm"].hidden,true);
+    assert.equal(ids["telegram-retry"].hidden,false);
+    assert.deepEqual(requests.at(-1).body,{action:"cancel",ticket:pairing.ticket});
+    ids["settings-close"].onclick();
+    await queued.fn();
+    assert.equal(requests.length,4);
+});
+
+test("Telegram status can be retried and a stopped bridge can be restarted",async()=>{
+    for (const state of ["error","stopped"]) {
+        const {ids,requests,replies} = telegramHarness();
+        replies.push(Promise.reject(Error("private network details")),
+            {...connected,state,topics:false,detail:"Check bot access."},connected);
+        await ids["settings-toggle"].onclick();
+        assert.equal(ids["telegram-retry"].hidden,false);
+        assert.doesNotMatch(ids["telegram-error"].textContent,/private/);
+        await ids["telegram-retry"].onclick();
+        assert.equal(ids["telegram-start"].hidden,false);
+        assert.equal(ids["telegram-disconnect"].hidden,false);
+        assert.match(ids["telegram-routing"].textContent,/Reply to a task update/);
+        assert.equal(ids["telegram-error"].textContent,"Check bot access.");
+        await ids["telegram-start"].onclick();
+        assert.equal(ids["telegram-start"].hidden,true);
+        assert.equal(ids["telegram-error"].textContent,"");
+        assert.deepEqual(requests.map(r=>r.body.action),["status","status","start"]);
+    }
 });
 
 test("settings and rail controls share saved preferences independently of the task",async()=>{

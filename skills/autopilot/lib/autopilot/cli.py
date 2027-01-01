@@ -747,6 +747,11 @@ class App:
                    self.installed.root / "bin" / "autopilot", self.env)
         return 0, {}
 
+    def cmd_telegram_run(self, args: argparse.Namespace) -> Outcome:
+        from .telegram_bridge import run
+        run(self.shared_supervisor)
+        return 0, {}
+
     def cmd_serve(self, args: argparse.Namespace) -> Outcome:
         from .console_session import detach, notifier
 
@@ -1749,6 +1754,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--port", type=int, default=8765, help="loopback port (0 picks a free port)")
     sub.add_argument("--open", action="store_true", help="open the URL in your browser")
     supervisor_agent(sub)
+    telegram = group("telegram", "receive private messages from a bot paired in Console Settings")
+    add("run", "cmd_telegram_run", "run the managed Telegram session", telegram)
     messaging = group("messaging", "run the built-in messaging MCP")
     add("mcp", "cmd_messaging_mcp", "serve messaging over stdio", messaging)
     sub = add("worker", "cmd_message_worker", "launch an inner agent with a task-scoped MCP", messaging)
