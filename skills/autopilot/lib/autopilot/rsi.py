@@ -1,13 +1,14 @@
 """Optional, supervisor-wide reviewer. No task, worker slot or inbox credential."""
 from __future__ import annotations
 
+import re
 from uuid import uuid4
 
 from .assistants import MARKER, Assistants, launch_helper
 from .lock import locked
-from .rsi_review import Review
+from .rsi_review import Review, read_record
 from .storage import durable_json
-from .tmux import ENDED, TmuxSession, census
+from .tmux import ENDED, KEPT, TmuxSession, census
 
 
 class RSI:
@@ -20,8 +21,8 @@ class RSI:
 
     def session(self):
         # A stored value can only name this supervisor's dedicated pane.
-        key = self.shared.read_record(self.config).get("key", "")
-        if not isinstance(key, str) or len(key) != 32 or not key.isalnum():
+        key = read_record(self.config).get("key", "")
+        if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{32}", key):
             return ""
         return self.shared.session + "-rsi-" + key
 
@@ -34,8 +35,10 @@ class RSI:
             shared = self.shared
             if not name or shared.paused.exists():
                 return
-            state, _ = census(shared.runner).state(name)
+            state, reason = census(shared.runner).state(name)
             if state == ENDED and shared.runner.which(shared.agent):
+                if reason == KEPT:
+                    TmuxSession(shared.runner, name).kill()
                 launch_helper(shared, self.root, name, shared.agent, "rsi", "run")
 
     def suspend(self, *, disable=False):

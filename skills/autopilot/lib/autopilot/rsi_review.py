@@ -25,7 +25,7 @@ PROMPT = (
 )
 
 
-def _record(path):
+def read_record(path):
     try:
         data = json.loads(read_regular(path))
         return data if isinstance(data, dict) else {}
@@ -40,7 +40,7 @@ class Review:
         self.history = self.root / "history.json"
 
     def _evidence(self):
-        state = _record(self.shared.home.retro / "state.json")
+        state = read_record(self.shared.home.retro / "state.json")
         synthesis = state.get("synthesis")
         if state.get("pending", True) is not None or not isinstance(synthesis, dict):
             return None
@@ -61,6 +61,10 @@ class Review:
         token, signals = evidence
         path = self.root / (token + ".json")
         if path.exists():
+            # Only the owner of run.lock calls step, so an unfinished claim
+            # belongs to an interrupted process. Never replay its model call.
+            if read_record(path).get("running"):
+                durable_json(path, {"error": "Review interrupted. Check the evidence directly."})
             return
         shared = self.shared
         probe = ResourceProbe(shared.runner, system=platform.system(), sleep=shared.sleep)
@@ -73,12 +77,12 @@ class Review:
         metrics = compounding(shared.home)["metrics"]
         if not metrics or self._evidence() != evidence:
             return
-        prior = _record(self.history).get("text", "")
+        prior = read_record(self.history).get("text", "")
         clean = Redactor().redact
         history = clean(prior)[-2 * LIMIT:] if isinstance(prior, str) else ""
         inputs = json.dumps(dict(new_signals=signals, recent_metrics=metrics, past_proposals=history))
         # Claim before invoking the CLI. Even an interrupted turn cannot repeatedly spend on this evidence.
-        durable_json(path, {})
+        durable_json(path, {"running": True})
         try:
             result = shared.runner.run(COMMANDS[shared.agent], input=PROMPT + "\n" + inputs,
                                        cwd=str(self.root), timeout=600)
@@ -98,7 +102,7 @@ class Review:
         if not evidence:
             return None
         token, _ = evidence
-        record = _record(self.root / (token + ".json"))
+        record = read_record(self.root / (token + ".json"))
         key = "proposal" if "proposal" in record else "error"
         text = record.get(key)
         if not isinstance(text, str) or not text.strip():

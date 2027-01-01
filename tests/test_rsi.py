@@ -86,6 +86,18 @@ class RSITest(Case):
             self.rsi.command("stop")
         self.assertTrue(self.rsi.config.exists())
 
+    def test_replaces_only_the_exact_retained_dead_pane(self):
+        name = self.cli("rsi", "start")["session"]
+        self.sim.sessions[name + "-other"] = []
+        self.sim.dead = 1
+        self.rsi.ensure()
+        self.sim.dead = None
+        self.assertEqual(self.cli("rsi")["state"], "running")
+        self.assertEqual(self.runner.argvs("tmux", "kill-session"), [["tmux", "kill-session", "-t", "=" + name]])
+        self.rsi.config.write_text("{")
+        self.rsi.ensure()
+        self.assertFalse(self.rsi.session())
+
     def test_session_identity_and_exclusive_runner(self):
         self.runner.missing.add("codex")
         with self.assertRaisesRegex(ValueError, "unavailable"):

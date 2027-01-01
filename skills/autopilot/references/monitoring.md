@@ -30,7 +30,7 @@ round. Expand individual items to see supporting evidence. Past steps and
 issues appear only when available. Conversations group updates by topic or
 event. Adjacent supervisor assessments from one round share a heading.
 
-[Inbox events](#inbox-events) · [Missing samples](#missing-samples) · [System](#system) · [Task progress](#task-progress) · [Compounding](#compounding)
+[Inbox events](#inbox-events) · [Missing samples](#missing-samples) · [System](#system) · [Task progress](#task-progress) · [Compounding](#compounding) · [Dedicated supervisor review](#dedicated-supervisor-review)
 
 ## Inbox events
 

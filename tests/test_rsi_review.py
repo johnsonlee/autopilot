@@ -113,6 +113,18 @@ class ReviewTest(RetroCase):
         self.publish(4)
         self.assertIsNone(self.review.event())
 
+    def test_interrupted_claim_is_reported_once_and_never_replayed(self):
+        self.publish(1)
+        token = self.publish(2)
+        durable_json(self.review.root / (token + ".json"), {"running": True})
+        self.assertIsNone(self.review.event())
+        self.review.step()
+        self.assertIn("interrupted", self.review.event()["error"])
+        self.review.ack(token)
+        self.review.step()
+        self.assertFalse(self.runner.argvs("codex"))
+        self.assertIsNone(self.review.event())
+
     def test_failed_reviews_never_publish_cli_output_or_retry_the_same_signal(self):
         self.publish(1)
         for number, failure in enumerate((Result(1, "secret diagnostic"), Result(0, " "),
