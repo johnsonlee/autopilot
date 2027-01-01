@@ -107,7 +107,7 @@ class Bridge:
     def send(self, text, scope=DIRECT, title="", attachment=None, *, queued=None, sent_parts=0):
         options = {}
         if attachment:
-            text = caption(self.shared.home, scope, attachment, text)
+            text = caption(attachment, text)
         if scope != DIRECT:
             name = self.clean(title).strip() or scope
             if self.topics:

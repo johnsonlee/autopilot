@@ -1772,7 +1772,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("run", "cmd_telegram_run", "run the managed Telegram session", telegram)
     sub = add("send", "cmd_telegram_send", "queue a staged file for the paired user", telegram)
     sub.add_argument("task", help="task ID or @supervisor for direct chat")
-    sub.add_argument("filename", help="basename in the shared supervisor's telegram/outgoing/<task>/")
+    sub.add_argument("filename", help="basename in supervisor/telegram/outgoing/<task>/ under the state root")
     sub.add_argument("--caption", default="")
     messaging = group("messaging", "run the built-in messaging MCP")
     add("mcp", "cmd_messaging_mcp", "serve messaging over stdio", messaging)

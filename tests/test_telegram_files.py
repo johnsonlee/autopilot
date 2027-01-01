@@ -88,7 +88,8 @@ class TelegramFilesTest(Case):
         for name, suffix in (("doc.tar.gz", ".gz"), ("noext", ""), ("file.中文", ""), ("doc.1234567890AB", ".1234567890AB"),
                              ("doc.1234567890ABC", "")):
             meta = dict(key=key, name=name)
-            self.assertEqual(files.file_path(self.home, DIRECT, meta), self.session.root / "files" / (key + suffix))
+            self.assertEqual(files.file_path(self.home, DIRECT, meta),
+                             self.home.supervisor / "telegram" / "files" / (key + suffix))
             self.assertEqual(files.file_path(self.home, "review", meta), self.task.dir / "telegram" / (key + suffix))
         for bad in ("../secret", "0" * 31, "A" * 32):
             with self.assertRaises(ValueError):
@@ -171,8 +172,19 @@ class TelegramFilesTest(Case):
                 result = self.send(name, text="")
             meta = result["attachment"]
             self.assertIs(meta["photo"], expected)
-            self.assertEqual(files.caption(self.home, DIRECT, meta, result["content"]), "")
+            self.assertEqual(files.caption(meta, result["content"]), "")
             self.assertEqual(files.read_attachment(self.home, DIRECT, meta), data)
+
+    def test_moved_private_attachment_preserves_caption_without_an_absolute_path(self):
+        alias = self.root / "state-alias"
+        alias.symlink_to(self.home.root, target_is_directory=True)
+        with mock.patch.object(self.home, "root", alias):
+            with files.snapshot(self.home, DIRECT, "file.txt", b"data", False) as meta:
+                text = files.body(self.home, DIRECT, meta, "Report\nLocal file: my own text")
+                self.assertIn(str(alias.resolve() / "supervisor/telegram/files"), text)
+                old = text.replace("/supervisor/telegram/", "/shared-supervisor/telegram/")
+                self.assertEqual(files.caption(meta, old), "Report\nLocal file: my own text")
+                self.assertEqual(files.read_attachment(self.home, DIRECT, meta), b"data")
 
     def test_failed_publication_rolls_back_snapshot_and_keeps_staged_source(self):
         source = self.stage / "review" / "draft.pdf"

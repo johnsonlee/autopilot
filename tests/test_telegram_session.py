@@ -2,7 +2,7 @@
 import shlex
 from unittest import mock
 
-from .support import Case, Result, SKILL, TmuxSim
+from .support import Case, Result, SKILL, Task, TmuxSim
 from autopilot.agent_messaging import TOKEN
 from autopilot.console import Console
 from autopilot.lock import locked
@@ -24,6 +24,26 @@ class TelegramSessionTest(Case):
     def configure(self):
         self.bridge.root.mkdir(parents=True, mode=0o700)
         durable_json(self.bridge.config, {"token": "secret-bot-token"})
+
+    def test_telegram_lives_with_supervisor_data_and_is_not_a_task(self):
+        self.configure()
+        self.assertEqual(self.bridge.root, self.home.supervisor / "telegram")
+        self.assertFalse((self.shared.root / "telegram").exists())
+        with self.assertRaisesRegex(ValueError, "reserved"):
+            Task.create(self.home, "New task", self.clock(), "telegram")
+        self.assertNotIn("telegram", self.home.task_ids())
+
+    def test_existing_task_named_telegram_keeps_its_directory(self):
+        # Simulate an installation that created this task before bot support.
+        with mock.patch.object(self.home, "RESERVED_FOR_CREATION", self.home.RESERVED):
+            task = Task.create(self.home, "Bot", self.clock(), "telegram")
+        bridge = self.app().shared_supervisor.telegram
+        self.assertEqual(bridge.root, self.home.supervisor / "@telegram")
+        bridge.root.mkdir(mode=0o700)
+        self.assertEqual(Task.load(self.home, "telegram").id, "telegram")
+        self.assertFalse((task.dir / "files").exists())
+        task.dir.rename(self.root / "retired")
+        self.assertEqual(self.app().shared_supervisor.telegram.root, bridge.root)
 
     def test_opt_in_and_scoped_shutdown(self):
         self.assertEqual(self.bridge.status()["state"], "disabled")

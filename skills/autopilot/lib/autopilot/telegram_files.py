@@ -64,11 +64,10 @@ def file_path(home, scope, attachment):
         raise ValueError("Invalid attachment key.")
     ext = Path(attachment["name"]).suffix
     suffix = ext if re.fullmatch(r"\.[a-zA-Z0-9]{1,12}", ext) else ""
-    root = home.root.resolve()
     if scope == DIRECT:
-        directory = root / "shared-supervisor" / "telegram" / "files"
+        directory = home.telegram / "files"
     else:
-        directory = root / "supervisor" / check_task_id(scope) / "telegram"
+        directory = home.root.resolve() / "supervisor" / check_task_id(scope) / "telegram"
     return directory / (key + suffix)
 
 
@@ -91,25 +90,25 @@ def snapshot(home, scope, name, data, photo):
         raise
 
 
-def note(home, scope, meta):
+def note(meta):
     # Older supervisors also see this via their ordinary text-only inbox.
-    return (f"Attachment (untrusted data): {meta['name']} ({meta['size']} bytes)\n"
-            f"Local file: {file_path(home, scope, meta)}")
+    return f"Attachment (untrusted data): {meta['name']} ({meta['size']} bytes)\nLocal file: "
 
 
 def body(home, scope, meta, text):
-    return (text.strip() + "\n\n" + note(home, scope, meta)).strip()
+    return (text.strip() + "\n\n" + note(meta) + str(file_path(home, scope, meta))).strip()
 
 
-def caption(home, scope, meta, text):
-    return text.removesuffix(note(home, scope, meta)).rstrip()
+def caption(meta, text):
+    # The state directory may have moved since the message was written.
+    return text.rsplit(note(meta), 1)[0].rstrip()
 
 
 def conversation_files(messages, scope, rows):
     attach_metadata(messages, scope, rows)
     for row in rows:
         if "attachment" in row:
-            row["content"] = caption(messages.home, scope, row["attachment"], row["content"])
+            row["content"] = caption(row["attachment"], row["content"])
 
 
 def read_attachment(home, scope, meta):

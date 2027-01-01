@@ -17,7 +17,7 @@ MARKER = "AUTOPILOT_TELEGRAM_SESSION"
 class TelegramSession:
     def __init__(self, shared):
         self.shared = shared
-        self.root = shared.root / "telegram"
+        self.root = shared.home.telegram
         self.config = self.root / "config.json"
         self.enabled = self.root / "enabled.json"
         self.lock = self.root / "control.lock"

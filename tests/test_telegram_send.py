@@ -74,7 +74,9 @@ class TelegramSendTest(Case):
 
             self.assertNotIn("telegram", inbox())
             self.messages.send(Principal(USER), DIRECT, SUPERVISOR, "Please send the report")
-            self.assertIn("telegram send", inbox()["telegram"])
+            hint = inbox()["telegram"]
+            self.assertIn("telegram send", hint)
+            self.assertIn(str(self.home.supervisor / "telegram" / "outgoing"), hint)
             self.session.enabled.unlink()
             self.assertNotIn("telegram", inbox())
 
