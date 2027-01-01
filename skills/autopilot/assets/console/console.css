@@ -213,14 +213,10 @@ body[data-collapsed=true] #conversation-list #settings-toggle {justify-content:c
 @container thread (max-width:800px) {
     .message[data-follow=true]::before {display:none}
 }
-.message-detail summary {list-style:none;cursor:pointer;border-radius:4px;display:grid;
-    grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}
+.message-detail summary {list-style:none;cursor:pointer;border-radius:4px;display:block}
 .message-detail summary::-webkit-details-marker {display:none}
 .message-excerpt {white-space:pre-line;overflow-wrap:anywhere;unicode-bidi:plaintext;
-    display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-@container thread (max-width:480px) {
-    .message-excerpt {-webkit-line-clamp:3}
-}
+    display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .message-expand,.message-collapse {display:inline-block;color:var(--accent);font-size:13px;font-weight:550;
     line-height:24px}
 .message-collapse {margin:0 0 8px}
@@ -565,17 +561,17 @@ body[data-docked=true] #activity-task {display:none}
 .check-mark[data-active]::before {content:"";margin-left:2px;border:4px solid transparent;border-left:6px solid currentColor;border-right:0}
 .work-row:is([data-state=Blocked],[data-state="Needs you"]) .check-mark[data-fill=unknown] {
     border:1.5px solid var(--amber);color:var(--amber);background:color-mix(in srgb,var(--amber) 10%,transparent);font-size:13px;font-weight:700}
-.criterion summary span {display:block}
-.criterion summary span + span {margin-top:3px}
+.criterion-heading {position:relative;overflow-wrap:anywhere}
+.criterion-heading span {display:block}
+.criterion-heading span + span {margin-top:3px}
 :is(.work-row,.criterion) summary:focus-visible .check-mark::after,.check-mark:hover::after {
     content:attr(aria-label);position:absolute;left:0;bottom:calc(100% + 5px);z-index:2;
     background:var(--text);color:var(--terminal);font:500 12px/1.4 var(--sans);
     border-radius:5px;padding:3px 8px;white-space:nowrap;pointer-events:none
 }
 .criterion .criterion-name {font-size:15px;font-weight:460;line-height:1.52}
-.work-row:not([open]) > summary strong,.criterion:not([open]) .criterion-name {
+.work-row:not([open],[data-state="Needs you"],[data-state="Blocked"]) > summary strong {
     display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.criterion:not([open]) .criterion-name {-webkit-line-clamp:3}
 .work-row .work-meta,.criterion strong {font-size:13px}
 
 /* Message content is constrained by the pane. Only wide code and tables scroll. */
@@ -639,7 +635,7 @@ body[data-collapsed=true] #conversation-list #brief-link span {display:none}
 .decision-item,.brief-task header {display:flex;align-items:center;gap:12px}
 .decision-item {padding-block:8px}
 .decision-item:last-child {padding-bottom:2px}
-.decision-item+.decision-item,#decision-list>details {border-top:1px solid color-mix(in srgb,var(--amber) 20%,transparent)}
+.decision-item+.decision-item {border-top:1px solid color-mix(in srgb,var(--amber) 20%,transparent)}
 .decision-item>div {flex:1;min-width:0}
 .decision-item strong {font-weight:600}
 .decision-item small {display:flex;align-items:baseline;gap:10px;margin-top:3px}
@@ -650,14 +646,7 @@ body[data-collapsed=true] #conversation-list #brief-link span {display:none}
 .decision-item .brief-action {background:var(--accent);color:var(--terminal);padding-inline:18px}
 .decision-item .brief-action:hover {background:color-mix(in srgb,var(--accent) 85%,var(--text))}
 .decision-item .brief-action:focus-visible {outline-offset:3px}
-#decision-list>details>summary {display:flex;gap:8px;align-items:center;padding-block:10px;font-weight:600;
-    color:var(--accent);font-size:15px}
-#decision-list>details[open]>summary::after {transform:rotate(45deg)}
-.decision-question summary {display:flex;align-items:baseline;gap:8px}
-.decision-question:not([open]) strong {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.decision-question summary:hover {color:var(--accent)}
-.brief-outcome {display:block;margin:4px 0 0 22px;color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.brief-task details[open] .brief-outcome {white-space:normal;overflow-wrap:anywhere}
+.brief-outcome {display:block;margin:4px 0 0 22px;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
 .brief-page [data-tone=good],.brief-page [data-tone=live] {color:var(--accent)}
 .brief-list {--inset:20px;--gutter:clamp(16px,2cqi,40px);--actions:60px;
     --columns:minmax(0,1fr) clamp(160px,16cqi,246px) clamp(128px,12cqi,176px) 78px;
@@ -688,17 +677,16 @@ body[data-collapsed=true] #conversation-list #brief-link span {display:none}
 .brief-task>details[open] .brief-now {display:none}
 .brief-queue>summary {display:flex;align-items:center;gap:8px;color:var(--accent);font-weight:550;
     min-height:40px;margin-top:6px}
-.brief-queue>summary::before,#decision-list>details>summary::after {content:"";width:6px;height:6px;border:solid currentColor;
+.brief-queue>summary::before {content:"";width:6px;height:6px;border:solid currentColor;
     border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
 .brief-queue[open]>summary::before {transform:rotate(45deg)}
 .brief-name {position:relative;display:-webkit-box;min-width:0;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;
     padding-left:22px;font-size:17px;line-height:1.4;font-weight:600;letter-spacing:-.01em}
 .brief-task>details[open] .brief-name {-webkit-line-clamp:unset}
-.brief-name::before,#inactive-count::before,.decision-question summary::after {content:"";display:inline-block;width:6px;height:6px;
+.brief-name::before,#inactive-count::before {content:"";display:inline-block;width:6px;height:6px;
     transform:rotate(-45deg);border:solid var(--muted);border-width:0 1.5px 1.5px 0;flex:none}
 .brief-name::before,#inactive-count::before {position:absolute;left:2px;top:calc(50% - 4px)}
-.brief-task details[open] .brief-name::before,#inactive[open] #inactive-count::before,
-.decision-question[open] summary::after {transform:rotate(45deg)}
+.brief-task details[open] .brief-name::before,#inactive[open] #inactive-count::before {transform:rotate(45deg)}
 .brief-chat {position:absolute;right:9px;top:11px;width:44px;min-height:44px}
 .brief-progress,.brief-state {display:flex;align-items:center;gap:8px;font-size:15px;font-weight:520;color:var(--text)}
 .brief-progress:has(>.sr)::before,.brief-updated:has(>.sr)::before {content:"—";color:var(--muted)}
@@ -780,7 +768,7 @@ body[data-collapsed=true] #conversation-list #brief-link span {display:none}
     #decisions[data-empty=false] {padding:12px}
     .decision-item {align-items:start;gap:8px}
     .decision-item .brief-action {padding-inline:12px}
-    #decision-list>details>summary,.brief-action {min-height:44px}
+    .brief-action {min-height:44px}
     .brief-list {--gutter:8px}
     .brief-task>details>summary {grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;
         padding-right:var(--inset);margin-right:0}
@@ -848,68 +836,63 @@ body[data-collapsed=true] #conversation-list .groups {visibility:hidden}
     .project-head .project-caret {flex-basis:44px}
 }
 #channel-graph {container:team / inline-size;min-height:0;padding:28px 20px;background:var(--base);overflow:auto}
-#channel-hub {display:flex;gap:12px;align-items:center;justify-content:center}
+#channel-hub,#channel-map {max-width:1140px;margin-inline:auto}
+#channel-hub {display:flex;gap:12px;align-items:center}
 #channel-hub svg {width:42px;height:42px;stroke:none}
 #channel-hub h2,#channel-title {font-size:17px;color:var(--text);letter-spacing:-.01em}
 #channels small,#channel-detail,#channel-empty,#channel-none {color:var(--muted);font-size:13px}
 #channel-empty:empty,#channel-error:empty,#channel-send-error:empty {display:none}
 #channel-none {margin-top:18px;text-align:center}
-#channel-map {--wire:color-mix(in srgb,var(--muted) 42%,var(--edge));position:relative;display:flex;
-    margin:0 auto;justify-content:center;max-width:1380px;padding-top:32px;flex-wrap:wrap}
-#channel-map:not(:empty)::before {content:"";position:absolute;border-left:1px solid var(--wire);top:8px;height:25px;left:50%}
-.team-branch {position:relative;min-width:0;flex:1 1 280px;max-width:470px;padding:22px 12px 0}
-.team-branch::before,.team-branch::after {content:"";position:absolute;top:0;left:50%;height:22px;border-left:1px solid var(--wire)}
-.team-branch::after {inset:0 0 auto;height:0;border-top:1px solid var(--wire);border-left:0}
-.team-branch:first-child::after {left:50%}
-.team-branch:last-child::after {right:50%}
-.channel-node {position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;text-align:left;
-    padding:13px 15px;width:100%;gap:6px 8px;font-size:14px;background:var(--terminal);border:1px solid var(--edge);border-radius:9px}
+/* The supervisor follows tasks. All members of a task have equal depth. */
+#channel-map {--wire:color-mix(in srgb,var(--muted) 36%,var(--edge));--indent:44px}
+.project-team {position:relative;padding:26px 0 0 var(--indent);min-width:0}
+.project-team::before,.project-team::after {content:"";position:absolute;left:20px}
+.project-team::before {top:0;bottom:0;border-left:1px solid var(--wire)}
+.project-team:last-child::before {bottom:auto;height:38px}
+.project-team::after {top:38px;width:calc(var(--indent) - 28px);border-top:1px solid var(--wire)}
+.project-team h3 {font-size:16px;line-height:1.5;font-weight:620;margin:0 0 10px;color:var(--text);overflow-wrap:anywhere}
+.team-members {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.channel-node {display:grid;align-content:start;text-align:left;min-width:0;gap:6px;padding:12px 14px;
+    border:1px solid var(--edge);border-radius:8px;background:var(--terminal);container:member / inline-size}
 .channel-node:hover {border-color:var(--accent)}
 .channel-node[aria-pressed=true] {border-color:var(--accent);background:var(--selection)}
-.member-name {display:flex;gap:7px;align-items:center;min-width:0;flex-wrap:wrap}
+.member-name,.member-state,.handoff,.channel-edge {display:flex;align-items:center;gap:6px;min-width:0}
 .member-name strong {font-size:15px;font-weight:630}
-.member-name svg {width:17px;height:17px;color:var(--accent)}
-.member-agent {font-size:13px;color:var(--muted)}
-.member-state {display:flex;align-items:center;gap:6px;justify-self:end}
+.member-name svg {width:17px;height:17px;color:var(--accent);flex:none}
+.member-agent,.handoff {font-size:13px;color:var(--muted)}
 .member-state::before {content:"";width:6px;height:6px;flex:none;background:currentColor;border-radius:50%}
 #channels .member-state:is([data-state=running],[data-state=busy]) {color:var(--green)}
 #channels .member-state[data-state=failed] {color:var(--red)}
-.member-work {grid-column:1/-1;display:grid;gap:8px;min-width:0}
-.member-task {overflow-wrap:anywhere;font-size:15px;line-height:1.4}
-.handoff {display:flex;align-items:center;gap:5px;flex-wrap:wrap;line-height:1.45;font-variant-numeric:tabular-nums}
-.channel-edge {display:inline-flex;align-items:center;gap:4px;margin-left:auto;color:var(--accent);font-weight:600}
+.handoff {line-height:1.45;font-variant-numeric:tabular-nums;flex-wrap:wrap}
+.handoff time {margin-left:auto}
+.channel-edge {margin-left:auto;color:var(--accent);font:600 13px var(--sans);gap:4px}
 .channel-edge svg {width:15px;height:15px}
-.channel-node[data-owner=worker] {width:calc(100% - 26px);margin:12px 0 0 26px;padding-block:10px}
-.channel-node[data-owner=worker]::before {content:"";position:absolute;left:-16px;top:-14px;bottom:50%;width:15px;
-    border-left:1px solid var(--wire);border-bottom:1px solid var(--wire)}
-.channel-node[data-owner=worker]:not(:last-child)::after {content:"";position:absolute;left:-16px;top:50%;bottom:-1px;border-left:1px solid var(--wire)}
+@container member (max-width:210px) {
+    .member-agent,.handoff time {display:none}
+}
+@container team (min-width:550px) and (max-width:780px) {
+    .channel-node {padding:10px}
+}
+@container team (max-width:549px) {
+    #channel-map {--indent:0px}
+    .project-team {padding-top:20px}
+    .project-team::before,.project-team::after {display:none}
+    .project-team h3 {margin-bottom:8px;font-size:15px}
+    .team-members {grid-template-columns:minmax(0,1fr);gap:0}
+    .channel-node {grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;border:0;border-top:1px solid var(--edge);
+        background:transparent;border-radius:0;padding:11px 6px}
+    .channel-node:hover {background:var(--hover)}
+    .channel-node[aria-pressed=true] {box-shadow:inset 3px 0 var(--accent);background:var(--selection)}
+    .handoff {grid-column:1/-1}
+    .member-name {flex-wrap:wrap}
+    .member-state {align-self:start}
+}
+@container team (max-width:385px) {
+    .member-agent {display:none}
+}
 #channel-back {display:flex;align-items:center;gap:4px;padding:6px 6px 6px 0;font-size:14px;color:var(--accent);margin-bottom:4px}
 #channel-back svg {transform:rotate(90deg);width:16px;height:16px}
 #channel-thread {border-left:1px solid var(--edge);background:var(--terminal)}
-#channel-graph:has(.team-branch:nth-child(4)) {--many-members:1}
-@container channels (max-width:930px) {
-    #channel-graph:has(.team-branch:nth-child(3)) {--many-members:1}
-}
-@container team (max-width:600px) or style(--many-members: 1) {
-    #channel-hub {justify-content:start}
-    #channel-map {display:block;padding-top:0}
-    #channel-map:not(:empty)::before {display:none}
-    .team-branch {padding:12px 0 0 32px;max-width:680px}
-    .team-branch::before {left:10px;bottom:0;height:auto}
-    .team-branch::after {left:10px;right:auto;width:22px;top:42px}
-    .team-branch:first-child::after {left:10px}
-    .team-branch:last-child::before {height:42px}
-    .team-branch:last-child::after {right:auto}
-    .channel-node {padding:10px}
-}
-@container team (max-width:340px) {
-    .team-branch {padding-left:20px}
-    .team-branch::before,.team-branch::after,.team-branch:first-child::after {left:4px}
-    .team-branch::after {width:16px}
-    .channel-node[data-owner=worker] {width:calc(100% - 20px);margin-left:20px}
-    .channel-node {grid-template-columns:minmax(0,1fr);gap:4px}
-    .member-state {justify-self:start}
-}
 #channel-thread {display:flex;flex-direction:column;min-width:0;min-height:0}
 #channel-thread>header {padding:20px var(--thread-gutter) 16px;border-bottom:1px solid var(--edge)}
 #channel-title {overflow-wrap:anywhere;line-height:1.35}
@@ -1001,9 +984,9 @@ body[data-collapsed=false] #brief-link[data-alert=true]::after {top:calc(50% - 3
 #dispatch .criterion-name {font-weight:550}
 #dispatch .criterion summary:hover .criterion-name {color:var(--accent)}
 #met-results {margin-top:8px;padding-top:8px}
-#met-count,#more-criteria,#dispatch #jump-checks {font:550 14px/1.5 var(--sans);color:var(--accent);padding:0;text-align:left}
-#more-criteria,#dispatch #jump-checks {min-height:32px}
-#met-count:hover,#more-criteria:hover,#dispatch #jump-checks:hover {text-decoration:underline}
+#met-count,#dispatch #jump-checks {font:550 14px/1.5 var(--sans);color:var(--accent);padding:0;text-align:left}
+#dispatch #jump-checks {min-height:32px}
+#met-count:hover,#dispatch #jump-checks:hover {text-decoration:underline}
 #dispatch #scopes {gap:4px;margin:16px 0 8px}
 #dispatch #scopes button {flex:1 1 auto;font-size:14px;padding-inline:6px}
 #schedule:not(:empty),#coverage:not(:empty) {margin:8px 0}
@@ -1012,7 +995,7 @@ body[data-collapsed=false] #brief-link[data-alert=true]::after {top:calc(50% - 3
 #overview .detail-section {margin:16px 0;padding-top:12px}
 #duration summary {font-size:15px}
 @media(pointer:coarse) {
-    #met-count,#more-criteria,#dispatch #jump-checks {padding-block:10px;min-height:44px}
+    #met-count,#dispatch #jump-checks {padding-block:10px;min-height:44px}
 }
 @media(max-width:360px) {
     #inspector #overview {padding-inline:12px}

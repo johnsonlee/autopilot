@@ -102,6 +102,7 @@ function layout() {
         if (wide) inspector.show();
         else inspector.showModal();
     }
+    fitConversations();
     restoreAnchor(anchor);
 }
 function sidebarToggleState(id, sidebar, collapsed) {
@@ -575,22 +576,89 @@ function messageBody(row, text, topics) {
     row.eventLabel = topic || {decision:"Decision", "needs-user":"Needs you",
         verification:"Verification", result:"Result", "wait-ci":"Waiting for CI"}[kind];
     const body = markdown(text);
-    // Estimate wrapped lines without forcing a layout for each incoming post.
-    const lines = text.trim().split(/\r?\n/).reduce((count, line) =>
-        count + Math.max(1, Math.ceil(line.replace(/[^\x00-\xff]/gu, "xx").length / 64)), 0);
-    if (lines <= 3) return body;
+    // Keep assignments, decisions, results and priority alerts in full.
+    const important = /\[(?:decision|needs-user|blocked|blocker|result|verification|acceptance(?::\d+:\d+)?|high|urgent)\]/i.test(text) ||
+        /？|\?(?=\s|$)/.test(text);
+    if (row.repeat && (row.repeat.priority ?? 1) < 2 && !important) row.messageLayout = {body};
+    return body;
+}
 
+function messageDisclosure(body) {
     // Native disclosure keeps the complete Markdown searchable and prevents
     // hidden links or code panels from receiving focus before expansion.
     const disclosure = node("details", "", "message-detail");
     const summary = node("summary");
     const preview = Array.from(body.children, excerptText).join("\n").trim();
-    const excerpt = Array.from(preview).slice(0, 220).join("");
+    const excerpt = preview.match(/^.{0,1024}/su)[0];
     summary.append(node("span", excerpt + (excerpt.length < preview.length ? "…" : ""), "message-excerpt"),
         node("span", "Show more", "message-expand"), node("span", "Collapse message", "message-collapse"));
-    disclosure.append(summary, body);
+    disclosure.append(summary);
     return disclosure;
 }
+
+// Measure the rendered Markdown at its full column width. On a width or
+// font change, expose closed bodies for a single batched layout before paint.
+let messageFontVersion = 0;
+function fitMessages(list) {
+    const width = list.clientWidth;
+    if (!width) return;
+    const pending = [];
+    for (const row of list.children) {
+        const item = row.messageLayout;
+        if (!item || row.hidden || (item.width === width && item.font === messageFontVersion)) continue;
+        item.width = width;
+        item.font = messageFontVersion;
+        if (item.detail) {
+            item.open = item.detail.open;
+            item.detail.open = true;
+        }
+        pending.push(row);
+    }
+    for (const {messageLayout:item} of pending) {
+        const line = parseFloat(window.getComputedStyle(item.body).lineHeight);
+        item.long = item.body.getBoundingClientRect().height > line * 6 + 1;
+    }
+    const focus = document.activeElement;
+    let restoreFocus;
+    for (const row of pending) {
+        const item = row.messageLayout;
+        const {body, detail} = item;
+        const focused = body.contains(focus);
+        if (item.long) {
+            if (!detail) {
+                item.detail = messageDisclosure(body);
+                row.insertBefore(item.detail, body);
+                item.detail.append(body);
+                if (focused) restoreFocus = focus === body ? item.detail.firstElementChild : focus;
+            }
+            item.detail.open = Boolean(item.open || (focused && focus !== body));
+        } else if (detail) {
+            if (focused) restoreFocus = focus;
+            else if (detail.contains(focus)) {
+                body.tabIndex = -1;
+                restoreFocus = body;
+            }
+            row.insertBefore(body, detail);
+            detail.remove();
+            item.detail = null;
+        }
+    }
+    restoreFocus?.focus({preventScroll:true});
+}
+
+function fitConversations() {
+    fitMessages(messages);
+    fitMessages(el("channel-log"));
+}
+if (window.ResizeObserver) {
+    const observer = new window.ResizeObserver(fitConversations);
+    observer.observe(viewport);
+    observer.observe(el("channel-view"));
+}
+document.fonts?.addEventListener("loadingdone", () => {
+    messageFontVersion++;
+    fitConversations();
+});
 
 const messageTime = new Intl.DateTimeFormat([], {hour:"2-digit", minute:"2-digit", hourCycle:"h23"});
 const messageSeconds = new Intl.DateTimeFormat([], {hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23"});
@@ -713,12 +781,13 @@ function foldMessages(list) {
             first.button.setAttribute("aria-label",open ? label : "Show " + count + description + " · " + range);
             first.button.textContent = label;
         };
-        first.button.onclick = () => toggle(!first.expanded);
+        first.button.onclick = () => { toggle(!first.expanded); fitMessages(list); };
         // A prepend can turn a message being read into the second copy.
         toggle(group.some(row => row.repeat.expanded || (row !== group[0] && !row.hidden &&
             (row.contains(document.activeElement) || row.querySelector(".message-detail")?.open))));
     }
     groupMessages(groups);
+    fitMessages(list);
 }
 
 function renderMessage(item, thread) {
@@ -1037,30 +1106,6 @@ function drawProgress(todos, open, stateOf) {
     }
 }
 
-function foldCriteria(thread) {
-    const list = el("criteria");
-    const button = el("more-criteria");
-    const key = "criteria." + thread.plan.acceptance?.round;
-    const expanded = thread.expanded.has(key);
-    const extra = list.children.length - 2;
-    button.hidden = extra <= 0;
-    if (button.hidden) {
-        button.onclick = null;
-        button.textContent = "";
-        button.setAttribute("aria-expanded","false");
-        return;
-    }
-    button.setAttribute("aria-expanded", String(expanded));
-    button.textContent = expanded ? "Show fewer" : "Show " + extra + " more";
-    Array.from(list.children).forEach((row, i) => row.hidden = !expanded && i >= 2);
-    button.onclick = () => {
-        if (expanded) thread.expanded.delete(key);
-        else thread.expanded.add(key);
-        foldCriteria(thread);
-        if (!expanded) list.children[2].firstElementChild.focus();
-    };
-}
-
 function drawAcceptance(thread) {
     const {acceptance, pr} = thread.plan;
     el("accept-panel").hidden = false;
@@ -1080,30 +1125,31 @@ function drawAcceptance(thread) {
     source.dataset.tone = gaps || unknown ? "warn" : checks.length ? "good" : "";
     const order = ["Unmet","Partial","Unverified","Met"];
     for (const {index,item,field,status,scoped,ratio} of checks.sort((a,b) => order.indexOf(a.status) - order.indexOf(b.status))) {
-        const row = node("details", "", "criterion");
+        // The criterion, gap and pending check always stay visible. Only
+        // offer a disclosure when this round actually has supporting detail.
+        const gap = status === "Unmet" || status === "Partial";
+        const detail = scoped && (field("evidence") || gap && (field("fix") || field("retest")));
+        const row = node(detail ? "details" : "div", "", "criterion");
         row.dataset.key = "criterion." + acceptance.round + "." + index;
         row.dataset.result = status;
-        const title = node("summary");
+        const title = node(detail ? "summary" : "div", "", "criterion-heading");
         mark(title, {Met:"complete",Partial:"partial",Unmet:"empty",Unverified:"unknown"}[status], status);
         const amount = status === "Partial" || status === "Unmet" && ratio && !ratio.some ? " " + ratio.value : "";
         if (amount) title.append(node("strong", amount.trim()));
         title.append(node("span", item.criterion, "criterion-name"));
         row.append(title);
-        if (status === "Unmet" || status === "Partial") {
-            title.append(node("span", "Gap · " + field("gap"), "gap"));
-            row.append(node("p", "Remedy · " + (field("fix") || "Plan needed")),
-                node("p", "Recheck · " + (field("retest") || "Plan needed")));
-        }
+        if (gap) title.append(node("span", "Gap · " + field("gap"), "gap"));
         if (status === "Unverified" && scoped && field("pending"))
             title.append(node("span", "To verify · " + field("pending"), "work-meta"));
-        if (scoped && (field("evidence") || status !== "Unverified")) {
-            row.append(node("p", "Criterion " + (index+1) + " · Supervisor assessment · " + stamp(item.at), "work-meta"),
-                node("p", field("evidence") || "No additional evidence recorded."));
-        } else row.append(node("p","No matching round evidence. Verify this criterion against the delivered work.","work-meta"));
-        rememberToggle(row, thread.expanded, row.dataset.key);
+        if (detail) {
+            if (gap && field("fix")) row.append(node("p", "Remedy · " + field("fix")));
+            if (gap && field("retest")) row.append(node("p", "Recheck · " + field("retest")));
+            if (field("evidence")) row.append(node("p", field("evidence")));
+            row.append(node("p", "Criterion " + (index+1) + " · Supervisor assessment · " + stamp(item.at), "work-meta"));
+            rememberToggle(row, thread.expanded, row.dataset.key);
+        }
         (status === "Met" ? met : list).append(row);
     }
-    foldCriteria(thread);
     el("met-results").hidden = !met.children.length;
     el("met-count").textContent = "Met · " + met.children.length;
     rememberToggle(el("met-results"), thread.expanded, "met." + acceptance?.round);
@@ -2081,7 +2127,7 @@ function remaining(todo, now) {
 }
 function briefDescription(todo, taskId) {
     const value = brief(todo.text);
-    if (value.length <= 72 && !value.includes("\n")) return node("span", value);
+    if (todo.status === "blocked" || value.length <= 72 && !value.includes("\n")) return node("span", value);
     const fold = node("details", "", "brief-description");
     fold.dataset.key = "description:" + taskId + ":" + todo.id;
     const toggle = node("summary");
@@ -2248,12 +2294,7 @@ function taskBrief(task, plan, work, requests, now) {
         const jump = node("button", requests.length === 1 ? "View decision" :
             "View " + requests.length + " decisions", "brief-action brief-jump");
         jump.dataset.action = task.id + ":decisions";
-        jump.onclick = () => {
-            const reply = requests[0].querySelectorAll("button")[0];
-            const fold = Array.from(el("decision-list").querySelectorAll("details")).find(item => item.contains(reply));
-            if (fold) fold.open = true;
-            reply.focus();
-        };
+        jump.onclick = () => requests[0].querySelectorAll("button")[0].focus();
         main.append(jump);
     }
     // Keep task obstacles distinct from the execution plan. A blocked todo may
@@ -2333,15 +2374,7 @@ function renderBriefing(frames) {
             const box = node("div", "", "decision-item");
             const prompt = node("div");
             const question = request?.question || brief(todo.text);
-            const text = node("strong", question);
-            if (question.length > 60) {
-                const disclosure = node("details", "", "decision-question");
-                disclosure.dataset.key = "question:" + task.id + ":" + todo.id;
-                const summary = node("summary");
-                summary.append(text);
-                disclosure.append(summary);
-                prompt.append(disclosure);
-            } else prompt.append(text);
+            prompt.append(node("strong", question));
             const source = node("small");
             const subject = node("span", task.title);
             subject.title = task.title;
@@ -2357,15 +2390,6 @@ function renderBriefing(frames) {
         target.push(taskBrief(task, plan, work, decisions.slice(before), now));
     }
     const decisionCount = decisions.length;
-    if (decisionCount > 2) {
-        const more = node("details");
-        more.dataset.key = "decisions";
-        const label = "Show " + (decisions.length - 2) + " more";
-        const toggle = node("summary", label);
-        more.ontoggle = () => { toggle.textContent = more.open ? "Show fewer" : label; };
-        more.append(toggle, ...decisions.splice(2));
-        decisions.push(more);
-    }
     const partial = withheld || frames.some(f => f.incomplete);
     const checking = frames.some(f => f.checking);
     el("decisions").hidden = !decisionCount && !partial && !checking;

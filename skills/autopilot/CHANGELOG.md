@@ -19,24 +19,30 @@ release workflow turns that section into a version when it is merged, and sets
   branch retains its commits, including those that have never been pushed.
 
 - Search **Projects** in the sidebar. Expand a project and select a task to
-  open a private conversation. Select the project name to review assignments
-  and handoffs, then a worker to read or join its conversation with the
-  supervisor. Each assistant view shows the latest assignment and result, with long or
-  sensitive content hidden. Receipt and acceptance are separate steps.
-- Briefing shows pending decisions, tracked PR status and acceptance criteria
-  met with evidence. Active and Inactive have separate counts. Inactive starts
+  open a private conversation. The project view groups tasks under the
+  supervisor. Each task lists its worker and assistants as peers and shows
+  who assigned each assistant. Select a worker to read or join its conversation
+  with the supervisor, or an assistant to see its latest assignment and result.
+  Long or sensitive content stays hidden. The supervisor acknowledges receipt
+  and verifies the result separately.
+- Briefing shows every pending decision with its full question and reply action,
+  tracked PR status and acceptance criteria met with evidence. Active and Inactive have separate counts. Inactive starts
   collapsed and keeps its state during polling. Expand a task for the plan and
   blockers without marking messages read. Reply opens the relevant conversation
   and preserves an unsent draft.
 - The right panel shows Current progress and Acceptance for the selected task,
-  with gaps and unverified criteria first. The panel also includes optional issue
+  with all gaps, pending checks and unverified criteria visible in full.
+  Expand a criterion for supporting evidence. The panel also includes optional issue
   and PR snapshots and read-only evidence from both channels. The supervisor
   uses a control tower icon. All four README headers use the Autopilot logo.
   Reloading restores the inspector and draft in the same tab.
   Sidebar rules meet at the rail edge and dark settings have a stronger backdrop.
   The dark palette uses near-black surfaces with pine accents.
 - Conversation renders Markdown headings, lists, code, links, quotes and tables.
-  Copy the original message from its header. HTML and embedded images stay text.
+  Short messages stay visible at the current reading width. Questions, priority
+  alerts and marked decisions, blockers, results and assessments stay visible
+  even in long messages. Copy the original message from its header. HTML and
+  embedded images stay text.
 
 - The transcript and composer stay in place while you inspect a task
   or trace a topic beside it. Expand system metrics in the left sidebar.

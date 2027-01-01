@@ -825,7 +825,7 @@ test("acceptance orders gaps first and never promotes PR checks to round accepta
     await h.tick();await ids.details.onclick();
     assert.deepEqual(ids.criteria.children.map(x=>x.dataset.result),
         ["Unmet","Unmet","Unverified","Unverified","Unverified","Unverified"]);
-    assert.match(ids.criteria.text(),/220 ms.*Cache.*Run again.*No reader.*Plan needed.*Test ARM/s);
+    assert.match(ids.criteria.text(),/220 ms.*Cache.*Run again.*No reader.*Test ARM/s);
     assert.doesNotMatch(ids.criteria.text(),/Replayed|Only one PR/);
     assert.equal(ids["accept-source"].text(),"2 gaps · 4 unverified");
     assert.deepEqual(ids["met-list"].children.map(x=>x.dataset.result),["Met"]);
@@ -837,7 +837,7 @@ test("acceptance orders gaps first and never promotes PR checks to round accepta
     assert.equal(ids.criteria.children.length,0);
     assert.equal(ids["met-results"].hidden,true);
     assert.equal(ids["met-list"].children.length,0);
-    assert.equal(ids["more-criteria"].hidden,true);
+    assert.equal(ids["more-criteria"],undefined);
     assert.match(ids["accept-source"].text(),/No verified list/);
     assert.equal(ids["pr-status"].hidden,true);
 });
@@ -1549,7 +1549,7 @@ test("Briefing keeps focus on the same task across duplicate titles, then its co
     assert.deepEqual(h.endpoints,[]);
 });
 
-test("a task jumps directly to its folded decision without opening a conversation or sending a receipt",async()=>{
+test("a task jumps directly to its decision without opening a conversation or sending a receipt",async()=>{
     const h=freshBrief(),{ids,document}=h;await settle();
     h.tasks=[running,{...two,status:"open"}];
     h.dispatch=async url=>response({task:url.split("/").at(-1),blocks:[],
@@ -1560,10 +1560,8 @@ test("a task jumps directly to its folded decision without opening a conversatio
     assert.equal(ids["decision-count"].textContent,"Needs you · 3");
     const row=ids["brief-active"].querySelectorAll("article")[1];
     assert.doesNotMatch(row.text(),/No other work/);
-    const more=list.querySelectorAll("details")[0];
-    assert.equal(more.open,false);
+    assert.equal(list.querySelectorAll("details").length,0);
     row.querySelectorAll("button").find(b=>b.dataset.action==="two:decisions").onclick();
-    assert.equal(more.open,true);
     assert.equal(document.activeElement,list.querySelectorAll("button")[2]);
     h.tasks=[running,{...two,status:"open",worker_messages:3}];
     await h.tick();await settle();
@@ -1600,7 +1598,7 @@ test("briefing rows keep work and evidence behind a stable, keyboard-accessible 
     assert.deepEqual(h.endpoints,[]);
 });
 
-test("briefing prioritizes decisions, previews just two and retains full questions and replies",async()=>{
+test("briefing shows all decisions and full questions without hiding any reply actions",async()=>{
     const h=freshBrief(),{ids}=h;await settle();
     h.tasks=[running,{...two,status:"open"}];
     const question="Approve "+"this change ".repeat(30)+"today?";
@@ -1610,14 +1608,11 @@ test("briefing prioritizes decisions, previews just two and retains full questio
     await h.tick();await settle();
     const list=ids["decision-list"];
     assert.equal(ids["decision-label"].textContent,"Needs you · 4");
-    assert.equal(list.children.length,3);
-    const [long,more]=list.querySelectorAll("details");
-    assert.equal(long.open,false);
-    assert.ok(long.text().includes(question));
-    assert.equal(more.firstElementChild.text(),"Show 2 more");
-    assert.equal(more.open,false);
-    assert.match(more.text(),/Proceed.*When/);
-    assert.equal(more.querySelectorAll("button").length,2);
+    assert.equal(list.children.length,4);
+    assert.equal(list.querySelectorAll("details").length,0);
+    assert.ok(list.firstElementChild.text().includes(question));
+    assert.match(list.text(),/Proceed.*When/);
+    assert.equal(list.querySelectorAll("button").length,4);
     const top=ids["brief-active"].querySelectorAll("summary")[0].text();
     assert.match(top,/Second.*Needs you/);
     assert.doesNotMatch(top,/Approve|Proceed|Which branch/);
@@ -1982,10 +1977,16 @@ test("Projects shows both owners' assistants and reads only the selected member'
     const worker=projectMember(ids);
     assert.match(worker["aria-label"],/Worker → Supervisor/);
     assert.match(worker["aria-label"],/Codex/);
-    assert.match(projectMember(ids,"one",1)["aria-label"],/Supervisor → Assistant 1/);
-    assert.match(projectMember(ids,"one",2)["aria-label"],/Worker → Assistant 2/);
-    assert.ok(worker.parent.contains(projectMember(ids,"one",2)));
-    assert.equal(worker.parent.contains(projectMember(ids,"one",1)),false);
+    assert.match(projectMember(ids,"one",1)["aria-label"],/Assistant 1.*Assigned by Supervisor/);
+    assert.match(projectMember(ids,"one",2)["aria-label"],/Assistant 2.*Assigned by Worker/);
+    for (const slot of [1,2]) {
+        const assistant=projectMember(ids,"one",slot);
+        assert.equal(assistant.parent,worker.parent);
+        assert.doesNotMatch(assistant.text(),/Result →|Turn 1/);
+    }
+    assert.equal(worker.parent.className,"team-members");
+    assert.notEqual(worker.parent,projectMember(ids,"two").parent);
+    assert.equal(worker.parent.parent.querySelectorAll("h3")[0].text(),team.title);
     assert.deepEqual(requests,[]);
     assert.equal(ids["channel-thread"].hidden,true);
     const log=ids["channel-log"];
@@ -2014,6 +2015,28 @@ test("Projects shows both owners' assistants and reads only the selected member'
     assert.match(log.text(),/Review for worker.*Result 2/);assert.doesNotMatch(log.text(),/Result 1/);
     assert.deepEqual(requests.at(-1),["/api/assistant/one?slot=2","GET","1"]);
     assert.deepEqual(h.endpoints,[]);assert.deepEqual(h.sent,[]);
+});
+
+test("same-number assistants on two tasks stay beside their own worker regardless of who assigned them",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    const team=projectTeam();
+    h.tasks=[team,{...team,id:"two",title:"Second",assistants:[{...team.assistants[0],owner:"worker"}]}];
+    const requests=[];
+    h.assistant=async url=>{
+        requests.push(url);
+        return response({task:"two",...h.tasks[1].assistants[0],answer:"Second result"});
+    };
+    await h.tick();await ids["channels-link"].onclick();
+    const first=projectMember(ids,"one",1), second=projectMember(ids,"two",1);
+    assert.notEqual(first.parent,second.parent);
+    assert.equal(second.parent,projectMember(ids,"two").parent);
+    assert.match(second.text(),/Assigned by Worker/);
+    await second.onclick();await settle();
+    assert.deepEqual(requests,["/api/assistant/two?slot=1"]);
+    assert.equal(first["aria-pressed"],"false");
+    assert.equal(second["aria-pressed"],"true");
+    assert.match(ids["channel-log"].text(),/Second result/);
+    assert.deepEqual(h.endpoints,[]);
 });
 
 test("Projects rejects mismatched assistant turns and never opens a replacement owner's result",async()=>{
@@ -2127,6 +2150,7 @@ test("private messages group consecutive topics and explicit events within local
 
 test("long messages retain Markdown, focus, copy, receipts and expansion across polling and prepends",async()=>{
     const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    messageGeometry(h);
     const text="[topic:#302] ## **Checks**\n- First\n- Second\n\n[Build](https://example.org/build)\n~~~\n<code>\n~~~";
     const msg=id=>({id,sender:"supervisor",content:text,status:"unread",created_at:id});
     h.chat.one=[msg(2),{...msg(3),content:"[topic:#302] "+"已完成验证。".repeat(22)}];
@@ -2163,6 +2187,7 @@ test("long messages retain Markdown, focus, copy, receipts and expansion across 
 
 test("agent channel grouping keeps sender changes and an open message while loading earlier notes",async()=>{
     const h=freshBrief(),{ids}=h;await settle();h.tasks=roomTasks;
+    messageGeometry(h);
     const text="[topic:build] "+"A long explanation. ".repeat(20);
     const pages=[channelPage("one",[channelNote(2,text)],true),
         channelPage("one",[channelNote(1,"[topic:build] Start","supervisor")])];
@@ -2480,19 +2505,16 @@ test("inspector preserves open checks and met evidence per round while refreshin
     h.dispatch=async()=>response(plan);
     h.topics=async()=>response({task:"one",messages:[],more:false});
     await h.tick();await ids.details.onclick();
-    const checks=ids.criteria, more=ids["more-criteria"], results=ids["met-results"];
+    const checks=ids.criteria, results=ids["met-results"];
     const visible=()=>checks.children.filter(r=>!r.hidden);
     assert.equal(ids["accept-source"].text(),"3 unverified");
     assert.equal(ids["accept-source"].dataset.tone,"warn");
     assert.equal(ids["accept-round"].text(),"Round 3");
-    assert.equal(visible().length,2);
-    assert.match(visible()[0].text(),/To verify · Replay on ARM/);
-    assert.doesNotMatch(checks.text(),/Signed|Receipt/);
-    assert.equal(results.open,false);
-    assert.equal(more["aria-expanded"],"false");
-    more.onclick();
-    assert.equal(h.document.activeElement,checks.children[2].firstElementChild);
     assert.equal(visible().length,3);
+    assert.match(visible()[0].text(),/To verify · Replay on ARM/);
+    assert.doesNotMatch(checks.text(),/Signed|Receipt|No matching round evidence/);
+    assert.equal(checks.querySelectorAll("details").length,0);
+    assert.equal(results.open,false);
     results.open=true;
     ids["met-list"].firstElementChild.open=true;
     ids.overview.scrollTop=38;
@@ -2501,16 +2523,13 @@ test("inspector preserves open checks and met evidence per round while refreshin
     assert.equal(results.open,true);
     assert.equal(ids["met-list"].firstElementChild.open,true);
     assert.equal(ids.overview.scrollTop,38);
-    more.onclick();assert.equal(visible().length,2);
-    more.onclick();assert.equal(visible().length,3);
     plan.acceptance.round=4;
     await h.tick();await settle();
     assert.equal(results.open,false);
-    assert.equal(visible().length,2);
+    assert.equal(visible().length,3);
     plan.acceptance.items=[met];
     await h.tick();await settle();
     assert.equal(checks.children.length,0);
-    assert.equal(more.hidden,true);
     assert.equal(ids["accept-source"].text(),"All criteria met");
     assert.equal(ids["met-count"].text(),"Met · 1");
     assert.match(ids["met-list"].text(),/Receipt/);
@@ -2681,4 +2700,96 @@ test("A delayed Supervisor receipt survives navigation and cannot submit the tas
     finish();await sent;
     assert.equal(ids.send.disabled,false);assert.equal(ids.draft.value,"");
     assert.equal(ids.messages.querySelector(".receipt").title,"Saved in Supervisor inbox");
+});
+
+// Stub layout only in tests that need rendered dimensions. Each harness has
+// its own Element class and independent message columns.
+function messageGeometry(h) {
+    h.window.getComputedStyle=()=>({lineHeight:"24px"});
+    h.ids.messages.clientWidth=h.ids["channel-log"].clientWidth=320;
+    const proto=Object.getPrototypeOf(h.ids.messages), bounds=proto.getBoundingClientRect;
+    const layout={lines:9,reads:0};
+    proto.getBoundingClientRect=function(){
+        if(this.className!=="markdown") return bounds.call(this);
+        layout.reads++;
+        return {height:layout.lines*24};
+    };
+    return layout;
+}
+
+test("message folding follows rendered lines, hidden repeats, column width and font changes",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const layout=messageGeometry(h);
+    layout.lines=1;
+    ids.messages.clientWidth=2000;
+    const post=(id,content)=>({id,sender:"supervisor",content,created_at:id,status:"read"});
+    const text="[topic:#307] "+"已完成验证。".repeat(22);
+    h.chat.one=[post(1,text),post(2,text),post(3,"Status update. ".repeat(16))];
+    await h.tick();await settle();
+    const [first,second,last]=ids.messages.children;
+    assert.equal(layout.reads,2);
+    assert.equal(ids.messages.querySelector(".message-detail"),null);
+    assert.equal(second.hidden,true);
+    first.querySelector(".repeat-toggle").onclick();
+    assert.equal(layout.reads,3);
+    assert.equal(second.querySelector(".message-detail"),null);
+    await h.tick();await settle();
+    assert.equal(layout.reads,3);
+    layout.lines=6;ids.messages.clientWidth=420;h.listeners.resize();
+    assert.equal(ids.messages.querySelector(".message-detail"),null);
+    layout.lines=7;ids.messages.clientWidth=360;h.listeners.resize();
+    const detail=last.querySelector(".message-detail");
+    assert.equal(detail.open,false);
+    detail.open=true;
+    ids.messages.clientWidth=350;h.listeners.resize();
+    assert.equal(last.querySelector(".message-detail"),detail);
+    assert.equal(detail.open,true);
+    layout.lines=2;ids.messages.clientWidth=1800;h.listeners.resize();
+    assert.equal(ids.messages.querySelector(".message-detail"),null);
+    assert.match(first.querySelector(".markdown").text(),/已完成验证/);
+    layout.lines=9;h.document.fonts.loadingdone();
+    assert.equal(last.querySelector(".message-detail").open,true);
+    assert.equal(second.querySelector(".message-detail").open,false);
+});
+
+test("marked decisions, blockers, results and priority alerts always show the full message",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    messageGeometry(h);
+    const tags=["[decision]","[needs-user]","[blocked]","[blocker]","[result]","[verification]","[acceptance:2:3]","[high]","[urgent]","",""];
+    h.chat.one=tags.map((tag,i)=>({id:i+1,sender:"supervisor",priority:tag?1:i===tags.length-1?3:2,
+        content:"[topic:#307] "+tag+" "+"Details ".repeat(80),created_at:i+1,status:"read"}));
+    await h.tick();await settle();
+    assert.equal(ids.messages.children.length,tags.length);
+    assert.equal(ids.messages.querySelector(".message-detail"),null);
+    for(const row of ids.messages.children) assert.match(row.querySelector(".markdown").text(),/Details/);
+});
+
+test("a hidden thread defers measurement and preserves reading focus as controls disappear",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    const layout=messageGeometry(h);
+    ids.messages.clientWidth=0;
+    h.chat.one=[{id:1,content:"[View](https://example.org) "+"Long text ".repeat(32),
+        sender:"supervisor",created_at:1,status:"read"}];
+    await h.tick();await settle();
+    assert.equal(layout.reads,0);
+    const body=ids.messages.querySelector(".markdown");
+    ids.messages.clientWidth=320;h.listeners.resize();
+    const detail=ids.messages.querySelector(".message-detail");
+    detail.firstElementChild.focus();
+    layout.lines=2;ids.messages.clientWidth=1800;h.listeners.resize();
+    assert.equal(h.document.activeElement,body);
+    layout.lines=9;ids.messages.clientWidth=320;h.listeners.resize();
+    const restored=ids.messages.querySelector(".message-detail");
+    assert.equal(restored.open,false);
+    assert.equal(h.document.activeElement,restored.firstElementChild);
+});
+
+test("a question in a normal update stays visible without treating URL queries as decisions",async()=>{
+    const h=harness(),{ids}=h;await settle();h.tasks=[one];
+    messageGeometry(h);
+    const endings=["是否确认？请回复。","Should I continue?","Approve? Please confirm.","[Build](https://example.org/?id=123)"];
+    h.chat.one=endings.map((text,i)=>({id:i+1,sender:"supervisor",priority:1,created_at:i+1,status:"read",
+        content:"[topic:#307] "+"Status update. ".repeat(60)+text}));
+    await h.tick();await settle();
+    assert.deepEqual(ids.messages.children.map(row=>Boolean(row.querySelector(".message-detail"))),[false,false,false,true]);
 });

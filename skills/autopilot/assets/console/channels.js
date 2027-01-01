@@ -216,14 +216,13 @@ function projectTeams() {
     }
     el("channel-back").onclick = back;
 
-    // Each edge belongs to a specific task and owner. Slot numbers are local
-    // to their task, and a replacement slot cannot inherit another owner's view.
+    // Assignment ownership scopes access and stale responses. It does not
+    // define a reporting hierarchy or prove that the worker received a result.
     function memberButton(task, slot) {
         const key = slot ? [task.id,slot.owner,slot.slot].join(":") : task.id;
         const button = node("button", "", "channel-node");
         button.dataset.task = task.id;
         button.dataset.slot = slot ? String(slot.slot) : "";
-        button.dataset.owner = slot?.owner || "supervisor";
         button.dataset.live = String(slot ? ["busy","ready"].includes(slot.state) : task.liveness === "running");
         button.setAttribute("aria-controls", "channel-thread");
         button.setAttribute("aria-pressed", String(channel?.key === key));
@@ -235,28 +234,29 @@ function projectTeams() {
         const state = slot ? assistantState(slot) : workerState(task);
         const status = node("small", state, "member-state");
         status.dataset.state = slot?.state || task.liveness;
-        const work = node("span", "", "member-work");
-        if (!slot || slot.owner === "supervisor") work.append(node("span", task.title, "member-task"));
         const latest = task.last_exchange;
-        const outcome = slot?.turn_state || slot?.state;
-        const handoff = slot ? (outcome === "ready" ? "Result → " + owner(slot) :
-            outcome === "failed" ? "Failure → " + owner(slot) : outcome === "busy" ? owner(slot) + " → Assistant" :
-            owner(slot) + " ↔ Assistant") + " · Turn " + slot.turn :
-            latest ? (latest.sender === "inner" ? "Worker → Supervisor" : "Supervisor → Worker") : "Supervisor ↔ Worker";
+        const handoff = slot ? "Assigned by " + owner(slot) :
+            latest ? (latest.sender === "inner" ? "To Supervisor" : "From Supervisor") : "Supervisor ↔ Worker";
         const at = slot ? slot.updated : latest?.at;
-        const note = node("small", handoff + (Number.isFinite(at) ? " · " + shortStamp(at) : ""), "handoff");
-        if (Number.isFinite(at)) note.title = stamp(at);
+        const note = node("small", handoff, "handoff");
+        if (Number.isFinite(at)) {
+            const time = node("time", shortStamp(at));
+            time.title = stamp(at);
+            time.setAttribute("datetime", new Date(at * 1000).toISOString());
+            note.append(time);
+        }
         if (!slot) {
             const count = node("span", String(task.worker_messages), "channel-edge");
             count.setAttribute("aria-label", agentCount(task.worker_messages));
             count.title = agentCount(task.worker_messages);
             count.prepend(roleIcon("Conversation"));
-            note.append(count);
+            line.append(count);
         }
-        work.append(note);
-        button.append(line, status, work);
-        const assignment = slot ? owner(slot) + " → " + label : label;
-        button.title = [task.title, assignment, agent, state, handoff, !slot && agentCount(task.worker_messages)].filter(Boolean).join(" · ");
+        button.append(line, status, note);
+        const exchange = slot ? handoff : latest ?
+            (latest.sender === "inner" ? "Worker → Supervisor" : "Supervisor → Worker") : handoff;
+        button.title = [task.title, label, agent, state, exchange, Number.isFinite(at) && stamp(at),
+            !slot && agentCount(task.worker_messages)].filter(Boolean).join(" · ");
         button.setAttribute("aria-label",button.title);
         button.onclick = () => show(key, true);
         members.set(key, {task, slot, button});
@@ -276,7 +276,7 @@ function projectTeams() {
         map.signature = signature;
         const focus = Array.from(members).find(([,m]) => m.button === document.activeElement)?.[0];
         members.clear();
-        const columns = [];
+        const teams = [];
         let total = 0;
         const titles = new Set(), duplicates = new Set();
         for (const task of group) {
@@ -285,23 +285,23 @@ function projectTeams() {
         }
         for (const source of group) {
             const task = duplicates.has(source.title) ? {...source, title:source.title + " · " + source.id} : source;
-            const branch = node("div", "", "team-branch");
-            branch.append(memberButton(task));
-            columns.push(branch);
+            const team = node("section", "", "project-team");
+            const heading = node("h3", task.title);
+            heading.id = "team-task-" + teams.length;
+            team.setAttribute("aria-labelledby", heading.id);
+            const peers = node("div", "", "team-members");
+            peers.append(memberButton(task));
             for (const slot of task.assistants || []) {
                 total++;
-                if (slot.owner === "worker") branch.append(memberButton(task, slot));
-                else {
-                    const direct = node("div", "", "team-branch");
-                    direct.append(memberButton(task, slot));
-                    columns.push(direct);
-                }
+                peers.append(memberButton(task, slot));
             }
+            team.append(heading, peers);
+            teams.push(team);
         }
         const active = group.filter(t => t.liveness === "running").length;
         el("worker-count").textContent = (active === group.length ? "" : active + " active of ") +
             plural(group.length,"worker") + " · " + plural(total,"assistant");
-        map.replaceChildren(...columns);
+        map.replaceChildren(...teams);
         el("channel-none").hidden = Boolean(group.length);
         if (focus) (members.get(focus)?.button || directory.get(project)?.button)?.focus({preventScroll:true});
     }
