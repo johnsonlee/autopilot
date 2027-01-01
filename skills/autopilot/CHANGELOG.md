@@ -4,7 +4,7 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
-## [0.24.1] - 2027-01-01
+## [Unreleased]
 
 ### Added
 
@@ -12,6 +12,8 @@ release workflow turns that section into a version when it is merged, and sets
   and latest proposal or error. The result stays available after acknowledgement.
 - Tasks with no direct replies show the available worker conversation and
   assistant results while you wait for the supervisor.
+
+## [0.24.1] - 2027-01-01
 
 ### Changed
 
