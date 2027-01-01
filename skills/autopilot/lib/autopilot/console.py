@@ -30,6 +30,7 @@ from urllib.parse import parse_qs, urlsplit
 from .agent_messaging import AGENTS
 from .assistants import AssistantRecords
 from .console_compounding import retro_summary
+from .console_redact import agent_message
 from .coordination import workload_fields
 from .console_context import dispatch, projects, snapshot, summary, topics
 from .shared_supervisor import session_name
@@ -430,7 +431,7 @@ class Console:
         return self.clean(content)
 
     def channel_message(self, row):
-        clean = self.clean if row["sender"] == USER else self.activity_text
+        clean = self.clean if row["sender"] == USER else agent_message
         text = clean(row["content"])
         return dict(id=row["id"], sender=row["sender"], at=timestamp(row["created_at"]),
                     priority=row["priority"], text=text, **workload_fields(row, text))
@@ -498,7 +499,7 @@ class Console:
         obstacles.sort(key=lambda event: event["at"], reverse=True)
         messages = []
         for row in rows[:30]:
-            clean = self.clean if row["channel"] == USER else self.activity_text
+            clean = self.clean if row["channel"] == USER else agent_message
             text = clean(row["content"])
             messages.append(dict(id=row["id"], sender=row["sender"], receiver=row["receiver"],
                                  at=timestamp(row["created_at"]), text=text, **workload_fields(row, text)))

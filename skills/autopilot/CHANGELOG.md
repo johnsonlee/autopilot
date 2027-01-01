@@ -29,9 +29,12 @@ release workflow turns that section into a version when it is merged, and sets
   first available worker conversation. The arrow only toggles the list, as does
   the name when no worker channel is available. Select a task name for a
   private conversation with the supervisor.
-- Select a worker to read or join its conversation with the supervisor. Select
-  an assistant to see who assigned the work, the latest assignment and
-  the result. Long or sensitive content stays hidden. The supervisor
+- Task and worker conversations share one toolbar layout, message format and
+  composer. Select a worker to read or join its conversation with the supervisor.
+  Messages, Activity and copied text mask credentials in place so the surrounding
+  progress remains readable. Private reasoning and terminal logs stay protected.
+- Select an assistant to see who assigned the work, the latest assignment and
+  the result. Long or sensitive assignment details stay hidden. The supervisor
   acknowledges receipt and verifies the result separately.
 - For tasks without a repository, Projects can identify a standalone skill
   when the current acceptance check and the task’s own skill manifest agree

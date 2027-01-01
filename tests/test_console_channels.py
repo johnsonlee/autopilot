@@ -335,6 +335,100 @@ class ChannelTest(Case):
         self.request(400, data={"content": "Too late"})
         self.assertEqual(self.request(), frame)
 
+    def test_agent_feeds_mask_only_sensitive_fragments_without_changing_messages_or_receipts(self):
+        store = self.store
+        safe = ("Review private repository authorization and token rotation. Check stderr handling in "
+                "skills/autopilot/assets/console/components/message_renderer.js")
+        progress = "Verified the build. " * 35
+        cases = [
+            (self.worker, "Started " + progress + "token=workerValue " + progress + "finished",
+             ("Started " + progress, progress + "finished"),
+             ("workerValue",)),
+            (self.boss, "Fetch https://example.test/build?key=urlKey&sig=urlSig&page=2 then retry",
+             ("Fetch https://example.test/build", "page=2 then retry"), ("urlKey", "urlSig")),
+            (self.worker, "Check Bearer shortVal then continue", ("Check", "then continue"), ("shortVal",)),
+            (self.boss, "Replay request\nAuthorization: Bearer headerValue123\nCookie: sid=sessionVal; csrf=csrfVal\nDone",
+             ("Replay request", "Done"), ("headerValue123", "sessionVal", "csrfVal")),
+            (self.worker, "Contact reviewer@example.test or +1 212 555 0198 after review",
+             ("Contact", "after review"), ("reviewer@example.test", "555 0198")),
+            (self.boss, "[topic:release] Before <analysis>[topic:confidential] hiddenDraft</analysis> after",
+             ("[topic:release] Before", "after"), ("confidential", "hiddenDraft")),
+        ]
+        sent = {}
+        for actor, text, keep, hide in cases:
+            row = store.send(actor, "work", INNER if actor == self.boss else SUPERVISOR, text)
+            sent[row["id"]] = (keep, hide)
+        plain = store.send(self.worker, "work", SUPERVISOR, safe)
+        before = store.history(self.boss, "work")
+        unread = [store.unread(role) for role in (INNER, SUPERVISOR)]
+        expected = None
+        for path in (self.path, "/api/activity/work", "/api/topics/work"):
+            with self.subTest(path=path):
+                page = self.request(path=path)
+                body = json.dumps(page)
+                messages = {row["id"]: row["text"] for row in page["messages"]}
+                self.assertEqual(set(messages), set(sent) | {plain["id"]})
+                with self.subTest(message=plain["id"]):
+                    self.assertEqual(messages[plain["id"]], safe)
+                for key, (keep, hide) in sent.items():
+                    with self.subTest(message=key):
+                        self.assertIn("[REDACTED", messages[key])
+                        for fragment in keep:
+                            self.assertIn(fragment, messages[key])
+                        for secret in hide:
+                            self.assertNotIn(secret, body)
+                if expected is None:
+                    expected = messages
+                self.assertEqual(messages, expected)
+        self.assertEqual(store.history(self.boss, "work"), before)
+        self.assertEqual([store.unread(role) for role in (INNER, SUPERVISOR)], unread)
+
+    def test_redacted_acceptance_evidence_remains_valid_json_in_all_agent_feeds(self):
+        prefix = "[acceptance:1:1] "
+        report = dict(scope="round", status="met", evidence="Replayed token=abc")
+        self.store.send(self.boss, "work", INNER, prefix + json.dumps(report))
+        for path in (self.path, "/api/activity/work", "/api/topics/work"):
+            with self.subTest(path=path):
+                text = self.request(path=path)["messages"][0]["text"]
+                self.assertTrue(text.startswith(prefix))
+                self.assertNotIn("abc", text)
+                result = json.loads(text[len(prefix):])
+                evidence = result.pop("evidence")
+                self.assertIn("Replayed", evidence)
+                self.assertIn("[REDACTED", evidence)
+                self.assertEqual(result, dict(scope="round", status="met"))
+
+    def test_agent_messages_protect_quoted_values_private_blocks_and_structured_evidence(self):
+        from autopilot.console_redact import agent_message
+
+        safe = "2027-01-01 20:31 UTC #302 passed basic checks in the private worktree."
+        self.assertEqual(agent_message(safe), safe)
+        for detail in ('--api-key hidden', '--password "two hidden words"', '请求密钥：hidden', 'token=Bearer hidden', 'Basic hidden==',
+                       'token: `two hidden words`',
+                       'Auth: Bearer hidden', 'Authorization: ApiKey hidden',
+                       'Cookie: sid=hidden; name="two words"; key=hidden',
+                       'Key ghp_' + 'a' * 30, 'x' * 64, '-----BEGIN PRIVATE KEY-----hidden-----END PRIVATE KEY-----',
+                       '$ cat log\nhidden', '2027-01-01 12:00 INFO hidden'):
+            with self.subTest(detail=detail):
+                result = agent_message('Start\n\n' + detail + '\n\nDone')
+                self.assertTrue(result.startswith('Start') and result.endswith('Done'))
+                self.assertIn('[REDACTED', result)
+                self.assertNotIn('hidden', result)
+        self.assertEqual(agent_message('OK. Authorization: Bearer "hidden value" then retry.'),
+                         'OK. Authorization: [REDACTED] then retry.')
+        prefix = "[acceptance:2:1] "
+        self.assertEqual(agent_message(prefix + '{"status":"met"}'), prefix + '{"status":"met"}')
+        evidence = dict(status="met", evidence='Checked token="two hidden words" in all files',
+                        samples=[42, {"password": "hidden"}])
+        text = agent_message(prefix + json.dumps(evidence))
+        self.assertNotIn('hidden', text)
+        self.assertEqual(json.loads(text[len(prefix):]),
+                         dict(status="met", evidence="Checked token=[REDACTED] in all files",
+                              samples=[42, {"password": "[REDACTED]"}]))
+        for note in (prefix + '{"evidence":"token=hidden', '<think>a<think>b</think>hidden</think>',
+                     '\x1b[0mINFO hidden'):
+            self.assertEqual(agent_message(note), 'Content withheld')
+
     def test_only_exact_supervisor_to_worker_directives_carry_workload_metadata(self):
         from autopilot.coordination import _instruction
 

@@ -1810,7 +1810,7 @@ test("search finds closed tasks under their project without changing folds or re
     assert.deepEqual(h.endpoints,[]);
 });
 
-test("the sidebar opens one shared title for Briefing, Supervisor and each project",async()=>{
+test("the toolbar has one title when switching between Briefing, Supervisor and a worker",async()=>{
     const h=freshBrief(),{ids}=h;await settle();
     h.tasks=[{...running,projects:["org/app"],worker_messages:1}];h.supervisor={state:"running"};
     await h.tick();
@@ -1819,13 +1819,18 @@ test("the sidebar opens one shared title for Briefing, Supervisor and each proje
     ids["supervisor-link"].onclick();await settle();
     assert.equal(title.textContent,"Supervisor");assert.equal(title.hidden,false);
     await openProject(ids);
-    assert.equal(title.textContent,"org/app");assert.equal(title.hidden,false);
+    assert.equal(title.hidden,true);
+    assert.equal(ids["channel-heading"].hidden,false);
+    assert.equal(ids["channel-title"].textContent,running.title);
+    assert.equal(ids["task-heading"].hidden,true);
+    assert.match(ids["channel-detail"].textContent,/Worker/);
     assert.equal(firstProject(ids).querySelector(".project-label")["aria-current"],"true");
     ids.toggle.onclick();ids["find-project"].onclick();
     assert.equal(h.document.activeElement,ids.search);
     assert.equal(title.textContent,"org/app");
     ids["brief-link"].onclick();await settle();
     assert.equal(title.textContent,"Briefing");assert.equal(title.hidden,false);
+    assert.equal(ids["channel-heading"].hidden,true);
     assert.equal(firstProject(ids).querySelector(".project-label")["aria-current"],"false");
 });
 
@@ -2737,8 +2742,35 @@ test("activity shows the verdict with its evidence and formats agent and task up
     assert.equal(list.children[0].querySelectorAll("details").length,1);
 });
 
-test("read-only worker channels label explicit topics and keep the source for copy",async()=>{
-    const h=freshBrief(),{ids}=h;await settle();h.tasks=roomTasks;
+test("channel and activity keep masked reports separate and only link intact destinations",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();h.tasks=[roomTasks[0]];
+    const text="[topic:build] **Passed** [run](https://example.org/jobs/[REDACTED:token]) [docs](https://example.org/help)";
+    const messages=[1,2].map(id=>({...channelNote(id,text),receiver:"supervisor"}));
+    h.channel=async()=>channelPage("one",messages);
+    h.activity=async()=>response({task:"one",messages,todos:[],obstacles:[],more:false});
+    const check=list=>{
+        assert.equal(list.children.length,2);
+        for(const row of list.children){
+            assert.ok(!row.hidden);
+            assert.match(row.text(),/Passed.*\[REDACTED:token\].*docs/);
+            assert.deepEqual(row.querySelectorAll("a").map(link=>link.href),["https://example.org/help"]);
+        }
+    };
+    await h.tick();await openProject(ids);await settle();
+    const log=ids["channel-log"];
+    check(log);
+    const copy=log.querySelector(".copy-source");
+    assert.equal(copy["aria-label"],"Copy redacted Markdown");
+    await copy.onclick();
+    assert.equal(h.copied,text);
+    await taskRow(ids,"one").firstElementChild.onclick();await settle();
+    await ids["show-activity"].onclick();
+    check(ids["activity-list"]);
+});
+
+test("multi-repository worker channels label explicit topics and keep the source for copy",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.tasks=[{...roomTasks[0],projects:["example/project","other/project"]}];
     const source="[topic:example/project#300] [topic:build] **Verified**";
     h.channel=async()=>channelPage("one",[channelNote(1,source,"supervisor")]);
     await h.tick();await openProject(ids);await settle();
@@ -3139,6 +3171,41 @@ test("long messages retain Markdown, focus, copy, receipts and expansion across 
     first.querySelector(".repeat-toggle").onclick();
     await h.tick();await settle();
     assert.equal(row.hidden,true);
+});
+
+test("task and worker transcripts share the same message layout, grouping and disclosure",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();messageGeometry(h);
+    h.tasks=[{...roomTasks[0],projects:["Org/Repo"]}];
+    const notes=[
+        {...channelNote(1,"[topic:org/repo#302] [topic:#302] [verification] **Passed**","supervisor"),priority:3},
+        channelNote(2,"[topic:#302] "+"Long reply. ".repeat(20),"supervisor"),
+        channelNote(3,"[topic:other/repo#302] Working","supervisor"),
+        channelNote(4,"[topic:other/repo#302] Working","supervisor")
+    ];
+    h.channel=async()=>channelPage("one",notes);
+    h.chat.one=notes.map(({id,at,text,sender,priority})=>({id,created_at:at,content:text,sender,priority,
+        topics:[id<3?"#302":"other/repo#302"],status:"read"}));
+    await h.tick();await openProject(ids);await settle();
+    const shared=[...ids["channel-log"].children];
+    assert.deepEqual(h.endpoints,[]);
+    assert.equal(shared[0].querySelector(".topic-tag").tagName,"SPAN");
+    assert.equal(shared[0].querySelector(".receipt"),null);
+    assert.match(shared[0].querySelector(".message-break").title,/2 updates/);
+    assert.equal(shared[1].dataset.follow,"true");
+    assert.equal(shared[1].querySelector(".message-expand").textContent,"Show more");
+    assert.equal(shared[2].querySelector(".topic-tag").textContent,"other/repo#302");
+    assert.equal(shared[3].hidden,true);
+    await shared[0].querySelector(".copy-source").onclick();
+    assert.equal(h.copied,notes[0].text);
+    h.resetCopy();
+    await taskRow(ids,"one").firstElementChild.onclick();await settle();
+    const task=ids.messages.children;
+    assert.equal(task[0].querySelector(".topic-tag")["aria-label"],"Filter by topic #302");
+    assert.equal(task[0].querySelector(".receipt").dataset.state,"read");
+    const layout=row=>[row.dataset.sender,row.dataset.follow,row.hidden,row.firstElementChild.firstElementChild.href,
+        row.children[1].children.filter(el=>el.className!=="receipt").map(el=>[el.className,el.text(),el.title]),
+        row.children[2].text(),row.querySelector(".copy-source")["aria-label"]];
+    assert.deepEqual(shared.map(layout),task.map(layout));
 });
 
 test("agent channel grouping keeps sender changes and an open message while loading earlier notes",async()=>{

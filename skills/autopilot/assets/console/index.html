@@ -69,6 +69,15 @@
         <div id="task-meter" class="meter" role="progressbar" aria-label="Steps completed"><i></i><span id="done-count" class="meter-value"></span></div>
       </div>
     </div>
+    <div id="channel-heading" hidden>
+      <div class="task-heading">
+        <h1 id="channel-title" tabindex="-1" aria-describedby="channel-detail"></h1>
+      </div>
+      <div class="channel-meta">
+        <span id="channel-detail"></span>
+        <button type="button" class="action" id="channel-prompt" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-report"/></svg>Initial prompt</button>
+      </div>
+    </div>
     <button id="task-picker-toggle" class="icon-button" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="task-picker" hidden><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
     <div class="workspace-tabs" id="workspace-tabs" role="tablist" aria-label="Task workspace">
       <button id="conversation-tab" aria-label="Conversation" title="Conversation" role="tab" aria-selected="true" aria-controls="conversation-panel" type="button"><svg aria-hidden="true"><use href="#i-chat"/></svg><span>Conversation</span></button>
@@ -161,13 +170,6 @@
       <section id="channels" class="workspace-panel" aria-label="Projects" hidden>
         <p id="channel-none" role="status" hidden>No shared conversation selected.</p>
         <section id="channel-thread" aria-labelledby="channel-title" hidden>
-          <header>
-            <h2 id="channel-title" tabindex="-1" aria-describedby="channel-detail"></h2>
-            <div class="channel-meta">
-              <p id="channel-detail"></p>
-              <button type="button" class="prompt-link" id="channel-prompt" aria-haspopup="dialog">Initial prompt</button>
-            </div>
-          </header>
           <div id="channel-view" tabindex="0" aria-label="Shared conversation">
             <button id="channel-older" class="action" hidden>Load earlier messages</button>
             <div id="channel-log" role="log" aria-label="Channel messages"></div>
@@ -177,17 +179,16 @@
           <p id="channel-error" role="status"></p>
           <div class="channel-foot">
             <small id="assistant-note" hidden>Latest assignment and result. Acknowledged means the Supervisor received the update. Acceptance is separate.</small>
-            <div id="channel-passive">
-              <small>Reading here leaves both inboxes unchanged.</small>
+            <div id="channel-passive" class="composer">
+              <small>Read only</small>
               <button id="channel-join" type="button">Join conversation</button>
             </div>
-            <form id="channel-compose" hidden>
-              <label for="channel-draft">Share with Supervisor and Worker</label>
-              <small>Older workers may need an update to read this.</small>
+            <form id="channel-compose" class="composer" hidden>
+              <label class="sr" for="channel-draft">Share with Supervisor and Worker</label>
               <textarea id="channel-draft" enterkeyhint="send" aria-description="Enter to send. Shift+Enter for a new line."
-                         placeholder="Write to both…" maxlength="15970" required rows="2"></textarea>
-              <div>
-                <button type="button" id="channel-cancel">Cancel</button>
+                         placeholder="Message both…" maxlength="15970" required rows="1"></textarea>
+              <div class="compose-actions">
+                <button type="button" id="channel-cancel" aria-label="Cancel"><svg aria-hidden="true"><use href="#i-close"/></svg><span>Cancel</span></button>
                 <button type="submit" id="channel-send" title="Send to both (Enter) · Shift+Enter for a new line"
                        aria-keyshortcuts="Enter Control+Enter Meta+Enter">Send to both</button>
               </div>
@@ -208,7 +209,7 @@
         <button type="button" class="new-messages" id="new-messages" hidden><svg aria-hidden="true"><use href="#i-down"/></svg>New messages</button>
         <form id="compose" hidden>
           <p id="supervisor-notice" role="status" hidden></p>
-          <div id="compose-fields">
+          <div id="compose-fields" class="composer">
             <label class="sr" for="draft">Message to supervisor</label>
             <textarea id="draft" enterkeyhint="send" aria-description="Enter to send. Shift+Enter for a new line."
                        rows="1" maxlength="16000" placeholder="Message supervisor…" title="Use [topic:slug] to tag a message" required></textarea>

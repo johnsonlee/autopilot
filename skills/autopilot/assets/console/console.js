@@ -435,6 +435,10 @@ function roleIcon(role) {
     icon.append(use);
     return icon;
 }
+
+// Masking can make distinct sources look equal and turn a URL into a different destination.
+const redaction = /\[REDACTED(?:\]|:)/i;
+
 // A deliberately small, DOM-only Markdown dialect. No HTML parser, embedded
 // resources, dynamic element names from messages, or remote dependencies.
 function inline(parent, text, nested = false) {
@@ -449,7 +453,8 @@ function inline(parent, text, nested = false) {
             const strong = node("strong");
             inline(strong,value,true);
             parent.append(strong);
-        } else if (target && !image && /^https?:\/\/[^\/]/i.test(target) && !/[\\\u0000-\u001f\u007f]/.test(target)) {
+        } else if (target && !image && !redaction.test(raw) &&
+                /^https?:\/\/[^\/]/i.test(target) && !/[\\\u0000-\u001f\u007f]/.test(target)) {
             try {
                 const url = new URL(target);
                 if (url.username || url.password) throw Error();
@@ -556,7 +561,7 @@ function markdown(source, finalBullet) {
     return content;
 }
 
-function copyAction(source, label = "Copy original Markdown") {
+function copyAction(source, label = redaction.test(source) ? "Copy redacted Markdown" : "Copy original Markdown") {
     const action = node("button","","copy-source");
     action.type = "button";
     action.title = label;
@@ -789,7 +794,7 @@ const messageSeconds = new Intl.DateTimeFormat([], {hour:"2-digit", minute:"2-di
 function repeatSource(row, text, priority, at, header, time, receipt) {
     // Withheld rows are a run of placeholders, never proof of equal source text.
     const withheld = !receipt && row.dataset.sender !== "user" && text === "Content withheld";
-    const opaque = !text || /\[REDACTED(?:\]|:)/i.test(text) ||
+    const opaque = !text || redaction.test(text) ||
         (receipt && row.dataset.sender === "user" && text.startsWith("[shared with worker] "));
     const day = new Date(at * 1000).toLocaleDateString();
     row.repeat = {text:opaque ? null : text, withheld, priority, at, day, header, time, receipt};
@@ -959,51 +964,53 @@ function foldMessages(list) {
     fitMessages(list);
 }
 
-function renderMessage(item, thread) {
-    const existing = thread.rows.get(item.id);
-    if (existing) {
-        updateReceipt(existing.querySelector(".receipt"), item);
-        if (thread.id === DIRECT) updateTaskLinks(existing, item);
-        return;
-    }
-    const article = document.createElement("article");
-    article.className = "message";
-    article.dataset.sender = item.sender;
-    const meta = document.createElement("header");
-    const author = document.createElement("strong");
-    author.textContent = item.sender === "user" ? "You" : "Supervisor";
-    const time = document.createElement("time");
-    const receipt = document.createElement("span");
-    receipt.className = "receipt";
+function messageReceipt(item) {
+    const receipt = node("span", "", "receipt");
     receipt.setAttribute("role", "img");
     const icon = document.createElementNS(svgNamespace, "svg");
     icon.setAttribute("aria-hidden", "true");
     icon.append(document.createElementNS(svgNamespace, "use"));
     receipt.append(icon);
     updateReceipt(receipt, item);
-    if (item.priority >= 2) {
-        const urgency = document.createElement("span");
-        urgency.className = "urgency";
-        urgency.textContent = item.priority === 3 ? "Urgent" : "High";
-        meta.append(urgency);
+    return receipt;
+}
+
+// Both transcripts use the same rows. Only the private inbox has receipts,
+// and only task conversations offer a filter into the topic history.
+function renderMessage(item, thread, list = messages) {
+    const channel = list !== messages, direct = thread.id === DIRECT;
+    const existing = thread.rows.get(item.id);
+    if (existing) {
+        if (!channel) updateReceipt(existing.repeat.receipt, item);
+        if (direct) updateTaskLinks(existing, item);
+        return;
     }
-    meta.prepend(author, time);
-    meta.append(receipt);
-    repeatSource(article,item.content,item.priority,item.created_at,meta,time,receipt);
-    const direct = thread.id === DIRECT;
-    article.tags = direct ? [] : topicNames(item);
-    const content = messageBody(article, direct ? item.content : topicPrefix(item.content).text, article.tags);
-    if (direct && item.sender === "supervisor") {
-        for (const name of topicPrefix(item.content).topics) meta.append(node("span",topicLabel(name),"topic-tag"));
-    }
-    article.dataset.related = String(section === "activity" && article.tags.includes(thread.filter));
-    const avatar = roleIcon(item.sender);
-    article.append(avatar, meta, content, copyAction(item.content));
-    if (direct) updateTaskLinks(article, item);
-    else topicButtons(meta, item, thread);
-    const index = [...thread.rows.keys()].filter(id => id > item.id).sort((a,b) => a-b)[0];
-    messages.insertBefore(article, thread.rows.get(index) || null);
-    thread.rows.set(item.id, article);
+    const {sender, priority, id} = item;
+    const source = channel ? item.text : item.content;
+    const text = channel && sender === "user" ? source.replace(/^\[shared with worker\] /, "") : source;
+    const parts = direct && sender === "user" ? {text, topics:[]} : topicPrefix(text, thread.repository);
+    const filter = channel || direct ? null : thread;
+    const tags = filter ? topicNames(item) : parts.topics;
+    const row = node("article", "", "message");
+    row.dataset.sender = sender;
+    row.dataset.message = id;
+    row.tags = tags;
+    row.dataset.related = String(section === "activity" && tags.includes(thread.filter));
+    const head = node("header"), time = node("time");
+    head.append(node("strong", roles[sender]), time);
+    if (priority >= 2) head.append(node("span", priority === 3 ? "Urgent" : "High", "urgency"));
+    const receipt = channel ? null : messageReceipt(item);
+    if (receipt) head.append(receipt);
+    repeatSource(row, source, priority, channel ? item.at : item.created_at, head, time, receipt);
+    const body = messageBody(row, parts.text, tags, channel ? item : undefined);
+    topicTags(head, tags, filter);
+    row.append(roleIcon(sender), head, body, copyAction(text));
+    if (direct) updateTaskLinks(row, item);
+
+    // A successful post can precede an in-flight poll for earlier replies.
+    const next = [...thread.rows.keys()].filter(key => key > id).sort((a,b) => a-b)[0];
+    list.insertBefore(row, thread.rows.get(next) || null);
+    thread.rows.set(id, row);
 }
 
 const activity = el("activity");
@@ -1012,11 +1019,12 @@ const timeline = el("activity-list");
 const unassigned = "Unassigned";
 // A leading run of topic markers is metadata. Never rewrite Markdown links,
 // fenced examples, inline code or tags quoted later in the message.
-function topicPrefix(text) {
+function topicPrefix(text, repository = "") {
     const tag = /^ {0,3}\[topic:([a-z0-9][a-z0-9_-]{0,47}|(?:[a-z0-9_.-]{1,100}\/[a-z0-9_.-]{1,100})?#[1-9]\d{0,14})\](?=\s|\[topic:|$)[ \t]*(?:\r?\n)?/i;
     const names = new Set();
     for (let match; (match = tag.exec(text));) {
-        names.add(match[1].toLowerCase());
+        const name = match[1].toLowerCase();
+        names.add(repository && name.startsWith(repository + "#") ? name.slice(repository.length) : name);
         text = text.slice(match[0].length);
     }
     return {text, topics:[...names]};
@@ -1038,17 +1046,17 @@ function registerTopic(thread, topic) {
     option.textContent = topic === unassigned ? "No topic" : topicLabel(topic);
     el("topic").append(option);
 }
-function topicButtons(container, item, thread) {
-    for (const topic of topicNames(item)) {
-        registerTopic(thread, topic);
+function topicTags(container, topics, thread) {
+    for (const topic of topics) {
+        if (thread) registerTopic(thread, topic);
         if (topic === unassigned) continue;
-        const button = document.createElement("button");
-        button.className = "topic-tag";
-        button.type = "button";
-        button.textContent = topicLabel(topic);
-        button.setAttribute("aria-label", "Filter by topic " + topicLabel(topic));
-        button.onclick = () => chooseTopic(topic, button);
-        container.append(button);
+        const tag = node(thread ? "button" : "span", topicLabel(topic), "topic-tag");
+        if (thread) {
+            tag.type = "button";
+            tag.setAttribute("aria-label", "Filter by topic " + topicLabel(topic));
+            tag.onclick = () => chooseTopic(topic, tag);
+        }
+        container.append(tag);
     }
 }
 
@@ -1740,7 +1748,8 @@ function changes(events) {
             : /\[verification\]/i.test(text) ? "Verification" : /\[result\]/i.test(text) ? "Result" : "";
         const topic = topicNames(event);
         const comparable = !event.kind && !kind && event.sender !== "user" && event.receiver !== "user"
-            && topic.length === 1 && topic[0] !== unassigned && !/[?？]/.test(text) && !text.includes("[acceptance:");
+            && topic.length === 1 && topic[0] !== unassigned && !redaction.test(text)
+            && !/[?？]/.test(text) && !text.includes("[acceptance:");
         const key = comparable && JSON.stringify([event.sender,event.receiver,topic[0],
             text.replace(/^\d\d:\d\d(?::\d\d)?(?: [A-Z]{2,4})? (?=(?:refresh|poll|status)\b)/i,"")]);
         const last = rows[rows.length-1];
@@ -1818,7 +1827,7 @@ function renderActivity(feed, frame, older) {
             rememberToggle(original, conversation.expanded, eventKey);
             row.append(original);
         }
-        if (!combined || topicNames(event).length > 1) topicButtons(row, event, conversation);
+        if (!combined || topicNames(event).length > 1) topicTags(row, topicNames(event), conversation);
         return row;
     }));
     if (offset && !older) panel.scrollTop = offset + panel.scrollHeight - height;

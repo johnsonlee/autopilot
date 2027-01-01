@@ -40,7 +40,7 @@ function projectTeams() {
     function close() {
         rememberPosition();
         latest.hidden = true;
-        el("channel-thread").hidden = true;
+        el("channel-heading").hidden = el("channel-thread").hidden = true;
         if (!channel) return;
         channel.button.setAttribute("aria-pressed", "false");
         channel.controller.abort();
@@ -70,26 +70,7 @@ function projectTeams() {
     function insert(thread, messages, older = false) {
         const height = view.scrollHeight, offset = view.scrollTop;
         const follow = nearBottom(view), count = thread.rows.size;
-        for (const note of messages) {
-            if (thread.rows.has(note.id)) continue;
-            const row = node("article", "", "message");
-            row.dataset.sender = note.sender;
-            row.dataset.message = note.id;
-            const head = node("header");
-            const time = node("time");
-            head.append(node("strong", roles[note.sender]), time);
-            if (note.priority >= 2) head.append(node("span", note.priority === 3 ? "Urgent" : "High", "urgency"));
-            repeatSource(row, note.text, note.priority, note.at, head, time);
-            const text = note.sender === "user" ? note.text.replace(/^\[shared with worker\] /, "") : note.text;
-            const parts = topicPrefix(text);
-            row.append(roleIcon(note.sender), head, messageBody(row, parts.text, parts.topics, note), copyAction(text));
-            // Channels have no topic filter, so leave the labels non-interactive.
-            for (const topic of parts.topics) head.append(node("span", topicLabel(topic), "topic-tag"));
-            // A successful post can precede an in-flight poll for earlier replies.
-            const next = Array.from(thread.rows.keys()).filter(id => id > note.id).sort((a,b) => a-b)[0];
-            log.insertBefore(row, thread.rows.get(next) || null);
-            thread.rows.set(note.id, row);
-        }
+        for (const note of messages) renderMessage(note, thread, log);
         if (messages.length) foldMessages(log);
         el("channel-empty").textContent = thread.rows.size ? "" : "No messages in this channel yet.";
         if (older) view.scrollTop = offset + view.scrollHeight - height;
@@ -193,7 +174,7 @@ function projectTeams() {
                 const head = node("header");
                 head.append(node("strong", title), node("span", kind));
                 const parts = topicPrefix(text);
-                for (const topic of parts.topics) head.append(node("span", topicLabel(topic), "topic-tag"));
+                topicTags(head, parts.topics);
                 const body = text === "Content withheld" ?
                     node("p", "Long or sensitive content withheld.", "withheld") : messageBody(row, parts.text, parts.topics);
                 row.append(roleIcon(role), head, body);
@@ -225,7 +206,8 @@ function projectTeams() {
             close();
             preferred = key;
             writeTab("channel", {project, key, id});
-            channel = {id, key, slot, version, rows:new Map(), first:Infinity, last:0, controller:new AbortController()};
+            const repository = task.projects?.length === 1 ? task.projects[0].toLowerCase() : "";
+            channel = {id, key, slot, version, repository, rows:new Map(), first:Infinity, last:0, controller:new AbortController()};
             const position = positions.get(key);
             if (position?.version === version) channel.restore = position;
             el("channel-thread").hidden = false;
@@ -246,9 +228,14 @@ function projectTeams() {
         }
         channel.button = button;
         button.setAttribute("aria-pressed", "true");
-        el("channel-none").hidden = true;
+        el("channel-none").hidden = el("workspace-title").hidden = true;
+        el("channel-heading").hidden = false;
         el("channel-title").textContent = el("channel-title").title = task.title;
-        el("channel-detail").textContent = (slot ?
+        const detail = el("channel-detail");
+        detail.textContent = (slot ?
+            ["Assistant " + slot.slot, assistantState(slot)] :
+            ["Worker", model(task.agent), workerState(task)]).filter(Boolean).join(" · ");
+        detail.title = (slot ?
             [owner(slot) + " → Assistant " + slot.slot, model(slot.agent), assistantState(slot), "Turn " + slot.turn, "Updated " + stamp(slot.updated)] :
             ["Supervisor ↔ Worker", model(task.agent), workerState(task), agentCount(task.worker_messages)]).filter(Boolean).join(" · ");
         if (focus || changed) button.scrollIntoView?.({block:"nearest"});
@@ -351,7 +338,7 @@ function projectTeams() {
         // Never silently replace a missing assignment with a different conversation.
         close();
         preferred = target;
-        el("channel-none").hidden = false;
+        el("channel-none").hidden = el("workspace-title").hidden = false;
     }
     function offline() {
         if (channel?.slot) {
