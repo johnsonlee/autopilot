@@ -13,6 +13,26 @@ release workflow turns that section into a version when it is merged, and sets
   `npx skills add johnsonlee/autopilot --skill report`. It needs nothing from autopilot.
   The quick start now names `--skill autopilot`, so that command still installs one skill.
 
+## [0.28.0] - 2027-01-02
+
+### Added
+
+- Route a project's Supervisor updates to its Telegram channel without
+  sending private copies. Move a default channel to a project while keeping
+  its photo and file settings.
+- Copy a Console link or reload to return to the selected task, report,
+  detail panel, team conversation or settings page.
+
+### Changed
+
+- Settings now opens one section at a time, with left navigation on desktop
+  and full pages with Back navigation on phones.
+- Show complete messages, including repeated replies, in conversations and
+  Activity without requiring a click to expand them.
+- Keep readable text in assistant briefs, replies, todos and acceptance
+  reports when masking sensitive values. Long notes and ordinary references
+  to tokens or private repositories remain visible.
+
 ## [0.27.0] - 2027-01-02
 
 ### Added
