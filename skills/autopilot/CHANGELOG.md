@@ -4,6 +4,21 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Route a project's Supervisor updates to its Telegram channel without
+  sending private copies. Move a default channel to a project while keeping
+  its photo and file settings.
+- Copy a Console link or reload to return to the selected task, report,
+  detail panel, team conversation or settings page.
+
+### Changed
+
+- Settings now opens one section at a time, with left navigation on desktop
+  and full pages with Back navigation on phones.
+
 ## [0.27.0] - 2027-01-02
 
 ### Added

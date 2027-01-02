@@ -8,7 +8,7 @@ const assets = path.join(__dirname, "../skills/autopilot/assets/console");
 const source = ["channels.js", "deletion.js", "console.js"].map(name => fs.readFileSync(path.join(assets, name), "utf8")).join("\n");
 const html = fs.readFileSync(path.join(assets, "index.html"), "utf8");
 
-function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
+function harness(stored=null,denied=false,tab=null, fresh=false, hash="", tasks=[]) {
     const document = {};
     class Element {
         constructor(tagName) {
@@ -89,7 +89,7 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
         handlers.get(event).add(fn);
         listeners[event]=(...args)=>handlers.get(event).forEach(handler=>handler(...args));
     },removeEventListener(event,fn) { handlers.get(event)?.delete(fn); }};
-    const h = {ids, document, media, listeners, window, readyFonts, sockets:[], terms:[], writes:[], tasks:[], system:{}};
+    const h = {ids, document, media, listeners, window, readyFonts, sockets:[], terms:[], writes:[], tasks, system:{}};
     const localStorage = {
         getItem() { if (denied) throw Error(); return stored; },
         setItem(_,value) { if (denied) throw Error(); h.saved=JSON.parse(value); }
@@ -144,8 +144,22 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="") {
         if (h.deniedCopy) throw Error();
         h.copied=text;
     }}};
-    const location={hash,pathname:"/",search:""};
-    window.history={replaceState:()=>{ location.hash=""; }};
+    const location=h.location={hash,pathname:"/",search:""};
+    const stack=[{hash,state:null}];
+    let cursor=0;
+    function jump(delta) {
+        if (!stack[cursor+delta]) return;
+        const entry=stack[cursor+=delta];
+        location.hash=entry.hash;
+        window.history.state=entry.state;
+        listeners.popstate?.();
+        listeners.hashchange?.();
+    }
+    window.history={
+        replaceState(state,_,hash) { stack[cursor]={hash,state}; location.hash=hash; this.state=state; },
+        pushState(state,_,hash) { stack.splice(++cursor); this.replaceState(state,_,hash); },
+        back:()=>jump(-1),forward:()=>jump(1)
+    };
     h.URL = class extends URL {};
     vm.runInNewContext(source,{document,window,URL:h.URL,Blob,navigator,AbortController,location,localStorage,sessionStorage,
         crypto:require("node:crypto"),matchMedia:()=>media,fetch,setTimeout(fn) { h.tick=fn; }});
@@ -278,6 +292,99 @@ const approval = {state:"confirm",username:pairing.username,owner:12345,account:
     ticket:pairing.ticket,topics:true};
 const connected = {state:"connected",username:pairing.username,owner:approval.owner,topics:true};
 
+test("Settings has one active desktop section and moves the same controls into a phone page",async()=>{
+    const {h,ids,replies}=telegramHarness();
+    await settle();
+    replies.push(connected,connected);
+    await ids["settings-toggle"].onclick();
+    assert.equal(h.location.hash,"#settings/appearance");
+    ids["tab-appearance"].onkeydown({key:"End",preventDefault(){}});
+    assert.equal(h.location.hash,"#settings/channels");
+    assert.equal(ids["tab-channels"].tabIndex,0);
+    assert.equal(h.document.activeElement,ids["tab-channels"]);
+    assert.equal(ids["settings-account"].hidden,true);
+    assert.equal(ids["settings-channels"].hidden,false);
+    ids.done.onclick();
+    assert.equal(ids.settings.open,false);
+
+    h.window.innerWidth=390;h.listeners.resize();
+    ids["task-picker-toggle"].onclick();
+    await ids["settings-toggle"].onclick();
+    assert.equal(ids["task-picker"].open,false);
+    assert.equal(ids.settings.open,false);
+    assert.equal(ids["mobile-settings"].hidden,false);
+    assert.equal(ids["settings-index"].hidden,false);
+    assert.equal(h.location.hash,"#settings");
+    ids["open-account"].onclick();
+    assert.equal(h.location.hash,"#settings/account");
+    assert.equal(ids["settings-heading"].textContent,"Telegram account");
+    assert.equal(ids.preferences.parentNode,ids["mobile-settings"]);
+    ids["settings-back"].onclick();
+    assert.equal(ids["settings-index"].hidden,false);
+    h.window.history.forward();
+    assert.equal(ids["settings-account"].hidden,false);
+    h.window.history.back();
+    ids["settings-back"].onclick();
+    assert.equal(ids["mobile-settings"].hidden,true);
+    assert.equal(ids.preferences.parentNode,ids["settings-body"]);
+});
+
+test("Moving a default channel selects the bound project and preserves media consent",async()=>{
+    const {h,ids,replies,requests}=telegramHarness(), part=name=>ids["telegram-channel-"+name];
+    const old={chat:-1001234567890,title:"News",version:"old",files:true};
+    const data={...connected,projects:["org/app","org/other"]};
+    const moved={...data,project_channels:{"org/app":{...old,version:"new"}}};
+    await settle();
+    replies.push({...data,channel:old},moved,moved,data);
+    await ids["settings-toggle"].onclick();
+    ids["tab-channels"].onclick();
+    part("move").onclick();
+    assert.equal(part("mapping").hidden,false);
+    part("assignment").value="org/app";
+    part("back").onclick();
+    assert.equal(part("assignment").value,"");
+    part("move").onclick();
+    part("assignment").value="org/app";
+    await part("mapping").onsubmit({preventDefault(){}});
+    assert.deepEqual(requests[1].body,{action:"channel_move",project:"org/app",version:"old"});
+    assert.equal(part("project").value,"org/app");
+    assert.equal(part("move").hidden,true);
+    assert.match(part("result").textContent,/photos and files/);
+    assert.match(part("policy").textContent,/this project/);
+    ids.done.onclick();
+    await ids["settings-toggle"].onclick();
+    assert.equal(part("project").value,"org/app");
+    await part("disable").onclick();
+    assert.deepEqual(requests.at(-1).body,{action:"channel_disable",version:"new"});
+    assert.equal(part("active").hidden,true);
+    assert.doesNotMatch(JSON.stringify(h.saved||{}),/org\/app|News/);
+});
+
+test("Changing project clears the preview and file checkbox, and enable uses only its checked ticket",async()=>{
+    const {ids,replies,requests}=telegramHarness(), part=name=>ids["telegram-channel-"+name];
+    const data={...connected,projects:["org/app","org/tool"]};
+    const preview={chat:-1001234567890,title:"App",project:"org/app",ticket:"app-ticket"};
+    await settle();
+    replies.push(data,{...data,preview},{...data,preview},
+        {...data,project_channels:{"org/app":{...preview,version:"v1",files:false}}});
+    await ids["settings-toggle"].onclick();
+    const choose=name=>{part("project").value=name;part("project").onchange();};
+    const check=()=>{part("target").value="@app";return part("form").onsubmit({preventDefault(){}});};
+    choose("org/app");
+    await check();
+    assert.deepEqual(requests[1].body,{action:"channel_check",project:"org/app",target:"@app"});
+    part("files").checked=true;
+    choose("org/tool");
+    assert.equal(part("preview").hidden,true);
+    assert.equal(part("files").checked,false);
+    assert.equal(part("info").text(),"");
+    choose("org/app");
+    await check();
+    await part("enable").onclick();
+    assert.deepEqual(requests.at(-1).body,{action:"channel_enable",ticket:"app-ticket",files:false});
+    assert.match(part("result").textContent,/Text only/);
+});
+
 test("Telegram channel setup verifies the destination and requires explicit publication consent",async()=>{
     const {h,ids,requests,replies} = telegramHarness();
     const channel = name => ids["telegram-channel-" + name];
@@ -359,7 +466,7 @@ test("Telegram pairs through Settings and requires approval for the specific acc
     const {h,ids,requests,replies,send,poll} = telegramHarness();
     assert.match(html,/<input id="telegram-token" type="password" [^>]*autocomplete="off"/);
     assert.match(html,/<a [^>]*id="telegram-link" target="_blank" rel="noreferrer noopener"/);
-    assert.match(html,/control Supervisor[^<]*new Supervisor replies, task updates and RSI proposals/);
+    assert.match(html,/control Supervisor[^<]*Supervisor replies, RSI proposals and updates for tasks without a project channel/);
     await settle();
     assert.equal(requests.length,0);
     replies.push({state:"disconnected"},pairing,pairing,approval,connected,{state:"disconnected"});
@@ -1426,8 +1533,9 @@ test("ordinary blocks are distinct from explicitly outstanding user decisions",a
 });
 
 test("all native selects reserve a non-interactive trailing chevron",()=>{
-    assert.equal(html.match(/<select /g).length,2);
-    for(const id of ["priority","topic"]) assert.match(html,new RegExp('class="[^"]*select-control"[^>]*>[^<]*<select id="'+id+'"[^]*?</select>\\s*<svg aria-hidden="true"'));
+    const selects = ["priority","topic","telegram-channel-project","telegram-channel-assignment"];
+    assert.equal(html.match(/<select /g).length,selects.length);
+    for(const id of selects) assert.match(html,new RegExp('class="[^"]*select-control"[^>]*>[^<]*<select id="'+id+'"[^]*?</select>\\s*<svg aria-hidden="true"'));
     const css=fs.readFileSync(path.join(assets,"console.css"),"utf8");
     assert.match(css,/\.select-control > svg \{[^}]*right:12px[^}]*pointer-events:none/);
     assert.match(css,/\.topic-select > svg \{right:13px/);
@@ -3141,6 +3249,78 @@ function projectTeam() {
     return {...roomTasks[0],projects:["org/alpha"],agent:"codex",last_exchange:{sender:"inner",at:10},
         assistants:[slot(1,"supervisor"),slot(2,"worker")]};
 }
+
+test("Workspace fragments preserve task, tab and inspector through Back, Forward and reload",async()=>{
+    const tasks=[{...one,report:false},two], h=harness(null,false,new Map(),true,"",tasks);
+    const {ids,location,window}=h;
+    await settle();
+    assert.equal(location.hash,"#briefing");
+    taskRow(ids,"one").firstElementChild.onclick();await settle();
+    assert.equal(location.hash,"#tasks/one/conversation");
+    ids["report-tab"].onclick();await settle();
+    assert.equal(location.hash,"#tasks/one/report");
+    ids.details.onclick();await settle();
+    assert.equal(location.hash,"#tasks/one/report/overview");
+    ids["show-activity"].onclick();await settle();
+    assert.equal(location.hash,"#tasks/one/report/activity");
+    const reload=harness(null,false,new Map([["autopilot.selection",'{"id":"two"}']]),false,location.hash,tasks);
+    await settle();
+    assert.equal(reload.ids["report-panel"].hidden,false);
+    assert.equal(reload.ids["show-activity"]["aria-pressed"],"true");
+    assert.equal(reload.ids["task-name"].textContent,one.title);
+    assert.deepEqual(reload.endpoints,[]);
+    window.history.back();await settle();
+    assert.equal(ids["show-overview"]["aria-pressed"],"true");
+    window.history.back();await settle();
+    assert.equal(ids.inspector.open,false);
+    assert.equal(location.hash,"#tasks/one/report");
+    window.history.forward();await settle();
+    assert.equal(ids.inspector.open,true);
+    ids["supervisor-link"].onclick();await settle();
+    assert.equal(location.hash,"#supervisor");
+    await h.tick();
+    assert.equal(location.hash,"#supervisor");
+    window.history.back();await settle();
+    assert.equal(location.hash,"#tasks/one/report/overview");
+    assert.equal(ids["report-panel"].hidden,false);
+});
+
+test("A link to a closed task can find later pages without reading another inbox",async()=>{
+    const page=url=>url.endsWith("?closed=40") ? {tasks:[two,one]} : {tasks:[two],older:true};
+    const h=harness(null,false,null,false,"#tasks/one/conversation/overview",page);
+    await settle();
+    assert.deepEqual(h.lists,["/api/tasks","/api/tasks?closed=40"]);
+    assert.equal(h.ids.inspector.open,true);
+    assert.ok(h.endpoints.some(url=>url.startsWith("/api/preview/one")));
+    assert.equal(h.endpoints.some(url=>url.startsWith("/api/messages/")),false);
+    for(const hash of ["#tasks/deleted/report","#projects/bad%zz/one","#projects/org%2Fwrong/one","#tasks/../one"]) {
+        const invalid=harness(null,false,new Map([["autopilot.selection",'{"id":"two"}']]),false,hash,[two]);
+        await settle();
+        assert.deepEqual(invalid.endpoints,[]);
+        assert.equal(invalid.location.hash,"#briefing");
+    }
+});
+
+test("Project URLs restore the exact worker or assistant and keep private conversations closed",async()=>{
+    const team=projectTeam(),h=harness(null,false,null,true,"",[team]);
+    h.channel=async()=>channelPage("one");
+    h.assistant=async()=>response({task:"one",...team.assistants[1],brief:"Check"});
+    await settle();
+    await openProject(h.ids);
+    assert.equal(h.location.hash,"#projects/org%2Falpha/one");
+    await projectMember(h.ids,"one",2).onclick();
+    assert.equal(h.location.hash,"#projects/org%2Falpha/one:worker:2");
+    const copy=harness(null,false,null,false,h.location.hash,[team]);
+    const calls=[];
+    copy.assistant=async url=>{calls.push(url);return h.assistant();};
+    await settle();
+    assert.deepEqual(calls,["/api/assistant/one?slot=2"]);
+    assert.equal(projectMember(copy.ids,"one",2)["aria-pressed"],"true");
+    assert.deepEqual(copy.endpoints,[]);
+    h.window.history.back();await settle();
+    assert.equal(projectMember(h.ids)["aria-pressed"],"true");
+    assert.deepEqual(h.endpoints,[]);
+});
 
 test("Projects shows both owners' assistants and reads only the selected member's latest exchange",async()=>{
     const h=freshBrief(),{ids}=h,requests=[],team=projectTeam();await settle();

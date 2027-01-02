@@ -347,5 +347,8 @@ function projectTeams() {
         }
         el("channel-error").textContent = "Connection lost. Project information may be out of date.";
     }
-    return {update, close, offline, refresh, renderRow};
+    function address() {
+        return channel ? "#projects/" + encodeURIComponent(project) + "/" + channel.key : "#projects";
+    }
+    return {update, close, offline, refresh, renderRow, address};
 }

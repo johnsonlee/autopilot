@@ -38,7 +38,9 @@ function separatorRange(id, min, max, now) {
     for (const [key, value] of Object.entries({min,max,now}))
         el(id).setAttribute("aria-value" + key, String(value));
 }
-const settings = el("settings");
+const settings = el("settings"), mobileSettings = el("mobile-settings");
+mobileSettings.hidden = true;
+const settingsOpen = () => settings.open || !mobileSettings.hidden;
 const taskPicker = el("task-picker");
 const deleteDialog = el("delete-dialog");
 const promptDialog = el("prompt-dialog");
@@ -88,6 +90,14 @@ function layout() {
         if (!phone && taskPicker.open) taskPicker.close();
         (phone ? taskPicker : el("conversation-list")).append(taskList);
     }
+    const trigger = el("settings-toggle");
+    trigger.setAttribute("aria-controls", phone ? "mobile-settings" : "settings");
+    if (phone) trigger.removeAttribute("aria-haspopup");
+    else trigger.setAttribute("aria-haspopup", "dialog");
+    if (phone && settings.open) {
+        settings.close();
+        showSettings(settingsSection, true);
+    }
     el("task-picker-toggle").hidden = !phone;
     el("inspector-divider").hidden = !side;
     details.setAttribute("aria-expanded", String(Boolean(section)));
@@ -121,6 +131,7 @@ function sidebarToggleState(id, sidebar, collapsed) {
 function showPanel(next, source = details) {
     if (!section) opener = source;
     section = next;
+    queueAddress();
     const tracing = next === "activity";
     el("show-overview").setAttribute("aria-pressed", String(!tracing));
     el("show-activity").setAttribute("aria-pressed", String(tracing));
@@ -138,6 +149,7 @@ function showPanel(next, source = details) {
 function closePanel() {
     if (!section) return;
     section = "";
+    queueAddress();
     for (const row of conversation.rows.values()) row.dataset.related = "false";
     layout();
     const target = opener?.isConnected && !opener.hidden ? opener : details;
@@ -157,7 +169,7 @@ for (const id of ["show-overview","show-activity"]) el(id).onkeydown = event => 
 };
 inspector.oncancel = event => { event.preventDefault(); closePanel(); };
 window.addEventListener("keydown", event => {
-    if (event.key === "Escape" && section && docked && !settings.open && !deleteDialog.open && !promptDialog.open && !event.defaultPrevented) closePanel();
+    if (event.key === "Escape" && section && docked && !settingsOpen() && !deleteDialog.open && !promptDialog.open && !event.defaultPrevented) closePanel();
 });
 window.addEventListener("resize", layout);
 function preference(key, value) {
@@ -171,13 +183,94 @@ el("show-sidebar").onchange = () => preference("collapsed", !el("show-sidebar").
 el("show-system").onchange = () => preference("systemCollapsed", !el("show-system").checked);
 el("settings-close").onclick = el("done").onclick = () => settings.close();
 
+const settingTitles = {appearance:"Appearance", layout:"Layout", account:"Telegram account", channels:"Channel posts"};
+const settingPages = Object.keys(settingTitles);
+let settingsSection = "";
+function showSettings(page, restore = false) {
+    const phone = !mobileSettings.hidden || phoneLayout;
+    const open = settingsOpen();
+    if (taskPicker.open) taskPicker.close();
+    if (phone) {
+        mobileSettings.hidden = false;
+        el("settings-index").hidden = !!page;
+        el("settings-heading").textContent = settingTitles[page] || "Settings";
+        el("current-theme").textContent = prefs.theme[0].toUpperCase() + prefs.theme.slice(1);
+        if (!open) mobileSettings.append(el("preferences"));
+    } else {
+        page ||= "appearance";
+        if (!open) settings.showModal();
+    }
+    el("preferences").hidden = !page;
+    for (const name of settingPages) {
+        const selected = page === name;
+        const tab = el("tab-" + name);
+        tab.setAttribute("aria-selected", String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        const panel = el("settings-" + name);
+        panel.hidden = !selected;
+        if (phone) panel.removeAttribute("role");
+        else panel.setAttribute("role", "tabpanel");
+    }
+    el("settings-location").textContent = page === "account" || page === "channels"
+        ? "Saved on this computer" : "Saved in this browser";
+    el("preferences").scrollTop = 0;
+    if (!restore) {
+        const replace = open && (!phone || Boolean(settingsSection));
+        writeAddress(page ? "#settings/" + page : "#settings", replace, true);
+    }
+    settingsSection = page;
+    (phone ? el("settings-heading") : el("tab-" + page)).focus();
+    if (!open) return telegram.open();
+}
+function leaveSettings() {
+    if (settings.open) settings.close();
+    if (mobileSettings.hidden) return;
+    mobileSettings.hidden = true;
+    el("preferences").hidden = false;
+    el("settings-body").append(el("preferences"));
+    telegram.dismiss();
+    el(phoneLayout ? "task-picker-toggle" : "settings-toggle").focus();
+}
+el("settings-toggle").onclick = () => showSettings("");
+el("settings-back").onclick = () => {
+    if (window.history.state?.settingsParent) return window.history.back();
+    // The user may have followed a link directly to this section.
+    if (settingsSection) {
+        writeAddress("#settings", true);
+        showSettings("", true);
+    } else {
+        leaveSettings();
+        writeAddress(workspaceAddress(), true);
+    }
+};
+window.addEventListener("keydown", event => {
+    if (!mobileSettings.hidden && event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        el("settings-back").onclick();
+    }
+});
+settingPages.forEach((page, index) => {
+    const tab = el("tab-" + page);
+    tab.onclick = el("open-" + page).onclick = () => showSettings(page);
+    tab.onkeydown = event => {
+        const count = settingPages.length;
+        const next = {Home:0, End:count - 1, ArrowDown:index + 1, ArrowUp:index - 1,
+            ArrowLeft:index - 1, ArrowRight:index + 1}[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        showSettings(settingPages[(next + count) % count]);
+    };
+});
+
 function telegramSettings() {
     const panel = el("telegram"), token = el("telegram-token"), link = el("telegram-link");
     const status = el("telegram-status"), error = el("telegram-error"), routing = el("telegram-routing");
     let ticket = "", timer, revision = 0;
     const channel = el("telegram-channel"), target = el("telegram-channel-target"), files = el("telegram-channel-files");
     const info = el("telegram-channel-info"), feedback = el("telegram-channel-result"), warning = el("telegram-channel-error");
-    let preview, destination;
+    const project = el("telegram-channel-project"), assignment = el("telegram-channel-assignment");
+    const mapping = el("telegram-channel-mapping"), actions = el("telegram-channel-active");
+    let preview, destination, scope, channelData;
 
     async function post(body) {
         const response = await fetch("/api/telegram", {
@@ -196,26 +289,62 @@ function telegramSettings() {
         panel.setAttribute("aria-busy", String(active));
         for (const name of ["token","continue","confirm","cancel","start","disconnect","retry"])
             el("telegram-" + name).disabled = active;
-        for (const name of ["target","check","files","enable","cancel","test","disable"])
+        for (const name of ["target","check","files","enable","cancel","test","disable","project","move","assignment","assign","back"])
             el("telegram-channel-" + name).disabled = active;
     }
+    function option(value, label) {
+        const item = node("option", label);
+        item.value = value;
+        return item;
+    }
     function showChannel(data, paired) {
-        preview = data.preview;
-        destination = data.channel;
         channel.hidden = !paired;
+        el("telegram-channel-unavailable").hidden = paired;
+        el("telegram-channel-account").hidden = data.state === "loading";
+        el("telegram-channel-hint").textContent = data.state === "loading" ? "Checking connection…"
+            : data.error || "Connect a Telegram account to set up channel posts.";
+        preview = destination = channelData = null;
+        mapping.hidden = true;
         files.checked = false;
         target.value = feedback.textContent = "";
-        warning.textContent = destination?.detail || "";
+        warning.textContent = "";
         info.replaceChildren();
+        project.replaceChildren();
+        assignment.replaceChildren();
         const add = el("telegram-channel-add");
         add.removeAttribute("href");
-        if (!paired) return;
+        if (!paired) {
+            scope = undefined;
+            return;
+        }
+        const dedicated = data.project_channels || {};
+        const bound = Object.keys(dedicated);
+        const taken = new Set(bound.map(name => name.toLowerCase()));
+        const free = (data.projects || []).filter(name => !taken.has(name.toLowerCase()));
+        if (scope === undefined || scope && !bound.includes(scope) && !free.includes(scope))
+            scope = data.channel ? "" : bound[0] || "";
+        channelData = {...data, preview:undefined};
+        project.append(option("", data.channel ? "Default · Enabled" : "Default"));
+        for (const name of bound) project.append(option(name, name + " · Enabled"));
+        for (const name of free) project.append(option(name, name));
+        project.value = scope;
+        destination = scope ? dedicated[scope] : data.channel;
+        preview = data.preview;
+        warning.textContent = destination?.detail || data.detail || "";
+        el("telegram-channel-policy").textContent = (scope
+            ? "Everyone in this channel can read this project’s task updates. No private or default channel copy."
+            : "Everyone in this channel can read updates for tasks without a project channel. Private copies stay on.")
+            + " Direct chats and RSI proposals stay private.";
+        el("telegram-channel-move").hidden = !!scope || !free.length;
+        assignment.append(option("", "Choose a project"));
+        for (const name of free) assignment.append(option(name, name));
+        assignment.value = "";
         if (/^[A-Za-z0-9_]{5,32}$/.test(data.username))
             add.href = "https://t.me/" + data.username + "?startchannel&admin=post_messages";
         const chat = destination || preview;
         el("telegram-channel-setup").hidden = !!chat;
         el("telegram-channel-preview").hidden = !preview;
-        el("telegram-channel-active").hidden = !destination;
+        actions.hidden = !destination;
         if (!chat) return;
         info.append(node("bdi", chat.title));
         if (chat.username) info.append(document.createTextNode(" · "), node("bdi", "@" + chat.username));
@@ -228,9 +357,9 @@ function telegramSettings() {
         const request = ++revision;
         busy(true);
         warning.textContent = "";
-        feedback.textContent = {check:"Checking channel…",enable:"Enabling…",test:"Sending…",disable:"Turning off…"}[action];
+        feedback.textContent = {check:"Checking channel…",enable:"Enabling…",test:"Sending…",disable:"Turning off…",move:"Moving…"}[action];
         const data = await post({action:"channel_" + action,...params}).catch(()=>({error:"Could not reach Autopilot."}));
-        if (request !== revision || !settings.open) return;
+        if (request !== revision || !settingsOpen()) return;
         busy(false);
         if (data?.error || !["connected","stopped","error"].includes(data?.state)) {
             feedback.textContent = "";
@@ -238,6 +367,7 @@ function telegramSettings() {
             if (action === "enable") resetPreview();
             if (action === "check") target.focus();
         } else {
+            if (action === "move") scope = params.project;
             render(data);
             if (action === "test") feedback.textContent = "Test post sent.";
             if (action === "disable") feedback.textContent = "Channel posts are off.";
@@ -258,6 +388,10 @@ function telegramSettings() {
         const pairing = state === "pairing", confirm = state === "confirm";
         const stopped = state === "stopped" || state === "error";
         const connected = state === "connected" || stopped;
+        const total = Object.keys(data.project_channels || {}).length + Number(!!data.channel);
+        el("channel-count").textContent = connected ? total ? String(total) : "Off" : "";
+        el("account-state").textContent = ({connected:"Connected",stopped:"Stopped",error:"Error",
+            disconnected:"Not paired",pairing:"Pairing",confirm:"Pending"})[state] || "";
         showChannel(data, connected);
         panel.dataset.state = state;
         ticket = pairing || confirm ? data.ticket : "";
@@ -302,7 +436,7 @@ function telegramSettings() {
         if (action === "cancel") link.removeAttribute("href");
         const data = await post(body).catch(()=>({error:"Could not reach Autopilot. Try again."}));
         // A late response must never reopen pairing or approve a different account.
-        if (request !== revision || !settings.open) {
+        if (request !== revision || !settingsOpen()) {
             if (action === "pair") cancel(data?.ticket);
             return;
         }
@@ -337,16 +471,39 @@ function telegramSettings() {
         cancel(ticket);
         render({state:"loading"});
     }
-    el("settings-toggle").onclick = () => {
+    function open() {
         render({state:"loading"});
-        settings.showModal();
         return update("status");
+    }
+    settings.onclose = () => {
+        if (settingsOpen()) return;
+        dismiss();
+        if (!isSettingsLink()) return;
+        if (window.history.state?.settingsParent) window.history.back();
+        else writeAddress(workspaceAddress(), true);
     };
-    settings.onclose = () => { if (!settings.open) dismiss(); };
     window.addEventListener("pagehide", dismiss);
+    el("telegram-channel-account").onclick = () => showSettings("account");
+    project.onchange = () => {
+        scope = project.value;
+        showChannel(channelData, true);
+    };
+    el("telegram-channel-move").onclick = () => {
+        actions.hidden = true;
+        mapping.hidden = false;
+        assignment.focus();
+    };
+    el("telegram-channel-back").onclick = () => {
+        showChannel(channelData, true);
+        el("telegram-channel-move").focus();
+    };
+    mapping.onsubmit = event => {
+        event.preventDefault();
+        if (assignment.value) return channelAction("move", {version:destination.version,project:assignment.value});
+    };
     el("telegram-channel-form").onsubmit = event => {
         event.preventDefault();
-        if (target.value.trim()) return channelAction("check", {target:target.value.trim()});
+        if (target.value.trim()) return channelAction("check", {target:target.value.trim(),project:scope || undefined});
         target.focus();
     };
     el("telegram-channel-cancel").onclick = () => {
@@ -365,8 +522,9 @@ function telegramSettings() {
     };
     for (const action of ["confirm","cancel","disconnect","start","retry"])
         el("telegram-" + action).onclick = () => update(action === "retry" ? "status" : action);
+    return {open, dismiss};
 }
-telegramSettings();
+const telegram = telegramSettings();
 
 el("task-picker-toggle").onclick = () => taskPicker.showModal();
 el("task-picker-close").onclick = () => taskPicker.close();
@@ -487,6 +645,7 @@ function activateTab(name, nextTask = selected) {
     }
     closePanel();
     activeTab = name;
+    queueAddress();
     for (const tab of workspaceTabs) {
         const current = tab === name;
         const button = el(tab + "-tab");
@@ -494,7 +653,7 @@ function activateTab(name, nextTask = selected) {
         button.tabIndex = current ? 0 : -1;
         el(tab + "-panel").hidden = !current;
     }
-    if (name === "report") syncReport(tasks.find(t => t.id === selected));
+    if (name === "report") syncReport(tasks.find(t => t.id === nextTask));
     // A jump from a report to another conversation must not read the old inbox.
     else if (conversation && nextTask === selected) {
         viewport.scrollTop = conversation.followLatest ? viewport.scrollHeight : conversation.scrollOffset;
@@ -2134,8 +2293,8 @@ const latest = latestMessages(viewport, el("new-messages"));
 
 async function refreshMessages(older = false) {
     const thread = conversation;
-    if (!thread || thread.pending || stopped || document.hidden || activeTab !== "conversation" ||
-        settings.open || taskPicker.open || deleteDialog.open || promptDialog.open) return;
+    if (!thread || thread.pending || stopped || document.hidden || followingLink || activeTab !== "conversation" ||
+        settingsOpen() || taskPicker.open || deleteDialog.open || promptDialog.open) return;
 
     // Inspecting Details must not acknowledge replies. Track the read-only
     // revision separately so returning to the conversation can still mark them.
@@ -2349,7 +2508,7 @@ function recover(thread, mode) {
     if (!["overview","activity"].includes(state.section)) return;
     thread.expanded = new Set(Array.isArray(state.expanded) ? state.expanded : []);
     thread.restore = state;
-    if (mode === "inspect") return;
+    if (mode === "inspect" || mode === "link") return;
     if (typeof state.filter === "string" && state.filter && state.filter.length < 230 && state.section === "activity") {
         chooseTopic(state.filter);
         return;
@@ -2365,6 +2524,7 @@ function select(id, force = false, mode = "") {
     if (changed && promptRequest) closePrompt();
     if (changed) remember();
     selected = id;
+    if (changed) queueAddress();
     for (const row of rows.values()) row.firstElementChild.setAttribute("aria-current", String(row.dataset.task === id));
     el("supervisor-link").setAttribute("aria-current", String(direct));
     document.title = title + " · Autopilot";
@@ -2617,12 +2777,15 @@ function reconcile(list) {
     }
     filterList();
     const preferredId = selected || initial.id;
-    if (channelsOpen) channels.update();
+    tasksLoaded = true;
+    if (pendingLink) followLink(pendingLink);
+    else if (channelsOpen) channels.update();
     else if (briefing) refreshBriefing();
     else if (preferredId === DIRECT) select(DIRECT);
     // A deletion in a different tab must never acknowledge a different inbox.
     else if (preferredId && (selected || tasks.length) && !tasks.some(t => t.id === preferredId)) openHome(false);
     else select(tasks.length ? preferredId || tasks[0].id : "");
+    if (!settingsOpen() && !addressQueued) writeAddress(workspaceAddress(), true);
     if (hadNavFocus && !nav.contains(document.activeElement)) {
         const target = nav.contains(focused) ? focused : search;
         if (target !== document.activeElement) target.focus({preventScroll:true});
@@ -2641,8 +2804,6 @@ function displayBriefing(open, map = false) {
     }
     briefing = open;
     channelsOpen = open && map;
-    if (!channelsOpen && isProjectsLink())
-        window.history.replaceState(null, "", location.pathname + location.search);
     if (!channelsOpen) channels.close();
     el("brief-link").setAttribute("aria-current", String(open && !map));
     el("workspace-title").hidden = !open;
@@ -2669,6 +2830,7 @@ function openHome(map, id, project) {
     if (taskPicker.open) taskPicker.close();
     if (!briefing) select("");
     displayBriefing(true, map);
+    queueAddress();
     if (map) {
         const request = channels.update(id, project);
         saveBriefing();
@@ -2691,7 +2853,7 @@ function findProject() {
 el("find-project").onclick = findProject;
 window.addEventListener("keydown", event => {
     if (event.key !== "/" || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
-        event.isComposing || event.repeat || settings.open || deleteDialog.open || promptDialog.open || (inspector.open && !docked) ||
+        event.isComposing || event.repeat || settingsOpen() || deleteDialog.open || promptDialog.open || (inspector.open && !docked) ||
         event.target?.isContentEditable || ["TEXTAREA","INPUT","SELECT"].includes(event.target?.tagName)) return;
     event.preventDefault();
     findProject();
@@ -3318,6 +3480,12 @@ async function refreshTasks() {
     if (!response.ok) throw Error();
     const frame = await response.json();
     if (stopped) return null;
+    // A link can point beyond the initial page of closed tasks.
+    if (pendingLink?.task && frame.older && closedShown < 10000 &&
+            !frame.tasks.some(task => task.id === pendingLink.task)) {
+        closedShown = Math.min(closedShown * 2, 10000);
+        return refreshTasks();
+    }
     showSupervisor(frame.supervisor);
     reconcile(frame.tasks);
     showHealth(frame.health);
@@ -3371,12 +3539,86 @@ window.addEventListener("pagehide", () => {
     briefRequest?.abort();
     conversation?.controller.abort();
 });
-function isProjectsLink() { return ["#projects","#channels"].includes(location.hash); }
-const channelLink = isProjectsLink();
-displayBriefing(briefing || channelLink, channelLink || initial.channels === true);
-window.addEventListener("hashchange", () => {
-    if (isProjectsLink()) openHome(true);
-});
+// Fragments describe a view, never a draft, a topic, or a Telegram credential.
+let followingLink = false, tasksLoaded = false, pendingLink, addressQueued = false;
+let lastAddress = "";
+function workspaceAddress() {
+    if (channelsOpen) return channels.address();
+    if (briefing) return "#briefing";
+    if (selected === DIRECT) return "#supervisor";
+    return selected ? "#tasks/" + selected + "/" + activeTab + (section ? "/" + section : "") : "";
+}
+function writeAddress(hash, replace, inSettings = false) {
+    if (!hash) return;
+    lastAddress = hash;
+    if (hash === location.hash) return;
+    const state = inSettings && (!replace || window.history.state?.settingsParent) ? {settingsParent:true} : null;
+    window.history[replace ? "replaceState" : "pushState"](state, "", hash);
+}
+// Opening a task can close an inspector and switch tabs. Record just the final view.
+function queueAddress() {
+    if (followingLink || addressQueued || settingsOpen()) return;
+    pendingLink = null;
+    addressQueued = true;
+    Promise.resolve().then(() => {
+        addressQueued = false;
+        if (!settingsOpen() && !pendingLink) writeAddress(workspaceAddress(), !location.hash);
+    });
+}
+function isSettingsLink() { return /^#settings(?:\/|$)/.test(location.hash); }
+function readLink(hash) {
+    if (isSettingsLink()) {
+        const page = hash.slice("#settings/".length);
+        return {settings:settingPages.includes(page) ? page : ""};
+    }
+    if (hash === "#supervisor") return {task:DIRECT};
+    const task = /^#tasks\/([a-z0-9][a-z0-9-]{0,63})(?:\/(conversation|report)(?:\/(overview|activity))?)?$/.exec(hash);
+    if (task) return {task:task[1], tab:task[2], panel:task[3]};
+    if (hash === "#projects" || hash === "#channels") return {projects:true};
+    const team = /^#projects\/([^/]*)\/([^/]+)$/.exec(hash);
+    if (team) {
+        try { return {projects:true, project:decodeURIComponent(team[1]), member:team[2]}; }
+        catch { /* Invalid links must not open a different inbox. */ }
+    }
+    return {};
+}
+function followLink(link) {
+    pendingLink = null;
+    if (link.settings !== undefined) return showSettings(link.settings, true);
+    if (settingsOpen()) leaveSettings();
+    if (taskPicker.open) taskPicker.close();
+    if (!tasksLoaded && (link.projects || link.task && link.task !== DIRECT)) {
+        pendingLink = link;
+        return;
+    }
+    if (location.hash && location.hash === workspaceAddress() && !link.projects) return;
+    followingLink = true;
+    try {
+        if (link.projects && (!link.member || directory.get(link.project)?.members.has(link.member))) {
+            openHome(true, link.member, link.project);
+        } else if (link.task === DIRECT || tasks.some(task => task.id === link.task)) {
+            displayBriefing(false);
+            activateTab(link.tab || "conversation", link.task);
+            select(link.task, false, link.panel ? "link" : "read");
+            if (link.panel) showPanel(link.panel);
+            else closePanel();
+        } else openHome(false);
+    } finally {
+        followingLink = false;
+    }
+    writeAddress(workspaceAddress(), true);
+    // Resolve the tab and inspector before deciding if the inbox should be read.
+    if (!briefing) refreshMessages();
+}
+function followAddress() {
+    if (location.hash === lastAddress) return;
+    lastAddress = location.hash;
+    followLink(readLink(location.hash));
+}
+displayBriefing(Boolean(location.hash) || briefing, !location.hash && initial.channels === true);
 layout();
+window.addEventListener("popstate", followAddress);
+window.addEventListener("hashchange", followAddress);
+followAddress();
 window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 poll();
