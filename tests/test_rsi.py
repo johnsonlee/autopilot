@@ -52,7 +52,7 @@ class RSITest(Case):
         self.assertEqual(status(), ("unknown", "unknown"))
         self.assertEqual(len(self.runner.argvs("tmux", "new-session")), 1)
 
-    def test_opt_in_is_independent_of_tasks_and_credentials(self):
+    def test_explicit_stop_and_start_are_independent_of_tasks_and_credentials(self):
         self.assertEqual(self.cli("rsi")["state"], "disabled")
         self.assertIsNone(self.rsi.event())
         self.assertEqual(self.cli("rsi", "stop")["state"], "disabled")
@@ -89,7 +89,8 @@ class RSITest(Case):
         self.assertFalse(self.sim.sessions)
         self.ensure.assert_not_called()
         self.cli("resume")
-        self.assertEqual(list(self.sim.sessions), [paused["session"]])
+        deputy, = self.shared.deputies.status()
+        self.assertEqual(set(self.sim.sessions), {paused["session"], deputy["session"]})
         self.cli("pause")
         self.assertFalse(self.sim.sessions)
         self.rsi.ensure()
@@ -103,7 +104,8 @@ class RSITest(Case):
         with mock.patch("autopilot.shared_supervisor.Monitors.schedule") as schedule:
             with self.assertRaises(InterruptedError):
                 self.shared.watchdog(self.fail)
-            schedule.assert_called_once_with("rsi", 30, self.rsi.ensure)
+            schedule.assert_has_calls([mock.call("rsi", 30, self.rsi.ensure),
+                                       mock.call("deputies", 30, self.shared.deputies.ensure)])
         self.rsi.ensure()
         self.assertEqual(set(self.sim.sessions), {self.shared.session, paused["session"]})
         self.runner.on(["tmux", "kill-session"], Result(1, "", "unavailable"))

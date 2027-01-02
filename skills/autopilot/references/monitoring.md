@@ -60,8 +60,8 @@ event. Adjacent supervisor assessments from one round share a heading.
 ## Missing samples
 
 The supervisor watchdog runs outside tmux. It keeps the supervisor on standby,
-recovers [supervisor assistants](assistants.md) and checks the optional RSI
-session every 30 seconds. While the console runs, it checks for a missing
+recovers [supervisor assistants](assistants.md) and checks global deputies
+and the RSI session every 30 seconds. While the console runs, it checks for a missing
 watchdog every 15 seconds even when no browser is open. Use `AP supervisor
 pause` to suspend recovery and `AP supervisor resume` to enable it again.
 Closing the console leaves the watchdog running.
@@ -186,8 +186,8 @@ after fixing it. That hit still counts. Verify the new totals and the next sampl
 
 ## Dedicated supervisor review
 
-`AP supervisor rsi start` enables a separate self-improvement session for this state
-directory. It uses the supervisor's CLI and keeps its own bounded history across
+The supervisor starts one self-improvement session per state directory by default.
+An explicit stop persists until `AP supervisor rsi start`. It uses the supervisor's CLI and keeps its own bounded history across
 restarts. Check `AP supervisor rsi status` or disable it with `AP supervisor rsi stop`.
 Supervisor pause and resume also suspend and restore this session.
 

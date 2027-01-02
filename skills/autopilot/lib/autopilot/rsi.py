@@ -1,4 +1,4 @@
-"""Optional, supervisor-wide reviewer. No task, worker slot or inbox credential."""
+"""Supervisor-wide reviewer. No task, worker slot or inbox credential."""
 from __future__ import annotations
 
 import re
@@ -16,6 +16,7 @@ class RSI:
         self.shared = shared
         self.root = shared.root / "rsi"
         self.config = self.root / "session.json"
+        self.disabled = self.root / "disabled"
         self.lock = self.root / "control.lock"
         self.review = Review(shared)
 
@@ -44,9 +45,13 @@ class RSI:
 
     def ensure(self):
         with locked(self.lock):
-            name = self.session()
             shared = self.shared
-            if not name or shared.paused.exists():
+            if shared.paused.exists() or self.disabled.exists():
+                return
+            if not self.config.exists():
+                durable_json(self.config, {"key": uuid4().hex})
+            name = self.session()
+            if not name:
                 return
             state, reason = census(shared.runner).state(name)
             if state == ENDED and shared.runner.which(shared.agent):
@@ -55,8 +60,6 @@ class RSI:
                 launch_helper(shared, self.root, name, shared.agent, "rsi", "run")
 
     def suspend(self, *, disable=False):
-        if not self.config.exists():
-            return
         with locked(self.lock):
             name = self.session()
             if name:
@@ -65,6 +68,7 @@ class RSI:
                 if pane.lingering():
                     raise RuntimeError("cannot confirm RSI stopped")
             if disable:
+                self.disabled.touch(mode=0o600)
                 self.config.unlink(missing_ok=True)
 
     def run(self):
@@ -88,6 +92,7 @@ class RSI:
                 raise ValueError("configured supervisor CLI unavailable")
             self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
             with locked(self.lock):
+                self.disabled.unlink(missing_ok=True)
                 if not self.session():
                     durable_json(self.config, {"key": uuid4().hex})
             if not shared.paused.exists():
