@@ -781,6 +781,11 @@ class App:
         run(self.shared_supervisor)
         return 0, {}
 
+    def cmd_telegram_mobile(self, args: argparse.Namespace) -> Outcome:
+        from .telegram_mobile import serve
+        serve(self.shared_supervisor, self.installed.root / "assets" / "telegram", self.out, args.address, args.port)
+        return 0, {}
+
     def cmd_telegram_send(self, args: argparse.Namespace) -> Outcome:
         from .telegram_files import send_file
         shared = self.shared_supervisor
@@ -1861,6 +1866,9 @@ def build_parser() -> argparse.ArgumentParser:
     supervisor_agent(sub)
     telegram = group("telegram", "receive private messages from a bot paired in Console Settings")
     add("run", "cmd_telegram_run", "run the managed Telegram session", telegram)
+    sub = add("mobile", "cmd_telegram_mobile", "manage two-way replies from a phone for two hours", telegram)
+    sub.add_argument("--address", required=True, help="private IPv4 address on a trusted LAN (same /24)")
+    sub.add_argument("--port", type=int, default=0, help="port (0 picks a free port)")
     sub = add("send", "cmd_telegram_send", "queue a staged file for the paired user", telegram)
     sub.add_argument("task", help="task ID or @supervisor for direct chat")
     sub.add_argument("filename", help="basename in supervisor/telegram/outgoing/<task>/ under the state root")

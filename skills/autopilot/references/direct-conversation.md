@@ -101,6 +101,19 @@ subscription's queue. New updates follow the remaining rules.
    receives the comment in the original task. Anyone in the discussion can
    see the reply. Use a direct chat for private questions.
 
+To manage these switches from a phone, run
+`autopilot telegram mobile --address 192.168.1.10` using the computer’s private
+IPv4 address. Use a trusted Wi-Fi network. The printed HTTP link works for
+two hours on the same /24 subnet. Keep it private. Anyone with the link on
+that subnet can see the configured channel names and request a change. The
+main Console stays on loopback.
+
+Tap a project on your phone. In the paired bot chat, check the project,
+channel, discussion group and action. Approve or cancel within three minutes,
+before the link expires. Each approval applies once to that change only.
+The page refreshes when you return. The bot token stays in the system
+credential store. No login code goes through the phone page.
+
 In Supervisor’s messaging inbox and history, a comment has a `reply_to` ID
 and `telegram_post_source` identifies the original task message. Answer with
 `send` using that task, `receiver=user` and the supplied `reply_to`. Include

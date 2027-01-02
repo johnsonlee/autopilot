@@ -67,7 +67,7 @@ class TelegramBridgeTest(Case):
             update(8, forward_origin={}), update(9, via_bot={}), update(10, chat={"type": "group", "id": 42}),
             update(11, "test " + TOKEN, message_thread_id=1), update(11, "duplicate")]
         self.bridge.tick(lambda: True)
-        self.assertEqual(self.polls, [dict(timeout=4, offset=5, allowed_updates=["message"])])
+        self.assertEqual(self.polls, [dict(timeout=4, offset=5, allowed_updates=["message", "callback_query"])])
         self.assertEqual(self.inbox(), [(DIRECT, "test [REDACTED:telegram-token]")])
         self.assertEqual(self.store.offset(), 12)
         self.shared.wake_direct.assert_called_once_with()

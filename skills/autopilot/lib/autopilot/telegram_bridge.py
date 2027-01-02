@@ -10,6 +10,7 @@ from .rsi_review import read_record
 from .storage import durable_json
 from .telegram import private_message
 from .telegram_api import Bot, TelegramError, chunks
+from .telegram_approval import callback
 from .telegram_channel import Channel
 from .telegram_discussion import match
 from .telegram_files import body, caption, download, media, read_attachment, snapshot, upload
@@ -44,6 +45,10 @@ class Bridge:
 
     def receive(self, update):
         number = update["update_id"]
+        if "callback_query" in update:
+            callback(self, update["callback_query"])
+            self.store.skip(number)
+            return
         message = private_message(update)
         comment = None
         if not message:
@@ -169,7 +174,7 @@ class Bridge:
             self.bot = Bot(Keychain(self.shared.runner).read(self.binding))
         queued = self.store.next_message()
         updates = self.bot.call("getUpdates", offset=self.store.offset(), timeout=0 if queued else 4,
-                                allowed_updates=["message"])
+                                allowed_updates=["message", "callback_query"])
         for update in updates:
             if not active():
                 return
