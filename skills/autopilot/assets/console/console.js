@@ -277,6 +277,8 @@ function telegramSettings() {
     const info = el("telegram-channel-info"), feedback = el("telegram-channel-result"), warning = el("telegram-channel-error");
     const project = el("telegram-channel-project"), assignment = el("telegram-channel-assignment");
     const mapping = el("telegram-channel-mapping"), actions = el("telegram-channel-active");
+    const discussion = el("telegram-channel-discussion"), replies = el("telegram-channel-replies");
+    const group = el("telegram-channel-group");
     let preview, destination, scope, channelData;
 
     async function post(body) {
@@ -294,6 +296,7 @@ function telegramSettings() {
     }
     function busy(active) {
         panel.setAttribute("aria-busy", String(active));
+        replies.disabled = active;
         for (const name of ["token","continue","confirm","cancel","start","disconnect","retry"])
             el("telegram-" + name).disabled = active;
         for (const name of ["target","check","files","enable","cancel","test","disable","project","move","assignment","assign","back"])
@@ -311,6 +314,9 @@ function telegramSettings() {
         el("telegram-channel-hint").textContent = data.state === "loading" ? "Checking connection…"
             : data.error || "Connect a Telegram account to set up channel posts.";
         preview = destination = channelData = null;
+        discussion.hidden = true;
+        replies.checked = false;
+        group.replaceChildren();
         mapping.hidden = true;
         files.checked = false;
         target.value = feedback.textContent = "";
@@ -338,10 +344,9 @@ function telegramSettings() {
         destination = scope ? (bound.includes(scope) ? dedicated[scope] : undefined) : data.channel;
         preview = data.preview;
         warning.textContent = destination?.detail || data.detail || "";
-        el("telegram-channel-policy").textContent = (scope
-            ? "Everyone in this channel can read this project’s task updates. No private or default channel copy."
-            : "Everyone in this channel can read updates for tasks without a project channel. Private copies stay on.")
-            + " Direct chats and RSI proposals stay private.";
+        el("telegram-channel-policy").textContent = scope
+            ? "Everyone here can read this project’s updates. No private or default channel copy."
+            : "Tasks without a project channel post here and in your private chat. Direct chats and RSI stay private.";
         el("telegram-channel-move").hidden = !!scope || !free.length;
         assignment.append(option("", "Choose a project"));
         for (const name of free) assignment.append(option(name, name));
@@ -352,6 +357,11 @@ function telegramSettings() {
         el("telegram-channel-setup").hidden = !!chat;
         el("telegram-channel-preview").hidden = !preview;
         actions.hidden = !destination;
+        discussion.hidden = !destination;
+        if (destination?.discussion) {
+            replies.checked = true;
+            group.append(document.createTextNode(" · "), node("bdi", destination.discussion.title));
+        }
         if (!chat) return;
         info.append(node("bdi", chat.title));
         if (chat.username) info.append(document.createTextNode(" · "), node("bdi", "@" + chat.username));
@@ -364,12 +374,15 @@ function telegramSettings() {
         const request = ++revision;
         busy(true);
         warning.textContent = "";
-        feedback.textContent = {check:"Checking channel…",enable:"Enabling…",test:"Sending…",disable:"Turning off…",move:"Moving…"}[action];
+        const changingReplies = action.startsWith("replies_");
+        const previous = feedback.textContent;
+        feedback.textContent = {check:"Checking channel…",enable:"Enabling…",test:"Sending…",disable:"Turning off…",
+            move:"Moving…",replies_on:"Checking discussion group…",replies_off:"Turning off replies…"}[action];
         const data = await post({action:"channel_" + action,...params}).catch(()=>({error:"Could not reach Autopilot."}));
         if (request !== revision || !settingsOpen()) return;
         busy(false);
         if (data?.error || !["connected","stopped","error"].includes(data?.state)) {
-            feedback.textContent = "";
+            feedback.textContent = changingReplies ? previous : "";
             warning.textContent = data?.error || "Reopen Settings to check the channel.";
             if (action === "enable") resetPreview();
             if (action === "check") target.focus();
@@ -378,7 +391,13 @@ function telegramSettings() {
             render(data);
             if (action === "test") feedback.textContent = "Test post sent.";
             if (action === "disable") feedback.textContent = "Channel posts are off.";
-            (action === "disable" ? target : info).focus();
+            if (!changingReplies) (action === "disable" ? target : info).focus();
+        }
+        if (changingReplies) {
+            replies.checked = !!destination?.discussion;
+            replies.focus({preventScroll:true});
+            if (warning.textContent) warning.scrollIntoView?.({block:"nearest"});
+            return;
         }
         channel.scrollIntoView?.({block:"nearest"});
     }
@@ -498,6 +517,7 @@ function telegramSettings() {
     };
     el("telegram-channel-move").onclick = () => {
         actions.hidden = true;
+        discussion.hidden = true;
         mapping.hidden = false;
         assignment.focus();
     };
@@ -519,6 +539,12 @@ function telegramSettings() {
         resetPreview();
     };
     el("telegram-channel-enable").onclick = () => channelAction("enable", {ticket:preview.ticket,files:files.checked});
+    replies.onchange = () => {
+        const {version,discussion} = destination;
+        replies.checked = !!discussion;
+        return discussion ? channelAction("replies_off", {version,epoch:discussion.epoch})
+            : channelAction("replies_on", {version});
+    };
     for (const action of ["test","disable"])
         el("telegram-channel-" + action).onclick = () => channelAction(action, {version:destination.version});
     el("telegram-pair").onsubmit = event => {

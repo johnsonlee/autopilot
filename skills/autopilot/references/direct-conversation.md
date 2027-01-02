@@ -58,7 +58,8 @@ authority as the console user. Keep both the account and bot token private.
 Send text, photos or files to the bot to reach Supervisor. When topics are enabled,
 the first new reply for a task creates its topic. Otherwise, reply directly
 to a task update. Only open tasks managed by this supervisor accept replies.
-The bridge ignores groups, other accounts and forwarded messages.
+The bridge ignores other accounts, forwarded messages and group chat outside
+enabled channel discussions.
 It does not copy old conversations or mark messages read. A reply may repeat
 if delivery succeeds just as the connection drops.
 
@@ -87,6 +88,28 @@ exchanges and RSI proposals stay private. Files are off by default. Enabling
 them shares their contents without redaction. If several matches for one channel
 disagree about files, it receives text only. **Turn off posts** drops that
 subscription's queue. New updates follow the remaining rules.
+
+### Two-way replies
+
+1. In Telegram, open the channel’s **Discussion** settings and link a group.
+   Add the paired bot to the group. With default bot privacy, make it a group
+   administrator so it can read comments. A member that can already read and
+   send group messages needs no extra permissions.
+2. In **Settings → Telegram → Channel posts**, select the project or default
+   channel and turn on **Two-way replies**. Check the group name shown.
+3. Comment on a new task post using the paired personal account. Supervisor
+   receives the comment in the original task. Anyone in the discussion can
+   see the reply. Use a direct chat for private questions.
+
+In Supervisor’s messaging inbox and history, a comment has a `reply_to` ID
+and `telegram_post_source` identifies the original task message. Answer with
+`send` using that task, `receiver=user` and the supplied `reply_to`. Include
+an attachment only when the channel allows files. If the thread is unavailable,
+do not retry as a broadcast. Ordinary updates retain their existing routing.
+
+Old posts, test posts, anonymous comments and closed tasks cannot start a
+conversation. Turning replies off removes thread mappings and queued answers
+while keeping posts on. After moving a channel, enable replies again.
 
 ### Files
 

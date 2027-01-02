@@ -4,6 +4,14 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Enable two-way replies per Telegram channel in Console Settings. Comments
+  from the paired account on new task posts reach the original task's Supervisor
+  inbox. A threaded answer stays in that discussion, including permitted files.
+
 ## [0.29.0] - 2027-01-02
 
 ### Added

@@ -377,6 +377,41 @@ test("Phone Settings stays above task details through rotation and restores the 
     assert.equal(ids["mobile-settings"].hidden,true);
 });
 
+test("Only the selected channel accepts replies and a failed check leaves it off",async()=>{
+    const {h,ids,replies,requests}=telegramHarness(), part=name=>ids["telegram-channel-"+name];
+    const current={title:"Builds",version:"v1",files:true};
+    const active={...current,discussion:{title:"<img> Team",epoch:"token"}};
+    const data=channel=>({...connected,projects:["org/other"],project_channels:{"org/app":channel}});
+    await settle();
+    replies.push(data(current),{error:"Link a group"},data(active),data(current));
+    await ids["settings-toggle"].onclick();
+    ids["tab-channels"].onclick();
+    const toggle=part("replies");
+    assert.equal(toggle.checked,false);
+    toggle.checked=true;
+    await toggle.onchange();
+    assert.equal(toggle.checked,false);
+    assert.match(part("result").textContent,/photos and files/);
+    assert.equal(part("error").textContent,"Link a group");
+    await toggle.onchange();
+    assert.deepEqual(requests.at(-1).body,{action:"channel_replies_on",version:"v1"});
+    assert.equal(toggle.checked,true);
+    assert.match(part("group").text(),/<img> Team/);
+    const choose=value=>{part("project").value=value;part("project").onchange();};
+    choose("org/other");
+    assert.equal(part("discussion").hidden,true);
+    assert.equal(part("group").text(),"");
+    choose("org/app");
+    h.window.innerWidth=390;h.listeners.resize();
+    assert.equal(toggle.checked,true);
+    await toggle.onchange();
+    assert.deepEqual(requests.at(-1).body,{action:"channel_replies_off",version:"v1",epoch:"token"});
+    assert.equal(toggle.checked,false);
+    assert.equal(part("group").text(),"");
+    assert.equal(h.document.activeElement,toggle);
+    assert.equal(h.location.hash,"#settings/channels");
+});
+
 test("Moving a default channel selects the bound project and preserves media consent",async()=>{
     const {h,ids,replies,requests}=telegramHarness(), part=name=>ids["telegram-channel-"+name];
     const old={chat:-1001234567890,title:"News",version:"old",files:true};

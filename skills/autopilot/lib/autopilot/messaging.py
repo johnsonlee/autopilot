@@ -18,6 +18,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from typing import Optional
 
+from . import telegram_discussion
 from .materiality import identity, should_surface
 
 USER, SUPERVISOR, INNER = "user", "supervisor", "inner"
@@ -286,9 +287,12 @@ class Messaging:
         db.execute("UPDATE message_clock SET revision = revision + 1 WHERE id = 1")
         return db.execute("SELECT revision FROM message_clock WHERE id = 1").fetchone()[0]
 
-    def send(self, actor, task, receiver, content, priority="normal", request=None, event=None):
+    def send(self, actor, task, receiver, content, priority="normal", request=None, event=None, reply_to=None):
         with self.connect(write=True) as db:
-            return self.send_in(db, actor, task, receiver, content, priority, request, event)
+            message = self.send_in(db, actor, task, receiver, content, priority, request, event)
+            if reply_to is not None:
+                telegram_discussion.answer(db, message, reply_to)
+            return message
 
     def observe(self, db, task, event, priority):
         """``(event as stored, surfaced)`` for what a worker declared with its report.
@@ -434,9 +438,10 @@ class Messaging:
                         posts = [r["id"] for r in rows if r["receiver"] != actor.role]
                         now = self.clock()
                         receipt = self.mark_read(db, ordinary, posts, now, private)
-                        return [dict(row, status="read", read_at=now,
-                                     revision=row["revision"] if row["task_id"] == DIRECT and actor.role == USER
-                                     else receipt) for row in rows]
+                        received = [dict(row, status="read", read_at=now,
+                                         revision=row["revision"] if row["task_id"] == DIRECT and actor.role == USER
+                                         else receipt) for row in rows]
+                        return telegram_discussion.annotate(db, received) if actor.role == SUPERVISOR else received
             remaining = deadline - self.clock()
             if remaining <= 0:
                 return []
@@ -647,6 +652,8 @@ class Messaging:
                 where += f" AND id NOT IN ({_FILED})"
             rows = [dict(row) for row in db.execute(
                 f"SELECT * FROM {table} WHERE {where} ORDER BY id DESC LIMIT ?", (*values, limit))]
+            if actor.role == SUPERVISOR:
+                telegram_discussion.annotate(db, rows)
             return self.with_events(db, rows) if filed else rows
 
     def todo(self, actor, task, content="", priority="normal", status="pending", item=None):

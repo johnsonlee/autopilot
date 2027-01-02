@@ -12,6 +12,7 @@ from .rsi_review import read_record
 from .storage import Preserve, durable_json
 from .telegram_api import Bot, TelegramError
 from .telegram_channel import Channel, SetupError, target_id, verify
+from .telegram_discussion import linked
 from .telegram_keychain import Keychain
 from .telegram_routing import catalog
 from .telegram_store import TelegramStore
@@ -51,6 +52,7 @@ class Telegram:
                       "channel_check": {"target"}, "channel_enable": {"ticket", "files"},
                       "channel_disable": {"version"}, "channel_test": {"version"},
                       "channel_move": {"version", "project"},
+                      "channel_replies_on": {"version"}, "channel_replies_off": {"version", "epoch"},
                       "disconnect": set(), "start": set(), "status": set()}
             if action == "channel_check" and "project" in body:
                 fields[action].add("project")
@@ -118,6 +120,15 @@ class Telegram:
             raise SetupError("Channel settings changed. Reopen Settings and try again.")
         if action == "channel_disable":
             channel.disable(current["version"])
+        elif action == "channel_replies_on":
+            if "discussion" in current:
+                raise SetupError("Replies are already on. Reopen Settings.")
+            bot = Bot(keys.read(binding))
+            channel.replies(current["version"], group=linked(bot, current["chat"]))
+        elif action == "channel_replies_off":
+            if "discussion" not in current or body["epoch"] != current["discussion"]["epoch"]:
+                raise SetupError("Reply settings changed. Reopen Settings.")
+            channel.replies(current["version"], epoch=body["epoch"])
         elif action == "channel_move":
             if current != channels.get("") or not body["project"]:
                 raise SetupError("Choose a project for the default channel.")

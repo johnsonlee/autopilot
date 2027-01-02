@@ -4,6 +4,7 @@ import re
 import sqlite3
 from contextlib import contextmanager
 
+from . import telegram_discussion as discussion
 from .messaging import DIRECT, DIRECT_TABLE, SUPERVISOR, TASK_TABLE, USER, Principal
 from .storage import Preserve, read_regular
 from .task import check_task_id
@@ -163,7 +164,7 @@ class TelegramStore:
                     record.get("status") != "open" or record.get("shared_supervisor") is not True):
                 raise ValueError("expected an open task managed by the shared supervisor")
 
-    def accept(self, update_id, scope, content, *, attachment=None):
+    def accept(self, update_id, scope, content, *, attachment=None, comment=None):
         """The ordered update cursor is also the deduplication key for both inboxes."""
         with self._transaction() as (db, offset):
             if _number(update_id) < offset:
@@ -171,16 +172,20 @@ class TelegramStore:
             if scope != DIRECT:
                 self.check_task(db, scope)
             message = self.messages.send_in(db, Principal(USER), scope, SUPERVISOR, content, "normal")
+            if comment:
+                discussion.accept(db, comment, message)
             if attachment is not None:
                 _save_attachment(db, message, attachment)
             db.execute("UPDATE telegram_state SET offset=?", (update_id + 1,))
             return True
 
-    def send_file(self, scope, content, attachment, priority="normal"):
+    def send_file(self, scope, content, attachment, priority="normal", reply_to=None):
         with self._transaction() as (db, _):
             if scope != DIRECT:
                 self.check_task(db, scope)
             message = self.messages.send_in(db, Principal(SUPERVISOR), scope, USER, content, priority)
+            if reply_to is not None:
+                discussion.answer(db, message, reply_to, file=True)
             _save_attachment(db, message, attachment)
             return dict(message, attachment=attachment)
 

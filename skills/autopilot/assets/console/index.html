@@ -464,6 +464,15 @@
                 <button class="action" id="telegram-channel-cancel">Cancel</button>
               </div>
             </div>
+            <label class="setting" id="telegram-channel-discussion" hidden>
+              <span>
+                <strong>Two-way replies</strong><small id="telegram-channel-group"></small>
+                <small id="telegram-channel-description">On new posts, Supervisor answers only your paired account. Everyone in the thread can see the reply.</small>
+              </span>
+              <input type="checkbox" role="switch" id="telegram-channel-replies" aria-label="Two-way replies"
+                     aria-describedby="telegram-channel-description telegram-channel-group">
+            </label>
+            <p id="telegram-channel-error" role="alert"></p>
             <div class="telegram-channel-actions" id="telegram-channel-active" hidden>
               <button class="action" id="telegram-channel-test">Send test post</button>
               <button class="action" id="telegram-channel-move">Move to project</button>
@@ -480,7 +489,6 @@
                 <button class="action" id="telegram-channel-back" type="button">Cancel</button>
               </div>
             </form>
-            <p id="telegram-channel-error" role="alert"></p>
           </div>
         </section>
       </div>
