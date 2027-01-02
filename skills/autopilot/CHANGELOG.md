@@ -12,6 +12,11 @@ release workflow turns that section into a version when it is merged, and sets
   and latest proposal or error. The result stays available after acknowledgement.
 - Tasks with no direct replies show the available worker conversation and
   assistant results while you wait for the supervisor.
+
+## [0.28.0] - 2027-01-02
+
+### Added
+
 - Route a project's Supervisor updates to its Telegram channel without
   sending private copies. Move a default channel to a project while keeping
   its photo and file settings.
