@@ -4371,6 +4371,10 @@ test("a direct RSI URL polls live evidence without touching any conversation",as
     assert.match(ids["rsi-summary"].textContent,/Waiting for the first RSI scan/);
     assert.match(list.text(),/Waiting for CI.*Sampled/s);
     assert.doesNotMatch(list.text(),/Reviewed|Verify the retry/);
+    sample.wait_reason="user";sample.metrics.seconds=7380;
+    active.push({task:"one",at:105,proposal:"Check for a reply."});await h.tick();
+    assert.match(list.text(),/Awaiting decision · 2h 03m.*Check for a reply/s);
+    assert.doesNotMatch(list.text(),/Needs review/);
     h.tasks=[];await h.tick();
     assert.equal(list.children.length,0);
     assert.match(ids["rsi-summary"].textContent,/No supervised tasks/);

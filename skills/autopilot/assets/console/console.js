@@ -774,9 +774,12 @@ function showActiveReviews(info) {
         const metrics = sample.metrics;
         const wait = Object.hasOwn(waitLabels,sample.wait_reason) && waitLabels[sample.wait_reason];
         const attention = check?.proposal && !check.acknowledged;
-        const status = attention ? "Needs review" : check?.acknowledged ? "Acknowledged" :
-            check?.error ? "Review failed" : wait || (check ? "Monitoring" : healthLabel(sample));
+        const duration = wait && metrics?.seconds >= 60 && age(metrics.seconds);
+        const waiting = wait && [wait,duration].filter(Boolean).join(" · ");
+        const status = attention ? waiting || "Needs review" : check?.acknowledged ? "Acknowledged" :
+            check?.error ? "Review failed" : waiting || (check ? "Monitoring" : healthLabel(sample));
         const details = [metrics?.round && "Round " + metrics.round,
+            waiting && status !== waiting && waiting,
             metrics?.total && metrics.done + "/" + metrics.total + " steps done",
             metrics?.passing && metrics.passing + " checks passing",
             Number.isFinite(check?.reviewed) && (check.error ? "Attempted " : "Reviewed ") + shortStamp(check.reviewed),

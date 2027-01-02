@@ -17,13 +17,15 @@ PROMPT = (
     "Review one ongoing task read-only. Each brief is independent. Use only its anonymous counters. "
     "Do not use tools, access files, delegate, contact anyone or change anything. Look for "
     "wasted retries, missing validation and avoidable delays before the next step. Seconds count "
-    "active time without new evidence, or wait time for long_wait. Missing counters are not failures. If intervention is "
+    "active time without new evidence, or time waiting for a wait signal. For a decision_wait, "
+    "check for an existing response first. Missing counters are not failures. If intervention is "
     "unwarranted, reply OK. Otherwise reply CHECK followed by one brief, testable recommendation "
     "citing the measurements. Never infer intent, approve work or include secrets."
 )
 ADVICE = {
     "failed_rounds": "Two rounds failed. Compare their failure evidence before authorizing another attempt.",
     "long_wait": "The wait needs rechecking. Confirm the dependency and set a follow-up time.",
+    "decision_wait": "Check for a reply before repeating the request. Keep work that needs approval paused.",
     "retry": "The same obstacle recurred. Verify the cause before repeating this step.",
     "blocked": "A step is blocked. Check the dependency and identify who can unblock it.",
     "stalled": "No new evidence for at least 10 active minutes. Verify the next measurable checkpoint.",
@@ -42,6 +44,8 @@ def counters(data):
 
 
 def assessment(view, counts):
+    if view["reason"] == "long_wait" and view.get("wait_reason") in ("user", "review"):
+        return "decision_wait"
     if view["reason"] in ("failed_rounds", "long_wait"):
         return view["reason"]
     if view.get("wait_reason"):

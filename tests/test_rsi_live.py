@@ -120,6 +120,8 @@ class LiveReviewTest(Case):
         self.assertEqual(self.events(), [])
         self.sample(reason="long_wait", wait="CI")
         self.assertIn("wait", self.events()[0]["proposal"])
+        self.sample(reason="long_wait", wait="user decision", seconds=7380)
+        self.assertIn("Check for a reply", self.events()[0]["proposal"])
         self.sample(reason="failed_rounds")
         self.assertIn("rounds", self.events()[0]["proposal"])
         self.sample(seconds=600)
