@@ -13,7 +13,7 @@ A good report answers the reader’s question in the reader’s terms, and the r
 2. **The coverage model.** From the question, list every subject, measure and condition the answer depends on, and the combinations the reader needs. Do this before looking at what the sources happen to tabulate.
 3. **The evidence.** Map each combination to the original evidence. Follow each measure back through the method or code that produced it to the subject that performed the measured operation. Mark a combination without valid evidence as not applicable, missing or not comparable.
 
-Coverage decides what is complete. It does not decide what is shown first.
+Coverage decides what is complete. It does not decide what is shown first. The decision the reader has to make fixes the primary comparison, and its result goes on the first screen. Every other comparison answers its own question only, and a gain that spans several changes is not credited to one of them.
 
 ## Evaluate a change the same way every time
 
@@ -60,6 +60,8 @@ Every chart:
 - has its values written on the marks;
 - shows order in time only from verified dates and relations.
 
+Subjects follow a relation the reader can check, and versions follow the direction in which they are known to have evolved. The same subjects keep the same order in every chart, table and detail, and a missing one leaves the rest in place. An order with no evidence behind it implies no relation, and the recorded order of sampling is never rearranged.
+
 ## Name each subject
 
 Each name denotes exactly one subject, and a reader can tell which from its words alone. A subject keeps that one name everywhere, including on both sides of a difference.
@@ -83,5 +85,7 @@ What a subject is, and how it differs from the others, is defined once, from a d
 2. From each chart alone, can they say what was measured and from where to where, which subject has which value, what differs and what is missing?
 3. Does each chart have exactly as many groups as there are subjects for that measure, and does each quick-read page hold one heading and one chart?
 4. With the detail open, can they trace every figure to its source and find the answer to every item the project asks?
+
+Before that test, check the order yourself: fix the order of the subjects once, from the evidence, then compare the actual rows or columns of every chart and table with it. Where one differs, reorder it and move each value with its subject. Records of sampling keep their original order.
 
 A report passes when the answer to all four is yes. To review a report, run the same test and cite the place each one fails.
