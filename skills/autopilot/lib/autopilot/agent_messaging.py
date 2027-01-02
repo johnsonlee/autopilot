@@ -33,8 +33,27 @@ WORKER_GUIDANCE = (
     "at a safe boundary and reply with actual concurrency or the blocker. "
     "Under shared supervision, assistant provides two read-only slots by default. "
     "Use list, submit independent checks, and read status when the supervisor notifies you. "
-    "Use request with a total count and reason if you need more slots. " + TOPIC_GUIDANCE
+    "Use request with a total count and reason if you need more slots. "
+    "Report a measurement or repeated check with the event of send, so a result that changes "
+    "no decision is filed without delivery. " + TOPIC_GUIDANCE
 )
+# The description of the worker's event argument: the principle, and what becomes of the report.
+EVENT_GUIDANCE = (
+    "What a measurement or repeated check observed and what you conclude: topic, metric, impact, decision "
+    "and any value or detail. Judge impact against the task's criteria and actual use, never by the size "
+    "of a number: none (known not to matter), material, limit (a criterion or hard gate is crossed, however "
+    "small the margin), failure, unknown (evidence missing or inconclusive), recovery, or user (the user "
+    "asked for this detail). Omit impact when you have not judged it. decision is your current conclusion "
+    "in a few stable words, or unchanged while the last one reported stands. Every report is kept. "
+    "Two kinds are filed without delivery to the supervisor: impact none with decision unchanged, and a "
+    "repeated material event with the same decision. Stop repeating a measurement whose result cannot "
+    "change a decision."
+)
+FILED_REPORTS = (
+    " A worker's measurement that changes no decision is filed without delivery. "
+    "Read it with history filed=true only when the user asks for such detail."
+)
+FILED_HISTORY = "Also return reports filed without delivery, and each report's declared event."
 USER_NOTIFICATIONS = (
     "Reply to user messages in their task conversation and honor the user's requested reporting cadence. "
     "Otherwise notify the user only for a required user decision, a new blocker, a key milestone "

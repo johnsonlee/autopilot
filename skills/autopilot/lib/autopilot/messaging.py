@@ -18,6 +18,8 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from typing import Optional
 
+from .materiality import identity, should_surface
+
 USER, SUPERVISOR, INNER = "user", "supervisor", "inner"
 DIRECT = "@supervisor"
 TASK_TABLE, DIRECT_TABLE = "messages", "direct_messages"
@@ -94,8 +96,22 @@ _POST_JOIN = """FROM channel_posts p JOIN messages m
                 ON m.id=p.message_id AND m.task_id=p.task_id AND m.sender='user'"""
 
 
+# Created by the first report that declares an event. The message itself is always
+# stored; ``surfaced`` says whether it was delivered to the supervisor's inbox.
+_EVENTS = """CREATE TABLE IF NOT EXISTS message_events (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    event TEXT NOT NULL, surfaced INTEGER NOT NULL
+)"""
+# A report that was filed without delivery. History leaves these out unless asked.
+_FILED = "SELECT message_id FROM message_events WHERE surfaced = 0"
+
+
+def _has_table(db, name):
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
+
+
 def _has_posts(db):
-    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='channel_posts'").fetchone()
+    return _has_table(db, "channel_posts")
 
 
 @dataclass(frozen=True)
@@ -267,16 +283,58 @@ class Messaging:
         db.execute("UPDATE message_clock SET revision = revision + 1 WHERE id = 1")
         return db.execute("SELECT revision FROM message_clock WHERE id = 1").fetchone()[0]
 
-    def send(self, actor, task, receiver, content, priority="normal", request=None):
+    def send(self, actor, task, receiver, content, priority="normal", request=None, event=None):
         with self.connect(write=True) as db:
-            return self.send_in(db, actor, task, receiver, content, priority, request)
+            return self.send_in(db, actor, task, receiver, content, priority, request, event)
 
-    def send_in(self, db, actor, task, receiver, content, priority, request=None):
+    def observe(self, db, task, event, priority):
+        """``(event as stored, surfaced)`` for what a worker declared with its report.
+
+        Compared with the last event of the same topic and metric that the supervisor
+        was shown. Whatever is not a well-formed event of this task, and whatever the
+        worker marked high or urgent, is delivered.
+        """
+        db.execute(_EVENTS)
+        if isinstance(event, dict):
+            event = {"task": task, **event}
+        stored = json.dumps(event, ensure_ascii=False)
+        if len(stored) > MAX_CONTENT:
+            raise ValueError(f"an event holds at most {MAX_CONTENT} characters")
+        key = identity(event)
+        if not key or key[0] != task or priority >= PRIORITIES["high"]:
+            return stored, True
+        # Only delivered events are read, newest first, until one is about the same object.
+        shown = (json.loads(row[0]) for row in db.execute(
+            """SELECT e.event FROM messages m JOIN message_events e ON e.message_id = m.id
+               WHERE m.task_id = ? AND e.surfaced = 1 ORDER BY m.id DESC""", (task,)))
+        return stored, should_surface(event, next((seen for seen in shown if identity(seen) == key), None))
+
+    @staticmethod
+    def with_events(db, rows):
+        """Messages of one conversation as dictionaries, each with the event its sender declared, if any."""
+        rows = [dict(row) for row in rows]
+        # A direct message has an id sequence of its own, and never an event.
+        ids = [row["id"] for row in rows if row["task_id"] != DIRECT]
+        if ids and _has_table(db, "message_events"):
+            found = {row[0]: row for row in db.execute(
+                f"""SELECT message_id, event, surfaced FROM message_events
+                    WHERE message_id IN ({','.join('?' * len(ids))})""", ids)}
+            for row in rows:
+                if row["id"] in found:
+                    row.update(event=json.loads(found[row["id"]][1]), surfaced=bool(found[row["id"]][2]))
+        return rows
+
+    def send_in(self, db, actor, task, receiver, content, priority, request=None, event=None):
         """Queue a message and its scheduling decision in the same write transaction.
 
         ``request`` is a key the sender chose for this one message of the direct
         conversation: sending it again returns the message already stored, so a
         retry after a lost answer does not say the same thing twice.
+
+        ``event`` is what a worker's report observed and concluded. The message is
+        stored either way; one that ``should_surface`` finds tells nothing new is
+        filed as read, so it neither wakes the supervisor nor enters its inbox, and
+        ``history`` returns it when asked for filed reports.
         """
         channel = USER if USER in (actor.role, receiver) else INNER
         if (actor.role, receiver) not in ((USER, SUPERVISOR), (SUPERVISOR, USER),
@@ -301,10 +359,19 @@ class Messaging:
                 return dict(sent)
         elif request is not None:
             raise ValueError("only the direct conversation takes a request key")
+        stored = None
+        if event is not None:
+            if (actor.role, receiver) != (INNER, SUPERVISOR):
+                raise ValueError("only a worker's report to the supervisor takes an event")
+            stored, surfaced = self.observe(db, task, event, priority)
+            if not surfaced:
+                fields["status"] = "read"
         fields.update(created_at=self.clock(), revision=self.revision(db))
         cursor = db.execute(f"INSERT INTO {table}({', '.join(fields)}) VALUES ({', '.join('?' * len(fields))})",
                             tuple(fields.values()))
-        return dict(db.execute(f"SELECT * FROM {table} WHERE id = ?", (cursor.lastrowid,)).fetchone())
+        if stored:
+            db.execute("INSERT INTO message_events VALUES (?, ?, ?)", (cursor.lastrowid, stored, surfaced))
+        return self.with_events(db, db.execute(f"SELECT * FROM {table} WHERE id = ?", (cursor.lastrowid,)))[0]
 
     def share(self, actor, task, content, priority="normal"):
         """One user post, addressed to the supervisor and explicitly shared with this task's worker."""
@@ -528,7 +595,7 @@ class Messaging:
             raise PermissionError("the console channel belongs to the user")
         return self._channel(actor, task, before, after, _window(before, after, limit))
 
-    def _channel(self, actor, task, before, after, limit):
+    def _channel(self, actor, task, before, after, limit, filed=True):
         sign, order, cursor = ("<", "DESC", before or 2**63 - 1) if after is None else (">", "ASC", after)
         with self.connect() as db:
             # The schema lookup and the page must see the same snapshot during a first share.
@@ -536,6 +603,8 @@ class Messaging:
             self.task(db, actor, task)
             query = f"""SELECT m.*, NULL AS worker_read_at, NULL AS worker_revision
                         FROM messages m WHERE m.task_id=? AND m.channel='inner' AND m.id {sign} ?"""
+            if not filed and _has_table(db, "message_events"):
+                query += f" AND m.id NOT IN ({_FILED})"
             values = (task, cursor)
             if _has_posts(db):
                 query += f""" UNION ALL SELECT m.*, p.worker_read_at, p.worker_revision {_POST_JOIN}
@@ -551,11 +620,19 @@ class Messaging:
                 messages.append(item)
             return messages
 
-    def history(self, actor, task, *, before=0, limit=30):
-        """Recover previous deliveries and inspect receipts without changing inbox state."""
+    def history(self, actor, task, *, before=0, limit=30, filed=False):
+        """Recover previous deliveries and inspect receipts without changing inbox state.
+
+        ``filed`` adds the reports that were kept without delivery, and gives every
+        report the event its worker declared.
+        """
         limit = _window(before, None, limit)
         if actor.role == INNER:
-            return self._channel(actor, task, before, None, limit)
+            rows = self._channel(actor, task, before, None, limit, filed=bool(filed))
+            if not filed:
+                return rows
+            with self.connect() as db:
+                return self.with_events(db, rows)
         with self.connect() as db:
             table, _accepting = self.scope(db, actor, task)
             where = "task_id=? AND id < ?"
@@ -563,8 +640,11 @@ class Messaging:
             if actor.role != SUPERVISOR:
                 where += " AND channel=?"
                 values += (actor.role,)
-            return [dict(row) for row in db.execute(
+            if not filed and table == TASK_TABLE and _has_table(db, "message_events"):
+                where += f" AND id NOT IN ({_FILED})"
+            rows = [dict(row) for row in db.execute(
                 f"SELECT * FROM {table} WHERE {where} ORDER BY id DESC LIMIT ?", (*values, limit))]
+            return self.with_events(db, rows) if filed else rows
 
     def todo(self, actor, task, content="", priority="normal", status="pending", item=None):
         if actor.role == USER or status not in TODO_STATES:

@@ -40,6 +40,7 @@ from .liveness import CLOSED, NOT_LAUNCHED, ORDER, OUTCOME, Standing
 from .local_acceptance import RejectedArtifact, prepare as prepare_check, verify as verify_check
 from .lock import task_lock
 from .maintenance import Maintenance, catalog, register, repository_use
+from .materiality import fold
 from .message_mcp import serve_messaging
 from .messaging import SUPERVISOR, USER, Messaging, Principal
 from .playbook import (AUDIENCES, BUILT_IN, CANDIDATE, KINDS, PATTERNS, PROSE, Entry, LessonBook,
@@ -54,7 +55,7 @@ from .report import Analysis, Locales, Report, Words, local_language
 from .repo import SharedRepository, split_branch
 from .resources import Capacity, ResourceProbe
 from .retro import DEFAULT_SCOPE, ORIGINS, Retro
-from .runner import CommandError, Runner
+from .runner import CommandError, Result, Runner
 from .monitoring import GLOBAL, Health
 from .shared_supervisor import SUPERVISOR_AGENTS, SharedSupervisor
 from .skill import LOCAL, PUSHED, SETTLED, Contribution, Contributions, Origin, Skill
@@ -75,6 +76,8 @@ SKILL_ROOT = Path(__file__).resolve().parents[2]
 REPORT_INPUTS = ("task.json", "ledger.head", "analysis.json")
 # Commands that deal with the report or the whole set of records themselves.
 REPORT_UNWATCHED = ("cmd_report", "cmd_retro_restore")
+# The most `observe` prints of what needs attention; the rest is counted and stays in the log.
+OBSERVE_LIMIT = 16000
 
 
 class App:
@@ -1744,6 +1747,48 @@ class App:
         Path(args.paths[1]).write_bytes(image.encode())
         return 0, {"masked": len(args.rect), "image": args.paths[1], "metadata": "stripped"}
 
+    def cmd_observe(self, args: argparse.Namespace) -> Outcome:
+        """Keep every measurement in the log, and print only those that need attention.
+
+        The measurements are the lines a command prints (after ``--``) or the lines
+        on stdin: one JSON object each. A line that is anything else is printed too.
+        What an earlier run printed is found by reading the log again, so the log is
+        the only record there is. It holds the lines as they came, readable by its
+        owner alone; what is printed is redacted, and at most ``OBSERVE_LIMIT``
+        characters of it: the count of lines left for the log to show is printed.
+        """
+        log = Path(args.log)
+
+        def event(line: str) -> Any:
+            try:
+                value = json.loads(line)
+            except ValueError:
+                return line
+            return {"task": args.of, **value} if args.of and isinstance(value, dict) else value
+
+        shown: Dict[Any, Any] = {}
+        produced = self.runner.run(args.extra) if args.extra else Result(0, self.stdin.read())
+        lines = [line for line in produced.out.splitlines() if line.strip()]
+        with open(os.open(log, os.O_CREAT | os.O_RDWR | os.O_APPEND, 0o600), "r+", encoding="utf-8") as kept:
+            for _ in fold(map(event, (line.rstrip("\n") for line in kept)), shown):
+                pass  # one line at a time, whatever the size of the log
+            kept.writelines(line + "\n" for line in lines)
+        surfaced = [line for line, (_event, seen) in zip(lines, fold(map(event, lines), shown)) if seen]
+        printed, size = [], 0
+        for line in map(Redactor().redact, surfaced):
+            size += len(line) + 1
+            if size > OBSERVE_LIMIT:
+                break
+            printed.append(line + "\n")
+        payload = {"notes": "".join(printed), "observed": len(lines), "surfaced": len(surfaced),
+                   "filed": len(lines) - len(surfaced), "log": str(log)}
+        if len(printed) < len(surfaced):
+            payload["unprinted"] = "%d more lines need attention: read them in the log" % (
+                len(surfaced) - len(printed))
+        if not produced.ok:
+            payload["failed"] = "exit %d: %s" % (produced.code, Redactor().redact(produced.err.strip()[-400:]))
+        return produced.code, payload
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="autopilot", description=__doc__.splitlines()[0])
@@ -2218,6 +2263,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("what", choices=("text", "image"))
     sub.add_argument("paths", nargs="*")
     sub.add_argument("--rect", action="append", default=[], metavar="X,Y,W,H")
+    sub = add("observe", "cmd_observe", "keep every measurement in a log and print only those that need "
+              "attention; measurements are JSON lines on stdin, or printed by the command after --")
+    sub.add_argument("log", help="where every line is kept; read it when a detail is asked for")
+    sub.add_argument("--task", dest="of", help="the task of a measurement that names none")
     return parser
 
 

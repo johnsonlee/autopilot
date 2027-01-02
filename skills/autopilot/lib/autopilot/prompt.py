@@ -91,6 +91,13 @@ SCRIPT_POLICY = ("Before writing a script, search for reusable tools with "
                  "`{autopilot} playbook search --dir {work} <keywords>`. Review a match before use. "
                  "Keep new reusable scripts in {scripts}/ with tests. Run them through "
                  "`python3 {scripts}/<name>.py` and record the tool used and result in the journal.")
+MEASURE_POLICY = ("Judge a measurement by its effect on a criterion or on actual use, never by the size of a "
+                  "number. Let the script that measures print one JSON object per line with topic, metric, "
+                  "impact, decision and value, and run it as `{autopilot} observe <log> --task <task> -- "
+                  "<command>`: every line is kept in the log and only those that need attention are printed. "
+                  "impact is none, material, limit, failure, unknown, recovery or user; leave it out when it "
+                  "is not judged. Read the log only when a detail is asked for. Stop repeating a measurement "
+                  "whose result cannot change a decision.")
 WATCH_CRITERION = ("Keep watching the deliverable until every criterion above holds; "
                    "prove each one with evidence, and demonstrate how the result in actual use exceeds the user's minimum quality bar.")
 PR_CRITERION = ("The pull request is a deliverable: keep watching it until it is merged, and "
@@ -156,6 +163,7 @@ class GoalPrompt:
             all_policies.append(CHECKPOINT_POLICY.format(autopilot=autopilot, directory=checkpoint))
         all_policies.append(SCRIPT_POLICY.format(scripts=scripts, autopilot=autopilot,
                                                  work=shlex.quote(str(Path(scripts).parent))))
+        all_policies.append(MEASURE_POLICY.format(autopilot=autopilot))
         all_policies.append(JOURNAL_POLICY.format(journal=journal))
         all_tips = list(tips)
         all_acceptance = list(acceptance) + [WATCH_CRITERION]
