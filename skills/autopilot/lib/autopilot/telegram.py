@@ -1,4 +1,4 @@
-"""Pair a single private Telegram chat from the console. Never serialize the bot token."""
+"""Pair a private Telegram chat and optionally publish task updates to a channel."""
 import re
 import secrets
 import sqlite3
@@ -11,13 +11,10 @@ from .lock import locked
 from .rsi_review import read_record
 from .storage import Preserve, durable_json
 from .telegram_api import Bot, TelegramError
+from .telegram_channel import Channel, SetupError, target_id, verify
 from .telegram_keychain import Keychain
 from .telegram_store import TelegramStore
 from .tmux import RUNNING
-
-
-class SetupError(Exception):
-    """Only fixed, operator-facing messages may cross the HTTP boundary."""
 
 
 def private_message(update):
@@ -41,6 +38,7 @@ class Telegram:
     def __init__(self, shared):
         self.shared = shared
         self.pending = None
+        self.preview = None
 
     def request(self, body):
         """Serialize confirmation and disconnect across consoles for this state root."""
@@ -49,6 +47,8 @@ class Telegram:
                 raise SetupError("Telegram requires a local supervisor.")
             action = body.get("action")
             fields = {"pair": {"token"}, "poll": {"ticket"}, "confirm": {"ticket"}, "cancel": {"ticket"},
+                      "channel_check": {"target"}, "channel_enable": {"ticket", "files"},
+                      "channel_disable": {"version"}, "channel_test": {"version"},
                       "disconnect": set(), "start": set(), "status": set()}
             if action not in fields or set(body) != fields[action] | {"action"}:
                 raise SetupError("Invalid Telegram settings request.")
@@ -72,14 +72,50 @@ class Telegram:
         state = "connected" if running == RUNNING else "stopped"
         alert = read_record(session.root / "health.json")
         result = dict(state=state, username=config["username"], owner=config["owner"], topics=config["topics"])
+        channel = Channel(TelegramStore(self.shared, config["binding"])).status()
+        if channel:
+            result["channel"] = channel
         if running == RUNNING and alert.get("binding") == config["binding"] and "code" in alert:
             result.update(state="error", detail=str(TelegramError(alert["code"])))
         return result
 
+    def channel(self, action, body, binding, keys):
+        channel = Channel(TelegramStore(self.shared, binding))
+        current = channel.status()
+        if action == "channel_check" and not current:
+            self.preview = None
+            target = target_id(body["target"])
+            chat = verify(Bot(keys.read(binding)), target)
+            ticket = secrets.token_urlsafe(24)
+            self.preview = dict(binding=binding, chat=chat, ticket=ticket, until=time.monotonic() + 300)
+            return dict(self.status(), preview=dict(chat, ticket=ticket))
+        if action == "channel_enable" and not current:
+            preview, self.preview = self.preview, None
+            if (not preview or preview["binding"] != binding or time.monotonic() >= preview["until"]
+                    or body["ticket"] != preview["ticket"] or type(body["files"]) is not bool):
+                raise SetupError("Check the channel again before enabling posts.")
+            # Never resolve a mutable username a second time or accept a client-supplied ID.
+            chat = verify(Bot(keys.read(binding)), preview["chat"]["chat"])
+            if chat != preview["chat"]:
+                raise SetupError("Channel details changed. Check the channel again.")
+            channel.enable(chat, body["files"])
+        elif current and current["version"] == body.get("version"):
+            if action == "channel_disable":
+                channel.disable(current["version"])
+            else:
+                Bot(keys.read(binding)).call("sendMessage", chat_id=current["chat"],
+                                             text="Autopilot · Telegram channel test")
+        else:
+            raise SetupError("Channel settings changed. Reopen Settings and try again.")
+        return self.status()
+
     def change(self, action, body, session):
         keys = Keychain(self.shared.runner)
         if session.config.exists():
+            if action.startswith("channel_"):
+                return self.channel(action, body, read_record(session.config)["binding"], keys)
             if action == "disconnect":
+                self.preview = None
                 session.stop()
                 config = read_record(session.config)
                 with locked(session.run_lock, blocking=False):

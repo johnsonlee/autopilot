@@ -175,6 +175,9 @@ function telegramSettings() {
     const panel = el("telegram"), token = el("telegram-token"), link = el("telegram-link");
     const status = el("telegram-status"), error = el("telegram-error"), routing = el("telegram-routing");
     let ticket = "", timer, revision = 0;
+    const channel = el("telegram-channel"), target = el("telegram-channel-target"), files = el("telegram-channel-files");
+    const info = el("telegram-channel-info"), feedback = el("telegram-channel-result"), warning = el("telegram-channel-error");
+    let preview, destination;
 
     async function post(body) {
         const response = await fetch("/api/telegram", {
@@ -193,12 +196,69 @@ function telegramSettings() {
         panel.setAttribute("aria-busy", String(active));
         for (const name of ["token","continue","confirm","cancel","start","disconnect","retry"])
             el("telegram-" + name).disabled = active;
+        for (const name of ["target","check","files","enable","cancel","test","disable"])
+            el("telegram-channel-" + name).disabled = active;
+    }
+    function showChannel(data, paired) {
+        preview = data.preview;
+        destination = data.channel;
+        channel.hidden = !paired;
+        files.checked = false;
+        target.value = feedback.textContent = "";
+        warning.textContent = destination?.detail || "";
+        info.replaceChildren();
+        const add = el("telegram-channel-add");
+        add.removeAttribute("href");
+        if (!paired) return;
+        if (/^[A-Za-z0-9_]{5,32}$/.test(data.username))
+            add.href = "https://t.me/" + data.username + "?startchannel&admin=post_messages";
+        const chat = destination || preview;
+        el("telegram-channel-setup").hidden = !!chat;
+        el("telegram-channel-preview").hidden = !preview;
+        el("telegram-channel-active").hidden = !destination;
+        if (!chat) return;
+        info.append(node("bdi", chat.title));
+        if (chat.username) info.append(document.createTextNode(" · "), node("bdi", "@" + chat.username));
+        info.append(document.createTextNode(" · "), node("span", "ID " + chat.chat));
+        feedback.textContent = preview ? "Verified · Bot can post" : "Enabled · " +
+            (chat.files ? "Text, photos and files" : "Text only") + (chat.pending ? " · " + chat.pending + " queued" : "");
+    }
+    async function channelAction(action, params) {
+        if (target.disabled) return;
+        const request = ++revision;
+        busy(true);
+        warning.textContent = "";
+        feedback.textContent = {check:"Checking channel…",enable:"Enabling…",test:"Sending…",disable:"Turning off…"}[action];
+        const data = await post({action:"channel_" + action,...params}).catch(()=>({error:"Could not reach Autopilot."}));
+        if (request !== revision || !settings.open) return;
+        busy(false);
+        if (data?.error || !["connected","stopped","error"].includes(data?.state)) {
+            feedback.textContent = "";
+            warning.textContent = data?.error || "Reopen Settings to check the channel.";
+            if (action === "enable") resetPreview();
+            if (action === "check") target.focus();
+        } else {
+            render(data);
+            if (action === "test") feedback.textContent = "Test post sent.";
+            if (action === "disable") feedback.textContent = "Channel posts are off.";
+            (action === "disable" ? target : info).focus();
+        }
+        channel.scrollIntoView?.({block:"nearest"});
+    }
+    function resetPreview() {
+        preview = null;
+        info.replaceChildren();
+        files.checked = false;
+        el("telegram-channel-setup").hidden = false;
+        el("telegram-channel-preview").hidden = true;
+        target.focus();
     }
     function render(data) {
         const {state, username, owner, topics} = data;
         const pairing = state === "pairing", confirm = state === "confirm";
         const stopped = state === "stopped" || state === "error";
         const connected = state === "connected" || stopped;
+        showChannel(data, connected);
         panel.dataset.state = state;
         ticket = pairing || confirm ? data.ticket : "";
         el("telegram-pair").hidden = state !== "disconnected";
@@ -284,6 +344,18 @@ function telegramSettings() {
     };
     settings.onclose = () => { if (!settings.open) dismiss(); };
     window.addEventListener("pagehide", dismiss);
+    el("telegram-channel-form").onsubmit = event => {
+        event.preventDefault();
+        if (target.value.trim()) return channelAction("check", {target:target.value.trim()});
+        target.focus();
+    };
+    el("telegram-channel-cancel").onclick = () => {
+        feedback.textContent = warning.textContent = "";
+        resetPreview();
+    };
+    el("telegram-channel-enable").onclick = () => channelAction("enable", {ticket:preview.ticket,files:files.checked});
+    for (const action of ["test","disable"])
+        el("telegram-channel-" + action).onclick = () => channelAction(action, {version:destination.version});
     el("telegram-pair").onsubmit = event => {
         event.preventDefault();
         if (token.disabled) return;

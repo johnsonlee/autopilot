@@ -4,6 +4,14 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Configure a Telegram channel in Console Settings to share new Supervisor
+  task updates. Check the channel and posting permission before enabling
+  delivery. Photos and files require a separate opt-in.
+
 ## [0.26.0] - 2027-01-02
 
 ### Added

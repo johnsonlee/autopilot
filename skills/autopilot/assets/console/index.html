@@ -412,6 +412,35 @@
         <button class="action" id="telegram-disconnect" hidden>Disconnect</button>
         <button class="action" id="telegram-retry" hidden>Retry</button>
       </div>
+      <div id="telegram-channel" hidden>
+        <h4>Channel posts</h4>
+        <p id="telegram-channel-info" role="status" tabindex="-1"></p>
+        <p id="telegram-channel-result" role="status"></p>
+        <p>Everyone in the channel can read new Supervisor updates from <strong>all tasks</strong>. Direct chats, user messages and RSI proposals stay private.</p>
+        <div id="telegram-channel-setup">
+          <p><a id="telegram-channel-add" target="_blank" rel="noreferrer noopener">Add bot to channel</a> with Post Messages permission.</p>
+          <form id="telegram-channel-form" autocomplete="off">
+            <input id="telegram-channel-target" type="text" aria-label="Telegram channel" placeholder="@channel, ID or post link"
+                   autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" maxlength="256" required>
+            <button class="action" id="telegram-channel-check" type="submit">Check channel</button>
+          </form>
+        </div>
+        <div id="telegram-channel-preview" hidden>
+          <label class="setting">
+            <span><strong>Include photos and files</strong><small>File contents are shared without redaction.</small></span>
+            <input type="checkbox" role="switch" id="telegram-channel-files">
+          </label>
+          <div class="telegram-channel-actions">
+            <button class="action" id="telegram-channel-enable">Enable posts</button>
+            <button class="action" id="telegram-channel-cancel">Cancel</button>
+          </div>
+        </div>
+        <div class="telegram-channel-actions" id="telegram-channel-active" hidden>
+          <button class="action" id="telegram-channel-test">Send test post</button>
+          <button class="action" id="telegram-channel-disable">Turn off posts</button>
+        </div>
+        <p id="telegram-channel-error" role="alert"></p>
+      </div>
     </section>
   </div>
   <footer><svg aria-hidden="true"><use href="#i-lock"/></svg><span>Appearance and layout stay in this browser.</span><button id="done">Done</button></footer>
