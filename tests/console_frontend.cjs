@@ -3318,6 +3318,7 @@ test("a task without private messages links only to its existing team conversati
     assert.deepEqual(h.endpoints,["/api/messages/one"]);
     ids.draft.value="Question for Supervisor";ids.draft.oninput();
     await list.children[0].onclick();await settle();
+    assert.equal(h.location.hash,"#projects/org%2Falpha/one");
     assert.equal(panel.hidden,true);
     assert.match(ids["channel-log"].text(),/Checking the build/);
     assert.equal(ids["channel-compose"].hidden,true);
@@ -3325,6 +3326,7 @@ test("a task without private messages links only to its existing team conversati
     taskRow(ids,"one").firstElementChild.onclick();await settle();
     assert.equal(ids.draft.value,"Question for Supervisor");
     await list.children[2].onclick();await settle();
+    assert.equal(h.location.hash,"#projects/org%2Falpha/one:worker:2");
     assert.match(ids["channel-log"].text(),/Inspect output.*All clear/);
     assert.equal(ids["channel-join"].hidden,true);
     assert.deepEqual(requests,["/api/channel/one","/api/assistant/one?slot=2"]);
