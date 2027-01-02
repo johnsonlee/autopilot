@@ -365,9 +365,29 @@ class ReplayTest(Case):
         out = observe(flood)[1]
         self.assertLess(len(out), OBSERVE_LIMIT + 400)
         shown = out.count("garbled line")
-        self.assertIn("unprinted: %d more lines need attention: read them in the log" % (400 - shown), out)
+        self.assertIn("unprinted: %d more lines need attention (unreadable %d): read them in the log"
+                      % (400 - shown, 400 - shown), out)
         self.assertIn("surfaced: 400", out)
         self.assertEqual(log.read_text(encoding="utf-8").splitlines()[-400:], flood)
+        # Nothing long takes the place of what failed or presses: one huge line, then a failure.
+        failed = line(dict(seen("login", "errors", "failure", "rotate"), priority="urgent"))
+        out = observe(["X" * 17000, failed])[1]
+        self.assertIn(failed, out)
+        self.assertIn("X" * 2000 + " ... (15000 more characters in the log)", out)
+        self.assertNotIn("unprinted", out)
+        self.assertLess(out.index("XXXX"), out.index(failed))
+        # A flood before them: they are printed, and what is left is counted by kind.
+        limit, undeclared = line(seen(*LATENCY, "limit", "hold")), line({"topic": "checkout", "impact": ""})
+        out = observe(flood + [undeclared] * 2 + [limit, failed, line(dict(seen(*LATENCY, "none", "unchanged"),
+                                                                       priority="high"))])[1]
+        for must in (failed, limit, '"priority": "high"'):
+            self.assertIn(must, out)
+        self.assertRegex(out, r"unprinted: \d+ more lines need attention \(unreadable \d+, undeclared 2\)")
+        self.assertEqual(log.read_text(encoding="utf-8").splitlines()[-5:-3], [undeclared] * 2)
+        # A log that was left readable by others is closed again.
+        log.chmod(0o644)
+        observe([held])
+        self.assertEqual(log.stat().st_mode & 0o777, 0o600)
         # A log of any length is read one line at a time and still remembers what was shown.
         self.assertIn("surfaced: 0", observe([held])[1])
 

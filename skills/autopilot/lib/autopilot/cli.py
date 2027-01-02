@@ -40,7 +40,7 @@ from .liveness import CLOSED, NOT_LAUNCHED, ORDER, OUTCOME, Standing
 from .local_acceptance import RejectedArtifact, prepare as prepare_check, verify as verify_check
 from .lock import task_lock
 from .maintenance import Maintenance, catalog, register, repository_use
-from .materiality import fold
+from .materiality import PRESSING, fold
 from .message_mcp import serve_messaging
 from .messaging import SUPERVISOR, USER, Messaging, Principal
 from .playbook import (AUDIENCES, BUILT_IN, CANDIDATE, KINDS, PATTERNS, PROSE, Entry, LessonBook,
@@ -78,6 +78,9 @@ REPORT_INPUTS = ("task.json", "ledger.head", "analysis.json")
 REPORT_UNWATCHED = ("cmd_report", "cmd_retro_restore")
 # The most `observe` prints of what needs attention; the rest is counted and stays in the log.
 OBSERVE_LIMIT = 16000
+# The most it prints of one line, and the kinds of line it prints before all others.
+OBSERVE_LINE = 2000
+OBSERVE_FIRST = {kind: rank for rank, kind in enumerate(("urgent", "high", "failure", "limit", "unknown"))}
 
 
 class App:
@@ -1754,8 +1757,10 @@ class App:
         on stdin: one JSON object each. A line that is anything else is printed too.
         What an earlier run printed is found by reading the log again, so the log is
         the only record there is. It holds the lines as they came, readable by its
-        owner alone; what is printed is redacted, and at most ``OBSERVE_LIMIT``
-        characters of it: the count of lines left for the log to show is printed.
+        owner alone. What is printed is redacted and bounded: the start of a long
+        line, pressing and failed lines before the others, and at most
+        ``OBSERVE_LIMIT`` characters; the lines left for the log to show are counted
+        by kind.
         """
         log = Path(args.log)
 
@@ -1770,21 +1775,40 @@ class App:
         produced = self.runner.run(args.extra) if args.extra else Result(0, self.stdin.read())
         lines = [line for line in produced.out.splitlines() if line.strip()]
         with open(os.open(log, os.O_CREAT | os.O_RDWR | os.O_APPEND, 0o600), "r+", encoding="utf-8") as kept:
+            os.fchmod(kept.fileno(), 0o600)  # also a log that was made readable by others
             for _ in fold(map(event, (line.rstrip("\n") for line in kept)), shown):
                 pass  # one line at a time, whatever the size of the log
             kept.writelines(line + "\n" for line in lines)
-        surfaced = [line for line, (_event, seen) in zip(lines, fold(map(event, lines), shown)) if seen]
-        printed, size = [], 0
-        for line in map(Redactor().redact, surfaced):
+
+        def kind(seen: Any) -> str:
+            """What a line that needs attention is, in a word, for when it cannot be printed."""
+            if not isinstance(seen, dict):
+                return "unreadable"
+            pressing = seen.get("priority") in PRESSING
+            impact = seen.get("impact")
+            return seen["priority"] if pressing else impact if isinstance(impact, str) and impact else "undeclared"
+
+        surfaced = [(line, kind(seen)) for line, (seen, show) in zip(lines, fold(map(event, lines), shown)) if show]
+        printed: Dict[int, str] = {}
+        left, size = [], 0
+        # What presses and what failed take their room first, so that nothing long can have it;
+        # the lines are then printed in the order they came.
+        for index in sorted(range(len(surfaced)),
+                            key=lambda at: OBSERVE_FIRST.get(surfaced[at][1], len(OBSERVE_FIRST))):
+            line, label = surfaced[index]
+            line = Redactor().redact(line)
+            if len(line) > OBSERVE_LINE:
+                line = "%s ... (%d more characters in the log)" % (line[:OBSERVE_LINE], len(line) - OBSERVE_LINE)
             size += len(line) + 1
             if size > OBSERVE_LIMIT:
-                break
-            printed.append(line + "\n")
-        payload = {"notes": "".join(printed), "observed": len(lines), "surfaced": len(surfaced),
-                   "filed": len(lines) - len(surfaced), "log": str(log)}
-        if len(printed) < len(surfaced):
-            payload["unprinted"] = "%d more lines need attention: read them in the log" % (
-                len(surfaced) - len(printed))
+                left.append(label)
+            else:
+                printed[index] = line + "\n"
+        payload = {"notes": "".join(printed[index] for index in sorted(printed)), "observed": len(lines),
+                   "surfaced": len(surfaced), "filed": len(lines) - len(surfaced), "log": str(log)}
+        if left:
+            payload["unprinted"] = "%d more lines need attention (%s): read them in the log" % (
+                len(left), ", ".join("%s %d" % (label, left.count(label)) for label in dict.fromkeys(left)))
         if not produced.ok:
             payload["failed"] = "exit %d: %s" % (produced.code, Redactor().redact(produced.err.strip()[-400:]))
         return produced.code, payload
