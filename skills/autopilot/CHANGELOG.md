@@ -12,6 +12,11 @@ release workflow turns that section into a version when it is merged, and sets
   the supervisor. Delegate checks across tasks, add deputies on demand or
   retain a live Codex worker or assistant thread as a deputy when a task
   passes verification. The watchdog restores interrupted sessions.
+
+## [0.28.0] - 2027-01-02
+
+### Added
+
 - Route a project's Supervisor updates to its Telegram channel without
   sending private copies. Move a default channel to a project while keeping
   its photo and file settings.
