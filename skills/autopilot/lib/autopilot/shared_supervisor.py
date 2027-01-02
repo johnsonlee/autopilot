@@ -750,7 +750,8 @@ class SharedSupervisor:
         with suppress(OSError):
             self.ensure(upgrade=True)
         while True:
-            tasks = [task.id for task in self.tasks()]
+            assigned = list(self.tasks())
+            tasks = [task.id for task in assigned]
             events = [self.read_record(directory / task_id) for task_id in tasks
                       for directory in (self.root / "pr-events", self.pending)]
             events = [event for event in events if event and
@@ -758,6 +759,7 @@ class SharedSupervisor:
             events += Assistants(self).events(tasks)
             events += self.deputies.events()
             events += Health(self.home, self.clock()).events(tasks)
+            events += self.rsi.active.events({t.id: t.round for t in assigned if t.data.get("shared_dispatched")})
             review = self.rsi.event()
             if review:
                 events.append(review)
@@ -836,7 +838,8 @@ class SharedSupervisor:
         if task_id == "@deputy":
             return self.deputies.ack(token)
         if task_id == "@rsi":
-            self.rsi.review.ack(token)
+            reviewer = self.rsi.active if token.startswith("live-") else self.rsi.review
+            reviewer.ack(token)
             return
         if task_id not in GLOBAL:
             Task.load(self.home, task_id)

@@ -60,8 +60,9 @@
     </div>
     <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse navigation sidebar" aria-label="Collapse navigation sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
     <div class="workspace-heading">
+      <a id="rsi-back" href="#supervisor" hidden>Supervisor</a>
       <h1 id="workspace-title" hidden>Briefing</h1>
-      <button id="rsi-status" type="button" class="action" aria-haspopup="dialog" aria-controls="rsi-dialog" hidden>RSI<span id="rsi-phase"></span></button>
+      <button id="rsi-status" type="button" class="action" aria-controls="rsi-reader" hidden>RSI<span id="rsi-phase"></span></button>
     </div>
     <div class="task-heading" id="task-heading">
       <strong id="task-name">Conversations</strong><span id="state-dot"></span>
@@ -151,6 +152,23 @@
     </div>
     <div id="divider" role="separator" aria-label="Navigation sidebar width" aria-controls="sidebar" aria-orientation="vertical" tabindex="0"></div>
     <div class="thread">
+      <section id="rsi-reader" class="workspace-panel" tabindex="0" aria-label="RSI reviews" hidden>
+        <div class="rsi-page">
+          <h2>Active tasks</h2>
+          <p id="rsi-summary"></p>
+          <div id="rsi-tasks"></div>
+          <h2>Retrospective</h2>
+          <h3 id="rsi-current" role="status"></h3>
+          <p id="rsi-detail"></p>
+          <code id="rsi-start" hidden>autopilot supervisor rsi start</code>
+          <p id="rsi-signals"></p>
+          <section id="rsi-latest" hidden>
+            <h3 id="rsi-result-title"></h3>
+            <p id="rsi-result-meta"></p>
+            <div id="rsi-result" dir="auto"></div>
+          </section>
+        </div>
+      </section>
       <section id="briefing" class="workspace-panel" aria-label="Supervisor briefing" tabindex="0" hidden>
         <div class="brief-page">
           <p id="brief-notice" role="status"></p>
@@ -325,23 +343,6 @@
     <p id="topic-status" role="status"></p>
     <ol id="topic-list" class="timeline"></ol>
     <button id="topic-older" class="action" hidden>Search older messages</button>
-  </section>
-</dialog>
-<dialog id="rsi-dialog" aria-labelledby="rsi-title" aria-describedby="rsi-detail">
-  <header>
-    <h2 id="rsi-title">RSI · Self-improvement</h2>
-    <button type="button" class="icon-button" id="rsi-close" aria-label="Close RSI progress" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg></button>
-  </header>
-  <section id="rsi-reader" tabindex="0" aria-label="Review progress">
-    <h3 id="rsi-current" role="status"></h3>
-    <p id="rsi-detail"></p>
-    <code id="rsi-start" hidden>autopilot supervisor rsi start</code>
-    <p id="rsi-signals"></p>
-    <section id="rsi-latest" hidden>
-      <h3 id="rsi-result-title"></h3>
-      <p id="rsi-result-meta"></p>
-      <div id="rsi-result" dir="auto"></div>
-    </section>
   </section>
 </dialog>
 <dialog id="prompt-dialog" aria-labelledby="prompt-title" aria-describedby="prompt-task prompt-status">

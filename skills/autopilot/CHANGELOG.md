@@ -8,8 +8,10 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Added
 
-- Select **RSI** on the Supervisor page to see the review stage, evidence counts
-  and latest proposal or error. Completing the same retrospective keeps the
+- RSI checks dispatched tasks every minute for stalled work, blockers and
+  repeated failures. The supervisor receives advice while work is in progress.
+- Open **Supervisor → RSI** to see live checks, task links and the latest
+  retrospective on a dedicated page. Completing the same retrospective keeps the
   suggestion in the supervisor inbox until acknowledged. The console retains
   the latest acknowledged result.
 - Tasks with no direct replies show the available worker conversation and

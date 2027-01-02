@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 from .assistants import MARKER, Assistants, launch_helper
 from .lock import locked
+from .rsi_live import INTERVAL, LiveReview
 from .rsi_review import Review, read_record
 from .storage import durable_json
 from .tmux import ENDED, KEPT, TmuxSession, census
@@ -19,6 +21,7 @@ class RSI:
         self.disabled = self.root / "disabled"
         self.lock = self.root / "control.lock"
         self.review = Review(shared)
+        self.active = LiveReview(shared)
 
     def session(self):
         # A stored value can only name this supervisor's dedicated pane.
@@ -30,7 +33,7 @@ class RSI:
     def event(self):
         return self.review.event() if self.config.exists() else None
 
-    def progress(self, live):
+    def progress(self, live, tasks):
         """Share the console's census without waking the reviewer or opening an inbox."""
         name = self.session()
         state = live.state(name)[0] if name else ("unknown" if self.config.exists() else "disabled")
@@ -41,7 +44,7 @@ class RSI:
             info["phase"] = "paused"
         elif state != "running":
             info["phase"] = "offline" if state == ENDED else "unknown"
-        return dict(info, state=state, agent=self.shared.agent)
+        return dict(info, state=state, agent=self.shared.agent, active=self.active.progress(tasks))
 
     def ensure(self):
         with locked(self.lock):
@@ -71,15 +74,26 @@ class RSI:
                 self.disabled.touch(mode=0o600)
                 self.config.unlink(missing_ok=True)
 
+    def step(self):
+        self.active.review()
+        self.review.step()
+
     def run(self):
         shared = self.shared
         name = shared.env.get(MARKER)
         if not name or name != self.session():
             raise PermissionError("start the review session with supervisor rsi start")
-        with locked(self.root / "run.lock", blocking=False):
+        # A slow model turn must not stop the next scan. Serialize model work
+        # under the same run lock, including watchdog recovery of a lost goal.
+        with locked(self.root / "run.lock", blocking=False), ThreadPoolExecutor(max_workers=1) as pool:
+            job = None
             while not shared.paused.exists() and self.session() == name:
-                self.review.step()
-                shared.sleep(60)
+                self.active.scan()
+                if job is None or job.done():
+                    if job is not None:
+                        job.result()
+                    job = pool.submit(self.step)
+                shared.sleep(INTERVAL)
 
     def command(self, operation):
         if operation == "run":
@@ -102,5 +116,6 @@ class RSI:
             self.suspend(disable=True)
         name = self.session()
         state = census(shared.runner).state(name)[0] if name else "disabled"
+        tasks = self.active.tasks()
         return dict(session=name, state=state, agent=shared.agent, paused=shared.paused.exists(),
-                    pending=bool(self.event()))
+                    active=self.active.progress(tasks), pending=bool(self.event() or self.active.events(tasks)))

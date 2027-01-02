@@ -46,7 +46,7 @@ const settingsAsPage = () => phoneLayout || landscapePhone.matches;
 const taskPicker = el("task-picker");
 const deleteDialog = el("delete-dialog");
 const promptDialog = el("prompt-dialog");
-const rsiDialog = el("rsi-dialog");
+const rsiReader = el("rsi-reader");
 const taskList = el("sidebar");
 const inspector = el("inspector");
 const details = el("details");
@@ -169,7 +169,7 @@ for (const id of ["show-overview","show-activity"]) el(id).onkeydown = event => 
 };
 inspector.oncancel = event => { event.preventDefault(); closePanel(); };
 window.addEventListener("keydown", event => {
-    if (event.key === "Escape" && section && docked && !settingsOpen() && !deleteDialog.open && !promptDialog.open && !rsiDialog.open && !event.defaultPrevented) closePanel();
+    if (event.key === "Escape" && section && docked && !settingsOpen() && !deleteDialog.open && !promptDialog.open && !event.defaultPrevented) closePanel();
 });
 window.addEventListener("resize", layout);
 function preference(key, value) {
@@ -722,12 +722,12 @@ function endpoint(task) {
 function showSupervisor(info, retrying = false) {
     supervisor = info;
     // Keep the review in place and private inbox polling suspended during a reconnect.
-    if (retrying && rsiDialog.open) {
+    if (retrying && rsiOpen) {
         el("rsi-status").hidden = true;
         el("rsi-current").textContent = "Reconnecting…";
         el("rsi-detail").textContent = "Showing the last available review.";
         el("rsi-start").hidden = true;
-    } else showRsi();
+    } else if (!rsiOpen) showRsi();
     const button = el("supervisor-link");
     const unread = info?.unread || 0;
     button.setAttribute("aria-label", "Supervisor" + (unread ? " · " + unread + " unread" : ""));
@@ -756,24 +756,77 @@ function rsiSignals(signals) {
             return Number.isSafeInteger(n) && n > 0 ? [n + " " + label + (n === 1 ? "" : "s")] : [];
         }).join(" · ");
 }
-function showRsi(opening = false) {
+function showActiveReviews(info) {
+    const list = el("rsi-tasks");
+    const reviews = new Map((info.active || []).map(row => [row.task,row]));
+    const open = tasks.filter(task => task.status === "open" && readings.has(task.id));
+    const running = info.state === "running" && info.phase !== "paused";
+    const checked = open.filter(task => reviews.has(task.id));
+    const last = Math.max(...checked.map(task => reviews.get(task.id).at));
+    const summary = !running ? "Live reviews unavailable." : !open.length ? "No supervised tasks in progress." :
+        !checked.length ? "Showing task progress. Waiting for the first RSI scan." :
+        "Last scan " + messageSeconds.format(last * 1000) + " · " + checked.length + " of " + open.length + " checked";
+    if (el("rsi-summary").textContent !== summary) el("rsi-summary").textContent = summary;
+    const existing = new Map(Array.from(list.children, row => [row.dataset.task,row]));
+    open.forEach((task,i) => {
+        const check = reviews.get(task.id);
+        const sample = readings.get(task.id);
+        const metrics = sample.metrics;
+        const wait = Object.hasOwn(waitLabels,sample.wait_reason) && waitLabels[sample.wait_reason];
+        const attention = check?.proposal && !check.acknowledged;
+        const status = attention ? "Needs review" : check?.acknowledged ? "Acknowledged" :
+            check?.error ? "Review failed" : wait || (check ? "Monitoring" : healthLabel(sample));
+        const details = [metrics?.round && "Round " + metrics.round,
+            metrics?.total && metrics.done + "/" + metrics.total + " steps done",
+            metrics?.passing && metrics.passing + " checks passing",
+            Number.isFinite(check?.reviewed) && (check.error ? "Attempted " : "Reviewed ") + shortStamp(check.reviewed),
+            !check && Number.isFinite(sample.at) && "Sampled " + shortStamp(sample.at)].filter(Boolean).join(" · ");
+        let row = existing.get(task.id);
+        if (!row) {
+            row = node("article");
+            row.dataset.task = task.id;
+            const header = node("header");
+            const link = node("a");
+            link.href = "#tasks/" + task.id + "/conversation";
+            const state = node("span");
+            header.append(link,state);
+            const meta = node("small"), note = node("p");
+            row.append(header,meta,note);
+            row.parts = {link,state,meta,note};
+        }
+        existing.delete(task.id);
+        const {link,state,meta,note} = row.parts;
+        state.dataset.attention = String(Boolean(attention));
+        for (const [part,text] of [[link,task.title],[state,status],[meta,details],
+                [note,check?.proposal || (needsAttention(sample) ? sample.summary : "")]]) {
+            if (part.textContent !== text) part.textContent = text;
+        }
+        if (list.children[i] !== row) list.insertBefore(row,list.children[i] || null);
+    });
+    for (const row of existing.values()) row.remove();
+}
+
+function showRsi() {
     const button = el("rsi-status");
-    const info = selected === DIRECT && supervisor?.rsi;
-    button.hidden = !info;
-    if (!info) {
-        if (rsiDialog.open) rsiDialog.close();
-        return;
-    }
+    const info = supervisor?.rsi || {};
+    button.hidden = selected !== DIRECT || !supervisor?.rsi;
+    if (!rsiOpen && button.hidden) return;
     const phase = Object.hasOwn(rsiPhases,info.phase) ? info.phase : "unknown";
     const [label,detail] = rsiPhases[phase];
     function write(id,text) {
         const target = el(id);
         if (target.textContent !== text) target.textContent = text;
     }
-    button.dataset.phase = phase;
-    button.setAttribute("aria-label", "RSI progress · " + label);
-    write("rsi-phase",label);
-    if (!opening && !rsiDialog.open) return;
+    const active = info.active || [];
+    const live = active.some(row => row.proposal && !row.acknowledged) ? "pending" :
+        active.some(row => row.error) ? "error" : "watching";
+    const overview = active.length && ["idle","acknowledged"].includes(phase) ? live : phase;
+    const status = overview === "watching" ? "Monitoring" : rsiPhases[overview][0];
+    button.dataset.phase = overview;
+    button.setAttribute("aria-label", "RSI progress · " + status);
+    write("rsi-phase",status);
+    if (!rsiOpen) return;
+    showActiveReviews(info);
     const {agent,started_at,latest} = info;
     const name = ["codex","claude","devin"].includes(agent) ? agent[0].toUpperCase() + agent.slice(1) : "";
     const started = phase === "reviewing" && Number.isFinite(started_at) && "Started " + stamp(started_at);
@@ -781,7 +834,7 @@ function showRsi(opening = false) {
     write("rsi-current",[label,name,started].filter(Boolean).join(" · "));
     write("rsi-detail",detail);
     el("rsi-start").hidden = phase !== "disabled";
-    const retro = supervisor.retro;
+    const retro = supervisor?.retro;
     const sample = phase === "idle" && Number.isFinite(retro?.at) && retro.sample > 0 ?
         "Latest retrospective · " + stamp(retro.at) + " · " + retro.sample +
         (retro.sample === 1 ? " task" : " tasks") + (retro.incomplete ? " · Partial data" : "") : "";
@@ -801,13 +854,17 @@ function showRsi(opening = false) {
         body.replaceChildren(latest.proposal ? markdown(result) : node("p",result));
     }
 }
+function openRsi() {
+    if (!briefing) select("");
+    displayBriefing(true,false,true);
+    queueAddress();
+    showRsi();
+    rsiReader.scrollTop = 0;
+    if (!followingLink) rsiReader.focus({preventScroll:true});
+}
 el("rsi-status").onclick = () => {
-    if (selected !== DIRECT || !supervisor?.rsi || rsiDialog.open) return;
-    showRsi(true);
-    rsiDialog.showModal();
-    el("rsi-reader").scrollTop = 0;
+    if (selected === DIRECT && supervisor?.rsi) openRsi();
 };
-el("rsi-close").onclick = () => rsiDialog.close();
 
 const directBlocked = () => directSending || !supervisor || Boolean(chatLimit());
 function supervisorStatus() {
@@ -2152,7 +2209,7 @@ const latest = latestMessages(viewport, el("new-messages"));
 async function refreshMessages(older = false) {
     const thread = conversation;
     if (!thread || thread.pending || stopped || document.hidden || followingLink || activeTab !== "conversation" ||
-        settingsOpen() || taskPicker.open || deleteDialog.open || promptDialog.open || rsiDialog.open) return;
+        settingsOpen() || taskPicker.open || deleteDialog.open || promptDialog.open) return;
 
     // Inspecting Details must not acknowledge replies. Track the read-only
     // revision separately so returning to the conversation can still mark them.
@@ -2640,7 +2697,7 @@ function reconcile(list) {
     tasksLoaded = true;
     if (pendingLink) followLink(pendingLink);
     else if (channelsOpen) channels.update();
-    else if (briefing) refreshBriefing();
+    else if (briefing) { if (!rsiOpen) refreshBriefing(); }
     else if (preferredId === DIRECT) select(DIRECT);
     // A deletion in a different tab must never acknowledge a different inbox.
     else if (preferredId && (selected || tasks.length) && !tasks.some(t => t.id === preferredId)) openHome(false);
@@ -2655,26 +2712,29 @@ function reconcile(list) {
 // The supervisor view reads plans, not inboxes. Only opening a conversation
 // should acknowledge replies, including when restoring a tab after a reload.
 const channels = projectTeams();
-let channelsOpen = false;
+let channelsOpen = false, rsiOpen = false;
 let briefRequest, briefKey, briefMembers, briefRefresh = 0, briefSnapshot = "";
-function displayBriefing(open, map = false) {
+function displayBriefing(open, map = false, rsi = false) {
     if (promptRequest) closePrompt();
     if (!map) {
         for (const item of directory.values()) item.button.setAttribute("aria-current", "false");
     }
     briefing = open;
     channelsOpen = open && map;
+    rsiOpen = open && rsi;
+    rsiReader.hidden = el("rsi-back").hidden = !rsiOpen;
+    el("supervisor-link").setAttribute("aria-current", String(rsiOpen));
     if (!channelsOpen) channels.close();
-    el("brief-link").setAttribute("aria-current", String(open && !map));
+    el("brief-link").setAttribute("aria-current", String(open && !map && !rsi));
     el("workspace-title").hidden = !open;
-    el("briefing").hidden = !open || map;
+    el("briefing").hidden = !open || map || rsi;
     el("channels").hidden = !channelsOpen;
-    el("workspace-title").textContent = map ? "Projects" : "Briefing";
+    el("workspace-title").textContent = rsi ? "RSI" : map ? "Projects" : "Briefing";
     el("workspace-title").title = "";
     for (const id of ["task-heading", "workspace-tabs", "details"]) el(id).hidden = open;
     for (const tab of workspaceTabs) el(tab + "-panel").hidden = open || tab !== activeTab;
     if (open) document.title = el("workspace-title").textContent + " · Autopilot";
-    if (!open || map) {
+    if (!open || map || rsi) {
         briefRequest?.abort();
         briefRequest = null;
         briefRefresh = 0;
@@ -2713,7 +2773,7 @@ function findProject() {
 el("find-project").onclick = findProject;
 window.addEventListener("keydown", event => {
     if (event.key !== "/" || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
-        event.isComposing || event.repeat || settingsOpen() || deleteDialog.open || promptDialog.open || rsiDialog.open || (inspector.open && !docked) ||
+        event.isComposing || event.repeat || settingsOpen() || deleteDialog.open || promptDialog.open || (inspector.open && !docked) ||
         event.target?.isContentEditable || ["TEXTAREA","INPUT","SELECT"].includes(event.target?.tagName)) return;
     event.preventDefault();
     findProject();
@@ -3349,6 +3409,7 @@ async function refreshTasks() {
     showSupervisor(frame.supervisor && {...frame.supervisor, retro:frame.retro});
     reconcile(frame.tasks);
     showHealth(frame.health);
+    if (rsiOpen) showRsi();
     el("older-conversations").hidden = !frame.older;
     return frame;
 }
@@ -3392,7 +3453,6 @@ async function poll() {
 el("retry").onclick = () => select(selected, true);
 window.addEventListener("pagehide", () => {
     if (promptRequest) closePrompt();
-    if (rsiDialog.open) rsiDialog.close();
     if (briefing) saveBriefing();
     else remember();
     channels.close();
@@ -3405,6 +3465,7 @@ let followingLink = false, tasksLoaded = false, pendingLink, addressQueued = fal
 let lastAddress = "";
 function workspaceAddress() {
     if (channelsOpen) return channels.address();
+    if (rsiOpen) return "#supervisor/rsi";
     if (briefing) return "#briefing";
     if (selected === DIRECT) return "#supervisor";
     return selected ? "#tasks/" + selected + "/" + activeTab + (section ? "/" + section : "") : "";
@@ -3432,6 +3493,7 @@ function readLink(hash) {
         const page = hash.slice("#settings/".length);
         return {settings:settingPages.includes(page) ? page : ""};
     }
+    if (hash === "#supervisor/rsi") return {rsi:true};
     if (hash === "#supervisor") return {task:DIRECT};
     const task = /^#tasks\/([a-z0-9][a-z0-9-]{0,63})(?:\/(conversation|report)(?:\/(overview|activity))?)?$/.exec(hash);
     if (task) return {task:task[1], tab:task[2], panel:task[3]};
@@ -3455,7 +3517,8 @@ function followLink(link) {
     if (location.hash && location.hash === workspaceAddress() && !link.projects) return;
     followingLink = true;
     try {
-        if (link.projects && (!link.member || directory.get(link.project)?.members.has(link.member))) {
+        if (link.rsi) openRsi();
+        else if (link.projects && (!link.member || directory.get(link.project)?.members.has(link.member))) {
             openHome(true, link.member, link.project);
         } else if (link.task === DIRECT || tasks.some(task => task.id === link.task)) {
             displayBriefing(false);

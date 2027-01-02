@@ -56,6 +56,15 @@ def _signals(record):
     return None
 
 
+def available(shared):
+    probe = ResourceProbe(shared.runner, system=platform.system(), sleep=shared.sleep)
+    try:
+        capacity = Capacity.of(probe.snapshot(str(shared.home.root), sample=0, inventory=False))
+    except (OSError, ValueError):
+        return False
+    return capacity.level == GREEN and bool(capacity.slots)
+
+
 class Review:
     def __init__(self, shared):
         self.shared = shared
@@ -128,12 +137,7 @@ class Review:
                 return
         elif not signals:
             return
-        probe = ResourceProbe(shared.runner, system=platform.system(), sleep=shared.sleep)
-        try:
-            capacity = Capacity.of(probe.snapshot(str(shared.home.root), sample=0, inventory=False))
-        except (OSError, ValueError):
-            return
-        if capacity.level != GREEN or not capacity.slots:
+        if not available(shared):
             return
         metrics = compounding(shared.home)["metrics"]
         if not metrics or self._evidence() != evidence:

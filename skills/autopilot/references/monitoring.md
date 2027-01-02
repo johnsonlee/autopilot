@@ -191,14 +191,27 @@ An explicit stop persists until `AP supervisor rsi start`. It uses the superviso
 restarts. Check `AP supervisor rsi status` or disable it with `AP supervisor rsi stop`.
 Supervisor pause and resume also suspend and restore this session.
 
-In the console, open **Supervisor** and select **RSI** to see the current review
-stage, signal counts and latest proposal or error. Opening this view has no effect
-on the inbox. **Acknowledged** means the supervisor received the result. Adoption
-and verification are separate decisions.
+Open **Supervisor → RSI** (`#supervisor/rsi`) to see the last scan, active tasks
+and the latest retrospective. The page uses the console's task poll. Opening
+it leaves both inboxes untouched. Follow a task title to open its conversation.
 
-The reviewer checks once a minute for recurring obstacles, relapses or validated
-lessons in the cross-task retrospective. Open tasks alone do not trigger a review.
-Only a new evidence ID with available capacity starts one. An interrupted Codex
+Every minute RSI checks fresh watchdog samples and blocked steps for each open,
+dispatched task. A second hit on the same obstacle, two failed rounds, a blocker,
+an overdue wait or ten active minutes without new evidence can prompt immediate
+advice. Ordinary waits for a decision, CI, a build or capacity pause stall checks.
+Scanning continues during slow model turns.
+
+When capacity allows, the configured agent reviews one task at a time, with
+risks first. It receives anonymous counters from the current and prior samples.
+New rounds and changes in risk can trigger a review immediately. Routine follow-up
+requires changed measurements and at least ten minutes since the last review.
+Live advice goes to the supervisor's local inbox. Check the named task and round
+before intervening. Use `AP supervisor ack @rsi TOKEN` to acknowledge a finding.
+The same issue stays acknowledged until it clears or the task moves on.
+
+The cross-task retrospective separately checks recurring obstacles, relapses
+and validated lessons. A new evidence ID and available capacity trigger that
+review. An interrupted Codex
 review resumes the same pending evidence ID on its private goal. Its inputs are
 aggregate measurements, signal counts and redacted prior proposals. It has no
 worker slot or messaging credential. The supervisor receives an `@rsi` event,

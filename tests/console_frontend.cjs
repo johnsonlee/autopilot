@@ -4237,29 +4237,37 @@ test("Projects disambiguates duplicate task titles and keeps the draft on a mism
 
 test("RSI belongs only to Supervisor and stays out of the mobile navigation and drafts",async()=>{
     const h=freshBrief(),{ids}=h;await settle();
-    const button=ids["rsi-status"],dialog=ids["rsi-dialog"];
+    const button=ids["rsi-status"],reader=ids["rsi-reader"];
     h.window.innerWidth=320;h.listeners.resize();
     h.tasks=[running];h.dispatch=async()=>response({task:"one",blocks:[],todos:[]});
     h.supervisor={state:"running"};await h.tick();
     ids["supervisor-link"].onclick();await settle();
     assert.equal(button.hidden,true);
-    button.onclick();assert.equal(dialog.open,false);
+    button.onclick();assert.equal(reader.hidden,true);
     h.supervisor.rsi={phase:"disabled",state:"disabled",agent:"codex"};await h.tick();
     assert.equal(button.hidden,false);assert.equal(ids["rsi-phase"].textContent,"Off");
     ids.draft.value="Keep this draft";ids.draft.oninput();
-    button.onclick();assert.ok(dialog.modal);assert.equal(ids["rsi-start"].hidden,false);
+    button.onclick();await settle();assert.equal(reader.hidden,false);assert.equal(ids["rsi-start"].hidden,false);
     assert.match(html,/<code id="rsi-start" hidden>autopilot supervisor rsi start<\/code>/);
     assert.equal(ids["rsi-latest"].hidden,true);
-    h.listeners.keydown({key:"/",preventDefault(){assert.fail("Search intercepted the open dialog");}});
-    assert.equal(ids["task-picker"].open,false);
-    ids["rsi-close"].onclick();assert.equal(dialog.open,false);
+    assert.equal(h.location.hash,"#supervisor/rsi");
+    assert.doesNotMatch(html,/<dialog id="rsi-dialog"/);
+    assert.match(html,/id="rsi-back" href="#supervisor"/);
+    assert.equal(ids["supervisor-link"]["aria-current"],"true");
+    assert.equal(ids["brief-link"]["aria-current"],"false");
+    h.window.history.back();await settle();
+    assert.equal(h.location.hash,"#supervisor");assert.equal(reader.hidden,true);
     assert.equal(ids.draft.value,"Keep this draft");assert.deepEqual(h.sent,[]);
     ids["brief-link"].onclick();await settle();
     assert.ok(button.hidden);
     ids["supervisor-link"].onclick();await settle();assert.equal(button.hidden,false);
     taskRow(ids,"one").firstElementChild.onclick();await settle();assert.ok(button.hidden);
     ids["supervisor-link"].onclick();await settle();button.onclick();
-    h.listeners.pagehide();assert.equal(dialog.open,false);
+    await settle();
+    h.window.history.back();await settle();
+    h.window.history.forward();await settle();
+    assert.equal(h.location.hash,"#supervisor/rsi");assert.equal(reader.hidden,false);
+    h.listeners.pagehide();
 });
 
 test("RSI updates in the task poll without marking private messages read or resetting scroll and focus",async()=>{
@@ -4269,8 +4277,8 @@ test("RSI updates in the task poll without marking private messages read or rese
     h.tasks=()=>({tasks:[],retro:{at:12340,sample:10,incomplete:true}});
     await h.tick();assert.equal(ids["rsi-status"].hidden,true);
     ids["supervisor-link"].onclick();await settle();
-    const reads=h.endpoints.slice(),button=ids["rsi-status"],dialog=ids["rsi-dialog"],reader=ids["rsi-reader"];
-    button.onclick();assert.equal(dialog.open,true);
+    const reads=h.endpoints.slice(),button=ids["rsi-status"],reader=ids["rsi-reader"];
+    button.onclick();assert.equal(reader.hidden,false);
     assert.equal(ids["rsi-phase"].textContent,"Idle");
     assert.match(ids["rsi-current"].textContent,/Idle · Claude/);
     assert.match(ids["rsi-detail"].textContent,/every minute/);
@@ -4298,21 +4306,21 @@ test("RSI updates in the task poll without marking private messages read or rese
     assert.equal(ids["rsi-phase"].textContent,"Acknowledged");
     assert.equal(ids["rsi-result"].firstElementChild,rendered);
     h.offline=true;await h.tick();await h.tick();
-    assert.equal(dialog.open,true);
+    assert.equal(reader.hidden,false);
     assert.match(ids["rsi-current"].textContent,/Reconnecting/);
     assert.equal(ids["rsi-result"].firstElementChild,rendered);
-    assert.equal(ids.send.disabled,true);
+    assert.equal(ids["conversation-panel"].hidden,true);
     h.offline=false;await h.tick();
-    assert.equal(dialog.open,true);
+    assert.equal(reader.hidden,false);
     assert.match(ids["rsi-current"].textContent,/Acknowledged/);
-    assert.equal(ids.send.disabled,false);
+    assert.equal(ids["conversation-panel"].hidden,true);
     assert.deepEqual(h.endpoints,reads);
     rsi.phase="reviewing";rsi.signals={repeated:0,relapsed:0,validated:1};await h.tick();
     assert.equal(ids["rsi-signals"].textContent,"1 validated lesson");
     assert.match(ids["rsi-result-meta"].textContent,/Receipt acknowledged · 2 recurring obstacles/);
     assert.equal(h.document.activeElement,reader);assert.equal(reader.scrollTop,27);
     assert.deepEqual(h.endpoints,reads);assert.deepEqual(h.sent,[]);
-    ids["rsi-close"].onclick();await h.tick();
+    h.window.history.back();await settle();
     assert.equal(h.endpoints.length,reads.length+1);
     assert.match(h.endpoints.at(-1),/^\/api\/supervisor\/messages/);
 });
@@ -4332,8 +4340,43 @@ test("RSI errors stay plain text and stale results disappear with the review",as
         assert.ok(ids["rsi-latest"].hidden);
     }
     delete h.supervisor.rsi;await h.tick();
-    assert.ok(ids["rsi-status"].hidden);assert.equal(ids["rsi-dialog"].open,false);
-    assert.equal(ids.send.disabled,false);
+    assert.ok(ids["rsi-status"].hidden);assert.match(ids["rsi-current"].textContent,/Unknown/);
+    assert.equal(ids["conversation-panel"].hidden,true);
+});
+
+
+test("a direct RSI URL polls live evidence without touching any conversation",async()=>{
+    const h=harness(null,false,new Map(),true,"#supervisor/rsi"),{ids}=h;
+    await settle();
+    const active=[{task:"one",at:104,reviewed:101,proposal:"<img src=x> Verify the retry."}];
+    const sample={task:"one",metrics:{round:1,done:2,total:3,passing:4},at:99,level:"ok"};
+    const rsi={state:"running",agent:"codex",phase:"idle",active};
+    h.supervisor={state:"running",rsi};
+    h.tasks=()=>({tasks:[running],health:{progress:[sample]}});
+    await h.tick();
+    const list=ids["rsi-tasks"],link=list.querySelectorAll("a")[0];
+    assert.equal(ids["rsi-reader"].hidden,false);
+    assert.equal(h.location.hash,"#supervisor/rsi");
+    assert.equal(ids["workspace-title"].textContent,"RSI");
+    assert.match(ids["rsi-summary"].textContent,/Last scan .*1 of 1 checked/);
+    assert.equal(link.href,"#tasks/one/conversation");
+    assert.equal(link.textContent,running.title);
+    assert.match(list.text(),/Needs review.*2\/3 steps done.*4 checks passing.*Reviewed.*Verify the retry/s);
+    assert.equal(list.querySelectorAll("img").length,0);
+    link.focus();active[0].acknowledged=true;await h.tick();
+    assert.equal(h.document.activeElement,link);
+    assert.equal(list.querySelectorAll("a")[0],link);
+    assert.match(list.text(),/Acknowledged/);
+    active.splice(0);sample.wait_reason="ci";await h.tick();
+    assert.match(ids["rsi-summary"].textContent,/Waiting for the first RSI scan/);
+    assert.match(list.text(),/Waiting for CI.*Sampled/s);
+    assert.doesNotMatch(list.text(),/Reviewed|Verify the retry/);
+    h.tasks=[];await h.tick();
+    assert.equal(list.children.length,0);
+    assert.match(ids["rsi-summary"].textContent,/No supervised tasks/);
+    assert.deepEqual(h.endpoints,[]);
+    ids["brief-link"].onclick();await settle();assert.equal(h.location.hash,"#briefing");
+    assert.equal(ids["supervisor-link"]["aria-current"],"false");
 });
 
 test("Supervisor accepts the first task request without a project and only links confirmed task IDs",async()=>{
