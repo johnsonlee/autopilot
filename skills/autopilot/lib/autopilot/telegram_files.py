@@ -1,4 +1,4 @@
-"""Private Telegram files. Only an explicit outbound action may upload bytes."""
+"""Telegram files. Only an explicit outbound action may upload bytes."""
 import os
 import re
 from contextlib import contextmanager
@@ -15,6 +15,16 @@ from .telegram_store import TelegramStore, attach_metadata, attachment_by_key
 
 MEDIA = {"document": "file", "voice": "voice.ogg", "audio": "audio.mp3", "video": "video.mp4",
          "video_note": "video.mp4", "animation": "animation.mp4"}
+
+
+def upload(bot, meta, data, label, **options):
+    if meta["photo"]:
+        try:
+            return bot.upload("sendPhoto", meta["name"], data, caption=label, **options)
+        except TelegramError as error:
+            if error.code != 400:  # image geometry may be unsupported
+                raise
+    return bot.upload("sendDocument", meta["name"], data, caption=label, **options)
 
 
 def media(message):

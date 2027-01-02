@@ -1,6 +1,7 @@
 """Private Bot API long polling. No webhooks and no inbox reads or acknowledgements."""
 import re
 import sqlite3
+import threading
 from contextlib import suppress
 
 from .messaging import DIRECT
@@ -9,7 +10,8 @@ from .rsi_review import read_record
 from .storage import durable_json
 from .telegram import private_message
 from .telegram_api import Bot, TelegramError, chunks
-from .telegram_files import body, caption, download, media, read_attachment, snapshot
+from .telegram_channel import Channel
+from .telegram_files import body, caption, download, media, read_attachment, snapshot, upload
 from .telegram_keychain import Keychain
 from .telegram_store import TelegramStore
 
@@ -129,7 +131,7 @@ class Bridge:
                 # Keep a long message intact instead of truncating it to a caption.
                 label = text if len(text.encode("utf-16-le")) <= 2048 else ""
                 try:
-                    result = self.upload(attachment, data, label, options)
+                    result = upload(self.bot, attachment, data, label, chat_id=self.owner, **options)
                 except TelegramError as error:
                     if error.code not in (400, 413):
                         raise
@@ -151,16 +153,6 @@ class Bridge:
                     self.store.uploaded(queued, index + 1, scope, None if options else result["message_id"])
                 elif not options:
                     self.store.bind_reply(result["message_id"], scope)
-
-    def upload(self, meta, data, label, options):
-        params = dict(options, chat_id=self.owner, caption=label)
-        if meta["photo"]:
-            try:
-                return self.bot.upload("sendPhoto", meta["name"], data, **params)
-            except TelegramError as error:
-                if error.code != 400:  # image geometry may be unsupported
-                    raise
-        return self.bot.upload("sendDocument", meta["name"], data, **params)
 
     def tick(self, active):
         if self.bot is None:
@@ -201,4 +193,12 @@ class Bridge:
 
 def run(shared):
     with shared.telegram.running() as active:
-        Bridge(shared).watch(active)
+        bridge = Bridge(shared)
+        stop = threading.Event()
+        publisher = threading.Thread(target=Channel(bridge.store).watch, args=(bridge, active, stop), daemon=True)
+        publisher.start()
+        try:
+            bridge.watch(active)
+        finally:
+            stop.set()
+            publisher.join()

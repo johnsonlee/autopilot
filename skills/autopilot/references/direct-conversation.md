@@ -1,5 +1,7 @@
 # The direct conversation
 
+See [Telegram](#telegram) for bot setup, channel posts and attachments.
+
 Choose the shared supervisor with `--agent` on `autopilot serve` or
 `autopilot launch`. The choices are `codex` (default), `claude` and `devin`.
 For example, `autopilot launch demo --agent codex -- claude` uses Codex as
@@ -64,6 +66,16 @@ Keychain or Linux Secret Service with `secret-tool`. The watchdog can restart
 the session after an interruption. **Disconnect** stops delivery and removes
 the saved token. If the token leaks, revoke it in BotFather too. Disconnecting
 leaves messages already delivered to Telegram in that chat.
+
+### Channel posts
+
+In **Settings → Telegram → Channel posts**, add the paired bot as an administrator
+with **Post Messages**. Enter @channel, the numeric ID or a post link, then
+**Check channel**. Confirm the title and ID before choosing **Enable posts**.
+Everyone in that channel can read new Supervisor replies across all tasks.
+Direct chats, user messages, internal exchanges and RSI proposals stay private.
+Files are off by default. Enabling them shares their contents without redaction.
+**Turn off posts** drops queued posts and keeps private messaging connected.
 
 ### Files
 

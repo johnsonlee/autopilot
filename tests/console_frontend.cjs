@@ -278,6 +278,83 @@ const approval = {state:"confirm",username:pairing.username,owner:12345,account:
     ticket:pairing.ticket,topics:true};
 const connected = {state:"connected",username:pairing.username,owner:approval.owner,topics:true};
 
+test("Telegram channel setup verifies the destination and requires explicit publication consent",async()=>{
+    const {h,ids,requests,replies} = telegramHarness();
+    const channel = name => ids["telegram-channel-" + name];
+    const target = channel("target"), check = () => channel("form").onsubmit({preventDefault(){}});
+    const chat = {title:"<img> updates",username:"test_updates",chat:-1001234567890};
+    const verified = {...connected,preview:{...chat,ticket:"one-use"}};
+    const active = {...connected,channel:{...chat,version:"v1",files:true,pending:2}};
+    // The task conversation also has cancel and error controls.
+    const names = Array.from(html.matchAll(/\bid="([^"]+)"/g), m=>m[1]);
+    assert.equal(new Set(names).size,names.length);
+    await settle();
+    replies.push(connected,{error:"Check the channel."},verified,verified,active,active,connected);
+    await ids["settings-toggle"].onclick();
+    assert.equal(ids["telegram-channel"].hidden,false);
+    assert.equal(channel("add").href,"https://t.me/My_TestBot?startchannel&admin=post_messages");
+    assert.equal(channel("preview").hidden,true);
+    target.value=" @test_updates ";
+    await check();
+    assert.match(channel("error").textContent,/Check the channel/);
+    assert.equal(channel("setup").hidden,false);
+    await check();
+    assert.equal(channel("preview").hidden,false);
+    assert.equal(channel("info").querySelectorAll("bdi")[0].textContent,chat.title);
+    assert.match(channel("info").text(),/-1001234567890/);
+    assert.equal(channel("files").checked,false);
+    channel("files").checked=true;
+    channel("cancel").onclick();
+    assert.equal(channel("preview").hidden,true);
+    assert.equal(h.document.activeElement,target);
+    target.value="https://t.me/c/1234567890/4";
+    await check();
+    assert.equal(channel("files").checked,false);
+    channel("files").checked=true;
+    await channel("enable").onclick();
+    assert.equal(channel("active").hidden,false);
+    assert.match(channel("result").textContent,/photos and files.*2 queued/);
+    assert.deepEqual(requests.map(r=>r.body.action),["status","channel_check","channel_check","channel_check","channel_enable"]);
+    assert.deepEqual(requests[1].body,{action:"channel_check",target:"@test_updates"});
+    assert.deepEqual(requests[4].body,{action:"channel_enable",ticket:"one-use",files:true});
+    await channel("test").onclick();
+    assert.match(channel("result").textContent,/Test post sent/);
+    await channel("disable").onclick();
+    assert.deepEqual(requests.slice(-2).map(r=>r.body),[
+        {action:"channel_test",version:"v1"},{action:"channel_disable",version:"v1"}]);
+    assert.equal(channel("active").hidden,true);
+    assert.equal(channel("setup").hidden,false);
+    assert.equal(ids["telegram-disconnect"].hidden,false);
+    ids["show-system"].onchange();
+    assert.doesNotMatch(JSON.stringify(h.saved),/test_updates|one-use|1234567890/);
+});
+
+test("Telegram channel checks cannot outlive Settings or replace the paired account on error",async()=>{
+    const {ids,replies,requests} = telegramHarness();
+    const target=ids["telegram-channel-target"], check=()=>ids["telegram-channel-form"].onsubmit({preventDefault(){}});
+    const verified={...connected,preview:{chat:-1001234567890,title:"News",ticket:"ticket"}};
+    let finish;
+    await settle();
+    replies.push(connected,new Promise(resolve=>finish=resolve),connected,verified,{error:"Expired ticket"});
+    await ids["settings-toggle"].onclick();
+    target.value="@news";
+    const pending=check();
+    await check();
+    assert.equal(requests.length,2);
+    ids.settings.close();
+    await ids["settings-toggle"].onclick();
+    finish({ok:true,json:async()=>verified});
+    await pending;
+    assert.equal(ids["telegram-channel-preview"].hidden,true);
+    target.value="@news";
+    await check();
+    await ids["telegram-channel-enable"].onclick();
+    assert.equal(requests.at(-1).body.files,false);
+    assert.match(ids["telegram-channel-error"].textContent,/Expired ticket/);
+    assert.match(ids["telegram-status"].textContent,/Connected/);
+    assert.equal(ids["telegram-channel-setup"].hidden,false);
+});
+
 test("Telegram pairs through Settings and requires approval for the specific account",async()=>{
     const {h,ids,requests,replies,send,poll} = telegramHarness();
     assert.match(html,/<input id="telegram-token" type="password" [^>]*autocomplete="off"/);

@@ -369,7 +369,7 @@ body[data-collapsed=true] #conversation-list nav .delete-task {display:none}
 :root[data-theme=dark] #settings {background:#1d2021;box-shadow:0 0 0 1px var(--edge),0 24px 88px #0009}
 #settings header,#settings footer {padding:0 30px;min-height:76px}
 #settings h2 {font-size:24px}
-.preferences {padding:23px 30px 17px}
+.preferences {padding:23px 30px 17px;overflow:auto;min-height:0}
 .preferences h3 {font-size:17px;font-weight:640}
 #themes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:15px 0 26px}
 .card {cursor:pointer;position:relative;border:1px solid var(--edge);border-radius:var(--control-radius);padding:7px 7px 0}
@@ -417,17 +417,29 @@ body[data-collapsed=true] #conversation-list nav .delete-task {display:none}
 #telegram p:empty {display:none}
 #telegram[data-state=confirm] #telegram-status {font-weight:600;color:var(--text)}
 #telegram[data-state=connected] #telegram-status {color:var(--green)}
-#telegram #telegram-error {color:var(--red)}
-#telegram-pair,#telegram-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+#telegram #telegram-error,#telegram #telegram-channel-error {color:var(--red)}
+#telegram-pair,#telegram-actions,#telegram-channel-form,.telegram-channel-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
 #telegram-actions:not(:has(> :not([hidden]))) {display:none}
-#telegram-token {flex:1 1 205px;min-width:0;height:40px;padding:0 10px;background:var(--base);
+#telegram-token,#telegram-channel-target {flex:1 1 205px;min-width:0;height:40px;padding:0 10px;background:var(--base);
     border:1px solid var(--edge);border-radius:var(--control-radius);font:16px var(--sans);color:var(--text)}
-#telegram-token::placeholder {color:var(--muted);font-size:14px}
+#telegram-token::placeholder,#telegram-channel-target::placeholder {color:var(--muted);font-size:14px}
 #telegram .action {min-height:40px;padding-inline:14px;text-decoration:none;font-weight:600}
-#telegram :is(#telegram-confirm,#telegram-continue,#telegram-start,#telegram-link,#telegram-retry) {color:white;background:var(--primary)}
+#telegram :is(#telegram-confirm,#telegram-continue,#telegram-start,#telegram-link,#telegram-retry,#telegram-channel-check,#telegram-channel-enable) {color:white;background:var(--primary)}
 #telegram .action:focus-visible {outline-offset:2px}
 #telegram .action:disabled {opacity:.55;cursor:default}
-#telegram-disconnect {color:var(--red);border:1px solid var(--edge)}
+#telegram-disconnect,#telegram-channel-disable {color:var(--red);border:1px solid var(--edge)}
+#telegram-channel {margin-top:18px;padding-top:16px;border-top:1px solid var(--edge);scroll-margin-block:18px}
+#telegram-channel h4 {margin:0;font-size:16px;font-weight:600}
+#telegram-channel #telegram-channel-info {color:var(--text)}
+#telegram-channel-info bdi {font-weight:600}
+#telegram-channel-info span {white-space:nowrap}
+#telegram-channel-add,#telegram-channel #telegram-channel-result {color:var(--green)}
+#telegram-channel-add {font-weight:600;text-underline-offset:3px}
+#telegram-channel-preview .telegram-channel-actions {margin-top:0}
+#telegram-channel-test {border:1px solid var(--edge)}
+@media (max-width:460px) {
+    #telegram-channel-form .action,.telegram-channel-actions .action {flex:1 1 auto}
+}
 #settings footer {display:flex;align-items:center;border-top:1px solid var(--edge);gap:8px;font-size:13px;color:var(--muted);background:var(--rail)}
 #done {margin-left:auto;color:white;background:var(--primary);border-radius:var(--control-radius);font-weight:600;height:39px;padding:0 24px}
 #inspector {margin:0;inset:0 0 0 auto;width:min(480px,100%);height:100dvh;min-width:0;min-height:0}
