@@ -277,10 +277,13 @@ class DeputyTest(Case):
                 self.team.source(task, "worker", helpers)
         self.team.ensure()
         with locked(self.team.lock):
-            self.team.create(2, "codex", "work/worker", dict(id=str(uuid4()), handoff=goal_digest("Build")))
-        self.team.ensure()
-        self.assertEqual(len(self.sim.sessions), 2)
-        self.assertEqual(self.team.read(2)["state"], "handoff")
+            item = self.team.create(2, "codex", "work/worker", dict(id=str(uuid4()), handoff=goal_digest("Build")))
+        for key, state, outcome in (("other", "closed", "achieved"), (item["key"], "open", "achieved"),
+                                    (item["key"], "closed", "partial")):
+            durable_json(task.dir / "task.json", dict(task.data, promotion=key, status=state, outcome=outcome))
+            self.team.ensure()
+            self.assertEqual(len(self.sim.sessions), 2)
+            self.assertEqual(self.team.read(2)["state"], "handoff")
 
     def test_failed_closure_never_launches_a_deputy_from_the_open_task(self):
         task = self.task()

@@ -118,13 +118,15 @@ class MonitorUpgradeTest(Case):
         self.shared.paused.touch()
         self.shared.tick = mock.Mock(return_value="running")
         self.shared.collect = mock.Mock()
-        with ExitStack() as legacy, mock.patch.object(Monitors, "tick") as sample:
+        with ExitStack() as legacy, mock.patch.object(Monitors, "tick") as sample, \
+                mock.patch.object(Monitors, "schedule") as schedule:
             legacy.enter_context(locked(self.legacy))
 
             def handoff(_):
                 if self.shared.paused.exists():
                     self.shared.tick.assert_not_called()
                     sample.assert_not_called()
+                    schedule.assert_not_called()
                     legacy.close()
                     self.shared.paused.unlink()
                 else:
@@ -138,3 +140,4 @@ class MonitorUpgradeTest(Case):
             self.shared.tick.assert_called_once()
             self.shared.collect.assert_called_once()
             sample.assert_called_once()
+            self.assertEqual([call.args[0] for call in schedule.call_args_list], ["rsi", "deputies"])

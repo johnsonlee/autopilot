@@ -460,14 +460,18 @@ class MonitoringTest(Case):
         self.shared.tick = mock.Mock(return_value="running")
         self.shared.collect = mock.Mock()
         self.shared.sleep = mock.Mock(side_effect=[None, InterruptedError()])
-        with mock.patch("autopilot.shared_supervisor.Monitors.tick") as tick:
+        with mock.patch("autopilot.shared_supervisor.Monitors", return_value=self.jobs), \
+                mock.patch.object(self.jobs, "tick") as tick:
             with self.assertRaises(InterruptedError):
                 self.shared.watchdog(self.logs.append)
             tick.assert_not_called()
+            self.assertFalse(self.jobs.jobs)
             self.shared.paused.unlink()
             tick.side_effect = RuntimeError("private")
             self.shared.sleep = mock.Mock(side_effect=InterruptedError)
             with self.assertRaises(InterruptedError):
                 self.shared.watchdog(self.logs.append)
+        self.join()
+        self.assertEqual(set(self.jobs.jobs), {"rsi", "deputies"})
         self.assertEqual(self.shared.collect.call_count, 3)
         self.assertEqual(self.logs, ["Cannot schedule health checks: RuntimeError"])
