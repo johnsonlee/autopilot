@@ -60,6 +60,14 @@ def recommendation(row):
     return ADVICE.get(row["kind"])
 
 
+def needs_review(row, now):
+    if row["kind"] == "waiting" or row.get("ack") or row.get("finding"):
+        return False
+    if "reviewed" not in row:
+        return True
+    return now - row["reviewed"] >= 600 and (row.get("error") or changed(row["counts"], row["prior"]))
+
+
 class LiveReview:
     def __init__(self, shared):
         self.shared = shared
@@ -92,18 +100,17 @@ class LiveReview:
                 old = previous.get(task, {})
                 counts = {k: view["metrics"].get(k) or 0 for k in COUNTERS}
                 counts["blocked"] = blocked.get(task, 0)
-                if view["level"] == "unknown" or not counts["round"] or counts["round"] != tasks[task]:
+                if view["level"] != "unknown" and counts["round"] == tasks[task] and tasks[task]:
+                    kind = assessment(view, counts)
+                    if old.get("round") != tasks[task] or old.get("kind") != kind:
+                        old = dict(token="live-" + uuid4().hex, kind=kind, round=tasks[task])
+                    elif kind == "watching" and old.get("finding") and changed(counts, old["counts"]):
+                        # Retire advice when the evidence changes, even in the same round.
+                        old = dict(old, token="live-" + uuid4().hex, finding="", ack=False)
+                    rows[task] = dict(old, at=now, sample=view["at"], counts=counts)
+                elif old:
                     # A missing sample neither resolves an issue nor resets its receipt.
-                    if old:
-                        rows[task] = old
-                    continue
-                kind = assessment(view, counts)
-                if old.get("round") != tasks[task] or old.get("kind") != kind:
-                    old = dict(token="live-" + uuid4().hex, kind=kind, round=tasks[task])
-                elif kind == "watching" and old.get("finding") and changed(counts, old["counts"]):
-                    # Retire model advice when the evidence changes, even in the same round.
-                    old = dict(old, token="live-" + uuid4().hex, finding="", ack=False)
-                rows[task] = dict(old, at=now, sample=view["at"], counts=counts)
+                    rows[task] = old
             if rows != previous:
                 durable_json(self.path, rows)
 
@@ -119,15 +126,9 @@ class LiveReview:
 
     def review(self):
         """One bounded model turn at a time. A recurring risk gets priority over a baseline."""
-        candidates = []
-        for task, row in self.current(self.tasks()):
-            if row["kind"] == "waiting" or row.get("ack"):
-                continue
-            last = row.get("reviewed", 0)
-            if last and (row.get("finding") or self.shared.clock() - last < 600 or
-                         not row.get("error") and not changed(row["counts"], row["prior"])):
-                continue
-            candidates.append((row["kind"] not in ADVICE, last, task, row))
+        now = self.shared.clock()
+        candidates = [(row["kind"] not in ADVICE, row.get("reviewed", 0), task, row)
+                      for task, row in self.current(self.tasks()) if needs_review(row, now)]
         if not candidates or not available(self.shared):
             return
         _, _, task, row = min(candidates)
