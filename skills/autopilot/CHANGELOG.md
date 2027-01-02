@@ -12,6 +12,11 @@ release workflow turns that section into a version when it is merged, and sets
   and latest proposal or error. The result stays available after acknowledgement.
 - Tasks with no direct replies show the available worker conversation and
   assistant results while you wait for the supervisor.
+
+## [0.29.0] - 2027-01-02
+
+### Added
+
 - Start one global deputy and one independent improvement reviewer with
   the supervisor. Delegate checks across tasks, add deputies on demand or
   retain a live Codex worker or assistant thread as a deputy when a task
