@@ -4,6 +4,15 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- The repository now also holds `report`, a separate skill for writing, revising and
+  reviewing reports. Install it alone with
+  `npx skills add johnsonlee/autopilot --skill report`. It needs nothing from autopilot.
+  The quick start now names `--skill autopilot`, so that command still installs one skill.
+
 ## [0.29.0] - 2027-01-02
 
 ### Added

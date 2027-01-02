@@ -6,7 +6,8 @@ How to work on autopilot itself. For what it is and how to use it, see
 ## Repository layout
 
 ```
-skills/autopilot/        the skill (what `npx skills add` installs)
+skills/report/SKILL.md   a separate skill for reports; `--skill report` installs it alone
+skills/autopilot/        the skill (what `npx skills add --skill autopilot` installs)
   SKILL.md               procedure for the outer agent; version in its front matter
   CHANGELOG.md           one section per version
   bin/autopilot          the CLI (stdlib-only Python)
