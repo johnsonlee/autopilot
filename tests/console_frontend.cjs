@@ -75,6 +75,7 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="", tasks=
     document.createElement = tag => new Element(tag);
     document.getElementById = id => ids[id];
     const media = {matches:true,addEventListener(_,fn) { this.change = fn; }};
+    const landscapePhone = {matches:false};
     const listeners = {};
     let readyFonts;
     const fonts = {ready:new Promise(resolve => readyFonts=resolve),
@@ -89,7 +90,7 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="", tasks=
         handlers.get(event).add(fn);
         listeners[event]=(...args)=>handlers.get(event).forEach(handler=>handler(...args));
     },removeEventListener(event,fn) { handlers.get(event)?.delete(fn); }};
-    const h = {ids, document, media, listeners, window, readyFonts, sockets:[], terms:[], writes:[], tasks, system:{}};
+    const h = {ids, document, media, landscapePhone, listeners, window, readyFonts, sockets:[], terms:[], writes:[], tasks, system:{}};
     const localStorage = {
         getItem() { if (denied) throw Error(); return stored; },
         setItem(_,value) { if (denied) throw Error(); h.saved=JSON.parse(value); }
@@ -162,7 +163,8 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="", tasks=
     };
     h.URL = class extends URL {};
     vm.runInNewContext(source,{document,window,URL:h.URL,Blob,navigator,AbortController,location,localStorage,sessionStorage,
-        crypto:require("node:crypto"),matchMedia:()=>media,fetch,setTimeout(fn) { h.tick=fn; }});
+        crypto:require("node:crypto"),matchMedia:query=>query.includes("pointer: coarse")?landscapePhone:media,
+        fetch,setTimeout(fn) { h.tick=fn; }});
     return h;
 }
 
@@ -351,6 +353,28 @@ test("Resizing Settings preserves the selected section, form values and single a
         assert.equal(target.value,"@project_news");
     }
     assert.equal(requests.length,1);
+});
+
+test("Phone Settings stays above task details through rotation and restores the inspector on Back",async()=>{
+    const {h,ids,replies}=telegramHarness();
+    await settle();h.tasks=[one];await h.tick();await ids.details.onclick();await settle();
+    assert.equal(ids.inspector.open,true);
+    replies.push(connected);
+    await ids["settings-toggle"].onclick();
+    ids["tab-layout"].onclick();
+    for(const width of [390,844,390]){
+        h.landscapePhone.matches=width===844;
+        h.window.innerWidth=width;h.listeners.resize();
+        assert.equal(ids.inspector.open,false);
+        assert.equal(ids.settings.open,false);
+        assert.equal(ids["mobile-settings"].hidden,false);
+        assert.equal(ids["settings-layout"].hidden,false);
+        assert.equal(h.location.hash,"#settings/layout");
+    }
+    ids["settings-back"].onclick();
+    assert.equal(h.location.hash,"#tasks/one/conversation/overview");
+    assert.equal(ids.inspector.open,true);
+    assert.equal(ids["mobile-settings"].hidden,true);
 });
 
 test("Moving a default channel selects the bound project and preserves media consent",async()=>{

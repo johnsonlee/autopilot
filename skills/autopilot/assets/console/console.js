@@ -41,6 +41,8 @@ function separatorRange(id, min, max, now) {
 const settings = el("settings"), mobileSettings = el("mobile-settings");
 mobileSettings.hidden = true;
 const settingsOpen = () => settings.open || !mobileSettings.hidden;
+const landscapePhone = matchMedia("(pointer: coarse) and (orientation: landscape) and (max-height: 500px)");
+const settingsAsPage = () => phoneLayout || landscapePhone.matches;
 const taskPicker = el("task-picker");
 const deleteDialog = el("delete-dialog");
 const promptDialog = el("prompt-dialog");
@@ -91,10 +93,11 @@ function layout() {
         (phone ? taskPicker : el("conversation-list")).append(taskList);
     }
     const trigger = el("settings-toggle");
-    trigger.setAttribute("aria-controls", phone ? "mobile-settings" : "settings");
-    if (phone) trigger.removeAttribute("aria-haspopup");
+    const page = settingsAsPage();
+    trigger.setAttribute("aria-controls", page ? "mobile-settings" : "settings");
+    if (page) trigger.removeAttribute("aria-haspopup");
     else trigger.setAttribute("aria-haspopup", "dialog");
-    if (phone ? settings.open : !mobileSettings.hidden) showSettings(readLink(location.hash).settings, true);
+    if (page ? settings.open : !mobileSettings.hidden) showSettings(readLink(location.hash).settings, true);
     el("task-picker-toggle").hidden = !phone;
     el("inspector-divider").hidden = !side;
     details.setAttribute("aria-expanded", String(Boolean(section)));
@@ -110,7 +113,7 @@ function layout() {
     if (side) separatorRange("inspector-divider",328,rightMax,right);
     if (inspector.open && (!section || docked !== wide)) inspector.close();
     docked = wide;
-    if (section && !inspector.open) {
+    if (section && !inspector.open && !settingsOpen()) {
         if (wide) inspector.show();
         else inspector.showModal();
     }
@@ -183,13 +186,14 @@ const settingTitles = {appearance:"Appearance", layout:"Layout", account:"Telegr
 const settingPages = Object.keys(settingTitles);
 let settingsSection = "";
 function showSettings(page = "", restore = false) {
-    const phone = phoneLayout;
+    const phone = settingsAsPage();
     const open = settingsOpen();
     if (taskPicker.open) taskPicker.close();
     if (phone) {
         mobileSettings.hidden = false;
         // Keep the same form, pending requests and typed values across rotation.
         if (settings.open) settings.close();
+        if (inspector.open) inspector.close();
         el("settings-index").hidden = !!page;
         el("settings-heading").textContent = settingTitles[page] || "Settings";
         el("current-theme").textContent = prefs.theme[0].toUpperCase() + prefs.theme.slice(1);
@@ -231,6 +235,7 @@ function leaveSettings() {
     el("preferences").hidden = false;
     el("settings-body").append(el("preferences"));
     telegram.dismiss();
+    if (section) layout();
     el(phoneLayout ? "task-picker-toggle" : "settings-toggle").focus();
 }
 el("settings-toggle").onclick = () => showSettings("");
@@ -480,6 +485,7 @@ function telegramSettings() {
     settings.onclose = () => {
         if (settingsOpen()) return;
         dismiss();
+        if (section) layout();
         if (!isSettingsLink()) return;
         if (window.history.state?.settingsParent) window.history.back();
         else writeAddress(workspaceAddress(), true);
