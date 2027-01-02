@@ -58,7 +58,7 @@ authority as the console user. Keep both the account and bot token private.
 Send text, photos or files to the bot to reach Supervisor. When topics are enabled,
 the first new reply for a task creates its topic. Otherwise, reply directly
 to a task update. Only open tasks managed by this supervisor accept replies.
-The bridge ignores groups, other accounts and forwarded messages.
+The bridge ignores other accounts, forwarded messages and group chats.
 It does not copy old conversations or mark messages read. A reply may repeat
 if delivery succeeds just as the connection drops.
 
@@ -87,6 +87,43 @@ exchanges and RSI proposals stay private. Files are off by default. Enabling
 them shares their contents without redaction. If several matches for one channel
 disagree about files, it receives text only. **Turn off posts** drops that
 subscription's queue. New updates follow the remaining rules.
+
+### Two-way replies
+
+1. Use a dedicated channel where only your paired account and the paired bot
+   can post. Telegram can omit the author's identity, so Autopilot checks
+   posting rights when enabling replies and for each new post. Giving anyone
+   else posting rights stops incoming requests. Use a separate channel for
+   each project that needs two-way communication.
+2. In **Settings → Telegram → Channel posts**, select a project or the default
+   channel and turn on **Two-way replies**.
+3. Write a new post directly in that channel. Supervisor can answer even
+   when no task is running. All subscribers can read the reply. Keep private
+   questions in the private bot chat.
+
+To manage these switches from a phone, run
+`autopilot telegram mobile --address 192.168.1.10` using the computer’s private
+IPv4 address. Use a trusted Wi-Fi network. The printed HTTP link works for
+two hours on the same /24 subnet. Keep it private. Anyone with the link on
+that subnet can see the configured channel names and request a change. The
+main Console stays on loopback.
+
+Tap a project on your phone. In the paired bot chat, check the project,
+channel and action. Approve or cancel within three minutes,
+before the link expires. Each approval applies once to that change only.
+The page refreshes when you return. The bot token stays in the system
+credential store. No login code goes through the phone page.
+
+In Supervisor’s inbox and history, a channel post has `telegram_channel=true`,
+`telegram_project` (empty for the default channel) and a local `reply_to` ID.
+Answer each post with `send` using `task=@supervisor`, `receiver=user` and
+its `reply_to`. Keep private data out of the answer. Attach files only when
+the channel allows them. If the post is unavailable, do not retry as a
+private message or broadcast. Ordinary task updates keep their routing.
+
+The bridge ignores historical posts, edits, forwards and its own publications.
+Turning replies off removes pending answers and reply routes. Task posts
+continue. After moving a channel, enable replies again.
 
 ### Files
 

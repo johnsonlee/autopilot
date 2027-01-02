@@ -12,6 +12,7 @@ from .rsi_review import read_record
 from .storage import Preserve, durable_json
 from .telegram_api import Bot, TelegramError
 from .telegram_channel import Channel, SetupError, target_id, verify
+from .telegram_posts import check_publishers
 from .telegram_keychain import Keychain
 from .telegram_routing import catalog
 from .telegram_store import TelegramStore
@@ -51,6 +52,7 @@ class Telegram:
                       "channel_check": {"target"}, "channel_enable": {"ticket", "files"},
                       "channel_disable": {"version"}, "channel_test": {"version"},
                       "channel_move": {"version", "project"},
+                      "channel_direct_on": {"version"}, "channel_direct_off": {"version", "epoch"},
                       "disconnect": set(), "start": set(), "status": set()}
             if action == "channel_check" and "project" in body:
                 fields[action].add("project")
@@ -118,6 +120,16 @@ class Telegram:
             raise SetupError("Channel settings changed. Reopen Settings and try again.")
         if action == "channel_disable":
             channel.disable(current["version"])
+        elif action == "channel_direct_on":
+            if "reply_epoch" in current:
+                raise SetupError("Replies are already on. Reopen Settings.")
+            bot = Bot(keys.read(binding))
+            check_publishers(bot, current["chat"], read_record(self.shared.telegram.config)["owner"])
+            channel.replies(current["version"])
+        elif action == "channel_direct_off":
+            if "reply_epoch" not in current or body["epoch"] != current["reply_epoch"]:
+                raise SetupError("Reply settings changed. Reopen Settings.")
+            channel.replies(current["version"], epoch=body["epoch"])
         elif action == "channel_move":
             if current != channels.get("") or not body["project"]:
                 raise SetupError("Choose a project for the default channel.")
@@ -127,8 +139,7 @@ class Telegram:
                 raise SetupError("Channel details changed. Check the channel again.")
             channel.enable(chat, current["files"], body["project"], replace=current["version"])
         else:
-            Bot(keys.read(binding)).call("sendMessage", chat_id=current["chat"],
-                                         text="Autopilot · Telegram channel test")
+            channel.test(Bot(keys.read(binding)), current)
         return self.status()
 
     def change(self, action, body, session):

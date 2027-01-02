@@ -103,6 +103,11 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="", tasks=
     const sessionStorage={getItem:key=>tab?.get(key) ?? (!fresh && key==="autopilot.selection" ? '{"briefing":false}' : null),
         setItem:(key,value)=>tab?.set(key,value),removeItem:key=>tab?.delete(key)};
     const fetch = async (url,options) => {
+        if (options?.method === "POST") {
+            assert.equal(options.mode, "same-origin");
+            assert.equal(options.referrerPolicy, "same-origin", "WebKit must send the console origin");
+            assert.equal(options.redirect, "error");
+        }
         if (url.startsWith("/api/telegram/files/")) return h.file(url,options);
         if (url === "/api/telegram") return h.telegram ? h.telegram(options) :
             {ok:true,json:async()=>({state:"disconnected"})};
@@ -375,6 +380,39 @@ test("Phone Settings stays above task details through rotation and restores the 
     assert.equal(h.location.hash,"#tasks/one/conversation/overview");
     assert.equal(ids.inspector.open,true);
     assert.equal(ids["mobile-settings"].hidden,true);
+});
+
+test("Only the selected channel accepts replies and a failed check leaves it off",async()=>{
+    const {h,ids,replies,requests}=telegramHarness(), part=name=>ids["telegram-channel-"+name];
+    const current={title:"Builds",version:"v1",files:true};
+    const active={...current,reply_epoch:"token"};
+    const data=channel=>({...connected,projects:["org/other"],project_channels:{"org/app":channel}});
+    await settle();
+    replies.push(data(current),{error:"Check posting rights"},data(active),data(current));
+    await ids["settings-toggle"].onclick();
+    ids["tab-channels"].onclick();
+    const toggle=part("replies");
+    assert.equal(toggle.checked,false);
+    toggle.checked=true;
+    await toggle.onchange();
+    assert.equal(toggle.checked,false);
+    assert.match(part("result").textContent,/photos and files/);
+    assert.equal(part("error").textContent,"Check posting rights");
+    await toggle.onchange();
+    assert.deepEqual(requests.at(-1).body,{action:"channel_direct_on",version:"v1"});
+    assert.equal(toggle.checked,true);
+    assert.match(html,/Post directly in this channel/);
+    const choose=value=>{part("project").value=value;part("project").onchange();};
+    choose("org/other");
+    assert.equal(part("two-way").hidden,true);
+    choose("org/app");
+    h.window.innerWidth=390;h.listeners.resize();
+    assert.equal(toggle.checked,true);
+    await toggle.onchange();
+    assert.deepEqual(requests.at(-1).body,{action:"channel_direct_off",version:"v1",epoch:"token"});
+    assert.equal(toggle.checked,false);
+    assert.equal(h.document.activeElement,toggle);
+    assert.equal(h.location.hash,"#settings/channels");
 });
 
 test("Moving a default channel selects the bound project and preserves media consent",async()=>{

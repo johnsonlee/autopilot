@@ -135,7 +135,7 @@ def download_by_key(messages, key):
     return read_attachment(messages.home, *record)
 
 
-def send_file(shared, actor, task, receiver, content, attachment, priority="normal"):
+def send_file(shared, actor, task, receiver, content, attachment, priority="normal", reply_to=None):
     """Only a supervisor can publish a staged file to its paired user."""
     if actor.role != SUPERVISOR or receiver != USER or actor.task is not None:
         raise PermissionError("Only the shared supervisor can send Telegram files to the user.")
@@ -160,4 +160,4 @@ def send_file(shared, actor, task, receiver, content, attachment, priority="norm
         raise ValueError("Cannot send an empty attachment.")
     photo = len(data) <= MAX_PHOTO and data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff"))
     with snapshot(shared.home, task, attachment, data, photo) as meta:
-        return store.send_file(task, body(shared.home, task, meta, content), meta, priority)
+        return store.send_file(task, body(shared.home, task, meta, content), meta, priority, reply_to)

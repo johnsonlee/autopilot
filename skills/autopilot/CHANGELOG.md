@@ -4,6 +4,22 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Message Supervisor by posting directly in a Telegram channel. Enable
+  **Two-way replies** for each channel in Console Settings. Replies return
+  to the original channel post, including permitted photos and files.
+- Manage reply switches on a trusted network with `autopilot telegram mobile
+  --address <private-ip>`. Each change requires a one-time confirmation in
+  the paired Telegram account's private bot chat.
+
+### Fixed
+
+- Safari and other WebKit browsers can load Telegram settings and submit
+  Console actions while the server continues to check the exact request origin.
+
 ## [0.29.0] - 2027-01-02
 
 ### Added

@@ -31,6 +31,8 @@ def tools(actor, can_assist=False):
     inbox = "Receive unread messages in priority order and mark them read atomically."
     if supervisor:
         inbox += FILED_REPORTS
+        inbox += (" For telegram_channel posts, answer publicly in the same channel via send"
+                  "(task=@supervisor, receiver=user, reply_to=the supplied ID). Never disclose private context.")
         send += " Use task=@supervisor with receiver=user for the user's direct conversation."
         send += " Use todo for routine progress. " + USER_NOTIFICATIONS
         todo += " " + TODO_UPDATES
@@ -49,6 +51,10 @@ def tools(actor, can_assist=False):
              priority=PRIORITY, item={"type": "integer"}),
     ]
     if supervisor:
+        available[0]["inputSchema"]["properties"]["reply_to"] = dict(
+            type="integer", minimum=1, description="For a public Telegram channel post, use its reply_to from inbox "
+            "or history with task=@supervisor and receiver=user. Everyone in the channel can read the answer. "
+            "Use telegram_project as context. Never retry without reply_to.")
         available[0]["inputSchema"]["properties"]["attachment"] = dict(
             type="string", description="Only for a file the user requested. Stage a copy in the directory "
             "specified by supervisor inbox (supervisor/telegram/outgoing/<task>/ under Autopilot state) "

@@ -425,6 +425,10 @@ body[data-collapsed=true] #conversation-list nav .delete-task {display:none}
 #telegram-channel-add,#telegram-channel #telegram-channel-result {color:var(--green)}
 #telegram-channel-add {font-weight:600;text-underline-offset:3px}
 #telegram-channel-preview .telegram-channel-actions {margin-top:0}
+#telegram-channel-two-way {margin-top:12px;border-block:1px solid var(--edge)}
+#telegram-channel-two-way input:disabled {opacity:.55;cursor:wait}
+#telegram-channel-group {display:inline}
+#telegram-channel-group:empty {display:none}
 #telegram-channel-test,#telegram-channel-move {border:1px solid var(--edge)}
 @media (max-width:460px) {
     #telegram-channel-form .action,.telegram-channel-actions .action {flex:1 1 auto}

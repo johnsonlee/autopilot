@@ -16,7 +16,7 @@ CHAT = dict(id=-1001234567890, type="channel", title="Builds", username="builds"
 ADMIN = dict(status="administrator", can_post_messages=True)
 
 
-class TelegramChannelTest(Case):
+class TelegramChannelCase(Case):
     def setUp(self):
         super().setUp()
         TmuxSim(self.runner)
@@ -65,6 +65,18 @@ class TelegramChannelTest(Case):
     def post(self):
         self.channel.deliver(self.bot, self.channel.next_post())
 
+    def repos(self, *names):
+        self.task.data["repos"] = [{"slug": name} for name in names]
+        self.task.save()
+
+    def configure(self, project, files=False):
+        preview = self.request("channel_check", target="@builds", project=project)["preview"]
+        self.assertEqual(preview["project"], project)
+        result = self.request("channel_enable", ticket=preview["ticket"], files=files)
+        return result["project_channels"][project]
+
+
+class TelegramChannelTest(TelegramChannelCase):
     def test_references_and_api_allowlist(self):
         for target in ("@builds", "https://t.me/builds", "t.me/builds/73", "https://t.me/s/builds/"):
             self.assertEqual(target_id(target), "@builds")
@@ -251,16 +263,6 @@ class TelegramChannelTest(Case):
             self.channel.watch(self.bridge, active, stop)
         self.assertEqual(self.bot.call.call_args.kwargs["text"], "Build\n\nready")
         self.assertIsNone(self.channel.next_post())
-
-    def repos(self, *names):
-        self.task.data["repos"] = [{"slug": name} for name in names]
-        self.task.save()
-
-    def configure(self, project, files=False):
-        preview = self.request("channel_check", target="@builds", project=project)["preview"]
-        self.assertEqual(preview["project"], project)
-        result = self.request("channel_enable", ticket=preview["ticket"], files=files)
-        return result["project_channels"][project]
 
     def test_project_with_a_security_keyword_still_routes_exclusively(self):
         self.repos("org/token-tools")

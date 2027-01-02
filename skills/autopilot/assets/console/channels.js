@@ -136,8 +136,7 @@ function projectTeams() {
         compose(true);
         // A channel switch only aborts reads. Never retry a write automatically.
         try {
-            const response = await fetch(endpoint(id), {method:"POST", headers:{...headers,"Content-Type":"application/json"},
-                body:JSON.stringify({content})});
+            const response = await fetch(endpoint(id), jsonPost({content}));
             if (!response.ok) throw Error();
             const message = await response.json();
             if (!validNote(message) || message.task !== id || message.sender !== "user") throw Error();
