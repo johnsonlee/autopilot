@@ -60,7 +60,9 @@
     </div>
     <button id="toggle" class="icon-button" aria-controls="sidebar" aria-expanded="true" title="Collapse navigation sidebar" aria-label="Collapse navigation sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
     <div class="workspace-heading">
+      <a id="rsi-back" href="#supervisor" hidden>Supervisor</a>
       <h1 id="workspace-title" hidden>Briefing</h1>
+      <button id="rsi-status" type="button" class="action" aria-controls="rsi-reader" hidden>RSI<span id="rsi-phase"></span></button>
     </div>
     <div class="task-heading" id="task-heading">
       <strong id="task-name">Conversations</strong><span id="state-dot"></span>
@@ -150,6 +152,23 @@
     </div>
     <div id="divider" role="separator" aria-label="Navigation sidebar width" aria-controls="sidebar" aria-orientation="vertical" tabindex="0"></div>
     <div class="thread">
+      <section id="rsi-reader" class="workspace-panel" tabindex="0" aria-label="RSI reviews" hidden>
+        <div class="rsi-page">
+          <h2>Active tasks</h2>
+          <p id="rsi-summary"></p>
+          <div id="rsi-tasks"></div>
+          <h2>Retrospective</h2>
+          <h3 id="rsi-current" role="status"></h3>
+          <p id="rsi-detail"></p>
+          <code id="rsi-start" hidden>autopilot supervisor rsi start</code>
+          <p id="rsi-signals"></p>
+          <section id="rsi-latest" hidden>
+            <h3 id="rsi-result-title"></h3>
+            <p id="rsi-result-meta"></p>
+            <div id="rsi-result" dir="auto"></div>
+          </section>
+        </div>
+      </section>
       <section id="briefing" class="workspace-panel" aria-label="Supervisor briefing" tabindex="0" hidden>
         <div class="brief-page">
           <p id="brief-notice" role="status"></p>
@@ -205,6 +224,10 @@
             <div class="chat-beacon" aria-hidden="true"><svg><use href="#i-supervisor"/></svg></div>
             <p id="empty" role="status">Loading conversations…</p>
           </div>
+          <section id="task-conversations" aria-labelledby="team-title" hidden>
+            <h2 id="team-title">Team conversations</h2>
+            <div id="task-members"></div>
+          </section>
         </section>
         <button type="button" class="new-messages" id="new-messages" hidden><svg aria-hidden="true"><use href="#i-down"/></svg>New messages</button>
         <form id="compose" hidden>

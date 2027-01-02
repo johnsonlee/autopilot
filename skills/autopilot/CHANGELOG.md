@@ -4,6 +4,19 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- RSI checks dispatched tasks every minute for stalled work, blockers and
+  repeated failures. The supervisor receives advice while work is in progress.
+- Open **Supervisor → RSI** to see live checks, task links and the latest
+  retrospective on a dedicated page. Completing the same retrospective keeps the
+  suggestion in the supervisor inbox until acknowledged. The console retains
+  the latest acknowledged result.
+- Tasks with no direct replies show the available worker conversation and
+  assistant results while you wait for the supervisor.
+
 ## [0.29.0] - 2027-01-02
 
 ### Added

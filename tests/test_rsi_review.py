@@ -35,6 +35,120 @@ class ReviewTest(RetroCase):
                    sightings=[("private-key", "blocked", 10, "")])
         return self.refresh()[1]["synthesis"]["id"]
 
+    def cover(self, token):
+        durable_json(self.home.retro / "analysis.json", {"covers": token})
+        self.assertFalse(self.refresh()[1]["synthesis"]["needed"])
+
+    def test_retrospective_coverage_does_not_acknowledge_a_review(self):
+        self.publish(1)
+        token = self.publish(2)
+        self.runner.on(["codex"], Result(0, "Check the ledger."))
+        self.review.step()
+        event, progress = self.review.event(), self.review.progress()
+        self.cover(token)
+        restarted = Review(self.shared)
+        restarted.step()
+        self.assertEqual(restarted.event(), event)
+        self.assertEqual(restarted.progress(), progress)
+        restarted.ack(token)
+        self.assertIsNone(restarted.event())
+        self.assertEqual(restarted.progress()["latest"], dict(progress["latest"], acknowledged=True))
+        restarted.step()
+        self.assertEqual(len(self.runner.argvs("codex")), 1)
+
+    def test_synthesis_finished_before_start_or_during_a_review(self):
+        self.publish(1)
+        self.cover(self.publish(2))
+        self.review.step()
+        self.assertFalse(self.runner.argvs("codex"))
+        self.assertEqual(self.review.progress()["phase"], "idle")
+        token = self.publish(3)
+
+        def finish(*args):
+            self.cover(token)
+            self.assertEqual(self.review.progress()["phase"], "reviewing")
+            return Result(0, "Check again.")
+
+        self.runner.on(["codex"], finish)
+        self.review.step()
+        self.assertEqual(self.review.event()["proposal"], "Check again.")
+        self.assertEqual(self.review.progress()["phase"], "pending")
+        self.publish(4)
+        self.assertIsNone(self.review.event())
+        with self.assertRaises(ValueError):
+            self.review.ack(token)
+
+    def test_covered_legacy_review_uses_only_its_public_result(self):
+        self.publish(1)
+        token = self.publish(2)
+        self.cover(token)
+        path = self.review.root / (token + ".json")
+        durable_json(path, {"proposal": "Measure retries. token=private", "debug": "private"})
+        result = self.review.progress()
+        self.assertEqual(result["phase"], "pending")
+        self.assertIsNone(result["signals"])
+        self.assertNotIn("private", json.dumps(result))
+        self.assertEqual(result["latest"]["proposal"], self.review.event()["proposal"])
+        self.review.ack(token)
+        self.assertTrue(self.review.progress()["latest"]["acknowledged"])
+        self.assertFalse(self.runner.argvs("codex"))
+
+    def test_review_progress_is_read_only_and_keeps_one_redacted_receipt(self):
+        self.assertEqual(self.review.progress(), dict(phase="idle", latest=None, started_at=None, signals=None))
+        self.publish(1)
+        token = self.publish(2)
+        queued = self.review.progress()
+        self.assertEqual(queued["phase"], "queued")
+        self.assertEqual(queued["signals"], dict(repeated=1, relapsed=0, validated=0))
+        def review(*args):
+            progress = self.review.progress()
+            self.assertEqual(progress["phase"], "reviewing")
+            self.assertEqual(progress["started_at"], self.shared.clock())
+            return Result(0, "Verify twice. token=private-value")
+        self.runner.on(["codex"], review)
+        self.review.step()
+        event = self.review.event()
+        pending = self.review.progress()
+        self.assertEqual(pending["phase"], "pending")
+        self.assertEqual(pending["latest"], dict(proposal=event["proposal"], acknowledged=False,
+                                                  at=self.shared.clock(), signals=queued["signals"]))
+        self.assertEqual(event, self.review.event())
+        self.review.ack(token)
+        ack = Review(self.shared).progress()
+        self.assertEqual(ack["phase"], "acknowledged")
+        self.assertEqual(ack["latest"], dict(pending["latest"], acknowledged=True))
+        for snapshot in (queued, pending, ack):
+            self.assertNotIn("private", json.dumps(snapshot))
+            self.assertNotIn(token, json.dumps(snapshot))
+        self.assertIsNone(self.review.event())
+        self.publish(3)
+        self.assertEqual(self.review.progress()["latest"], ack["latest"])
+        self.runner.on(["codex"], Result(1, "private failure"))
+        self.review.step()
+        failure = self.review.progress()
+        self.assertEqual(failure["phase"], "error")
+        self.assertNotIn("private", failure["latest"]["error"])
+        self.review.ack(self.review.event()["token"])
+        self.state.unlink()
+        self.assertEqual(self.review.progress()["latest"], dict(failure["latest"], acknowledged=True))
+
+    def test_missing_or_malformed_review_metadata_cannot_leak_into_progress(self):
+        self.publish(1)
+        token = self.publish(2)
+        path = self.review.root / (token + ".json")
+        durable_json(self.review.receipt, dict(proposal="Retry token=private", at="private",
+                                               signals={"repeated": "private"}, debug="private"))
+        self.assertNotIn("private", json.dumps(self.review.progress()))
+        path.write_text("{")
+        self.assertEqual(self.review.progress()["phase"], "unknown")
+        durable_json(path, {})
+        self.assertEqual(self.review.progress()["phase"], "acknowledged")
+        self.assertIsNone(self.review.progress()["latest"])
+        durable_json(path, {"proposal": "Legacy result"})
+        self.assertIsNone(self.review.progress()["latest"]["at"])
+        self.review.ack(token)
+        self.assertEqual(self.review.progress()["latest"]["proposal"], "Legacy result")
+
     def test_only_new_evidence_runs_once_and_yields_one_advisory_event(self):
         self.review.step()
         self.publish(1)
@@ -78,6 +192,8 @@ class ReviewTest(RetroCase):
         token = self.publish(2)
         state = json.loads(self.state.read_text())
         for bad in ("[", "[]", '{"pending":null}', '{"pending":null,"synthesis":{"needed":true,"id":"../bad"}}',
+                    json.dumps(dict(state, synthesis={"needed": True, "id": token, "reasons": []})),
+                    json.dumps(dict(state, synthesis={"needed": False, "id": token, "reasons": ["repeated:k"]})),
                     json.dumps(dict(state, synthesis={"needed": True, "id": token, "reasons": ["unknown"]})),
                     json.dumps(dict(state, pending={"reason": "refresh"}))):
             self.state.write_text(bad)

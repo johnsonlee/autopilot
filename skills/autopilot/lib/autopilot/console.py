@@ -252,7 +252,7 @@ class Console:
                     GROUP BY task_id
                 ) AS t JOIN messages AS m ON m.id=t.latest""")}
         rows, skipped = [], 0
-        supervised = []
+        supervised = {}
         with_worktrees = set()
         for name in self.home.task_ids():
             try:
@@ -260,7 +260,7 @@ class Console:
                 if task.data["status"] == "open":
                     d = task.data
                     if d.get("shared_supervisor") and d.get("shared_dispatched"):
-                        supervised.append(name)
+                        supervised[name] = task.round
                     standing = self.standing(task, live)
                     running = standing["liveness"] == RUNNING
                     self.agree(name, standing["liveness"])
@@ -293,10 +293,12 @@ class Console:
                              projects=projects(task),
                              unread=unread.get(task.id, (0, 0))[0], report=bool(version), report_version=version))
         status = self.direct_status(live)
+        if self.supervisor is not None:
+            status = dict(status, rsi=self.supervisor.rsi.progress(live, supervised))
         return {"tasks": rows, "skipped": skipped, "warning": warning, "older": older,
                 "supervisor": dict(status, id=DIRECT, detail=self.clean(status["detail"]),
                                    unread=unread.get(DIRECT, (0, 0))[0]),
-                "health": Health(self.home, time.time()).snapshot(supervised),
+                "health": Health(self.home, time.time()).snapshot(list(supervised)),
                 "system": self.stats.snapshot(), "retro": self.retrospective()}
 
     def ledger(self, task, archive):

@@ -7,6 +7,7 @@ from .support import Case, Result, TmuxSim
 
 from autopilot.agent_messaging import TOKEN
 from autopilot.assistants import MARKER
+from autopilot.console import Console
 from autopilot.lock import locked
 from autopilot.messaging import SUPERVISOR, Principal, USER, DIRECT
 from autopilot.storage import durable_json
@@ -26,6 +27,30 @@ class RSITest(Case):
         code, out = self.run_cli("--json", "supervisor", *args)
         self.assertEqual(code, 0, out)
         return json.loads(out)
+
+    def test_console_reuses_census_without_opening_or_starting_a_session(self):
+        console = Console(self.home, self.runner, None, supervisor=self.shared)
+        def status():
+            before = len(self.runner.argvs("tmux", "list-panes"))
+            info = console.overview()["supervisor"]["rsi"]
+            self.assertEqual(len(self.runner.argvs("tmux", "list-panes")), before + 1)
+            return info["state"], info["phase"]
+        self.assertEqual(status(), ("disabled", "disabled"))
+        self.assertFalse(self.rsi.root.exists())
+        name = self.cli("rsi", "start")["session"]
+        self.assertEqual(status(), ("running", "idle"))
+        self.assertNotIn(name, json.dumps(console.overview()["supervisor"]))
+        self.sim.sessions.pop(name)
+        self.assertEqual(status(), ("ended", "offline"))
+        self.assertFalse(self.sim.sessions)
+        self.shared.paused.touch()
+        self.assertEqual(status(), ("ended", "paused"))
+        self.shared.paused.unlink()
+        self.runner.on(["tmux", "list-panes"], Result(1, "", "timeout"))
+        self.assertEqual(status(), ("unknown", "unknown"))
+        self.rsi.config.write_text("{")
+        self.assertEqual(status(), ("unknown", "unknown"))
+        self.assertEqual(len(self.runner.argvs("tmux", "new-session")), 1)
 
     def test_explicit_stop_and_start_are_independent_of_tasks_and_credentials(self):
         self.assertEqual(self.cli("rsi")["state"], "disabled")
