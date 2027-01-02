@@ -15,11 +15,36 @@ A good report answers the reader’s question in the reader’s terms, and the r
 
 Coverage decides what is complete. It does not decide what is shown first.
 
+## Ask the same questions of every change
+
+A report that evaluates a change keeps one frame, whatever the project, so that readers find the same answers in the same place:
+
+1. **Is the stated problem solved?** The problem is the one the change claims to address, in its own words.
+2. **Is existing behaviour affected?** What worked before is checked, and anything that got worse or was not checked is named.
+3. **For an optimisation: which core measures improved, and by how much?** Core measures are the ones the change’s users decide by.
+
+Every question that applies is answered on the first screen, in this order, one line each. None is left to the detail. The kind of change decides which answer the one chart shows: whether a new feature does what it claims, whether a fault is gone, or the core measures of an optimisation.
+
+The frame is a set of questions, never a form. A question that does not apply is left out, and no heading, table or measure appears without evidence that belongs under it.
+
+## Judge size, not direction
+
+A number that moved the wrong way is not yet a regression, and one that moved the right way is not yet a gain. A difference is judged on four things together:
+
+- how large it is in absolute terms;
+- how much the samples vary without any change;
+- what it means in actual use;
+- any threshold the sources state. A threshold nobody stated is not invented.
+
+A difference inside the normal variation is reported as no detectable change. A small unfavourable difference does not outweigh a large verified gain, and a verdict weighs both. A stated threshold is different: a breach on one measure is a failure whatever another measure gained, and measures are never traded against it. A real failure is stated plainly and never softened.
+
 ## Show it in three layers
 
-- **First screen.** The question, the answer in one sentence, one chart and the single most important limit. No method, background or jargon.
+- **First screen.** The question, a one-line answer to each question that applies, the one chart that best separates the possible answers, and what a reader must know before relying on the result: the conditions it holds under and any limit that would change the decision to use it. These are as prominent as the answers. No method, background or jargon.
 - **Quick read.** One conclusion and one chart per page, and nothing else. The conclusion is the heading.
 - **Detail.** Everything in the coverage model: notes, evidence, further comparisons, exact figures in tables, the method and the sources. It opens on request and stays out of the quick read.
+
+Before a figure goes on the first screen or a quick-read page, apply the removal test: if this figure were taken out, which actual choice would change? A figure with no answer goes to the detail. An unfavourable change passes only when the report can name the function, the scale of use or the commitment it affects. A relative percentage or a direction alone does not pass. The report shows what passed, not the test.
 
 Charts carry the point and tables serve lookup. When a layer grows, content moves down a layer. Type and spacing are never shrunk to make it fit.
 
@@ -34,7 +59,7 @@ Every chart:
 
 Each name denotes exactly one subject, and a reader can tell which from its words alone. A subject keeps that one name everywhere, including on both sides of a difference.
 
-The name the audience already uses comes first: a release name, a branch name or a change number readers say to each other. A familiar name that could mean two things here takes the shortest qualifier readers would recognise. A prefix that all names share is dropped. References nobody says aloud, such as hashes and paths, are locators and belong in the detail.
+The name the audience already uses comes first: a release name, a branch name or a change number readers say to each other. A familiar name that could mean two things here takes the shortest qualifier readers would recognise. A prefix that all names share is dropped. References nobody says aloud, such as hashes and paths, are locators and belong in the detail. The same holds for evidence: a test, a run or a data set is called what its users would call it, by what it exercises.
 
 What a subject is, and how it differs from the others, is defined once, from a difference that was verified. A version, a condition and a role are different things.
 
@@ -50,7 +75,7 @@ What a subject is, and how it differs from the others, is defined once, from a d
 
 ## Test it on a reader who has not seen the sources
 
-1. From the first screen alone, can they restate the judgment?
+1. From the first screen alone, can they restate the answer to each question that applies, and what they must know before relying on it?
 2. From each chart alone, can they say what was measured and from where to where, which subject has which value, what differs and what is missing?
 3. Does each chart have exactly as many groups as there are subjects for that measure, and does each quick-read page hold one heading and one chart?
 4. With the detail open, can they trace every figure to its source?
