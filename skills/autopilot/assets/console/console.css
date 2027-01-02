@@ -214,13 +214,10 @@ body[data-collapsed=true] #conversation-list #settings-toggle {justify-content:c
 .assessment > strong {font-size:14px;font-weight:570;color:var(--amber)}
 .assessment[data-result=Met] > strong {color:var(--accent)}
 .assessment[data-result=Unmet] > strong {color:var(--red)}
-.assessment details {margin-top:4px}
-.assessment summary {cursor:pointer;color:var(--accent);font-size:14px}
 .assessment p {margin-top:3px}
 .message[data-same-time=true] > header:has(> time:last-child) {
     position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .message[data-same-time=true] .assessment > strong {display:block;padding-right:42px}
-.timeline .assessment details p {margin:4px 0}
 #detail-name {text-wrap:pretty}
 .message[data-continued=true]:not(:hover,:focus-within) .topic-tag:not(.topic-tag ~ .topic-tag) {opacity:0}
 .message[data-follow=true] > svg {display:none}
@@ -230,25 +227,7 @@ body[data-collapsed=true] #conversation-list #settings-toggle {justify-content:c
 @container thread (max-width:800px) {
     .message[data-follow=true]::before {display:none}
 }
-/* The native summary stays first in the DOM. Its control always follows the visible text. */
-.message-detail {--action-height:30px;position:relative}
-.message-detail summary {list-style:none;cursor:pointer;border-radius:var(--control-radius);display:block}
-.message-detail summary::-webkit-details-marker {display:none}
-.message-excerpt {white-space:pre-line;overflow-wrap:anywhere;unicode-bidi:plaintext;
-    display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-.message-expand,.message-collapse {display:block;color:var(--accent);font-size:13px;font-weight:550;
-    line-height:var(--action-height)}
-.message-detail[open] {padding-bottom:var(--action-height)}
-.message-detail[open] summary {position:absolute;bottom:0;inset-inline:0}
-.message-detail:not([open]) .message-collapse,.message-detail[open] :is(.message-excerpt,.message-expand) {display:none}
-.message-detail summary:is(:hover,:focus-visible) :is(.message-expand,.message-collapse) {text-decoration:underline;text-underline-offset:3px}
 .receipt {display:inline-flex}
-.repeat-toggle {display:inline-flex;gap:6px;align-items:center;border-radius:var(--control-radius);background:var(--selection);
-    color:var(--accent);padding:3px 7px;min-height:26px;font-weight:550;font-size:12px;line-height:1.4;
-    text-align:left;font-variant-numeric:tabular-nums}
-.repeat-toggle::after {content:"▾"}
-.repeat-toggle[aria-expanded=true]::after {content:"▴"}
-.repeat-toggle:hover {text-decoration:underline;text-underline-offset:3px}
 .receipt svg {width:15px;height:15px}
 .receipt[data-state=read] {color:var(--accent)}
 .urgency,.receipt[data-state=unread] {color:var(--amber)}
@@ -376,15 +355,23 @@ body[data-collapsed=true] #conversation-list nav .delete-task {display:none}
 #delete-confirm {background:#ac3029;color:white}
 #delete-dialog button:disabled {opacity:.48;cursor:default}
 #task-picker {margin:0 0 0 auto;width:min(400px,100%);height:100dvh}
-#settings {width:min(606px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;
+#settings {width:min(850px,calc(100% - 24px));height:min(532px,calc(100dvh - 24px));
     border-radius:var(--dialog-radius);background:var(--terminal);box-shadow:0 24px 76px #10282236}
 #settings::backdrop {background:rgba(25,38,36,.24)}
 :root[data-theme=dark] #settings::backdrop {background:rgba(0,0,0,.65)}
 :root[data-theme=dark] #settings {background:#1d2021;box-shadow:0 0 0 1px var(--edge),0 24px 88px #0009}
-#settings header,#settings footer {padding:0 30px;min-height:76px}
-#settings h2 {font-size:24px}
-.preferences {padding:23px 30px 17px}
-.preferences h3 {font-size:17px;font-weight:640}
+#settings header,#settings footer {padding:0 24px;min-height:64px}
+#settings h2 {font-size:21px}
+.settings-body {display:grid;grid-template-columns:196px minmax(0,1fr);grid-template-rows:minmax(0,1fr);flex:1;min-height:0}
+.settings-nav {padding:20px 10px;background:var(--rail);border-right:1px solid var(--edge);overflow:auto}
+.settings-nav>span {display:block;margin:0 12px 6px;color:var(--muted);font-size:11px;letter-spacing:.09em;text-transform:uppercase;font-weight:600}
+.settings-nav button+span {margin-top:22px}
+.settings-nav button {display:flex;align-items:center;width:100%;gap:10px;border-radius:var(--control-radius);padding:10px 12px;text-align:left;font-weight:500}
+.settings-nav button:hover {background:var(--hover)}
+.settings-nav button[aria-selected=true] {background:var(--selection);color:var(--accent);font-weight:600}
+.preferences {min-width:0;padding:24px 28px;overflow:auto;overscroll-behavior:contain}
+.preferences h3 {font-size:18px;font-weight:640;letter-spacing:-.02em;margin-bottom:8px}
+.preferences p {color:var(--muted)}
 #themes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:15px 0 26px}
 .card {cursor:pointer;position:relative;border:1px solid var(--edge);border-radius:var(--control-radius);padding:7px 7px 0}
 .card:has(:checked) {border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);color:var(--accent);background:var(--rail)}
@@ -417,7 +404,7 @@ body[data-collapsed=true] #conversation-list nav .delete-task {display:none}
 .mini-input{margin-top:11px;height:14px;border:1px solid var(--line);padding:2px}
 .mini-input:after{content:"";float:right;width:9px;height:8px;background:var(--mark)}
 
-.layout {padding:21px 0 3px;border-top:1px solid var(--edge)}
+#settings-layout .setting+.setting {border-top:1px solid var(--edge)}
 .setting {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 0;cursor:pointer}
 .setting strong {font-size:15px;font-weight:590}
 .setting small {display:block;font-size:14px;color:var(--muted);margin-top:3px}
@@ -426,8 +413,81 @@ body[data-collapsed=true] #conversation-list nav .delete-task {display:none}
 .setting input:checked {background:var(--primary)}
 .setting input:checked::after {transform:translateX(18px)}
 .setting input:focus-visible {outline-offset:3px}
+#telegram {overflow-wrap:anywhere}
+#telegram p {margin-top:6px}
+#telegram p:empty {display:none}
+#telegram[data-state=confirm] #telegram-status {font-weight:600;color:var(--text)}
+#telegram[data-state=connected] #telegram-status {color:var(--green)}
+#telegram #telegram-error,#telegram #telegram-channel-error {color:var(--red)}
+#telegram-pair,#telegram-actions,#telegram-channel-form,.telegram-channel-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+#telegram-actions:not(:has(> :not([hidden]))) {display:none}
+#telegram-token,#telegram-channel-target {flex:1 1 205px;min-width:0;height:40px;padding:0 10px;background:var(--base);
+    border:1px solid var(--edge);border-radius:var(--control-radius);font:16px var(--sans);color:var(--text)}
+#telegram-token::placeholder,#telegram-channel-target::placeholder {color:var(--muted);font-size:14px}
+#telegram .action {min-height:40px;padding-inline:14px;text-decoration:none;font-weight:600}
+#telegram :is(#telegram-confirm,#telegram-continue,#telegram-start,#telegram-link,#telegram-retry,#telegram-channel-check,#telegram-channel-enable,#telegram-channel-assign,#telegram-channel-account) {color:white;background:var(--primary)}
+#telegram .action:focus-visible {outline-offset:2px}
+#telegram .action:disabled {opacity:.55;cursor:default}
+#telegram-disconnect,#telegram-channel-disable {color:var(--red);border:1px solid var(--edge)}
+#telegram-channel-account {margin-top:12px}
+.channel-field {gap:12px;margin:14px 0 10px;font-weight:600}
+.channel-field select {flex:1;min-width:0;min-height:38px;background:var(--base);font-weight:400;text-overflow:ellipsis}
+#telegram-channel-policy {margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid var(--edge)}
+#telegram-channel #telegram-channel-info {color:var(--text)}
+#telegram-channel-info bdi {font-weight:600}
+#telegram-channel-info span {white-space:nowrap}
+#telegram-channel-add,#telegram-channel #telegram-channel-result {color:var(--green)}
+#telegram-channel-add {font-weight:600;text-underline-offset:3px}
+#telegram-channel-preview .telegram-channel-actions {margin-top:0}
+#telegram-channel-test,#telegram-channel-move {border:1px solid var(--edge)}
+@media (max-width:460px) {
+    #telegram-channel-form .action,.telegram-channel-actions .action {flex:1 1 auto}
+}
 #settings footer {display:flex;align-items:center;border-top:1px solid var(--edge);gap:8px;font-size:13px;color:var(--muted);background:var(--rail)}
 #done {margin-left:auto;color:white;background:var(--primary);border-radius:var(--control-radius);font-weight:600;height:39px;padding:0 24px}
+
+/* Settings replaces the workspace on phones. The detail view reuses the same controls. */
+body:has(> #mobile-settings:not([hidden])) > main {display:none}
+#mobile-settings {grid-area:1/1/2/-1;min-width:0;min-height:0;display:flex;flex-direction:column;
+    background:var(--rail);padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+#mobile-settings header {display:grid;grid-template-columns:1fr auto 1fr;align-items:center;min-height:54px;
+    border-bottom:1px solid var(--edge);background:var(--terminal)}
+#settings-back {display:flex;align-items:center;gap:2px;min-height:44px;color:var(--accent);font-size:16px;padding:0 8px}
+#settings-back svg {width:22px;height:22px;transform:rotate(90deg);stroke-width:2}
+#settings-heading {font-size:17px;color:var(--text);letter-spacing:-.02em;outline:none}
+#settings-index,#mobile-settings .preferences {width:100%;max-width:640px;margin-inline:auto;overflow:auto;
+    padding:22px 16px max(24px,env(safe-area-inset-bottom));overscroll-behavior:contain}
+#settings-index h3 {margin:0 0 8px 14px;color:var(--muted);font-size:13px;letter-spacing:.025em;font-weight:550}
+#settings-index div+h3 {margin-top:26px}
+#settings-index div,#mobile-settings :is(#themes,#settings-layout,#settings-account,#settings-channels) {
+    background:var(--terminal);border-radius:12px;padding-inline:16px}
+#settings-index button,#mobile-settings .card {display:flex;align-items:center;gap:12px;width:100%;min-height:54px;
+    font-size:16px;text-align:left;padding:0;color:var(--text)}
+#settings-index button+button {border-top:1px solid var(--edge)}
+#settings-index button:active,#mobile-settings .card:active {background:var(--hover)}
+#settings-index svg,#mobile-settings .caption svg {width:20px;height:20px;color:var(--accent)}
+#settings-index button::after {content:"";width:7px;height:7px;border:solid var(--muted);border-width:1.5px 1.5px 0 0;
+    transform:rotate(45deg);opacity:.7;margin-left:auto;margin-right:3px;flex:none}
+#settings-index span {margin-left:auto;color:var(--muted);font-size:14px}
+#settings-index button:has(span)::after {margin-left:0}
+#mobile-settings .preferences h3,#mobile-settings .preview {display:none}
+#mobile-settings #themes {display:block;margin:0}
+#mobile-settings .card {position:relative;border:0;border-radius:0;box-shadow:none;background:none}
+#mobile-settings .card+.card {border-top:1px solid var(--edge)}
+#mobile-settings .caption {height:auto;font-weight:450;gap:12px}
+#mobile-settings .card:has(:checked)::after {position:static;margin:0 6px 4px auto;content:"";width:7px;height:14px;
+    transform:rotate(45deg);border:solid var(--accent);border-width:0 2px 2px 0;border-radius:0;background:none;box-shadow:none}
+#mobile-settings #settings-appearance {display:flex;flex-direction:column-reverse;gap:10px}
+#mobile-settings #settings-appearance p {font-size:13px;margin-inline:14px}
+#mobile-settings .setting {min-height:54px}
+#mobile-settings .setting strong {font-size:16px;font-weight:500}
+#mobile-settings :is(#settings-account,#settings-channels) {padding-block:16px}
+#mobile-settings :is(#telegram-status,#telegram-channel-hint,.channel-field):first-child {margin-top:0}
+#mobile-settings .channel-field select {font-size:16px}
+#mobile-settings #telegram .action {min-height:44px;font-size:15px;border-radius:8px;flex:1 1 auto}
+#mobile-settings #telegram-channel-project {text-align:right;border:none;background:none;color:var(--accent)}
+#mobile-settings #telegram-channel-form input {min-height:44px}
+#mobile-settings #telegram-channel-policy {font-size:13px}
 #inspector {margin:0;inset:0 0 0 auto;width:min(480px,100%);height:100dvh;min-width:0;min-height:0}
 body[data-docked=true] #inspector {position:static;width:100%;height:100%}
 .inspector-head {padding-inline:12px;gap:6px}
@@ -523,13 +583,6 @@ body[data-docked=true] #inspector {position:static;width:100%;height:100%}
     #progress {margin:0}
     #task-meter {width:100%;max-width:174px;height:14px}
     #task-meter .meter-value {font-size:12px;min-width:0}
-    #settings header,#settings footer {padding:0 16px;min-height:64px}
-    #settings footer {font-size:12px}
-    .preferences {padding:16px}
-    #themes {gap:6px}
-    .card {padding:4px 4px 0}
-    .caption svg {display:none}
-    .preview {height:65px}
     #viewport,#channel-view {scrollbar-gutter:auto;padding:18px 16px}
     #compose,.channel-foot {padding:6px 0 max(8px,env(safe-area-inset-bottom))}
     #draft,#channel-draft {width:100%;height:46px}
@@ -605,9 +658,6 @@ body[data-docked=true] #detail-name {display:none}
 body[data-docked=true] #activity-task {display:none}
 .timeline li[data-tone=alert] > strong {color:var(--amber)}
 .timeline li[data-tone=change] > strong {color:var(--accent)}
-.timeline li:has(.full-update[open]) > p {display:none}
-.timeline details > summary {cursor:pointer;padding:4px 0}
-.timeline details p {margin:6px 0 12px}
 .timeline time {font-variant-numeric:tabular-nums}
 
 
@@ -652,6 +702,15 @@ body[data-docked=true] #activity-task {display:none}
 .copy-source:is(:hover,:focus-visible) {color:var(--accent);background:var(--hover)}
 .copy-source[title="Copied"] {color:var(--accent);background:var(--selection)}
 .copy-source[title="Copy failed"] {color:var(--red);background:var(--muted-surface)}
+.message-file {display:flex;align-items:center;gap:8px;max-width:100%;min-height:40px;padding:7px 11px;
+    color:var(--accent);background:var(--rail);border:1px solid var(--edge);border-radius:var(--control-radius);font-size:14px}
+:is(.markdown:not(:empty),.assessment) + .message-file {margin-top:8px}
+.message-file bdi {display:flex;min-width:0;max-width:36ch;white-space:nowrap;font-weight:550}
+.message-file bdi span {text-overflow:ellipsis;overflow:hidden}
+.message-file small {font-size:var(--caption);white-space:nowrap;color:var(--muted)}
+.message-file:is(:hover,:focus-visible) {background:var(--hover);border-color:var(--accent)}
+.message-file:disabled {cursor:progress}
+.message-file[data-failed=true] small {color:var(--red)}
 @media (hover:none),(pointer:coarse) {
     .copy-source {opacity:1;width:40px;height:40px;top:-4px}
 }
@@ -974,8 +1033,6 @@ body[data-collapsed=true] #conversation-list .groups {visibility:hidden}
     & > .copy-source {top:-4px}
     &::before {display:none}
     & + [data-workload]:not(:has(.message-break)) {margin-top:-12px}
-    & > .workload-history {grid-column:2;justify-self:start;text-align:start;padding:0;font:550 13px/30px var(--sans);color:var(--accent)}
-    & > .workload-history:hover {text-decoration:underline;text-underline-offset:3px}
 }
 .timeline li[data-workload] {padding-right:40px}
 .timeline li[data-workload]:is(:hover,:focus-within) .copy-source {opacity:1}

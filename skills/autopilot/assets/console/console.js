@@ -38,7 +38,11 @@ function separatorRange(id, min, max, now) {
     for (const [key, value] of Object.entries({min,max,now}))
         el(id).setAttribute("aria-value" + key, String(value));
 }
-const settings = el("settings");
+const settings = el("settings"), mobileSettings = el("mobile-settings");
+mobileSettings.hidden = true;
+const settingsOpen = () => settings.open || !mobileSettings.hidden;
+const landscapePhone = matchMedia("(pointer: coarse) and (orientation: landscape) and (max-height: 500px)");
+const settingsAsPage = () => phoneLayout || landscapePhone.matches;
 const taskPicker = el("task-picker");
 const deleteDialog = el("delete-dialog");
 const promptDialog = el("prompt-dialog");
@@ -89,6 +93,12 @@ function layout() {
         if (!phone && taskPicker.open) taskPicker.close();
         (phone ? taskPicker : el("conversation-list")).append(taskList);
     }
+    const trigger = el("settings-toggle");
+    const page = settingsAsPage();
+    trigger.setAttribute("aria-controls", page ? "mobile-settings" : "settings");
+    if (page) trigger.removeAttribute("aria-haspopup");
+    else trigger.setAttribute("aria-haspopup", "dialog");
+    if (page ? settings.open : !mobileSettings.hidden) showSettings(readLink(location.hash).settings, true);
     el("task-picker-toggle").hidden = !phone;
     el("inspector-divider").hidden = !side;
     details.setAttribute("aria-expanded", String(Boolean(section)));
@@ -104,11 +114,10 @@ function layout() {
     if (side) separatorRange("inspector-divider",328,rightMax,right);
     if (inspector.open && (!section || docked !== wide)) inspector.close();
     docked = wide;
-    if (section && !inspector.open) {
+    if (section && !inspector.open && !settingsOpen()) {
         if (wide) inspector.show();
         else inspector.showModal();
     }
-    fitConversations();
     restoreAnchor(anchor);
 }
 function sidebarToggleState(id, sidebar, collapsed) {
@@ -122,6 +131,7 @@ function sidebarToggleState(id, sidebar, collapsed) {
 function showPanel(next, source = details) {
     if (!section) opener = source;
     section = next;
+    queueAddress();
     const tracing = next === "activity";
     el("show-overview").setAttribute("aria-pressed", String(!tracing));
     el("show-activity").setAttribute("aria-pressed", String(tracing));
@@ -139,6 +149,7 @@ function showPanel(next, source = details) {
 function closePanel() {
     if (!section) return;
     section = "";
+    queueAddress();
     for (const row of conversation.rows.values()) row.dataset.related = "false";
     layout();
     const target = opener?.isConnected && !opener.hidden ? opener : details;
@@ -158,7 +169,7 @@ for (const id of ["show-overview","show-activity"]) el(id).onkeydown = event => 
 };
 inspector.oncancel = event => { event.preventDefault(); closePanel(); };
 window.addEventListener("keydown", event => {
-    if (event.key === "Escape" && section && docked && !settings.open && !deleteDialog.open && !promptDialog.open && !rsiDialog.open && !event.defaultPrevented) closePanel();
+    if (event.key === "Escape" && section && docked && !settingsOpen() && !deleteDialog.open && !promptDialog.open && !rsiDialog.open && !event.defaultPrevented) closePanel();
 });
 window.addEventListener("resize", layout);
 function preference(key, value) {
@@ -170,8 +181,360 @@ el("toggle").onclick = () => preference("collapsed", !prefs.collapsed);
 el("system-toggle").onclick = () => preference("systemCollapsed", !el("system-panel").hidden);
 el("show-sidebar").onchange = () => preference("collapsed", !el("show-sidebar").checked);
 el("show-system").onchange = () => preference("systemCollapsed", !el("show-system").checked);
-el("settings-toggle").onclick = () => settings.showModal();
 el("settings-close").onclick = el("done").onclick = () => settings.close();
+
+const settingTitles = {appearance:"Appearance", layout:"Layout", account:"Telegram account", channels:"Channel posts"};
+const settingPages = Object.keys(settingTitles);
+let settingsSection = "";
+function showSettings(page = "", restore = false) {
+    const phone = settingsAsPage();
+    const open = settingsOpen();
+    if (taskPicker.open) taskPicker.close();
+    if (phone) {
+        mobileSettings.hidden = false;
+        // Keep the same form, pending requests and typed values across rotation.
+        if (settings.open) settings.close();
+        if (inspector.open) inspector.close();
+        el("settings-index").hidden = !!page;
+        el("settings-heading").textContent = settingTitles[page] || "Settings";
+        el("current-theme").textContent = prefs.theme[0].toUpperCase() + prefs.theme.slice(1);
+        if (el("preferences").parentNode !== mobileSettings) mobileSettings.append(el("preferences"));
+    } else {
+        page ||= "appearance";
+        if (!mobileSettings.hidden) {
+            mobileSettings.hidden = true;
+            el("settings-body").append(el("preferences"));
+        }
+        if (!settings.open) settings.showModal();
+    }
+    el("preferences").hidden = !page;
+    for (const name of settingPages) {
+        const selected = page === name;
+        const tab = el("tab-" + name);
+        tab.setAttribute("aria-selected", String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        const panel = el("settings-" + name);
+        panel.hidden = !selected;
+        if (phone) panel.removeAttribute("role");
+        else panel.setAttribute("role", "tabpanel");
+    }
+    el("settings-location").textContent = page === "account" || page === "channels"
+        ? "Saved on this computer" : "Saved in this browser";
+    el("preferences").scrollTop = 0;
+    if (!restore) {
+        const replace = open && (!phone || Boolean(settingsSection));
+        writeAddress(page ? "#settings/" + page : "#settings", replace, true);
+    }
+    settingsSection = page;
+    (phone ? el("settings-heading") : el("tab-" + page)).focus();
+    if (!open) return telegram.open();
+}
+function leaveSettings() {
+    if (settings.open) settings.close();
+    if (mobileSettings.hidden) return;
+    mobileSettings.hidden = true;
+    el("preferences").hidden = false;
+    el("settings-body").append(el("preferences"));
+    telegram.dismiss();
+    if (section) layout();
+    el(phoneLayout ? "task-picker-toggle" : "settings-toggle").focus();
+}
+el("settings-toggle").onclick = () => showSettings("");
+el("settings-back").onclick = () => {
+    if (window.history.state?.settingsParent) return window.history.back();
+    // The user may have followed a link directly to this section.
+    if (settingsSection) {
+        writeAddress("#settings", true);
+        showSettings("", true);
+    } else {
+        leaveSettings();
+        writeAddress(workspaceAddress(), true);
+    }
+};
+window.addEventListener("keydown", event => {
+    if (!mobileSettings.hidden && event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        el("settings-back").onclick();
+    }
+});
+settingPages.forEach((page, index) => {
+    const tab = el("tab-" + page);
+    tab.onclick = el("open-" + page).onclick = () => showSettings(page);
+    tab.onkeydown = event => {
+        const count = settingPages.length;
+        const next = {Home:0, End:count - 1, ArrowDown:index + 1, ArrowUp:index - 1,
+            ArrowLeft:index - 1, ArrowRight:index + 1}[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        showSettings(settingPages[(next + count) % count]);
+    };
+});
+
+function telegramSettings() {
+    const panel = el("telegram"), token = el("telegram-token"), link = el("telegram-link");
+    const status = el("telegram-status"), error = el("telegram-error"), routing = el("telegram-routing");
+    let ticket = "", timer, revision = 0;
+    const channel = el("telegram-channel"), target = el("telegram-channel-target"), files = el("telegram-channel-files");
+    const info = el("telegram-channel-info"), feedback = el("telegram-channel-result"), warning = el("telegram-channel-error");
+    const project = el("telegram-channel-project"), assignment = el("telegram-channel-assignment");
+    const mapping = el("telegram-channel-mapping"), actions = el("telegram-channel-active");
+    let preview, destination, scope, channelData;
+
+    async function post(body) {
+        const response = await fetch("/api/telegram", {
+            method:"POST", mode:"same-origin", redirect:"error", cache:"no-store",
+            headers:{...headers, "Content-Type":"application/json"}, body:JSON.stringify(body),
+            keepalive:body.action === "cancel",
+            signal:typeof AbortSignal !== "undefined" ? AbortSignal.timeout?.(45000) : undefined
+        });
+        const data = await response.json();
+        return response.ok ? data : {error:data.error || "Telegram request failed."};
+    }
+    function cancel(key) {
+        if (key) post({action:"cancel", ticket:key}).catch(()=>{});
+    }
+    function busy(active) {
+        panel.setAttribute("aria-busy", String(active));
+        for (const name of ["token","continue","confirm","cancel","start","disconnect","retry"])
+            el("telegram-" + name).disabled = active;
+        for (const name of ["target","check","files","enable","cancel","test","disable","project","move","assignment","assign","back"])
+            el("telegram-channel-" + name).disabled = active;
+    }
+    function option(value, label) {
+        const item = node("option", label);
+        item.value = value;
+        return item;
+    }
+    function showChannel(data, paired) {
+        channel.hidden = !paired;
+        el("telegram-channel-unavailable").hidden = paired;
+        el("telegram-channel-account").hidden = data.state === "loading";
+        el("telegram-channel-hint").textContent = data.state === "loading" ? "Checking connection…"
+            : data.error || "Connect a Telegram account to set up channel posts.";
+        preview = destination = channelData = null;
+        mapping.hidden = true;
+        files.checked = false;
+        target.value = feedback.textContent = "";
+        warning.textContent = "";
+        info.replaceChildren();
+        project.replaceChildren();
+        assignment.replaceChildren();
+        const add = el("telegram-channel-add");
+        add.removeAttribute("href");
+        if (!paired) {
+            scope = undefined;
+            return;
+        }
+        const dedicated = data.project_channels || {};
+        const bound = Object.keys(dedicated);
+        const taken = new Set(bound.map(name => name.toLowerCase()));
+        const free = (data.projects || []).filter(name => !taken.has(name.toLowerCase()));
+        if (scope === undefined || scope && !bound.includes(scope) && !free.includes(scope))
+            scope = data.channel ? "" : bound[0] || "";
+        channelData = {...data, preview:undefined};
+        project.append(option("", data.channel ? "Default · Enabled" : "Default"));
+        for (const name of bound) project.append(option(name, name + " · Enabled"));
+        for (const name of free) project.append(option(name, name));
+        project.value = scope;
+        destination = scope ? (bound.includes(scope) ? dedicated[scope] : undefined) : data.channel;
+        preview = data.preview;
+        warning.textContent = destination?.detail || data.detail || "";
+        el("telegram-channel-policy").textContent = (scope
+            ? "Everyone in this channel can read this project’s task updates. No private or default channel copy."
+            : "Everyone in this channel can read updates for tasks without a project channel. Private copies stay on.")
+            + " Direct chats and RSI proposals stay private.";
+        el("telegram-channel-move").hidden = !!scope || !free.length;
+        assignment.append(option("", "Choose a project"));
+        for (const name of free) assignment.append(option(name, name));
+        assignment.value = "";
+        if (/^[A-Za-z0-9_]{5,32}$/.test(data.username))
+            add.href = "https://t.me/" + data.username + "?startchannel&admin=post_messages";
+        const chat = destination || preview;
+        el("telegram-channel-setup").hidden = !!chat;
+        el("telegram-channel-preview").hidden = !preview;
+        actions.hidden = !destination;
+        if (!chat) return;
+        info.append(node("bdi", chat.title));
+        if (chat.username) info.append(document.createTextNode(" · "), node("bdi", "@" + chat.username));
+        info.append(document.createTextNode(" · "), node("span", "ID " + chat.chat));
+        feedback.textContent = preview ? "Verified · Bot can post" : "Enabled · " +
+            (chat.files ? "Text, photos and files" : "Text only") + (chat.pending ? " · " + chat.pending + " queued" : "");
+    }
+    async function channelAction(action, params) {
+        if (target.disabled) return;
+        const request = ++revision;
+        busy(true);
+        warning.textContent = "";
+        feedback.textContent = {check:"Checking channel…",enable:"Enabling…",test:"Sending…",disable:"Turning off…",move:"Moving…"}[action];
+        const data = await post({action:"channel_" + action,...params}).catch(()=>({error:"Could not reach Autopilot."}));
+        if (request !== revision || !settingsOpen()) return;
+        busy(false);
+        if (data?.error || !["connected","stopped","error"].includes(data?.state)) {
+            feedback.textContent = "";
+            warning.textContent = data?.error || "Reopen Settings to check the channel.";
+            if (action === "enable") resetPreview();
+            if (action === "check") target.focus();
+        } else {
+            if (action === "move") scope = params.project;
+            render(data);
+            if (action === "test") feedback.textContent = "Test post sent.";
+            if (action === "disable") feedback.textContent = "Channel posts are off.";
+            (action === "disable" ? target : info).focus();
+        }
+        channel.scrollIntoView?.({block:"nearest"});
+    }
+    function resetPreview() {
+        preview = null;
+        info.replaceChildren();
+        files.checked = false;
+        el("telegram-channel-setup").hidden = false;
+        el("telegram-channel-preview").hidden = true;
+        target.focus();
+    }
+    function render(data) {
+        const {state, username, owner, topics} = data;
+        const pairing = state === "pairing", confirm = state === "confirm";
+        const stopped = state === "stopped" || state === "error";
+        const connected = state === "connected" || stopped;
+        const total = Object.keys(data.project_channels || {}).length + Number(!!data.channel);
+        el("channel-count").textContent = connected ? total ? String(total) : "Off" : "";
+        el("account-state").textContent = ({connected:"Connected",stopped:"Stopped",error:"Error",
+            disconnected:"Not paired",pairing:"Pairing",confirm:"Pending"})[state] || "";
+        showChannel(data, connected);
+        panel.dataset.state = state;
+        ticket = pairing || confirm ? data.ticket : "";
+        el("telegram-pair").hidden = state !== "disconnected";
+        el("telegram-confirm").hidden = !confirm;
+        el("telegram-cancel").hidden = !ticket;
+        el("telegram-start").hidden = !stopped;
+        el("telegram-disconnect").hidden = !connected;
+        el("telegram-retry").hidden = state !== "unavailable";
+        el("telegram-access").hidden = !confirm;
+        link.hidden = !pairing;
+        if (pairing) link.href = data.link;
+        else link.removeAttribute("href");
+        routing.hidden = !confirm && !connected;
+        routing.textContent = routing.hidden ? "" : topics
+            ? "Each task has its own topic. Use the main chat for Supervisor."
+            : "Reply to a task update to message that task. Other messages go to Supervisor.";
+        if (!routing.hidden) routing.textContent += " Send photos and files up to 20 MB.";
+        error.textContent = data.error || data.detail || "";
+        if (connected) {
+            const label = {error:"Connection error",stopped:"Stopped",connected:"Connected"}[state];
+            status.textContent = label + " · @" + username + " · Account " + owner;
+        } else if (confirm) {
+            // Keep a right-to-left display name separate from the verified numerical ID.
+            status.replaceChildren(document.createTextNode("Approve "), node("bdi", data.account),
+                document.createTextNode(" (ID " + owner + ") for @" + username + "?"));
+        } else if (pairing) status.textContent = "Tap Start in @" + username + ", then return here within 5 minutes.";
+        else if (state === "disconnected") status.textContent = "Connect a bot to message Supervisor from Telegram.";
+        else status.textContent = state === "loading" ? "Checking connection…" : "";
+    }
+    async function update(action) {
+        const request = ++revision;
+        window.clearTimeout(timer);
+        const body = {action};
+        if (action === "pair") {
+            body.token = token.value.trim();
+            token.value = "";
+        } else if (ticket) body.ticket = ticket;
+        if (action === "cancel" || action === "confirm") ticket = "";
+        const polling = action === "poll";
+        if (!polling) busy(true);
+        if (action === "cancel") link.removeAttribute("href");
+        const data = await post(body).catch(()=>({error:"Could not reach Autopilot. Try again."}));
+        // A late response must never reopen pairing or approve a different account.
+        if (request !== revision || !settingsOpen()) {
+            if (action === "pair") cancel(data?.ticket);
+            return;
+        }
+        if (!polling) busy(false);
+        const match = /^https:\/\/t\.me\/([A-Za-z0-9_]{5,32})\?start=[A-Za-z0-9_-]{1,64}$/.exec(data?.link);
+        const valid = polling || action === "pair"
+            ? data?.ticket && (!polling || data.ticket === ticket) &&
+                (data.state === "pairing" && match && match[1] === data.username ||
+                polling && data.state === "confirm" && Number.isSafeInteger(data.owner) && data.owner > 0)
+            : ["disconnected","connected","stopped","error"].includes(data?.state);
+        if (!valid) {
+            if (action !== "cancel") cancel(body.ticket || data?.ticket);
+            render({state:action === "pair" ? "disconnected" : "unavailable",
+                error:data?.error || "Invalid Telegram response. Try again."});
+            (action === "pair" ? token : el("telegram-retry")).focus();
+            return;
+        }
+        // Avoid repeating the same live-region announcement every time we poll.
+        if (!polling || data.state !== "pairing") render(data);
+        if (data.state === "pairing") {
+            if (!polling) link.focus();
+            timer = window.setTimeout(()=>request === revision && update("poll"), 2500);
+        } else if (data.state === "confirm" || action !== "status") {
+            (data.state === "disconnected" ? token : status).focus();
+            (data.state === "confirm" ? el("telegram-actions") : panel).scrollIntoView?.({block:"nearest"});
+        }
+    }
+    function dismiss() {
+        revision++;
+        window.clearTimeout(timer);
+        token.value = "";
+        cancel(ticket);
+        render({state:"loading"});
+    }
+    function open() {
+        render({state:"loading"});
+        return update("status");
+    }
+    settings.onclose = () => {
+        if (settingsOpen()) return;
+        dismiss();
+        if (section) layout();
+        if (!isSettingsLink()) return;
+        if (window.history.state?.settingsParent) window.history.back();
+        else writeAddress(workspaceAddress(), true);
+    };
+    window.addEventListener("pagehide", dismiss);
+    el("telegram-channel-account").onclick = () => showSettings("account");
+    project.onchange = () => {
+        scope = project.value;
+        showChannel(channelData, true);
+    };
+    el("telegram-channel-move").onclick = () => {
+        actions.hidden = true;
+        mapping.hidden = false;
+        assignment.focus();
+    };
+    el("telegram-channel-back").onclick = () => {
+        showChannel(channelData, true);
+        el("telegram-channel-move").focus();
+    };
+    mapping.onsubmit = event => {
+        event.preventDefault();
+        if (assignment.value) return channelAction("move", {version:destination.version,project:assignment.value});
+    };
+    el("telegram-channel-form").onsubmit = event => {
+        event.preventDefault();
+        if (target.value.trim()) return channelAction("check", {target:target.value.trim(),project:scope || undefined});
+        target.focus();
+    };
+    el("telegram-channel-cancel").onclick = () => {
+        feedback.textContent = warning.textContent = "";
+        resetPreview();
+    };
+    el("telegram-channel-enable").onclick = () => channelAction("enable", {ticket:preview.ticket,files:files.checked});
+    for (const action of ["test","disable"])
+        el("telegram-channel-" + action).onclick = () => channelAction(action, {version:destination.version});
+    el("telegram-pair").onsubmit = event => {
+        event.preventDefault();
+        if (token.disabled) return;
+        if (token.value.trim()) return update("pair");
+        token.value = "";
+        token.focus();
+    };
+    for (const action of ["confirm","cancel","disconnect","start","retry"])
+        el("telegram-" + action).onclick = () => update(action === "retry" ? "status" : action);
+    return {open, dismiss};
+}
+const telegram = telegramSettings();
+
 el("task-picker-toggle").onclick = () => taskPicker.showModal();
 el("task-picker-close").onclick = () => taskPicker.close();
 // Filtering the project tree never changes the selected conversation or reads an inbox.
@@ -291,6 +654,7 @@ function activateTab(name, nextTask = selected) {
     }
     closePanel();
     activeTab = name;
+    queueAddress();
     for (const tab of workspaceTabs) {
         const current = tab === name;
         const button = el(tab + "-tab");
@@ -298,7 +662,7 @@ function activateTab(name, nextTask = selected) {
         button.tabIndex = current ? 0 : -1;
         el(tab + "-panel").hidden = !current;
     }
-    if (name === "report") syncReport(tasks.find(t => t.id === selected));
+    if (name === "report") syncReport(tasks.find(t => t.id === nextTask));
     // A jump from a report to another conversation must not read the old inbox.
     else if (conversation && nextTask === selected) {
         viewport.scrollTop = conversation.followLatest ? viewport.scrollHeight : conversation.scrollOffset;
@@ -515,7 +879,7 @@ function roleIcon(role) {
     icon.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(svgNamespace, "use");
     if (role === "supervisor") icon.setAttribute("class", "supervisor-mark");
-    const names = {monitor:"metrics", project:"project", assistant:"agents", inner:"code", user:"user", supervisor:"supervisor", Todo:"report", Obstacle:"alert", Conversation:"chat", Delete:"trash", Closed:"archive"};
+    const names = {monitor:"metrics", project:"project", assistant:"agents", inner:"code", user:"user", supervisor:"supervisor", Todo:"report", Obstacle:"alert", Conversation:"chat", Delete:"trash", Closed:"archive", Download:"download"};
     use.setAttribute("href", "#i-" + names[role]);
     icon.append(use);
     return icon;
@@ -679,11 +1043,6 @@ function copyAction(source, label = redaction.test(source) ? "Copy redacted Mark
     return action;
 }
 
-function excerptText(block) {
-    if (!block.children?.length) return block.textContent;
-    const join = ["UL","OL","TABLE"].includes(block.tagName) ? "\n" : block.tagName === "TR" ? "  " : "";
-    return Array.from(block.childNodes || block.children, excerptText).join(join);
-}
 // Interpret only protocol prefixes from their producers. Keep user text,
 // embedded examples and copy sources intact.
 function updateText(sender, source, event) {
@@ -723,7 +1082,7 @@ function workloadSummary(event) {
 }
 
 // An assessment is a numbered part of a round. Keep the original message
-// for copy and exact-repeat checks, and present the same verdict as Overview.
+// for copying and present the same verdict as Overview.
 function acceptanceUpdate(sender, text) {
     if (sender !== "supervisor") return;
     const parts = /^\[acceptance:([1-9]\d*):([1-9]\d*)\]\s*(\{[\s\S]*)$/.exec(text);
@@ -742,18 +1101,13 @@ function acceptanceUpdate(sender, text) {
     return {round, status, heading, summary:read(lead), detail};
 }
 
-function assessmentBody(review, activityKey) {
+function assessmentBody(review, showRound = false) {
     const body = node("div", "", "assessment");
     body.dataset.result = review.status;
-    const round = activityKey ? "Round " + review.round + " · " : "";
+    const round = showRound ? "Round " + review.round + " · " : "";
     body.append(node("strong", round + review.heading));
     if (review.summary) body.append(inline(node("p"), review.summary));
-    if (review.detail.length) {
-        const more = node("details");
-        more.append(node("summary", "Details"), ...review.detail.map(text => inline(node("p"), text)));
-        if (activityKey) rememberToggle(more, conversation.expanded, activityKey);
-        body.append(more);
-    }
+    for (const text of review.detail) body.append(inline(node("p"), text));
     return body;
 }
 
@@ -769,133 +1123,28 @@ function messageBody(row, text, topics, event) {
     // directions and worker replies with additional context as messages.
     if (update.summary && event && event.priority !== 3 && !topics.length) {
         row.dataset.workload = "true";
-        row.repeat.header.replaceChildren(row.repeat.time);
+        row.meta.header.replaceChildren(row.meta.time);
         return node("p", roles[event.sender] + " · " + update.summary, "workload");
     }
     const topic = topics.find(name => name !== unassigned);
     row.eventTopic = topic;
     row.eventLabel = topic || update.label;
-    if (update.label) row.repeat.header.append(node("span", update.label, "update-label"));
-    const body = markdown(update.text);
-    // Keep assignments, decisions, results and priority alerts in full.
-    const important = /\[(?:decision|needs-user|blocked|blocker|result|verification|acceptance(?::\d+:\d+)?|high|urgent)\]/i.test(text) ||
-        /？|\?(?=\s|$)/.test(text);
-    if (row.repeat && (row.repeat.priority ?? 1) < 2 && !important) row.messageLayout = {body};
-    return body;
+    if (update.label) row.meta.header.append(node("span", update.label, "update-label"));
+    return markdown(update.text);
 }
-
-function messageDisclosure(body) {
-    // Native disclosure keeps the complete Markdown searchable and prevents
-    // hidden links or code panels from receiving focus before expansion.
-    const disclosure = node("details", "", "message-detail");
-    const summary = node("summary");
-    const preview = Array.from(body.children, excerptText).join("\n").trim();
-    const excerpt = preview.match(/^.{0,1024}/su)[0];
-    summary.append(node("span", excerpt + (excerpt.length < preview.length ? "…" : ""), "message-excerpt"),
-        node("span", "Show more", "message-expand"), node("span", "Show less", "message-collapse"));
-    summary.onclick = () => {
-        if (!disclosure.open) return;
-        // Shrinking a long message must not leave the reader several messages below it.
-        const view = disclosure.closest("#viewport,#channel-view");
-        const bottom = summary.getBoundingClientRect().bottom;
-        window.requestAnimationFrame(() => {
-            if (view && !disclosure.open && view.contains(disclosure))
-                view.scrollTop += summary.getBoundingClientRect().bottom - bottom;
-        });
-    };
-    disclosure.append(summary);
-    return disclosure;
-}
-
-// Measure the rendered Markdown at its full column width. On a width or
-// font change, expose closed bodies for a single batched layout before paint.
-let messageFontVersion = 0;
-function fitMessages(list) {
-    const width = list.clientWidth;
-    if (!width) return;
-    const pending = [];
-    for (const row of list.children) {
-        const item = row.messageLayout;
-        if (!item || row.hidden || (item.width === width && item.font === messageFontVersion)) continue;
-        item.width = width;
-        item.font = messageFontVersion;
-        if (item.detail) {
-            item.open = item.detail.open;
-            item.detail.open = true;
-        }
-        pending.push(row);
-    }
-    for (const {messageLayout:item} of pending) {
-        const line = parseFloat(window.getComputedStyle(item.body).lineHeight);
-        item.long = item.body.getBoundingClientRect().height > line * 6 + 1;
-    }
-    const focus = document.activeElement;
-    let restoreFocus;
-    for (const row of pending) {
-        const item = row.messageLayout;
-        const {body, detail} = item;
-        const focused = body.contains(focus);
-        if (item.long) {
-            if (!detail) {
-                item.detail = messageDisclosure(body);
-                row.insertBefore(item.detail, body);
-                item.detail.append(body);
-                if (focused) restoreFocus = focus === body ? item.detail.firstElementChild : focus;
-            }
-            item.detail.open = Boolean(item.open || (focused && focus !== body));
-        } else if (detail) {
-            if (focused) restoreFocus = focus;
-            else if (detail.contains(focus)) {
-                body.tabIndex = -1;
-                restoreFocus = body;
-            }
-            row.insertBefore(body, detail);
-            detail.remove();
-            item.detail = null;
-        }
-    }
-    restoreFocus?.focus({preventScroll:true});
-}
-
-function fitConversations() {
-    fitMessages(messages);
-    fitMessages(el("channel-log"));
-}
-if (window.ResizeObserver) {
-    const observer = new window.ResizeObserver(fitConversations);
-    observer.observe(viewport);
-    observer.observe(el("channel-view"));
-}
-document.fonts?.addEventListener("loadingdone", () => {
-    messageFontVersion++;
-    fitConversations();
-});
 
 const messageTime = new Intl.DateTimeFormat([], {hour:"2-digit", minute:"2-digit", hourCycle:"h23"});
 const messageSeconds = new Intl.DateTimeFormat([], {hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23"});
 
-// Keep a DOM row for every original message, with its own timestamp, copy
-// action, topics and receipt. Never infer equality from rendered Markdown.
-function repeatSource(row, text, priority, at, header, time, receipt) {
-    // Withheld rows are a run of placeholders, never proof of equal source text.
-    const withheld = !receipt && row.dataset.sender !== "user" && text === "Content withheld";
-    const opaque = !text || redaction.test(text) ||
-        (receipt && row.dataset.sender === "user" && text.startsWith("[shared with worker] "));
-    const day = new Date(at * 1000).toLocaleDateString();
-    row.repeat = {text:opaque ? null : text, withheld, priority, at, day, header, time, receipt};
-    time.textContent = messageTime.format(at * 1000);
-    time.title = day + " " + messageSeconds.format(at * 1000);
-}
-
 function markMessageGroup(row, label, previous) {
-    const item = row.repeat;
+    const item = row.meta;
     row.dataset.continued = String(Boolean(previous));
     row.dataset.follow = String(previous?.dataset.sender === row.dataset.sender);
     // Identically timed criteria share a visible time. Preserve the full time on
     // each heading and keep a separate header for a priority or receipt.
     if (row.reviewRound) {
         row.dataset.sameTime = String(previous?.reviewRound === row.reviewRound &&
-            Math.floor(previous.repeat.at / 60) === Math.floor(item.at / 60));
+            Math.floor(previous.meta.at / 60) === Math.floor(item.at / 60));
         row.querySelector(".assessment").title = item.time.title;
     }
     if (!label) {
@@ -916,34 +1165,35 @@ function markMessageGroup(row, label, previous) {
     }
 }
 
-// Recompute boundaries on older pages and late inserts without moving rows,
-// replacing disclosures or changing message IDs. A repeat run is one entry.
-function groupMessages(runs) {
+function continuesGroup(first, previous, next) {
+    if (!next || first.eventLabel !== next.eventLabel || first.reviewRound !== next.reviewRound) return false;
     // Group consecutive criteria by round, even across a quarter-hour boundary.
-    // Ordinary topics use fixed time slots so loading older pages is stable.
-    const slot = item => Math.floor(item.at / 900);
+    if (first.reviewRound) return previous.meta.day === next.meta.day && next.meta.at - previous.meta.at < 900;
+    if (!first.eventLabel && (first.dataset.workload || next.dataset.workload ||
+            first.dataset.sender !== next.dataset.sender)) return false;
+    // Ordinary topics and untagged replies use fixed slots so loading older pages is stable.
+    return Math.floor(first.meta.at / 900) === Math.floor(next.meta.at / 900);
+}
+
+// Recompute headings on older pages and late inserts without moving or hiding messages.
+function groupMessages(list) {
+    const rows = list.children;
     let previous;
-    for (let i = 0; i < runs.length;) {
-        const row = runs[i][0], first = row.repeat;
+    for (let i = 0; i < rows.length;) {
+        const row = rows[i], first = row.meta;
         const label = [];
         if (!previous || first.day !== previous.day)
             label.push(new Date(first.at * 1000).toLocaleDateString([], {weekday:"short", month:"short", day:"numeric", year:"numeric"}));
         else if (!row.dataset.workload && first.at - previous.at >= 45 * 60) label.push(age(first.at - previous.at) + " later");
         const start = i;
-        let last;
-        do {
-            const run = runs[i++];
-            previous = run.at(-1).repeat;
-            for (const item of run) {
-                if (last) markMessageGroup(item, "", last);
-                last = item;
-            }
-        } while (row.eventLabel && runs[i]?.[0].eventLabel === row.eventLabel &&
-                 row.reviewRound === runs[i][0].reviewRound &&
-                 (row.reviewRound ? previous.day === runs[i][0].repeat.day &&
-                    runs[i][0].repeat.at - previous.at < 15 * 60 : slot(first) === slot(runs[i][0].repeat)));
+        i++;
+        while (continuesGroup(row, rows[i-1], rows[i])) {
+            markMessageGroup(rows[i], "", rows[i-1]);
+            i++;
+        }
+        previous = rows[i-1].meta;
         if (row.reviewRound) label.push(row.eventLabel);
-        else if (i - start > 1) {
+        else if (row.eventLabel && i - start > 1) {
             const from = first.time.textContent, to = previous.time.textContent;
             label.push(from === to ? from : from + " – " + to);
             if (!row.eventTopic) label.push(row.eventLabel);
@@ -951,102 +1201,6 @@ function groupMessages(runs) {
         }
         markMessageGroup(row, label.join(" · "));
     }
-}
-
-// Keep the latest scheduling event in place. An ordinary post, a blocker,
-// a custom instruction or a date change always ends the sequence.
-function foldWorkload(group, list) {
-    const latest = group.at(-1), first = group[0];
-    const divider = first.repeat.divider;
-    for (const row of group) {
-        row.hidden = false;
-        if (row !== latest || group.length < 3) {
-            row.historyButton?.remove();
-            row.historyButton = null;
-        }
-    }
-    if (group.length < 3) return;
-    const button = latest.historyButton ??= node("button","","workload-history");
-    if (!button.parentNode) latest.append(button);
-    const toggle = open => {
-        for (const row of group) {
-            row.historyOpen = open;
-            row.hidden = !open && row !== latest;
-        }
-        if (divider) (open ? first : latest).repeat.header.prepend(divider);
-        button.setAttribute("aria-expanded",String(open));
-        button.textContent = open ? "Show less" : "Show " + (group.length - 1) + " earlier workload updates";
-    };
-    button.onclick = () => {
-        const view = list.parentNode;
-        const before = button.getBoundingClientRect().bottom;
-        toggle(!latest.historyOpen);
-        if (view) view.scrollTop += button.getBoundingClientRect().bottom - before;
-    };
-    toggle(group.some(row => row.historyOpen || (row !== latest && row.contains(document.activeElement))));
-}
-
-function foldMessages(list) {
-    const groups = [];
-    for (const row of list.children) {
-        const prev = groups.at(-1)?.[0];
-        const {text, priority} = row.repeat;
-        if (row.dataset.workload && prev?.dataset.workload && prev.repeat.day === row.repeat.day)
-            groups.at(-1).push(row);
-        else if (text && prev && !row.dataset.workload && !prev.dataset.workload && row.dataset.sender === prev.dataset.sender &&
-                priority === prev.repeat.priority && text === prev.repeat.text) groups.at(-1).push(row);
-        else groups.push([row]);
-    }
-    for (const group of groups) {
-        if (group[0].dataset.workload) continue;
-        const first = group[0].repeat;
-        const count = group.length;
-        for (const row of group) {
-            // Prepending an older page may move the start of a run. An insert
-            // between previously adjacent posts may also split the run.
-            const item = row.repeat;
-            if (item.button && (item !== first || count === 1)) {
-                item.button.remove();
-                item.button = null;
-                item.time.hidden = false;
-                if (item.receipt) item.receipt.hidden = false;
-            }
-        }
-        group[0].hidden = false;
-        if (count === 1) continue;
-        if (!first.button) {
-            first.button = node("button","","repeat-toggle");
-            first.button.type = "button";
-            first.header.append(first.button);
-        }
-        const last = group.at(-1).repeat;
-        const clock = item => first.day === last.day ? messageSeconds.format(item.at * 1000) : item.time.title;
-        const range = clock(first) + " – " + clock(last);
-        const countLabel = first.withheld ? count + " hidden" : "×" + count;
-        const description = first.withheld ? " withheld entries" : " identical messages";
-        const read = group.filter(row => row.repeat.receipt?.dataset.state === "read").length;
-        const mixed = read > 0 && read < count;
-        const toggle = open => {
-            for (const row of group) {
-                row.repeat.expanded = open;
-                row.hidden = !open && row !== group[0];
-            }
-            first.time.hidden = !open;
-            if (first.receipt) first.receipt.hidden = !open && mixed;
-            const label = open ? "Collapse " + count + " messages" : countLabel + " · " + range +
-                (mixed ? " · " + read + "/" + count + " read" : "");
-            first.button.setAttribute("aria-expanded",String(open));
-            first.button.setAttribute("aria-label",open ? label : "Show " + count + description + " · " + range);
-            first.button.textContent = label;
-        };
-        first.button.onclick = () => { toggle(!first.expanded); fitMessages(list); };
-        // A prepend can turn a message being read into the second copy.
-        toggle(group.some(row => row.repeat.expanded || (row !== group[0] && !row.hidden &&
-            (row.contains(document.activeElement) || row.querySelector(".message-detail")?.open))));
-    }
-    groupMessages(groups);
-    for (const group of groups) if (group[0].dataset.workload) foldWorkload(group, list);
-    fitMessages(list);
 }
 
 function messageReceipt(item) {
@@ -1060,13 +1214,59 @@ function messageReceipt(item) {
     return receipt;
 }
 
+function attachmentAction({key, name, size, photo}) {
+    if (typeof key !== "string" || !/^[a-f0-9]{32}$/.test(key) || typeof name !== "string" ||
+        !Number.isSafeInteger(size) || size < 0) return null;
+    const filename = name.split(/[\\/]/).at(-1).replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069<>:"|?*]/g, "")
+        .trim().replace(/^\.+|[. ]+$/g, "") || (photo ? "photo.jpg" : "attachment");
+    const button = node("button", "", "message-file");
+    const label = node("bdi"), detail = node("small", bytes(size));
+    // Keep the actual extension visible even when the stem needs an ellipsis.
+    const suffix = filename.match(/\.[a-z0-9]{1,12}$/i)?.[0] || "";
+    label.append(node("span", filename.slice(0, filename.length - suffix.length)), document.createTextNode(suffix));
+    button.type = "button";
+    button.title = "Download " + filename + " (" + bytes(size) + ")";
+    button.setAttribute("aria-label", button.title);
+    detail.setAttribute("role", "status");
+    button.append(roleIcon("Download"), label, detail);
+    button.onclick = async () => {
+        button.disabled = true;
+        button.dataset.failed = "false";
+        detail.textContent = "Downloading…";
+        try {
+            const response = await fetch("/api/telegram/files/" + key,
+                {headers, mode:"same-origin", redirect:"error", cache:"no-store"});
+            if (!response.ok) throw Error();
+            // Never navigate to an attachment or let its supplied MIME type create active content.
+            const file = new Blob([await response.arrayBuffer()], {type:"application/octet-stream"});
+            if (file.size !== size) throw Error();
+            const link = node("a");
+            link.download = filename;
+            const url = URL.createObjectURL(file);
+            try {
+                link.href = url;
+                link.click();
+            } finally {
+                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }
+            detail.textContent = bytes(size);
+        } catch {
+            button.dataset.failed = "true";
+            detail.textContent = "Failed · Retry";
+        } finally {
+            button.disabled = false;
+        }
+    };
+    return button;
+}
+
 // Both transcripts use the same rows. Only the private inbox has receipts,
 // and only task conversations offer a filter into the topic history.
 function renderMessage(item, thread, list = messages) {
     const channel = list !== messages, direct = thread.id === DIRECT;
     const existing = thread.rows.get(item.id);
     if (existing) {
-        if (!channel) updateReceipt(existing.repeat.receipt, item);
+        if (!channel) updateReceipt(existing.meta.receipt, item);
         if (direct) updateTaskLinks(existing, item);
         return;
     }
@@ -1086,10 +1286,16 @@ function renderMessage(item, thread, list = messages) {
     if (priority >= 2) head.append(node("span", priority === 3 ? "Urgent" : "High", "urgency"));
     const receipt = channel ? null : messageReceipt(item);
     if (receipt) head.append(receipt);
-    repeatSource(row, source, priority, channel ? item.at : item.created_at, head, time, receipt);
+    const at = channel ? item.at : item.created_at;
+    const day = new Date(at * 1000).toLocaleDateString();
+    row.meta = {at, day, header:head, time, receipt};
+    time.textContent = messageTime.format(at * 1000);
+    time.title = day + " " + messageSeconds.format(at * 1000);
     const body = messageBody(row, parts.text, tags, channel ? item : undefined);
     topicTags(head, tags, filter);
-    row.append(roleIcon(sender), head, body, copyAction(text));
+    row.append(roleIcon(sender), head, body);
+    if (item.attachment) row.append(attachmentAction(item.attachment) || node("span", "File unavailable", "update-label"));
+    if (text) row.append(copyAction(text));
     if (direct) updateTaskLinks(row, item);
 
     // A successful post can precede an in-flight poll for earlier replies.
@@ -1822,26 +2028,12 @@ async function refreshSummary() {
     }
 }
 
-// Compare only consecutive, explicitly attributed reports. Strip a poll clock,
-// never a result, revision, count, task number or arbitrary timestamp.
-function changes(events) {
-    const rows = [];
-    for (const event of events) {
-        const text = event.text;
-        const alert = /\b(?:fail(?:ure|ed|ures|ing)?|errors?|blocked|regression|timeout|timed out|cancelled)\b|失败|错误|阻塞|超时|异常/i.test(text);
-        const kind = event.kind ? "" : alert ? "Attention" : /\[decision\]/i.test(text) ? "Decision"
-            : /\[verification\]/i.test(text) ? "Verification" : /\[result\]/i.test(text) ? "Result" : "";
-        const topic = topicNames(event);
-        const comparable = !event.kind && !kind && event.sender !== "user" && event.receiver !== "user"
-            && topic.length === 1 && topic[0] !== unassigned && !redaction.test(text)
-            && !/[?？]/.test(text) && !text.includes("[acceptance:");
-        const key = comparable && JSON.stringify([event.sender,event.receiver,topic[0],
-            text.replace(/^\d\d:\d\d(?::\d\d)?(?: [A-Z]{2,4})? (?=(?:refresh|poll|status)\b)/i,"")]);
-        const last = rows[rows.length-1];
-        if (key && last?.key === key) last.events.push(event);
-        else rows.push({key,kind,events:[event]});
-    }
-    return rows;
+function activityKind(event) {
+    if (event.kind) return "";
+    const text = event.text;
+    const alert = /\b(?:fail(?:ure|ed|ures|ing)?|errors?|blocked|regression|timeout|timed out|cancelled)\b|失败|错误|阻塞|超时|异常/i.test(text);
+    return alert ? "Attention" : /\[decision\]/i.test(text) ? "Decision"
+        : /\[verification\]/i.test(text) ? "Verification" : /\[result\]/i.test(text) ? "Result" : "";
 }
 
 function renderActivity(feed, frame, older) {
@@ -1870,9 +2062,8 @@ function renderActivity(feed, frame, older) {
     const panel = el(combined ? "topic-view" : "activity");
     const offset = panel.scrollTop, height = panel.scrollHeight;
     const list = combined ? el("topic-list") : timeline;
-    for (const item of list.querySelectorAll("details")) item.capture();
-    list.replaceChildren(...changes(events).map(group => {
-        const [event] = group.events;
+    list.replaceChildren(...events.map(event => {
+        const kind = activityKind(event);
         const row = document.createElement("li");
         const label = document.createElement("strong");
         const time = document.createElement("time");
@@ -1882,36 +2073,23 @@ function renderActivity(feed, frame, older) {
             label.textContent = (event.kind === "Todo" ? "Task #" + event.id + " · current" : "Obstacle")
                 + " · " + event.status.replaceAll("_", " ");
         } else {
-            label.textContent = (group.kind ? group.kind + " · " : "") + roles[event.sender] + " → " + roles[event.receiver];
+            label.textContent = (kind ? kind + " · " : "") + roles[event.sender] + " → " + roles[event.receiver];
         }
         const date = new Date(event.at * 1000);
         time.dateTime = date.toISOString();
         time.textContent = date.toLocaleString();
-        row.dataset.tone = group.kind === "Attention" || event.status === "blocked" ? "alert"
-            : group.kind || ["done","resolved","reopened"].includes(event.status) ? "change" : "normal";
+        row.dataset.tone = kind === "Attention" || event.status === "blocked" ? "alert"
+            : kind || ["done","resolved","reopened"].includes(event.status) ? "change" : "normal";
         row.append(roleIcon(row.dataset.kind), label, time);
-        const repeat = group.events.length > 1;
         const update = event.kind ? {text:brief(event.text)} : updateText(event.sender, topicPrefix(event.text).text, event);
         const {text} = update;
-        if (update.label && !group.kind) label.textContent = update.label + " · " + label.textContent;
+        if (update.label && !kind) label.textContent = update.label + " · " + label.textContent;
         const review = acceptanceUpdate(event.sender, text);
-        const eventKey = JSON.stringify(["event",filter,event.kind,event.id,event.at]);
-        const long = !review && !update.label && text.length > 180 &&
-            row.dataset.tone !== "alert" && event.sender !== "user";
-        if (review) row.append(assessmentBody(review, eventKey));
-        else if (update.summary && !repeat) {
+        if (review) row.append(assessmentBody(review, true));
+        else if (update.summary) {
             row.dataset.workload = "true";
             row.append(node("p", update.summary, "workload"), copyAction(event.text, "Copy original message"));
-        } else row.append(inline(body, update.summary || (long ? text.slice(0,175) + "…" : text)));
-        if (repeat || long) {
-            const original = node("details", "", "evidence full-update");
-            original.append(node("summary", repeat ? group.events.length + " matching updates · show originals" : "Full message"));
-            for (const source of group.events)
-                original.append(inline(node("p"), (repeat ? stamp(source.at) + "\n" : "") +
-                    (source.kind ? brief(source.text) : updateText(source.sender, topicPrefix(source.text).text).text)));
-            rememberToggle(original, conversation.expanded, eventKey);
-            row.append(original);
-        }
+        } else row.append(inline(body, text));
         if (!combined || topicNames(event).length > 1) topicTags(row, topicNames(event), conversation);
         return row;
     }));
@@ -1973,8 +2151,8 @@ const latest = latestMessages(viewport, el("new-messages"));
 
 async function refreshMessages(older = false) {
     const thread = conversation;
-    if (!thread || thread.pending || stopped || document.hidden || activeTab !== "conversation" ||
-        settings.open || taskPicker.open || deleteDialog.open || promptDialog.open || rsiDialog.open) return;
+    if (!thread || thread.pending || stopped || document.hidden || followingLink || activeTab !== "conversation" ||
+        settingsOpen() || taskPicker.open || deleteDialog.open || promptDialog.open || rsiDialog.open) return;
 
     // Inspecting Details must not acknowledge replies. Track the read-only
     // revision separately so returning to the conversation can still mark them.
@@ -2006,7 +2184,7 @@ async function refreshMessages(older = false) {
         for (const item of frame.messages) {
             if (item.id >= thread.first || thread.rows.has(item.id)) renderMessage(item, thread);
         }
-        if (frame.messages.length) foldMessages(messages);
+        if (frame.messages.length) groupMessages(messages);
         if (!older) {
             if (preview) {
                 if (initial) {
@@ -2106,7 +2284,7 @@ el("compose").onsubmit = async event => {
         if (stillHere()) {
             if (draft.value === content) draft.value = "";
             renderMessage(message, conversation);
-            foldMessages(messages);
+            groupMessages(messages);
             status("Conversation connected", "attached");
             latest.hidden = true;
             if (activeTab === "conversation") viewport.scrollTop = viewport.scrollHeight;
@@ -2188,7 +2366,7 @@ function recover(thread, mode) {
     if (!["overview","activity"].includes(state.section)) return;
     thread.expanded = new Set(Array.isArray(state.expanded) ? state.expanded : []);
     thread.restore = state;
-    if (mode === "inspect") return;
+    if (mode === "inspect" || mode === "link") return;
     if (typeof state.filter === "string" && state.filter && state.filter.length < 230 && state.section === "activity") {
         chooseTopic(state.filter);
         return;
@@ -2205,6 +2383,7 @@ function select(id, force = false, mode = "") {
     if (changed) remember();
     selected = id;
     if (changed) showRsi();
+    if (changed) queueAddress();
     for (const row of rows.values()) row.firstElementChild.setAttribute("aria-current", String(row.dataset.task === id));
     el("supervisor-link").setAttribute("aria-current", String(direct));
     document.title = title + " · Autopilot";
@@ -2458,12 +2637,15 @@ function reconcile(list) {
     }
     filterList();
     const preferredId = selected || initial.id;
-    if (channelsOpen) channels.update();
+    tasksLoaded = true;
+    if (pendingLink) followLink(pendingLink);
+    else if (channelsOpen) channels.update();
     else if (briefing) refreshBriefing();
     else if (preferredId === DIRECT) select(DIRECT);
     // A deletion in a different tab must never acknowledge a different inbox.
     else if (preferredId && (selected || tasks.length) && !tasks.some(t => t.id === preferredId)) openHome(false);
     else select(tasks.length ? preferredId || tasks[0].id : "");
+    if (!settingsOpen() && !addressQueued) writeAddress(workspaceAddress(), true);
     if (hadNavFocus && !nav.contains(document.activeElement)) {
         const target = nav.contains(focused) ? focused : search;
         if (target !== document.activeElement) target.focus({preventScroll:true});
@@ -2482,8 +2664,6 @@ function displayBriefing(open, map = false) {
     }
     briefing = open;
     channelsOpen = open && map;
-    if (!channelsOpen && isProjectsLink())
-        window.history.replaceState(null, "", location.pathname + location.search);
     if (!channelsOpen) channels.close();
     el("brief-link").setAttribute("aria-current", String(open && !map));
     el("workspace-title").hidden = !open;
@@ -2510,6 +2690,7 @@ function openHome(map, id, project) {
     if (taskPicker.open) taskPicker.close();
     if (!briefing) select("");
     displayBriefing(true, map);
+    queueAddress();
     if (map) {
         const request = channels.update(id, project);
         saveBriefing();
@@ -2532,7 +2713,7 @@ function findProject() {
 el("find-project").onclick = findProject;
 window.addEventListener("keydown", event => {
     if (event.key !== "/" || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
-        event.isComposing || event.repeat || settings.open || deleteDialog.open || promptDialog.open || rsiDialog.open || (inspector.open && !docked) ||
+        event.isComposing || event.repeat || settingsOpen() || deleteDialog.open || promptDialog.open || rsiDialog.open || (inspector.open && !docked) ||
         event.target?.isContentEditable || ["TEXTAREA","INPUT","SELECT"].includes(event.target?.tagName)) return;
     event.preventDefault();
     findProject();
@@ -3159,6 +3340,12 @@ async function refreshTasks() {
     if (!response.ok) throw Error();
     const frame = await response.json();
     if (stopped) return null;
+    // A link can point beyond the initial page of closed tasks.
+    if (pendingLink?.task && frame.older && closedShown < 10000 &&
+            !frame.tasks.some(task => task.id === pendingLink.task)) {
+        closedShown = Math.min(closedShown * 2, 10000);
+        return refreshTasks();
+    }
     showSupervisor(frame.supervisor && {...frame.supervisor, retro:frame.retro});
     reconcile(frame.tasks);
     showHealth(frame.health);
@@ -3213,12 +3400,86 @@ window.addEventListener("pagehide", () => {
     briefRequest?.abort();
     conversation?.controller.abort();
 });
-function isProjectsLink() { return ["#projects","#channels"].includes(location.hash); }
-const channelLink = isProjectsLink();
-displayBriefing(briefing || channelLink, channelLink || initial.channels === true);
-window.addEventListener("hashchange", () => {
-    if (isProjectsLink()) openHome(true);
-});
+// Fragments describe a view, never a draft, a topic, or a Telegram credential.
+let followingLink = false, tasksLoaded = false, pendingLink, addressQueued = false;
+let lastAddress = "";
+function workspaceAddress() {
+    if (channelsOpen) return channels.address();
+    if (briefing) return "#briefing";
+    if (selected === DIRECT) return "#supervisor";
+    return selected ? "#tasks/" + selected + "/" + activeTab + (section ? "/" + section : "") : "";
+}
+function writeAddress(hash, replace, inSettings = false) {
+    if (!hash) return;
+    lastAddress = hash;
+    if (hash === location.hash) return;
+    const state = inSettings && (!replace || window.history.state?.settingsParent) ? {settingsParent:true} : null;
+    window.history[replace ? "replaceState" : "pushState"](state, "", hash);
+}
+// Opening a task can close an inspector and switch tabs. Record just the final view.
+function queueAddress() {
+    if (followingLink || addressQueued || settingsOpen()) return;
+    pendingLink = null;
+    addressQueued = true;
+    Promise.resolve().then(() => {
+        addressQueued = false;
+        if (!settingsOpen() && !pendingLink) writeAddress(workspaceAddress(), !location.hash);
+    });
+}
+function isSettingsLink() { return /^#settings(?:\/|$)/.test(location.hash); }
+function readLink(hash) {
+    if (isSettingsLink()) {
+        const page = hash.slice("#settings/".length);
+        return {settings:settingPages.includes(page) ? page : ""};
+    }
+    if (hash === "#supervisor") return {task:DIRECT};
+    const task = /^#tasks\/([a-z0-9][a-z0-9-]{0,63})(?:\/(conversation|report)(?:\/(overview|activity))?)?$/.exec(hash);
+    if (task) return {task:task[1], tab:task[2], panel:task[3]};
+    if (hash === "#projects" || hash === "#channels") return {projects:true};
+    const team = /^#projects\/([^/]*)\/([^/]+)$/.exec(hash);
+    if (team) {
+        try { return {projects:true, project:decodeURIComponent(team[1]), member:team[2]}; }
+        catch { /* Invalid links must not open a different inbox. */ }
+    }
+    return {};
+}
+function followLink(link) {
+    pendingLink = null;
+    if (link.settings !== undefined) return showSettings(link.settings, true);
+    if (settingsOpen()) leaveSettings();
+    if (taskPicker.open) taskPicker.close();
+    if (!tasksLoaded && (link.projects || link.task && link.task !== DIRECT)) {
+        pendingLink = link;
+        return;
+    }
+    if (location.hash && location.hash === workspaceAddress() && !link.projects) return;
+    followingLink = true;
+    try {
+        if (link.projects && (!link.member || directory.get(link.project)?.members.has(link.member))) {
+            openHome(true, link.member, link.project);
+        } else if (link.task === DIRECT || tasks.some(task => task.id === link.task)) {
+            displayBriefing(false);
+            activateTab(link.tab || "conversation", link.task);
+            select(link.task, false, link.panel ? "link" : "read");
+            if (link.panel) showPanel(link.panel);
+            else closePanel();
+        } else openHome(false);
+    } finally {
+        followingLink = false;
+    }
+    writeAddress(workspaceAddress(), true);
+    // Resolve the tab and inspector before deciding if the inbox should be read.
+    if (!briefing) refreshMessages();
+}
+function followAddress() {
+    if (location.hash === lastAddress) return;
+    lastAddress = location.hash;
+    followLink(readLink(location.hash));
+}
+displayBriefing(Boolean(location.hash) || briefing, !location.hash && initial.channels === true);
 layout();
+window.addEventListener("popstate", followAddress);
+window.addEventListener("hashchange", followAddress);
+followAddress();
 window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 poll();

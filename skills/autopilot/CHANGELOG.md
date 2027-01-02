@@ -12,6 +12,56 @@ release workflow turns that section into a version when it is merged, and sets
   and latest proposal or error. The result stays available after acknowledgement.
 - Tasks with no direct replies show the available worker conversation and
   assistant results while you wait for the supervisor.
+- Route a project's Supervisor updates to its Telegram channel without
+  sending private copies. Move a default channel to a project while keeping
+  its photo and file settings.
+- Copy a Console link or reload to return to the selected task, report,
+  detail panel, team conversation or settings page.
+
+### Changed
+
+- Settings now opens one section at a time, with left navigation on desktop
+  and full pages with Back navigation on phones.
+- Show complete messages, including repeated replies, in conversations and
+  Activity without requiring a click to expand them.
+- Keep readable text in assistant briefs, replies, todos and acceptance
+  reports when masking sensitive values. Long notes and ordinary references
+  to tokens or private repositories remain visible.
+
+## [0.27.0] - 2027-01-02
+
+### Added
+
+- Configure a Telegram channel in Console Settings to share new Supervisor
+  task updates. Check the channel and posting permission before enabling
+  delivery. Photos and files require a separate opt-in.
+
+## [0.26.0] - 2027-01-02
+
+### Added
+
+- Keep measurements that change no decision out of the models' input, in any
+  field, unit or language. Whoever measures judges the impact against the
+  task's criteria (`none`, `material`, `limit`, `failure`, `unknown`,
+  `recovery` or `user`) and states the decision. No number is compared.
+  `autopilot observe <log> -- <command>` keeps every line a measuring command
+  prints and shows only those that need attention. A worker's `send` takes the
+  same `event`: a report with impact `none` and decision `unchanged`, or a
+  repeated `material` one with the same decision, is filed without waking the
+  supervisor or entering its inbox. `history` returns filed reports and their
+  events with `filed=true`. An impact that is not declared, malformed input
+  and high or urgent reports are always delivered.
+
+## [0.25.0] - 2027-01-01
+
+### Added
+
+- Pair a Telegram bot in **Settings → Telegram** to message Supervisor and
+  receive new replies, task updates and RSI proposals in one private chat.
+  Approve the account in the console. Use a task topic or reply to a task
+  update to keep follow-ups in the right conversation. Send photos, voice
+  notes and files with optional captions. Supervisor can return screenshots
+  and documents. Download a copy from the same conversation in the console.
 
 ## [0.24.1] - 2027-01-01
 

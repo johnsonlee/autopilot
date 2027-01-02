@@ -46,6 +46,8 @@ from .storage import Preserve, open_directory, read_regular
 from .task import REOPENED, RESOLVED, STATUSES, Task, check_task_id
 from .task_deletion import TaskDeletion
 from .task_worktrees import task_worktrees
+from .telegram import Telegram
+from .telegram_files import conversation_files, download_by_key
 from .tmux import ENDED, RUNNING, UNKNOWN, census
 
 INVALID = (OSError, Preserve, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError, EOFError, tarfile.TarError, zlib.error)
@@ -106,6 +108,7 @@ class Console:
         # The shared supervisor: says whether a direct message can be answered, and is
         # woken by one. None serves the conversation without either.
         self.supervisor = supervisor
+        self.telegram = Telegram(supervisor)
         self.direct_status = supervisor.direct_status if supervisor else lambda live=None: UNOBSERVED.copy()
         self.wake = supervisor.wake_direct if supervisor else bool
         self.stated = {}  # task id: (report version, the session state that report states)
@@ -121,6 +124,11 @@ class Console:
     def recover_watchdog(self):
         """Restore supervision independently of browser visits. Leave a fresh home untouched."""
         shared = self.supervisor
+        if shared.telegram.enabled.exists():
+            shared.ensure(standby=False)
+            # A running older watchdog may have no Telegram support.
+            shared.telegram.ensure()
+            return
         if shared.paused.exists() or shared._held(shared.root / "watchdog.lock"):
             return
         # Checking demand opens the message database. Never create it just to poll.
@@ -234,7 +242,7 @@ class Console:
                 """SELECT task_id, content FROM todos WHERE status='blocked'
                    AND instr(lower(content), '[needs-user]') > 0
                    AND task_id IN (SELECT id FROM tasks WHERE status='open')""")
-                if "[needs-user]" in self.activity_text(text).lower())
+                if "[needs-user]" in agent_message(text).lower())
             # The last exchange is the last inserted agent message, independent
             # of the system clock, urgency, shared user posts and read receipts.
             workers = {row["task_id"]: row for row in db.execute("""
@@ -265,7 +273,7 @@ class Console:
                                      worker_messages=exchange["total"] if exchange else 0,
                                      last_exchange=dict(sender=exchange["sender"], at=timestamp(exchange["created_at"]))
                                      if exchange else None,
-                                     decisions=decisions[name], projects=projects(task, self.activity_text),
+                                     decisions=decisions[name], projects=projects(task),
                                      agent=d["agent"] if d.get("agent") in AGENTS else "",
                                      assistants=self.roster(name, live),
                                      attention=running and bool(d.get("reported")), report=bool(version), report_version=version))
@@ -282,7 +290,7 @@ class Console:
             version = report_version(self.home.report(task.id)) or archives.get(task.id, {}).get("files", {}).get(REPORT, {}).get("sha256")
             rows.append(dict(self.standing(task, live), id=task.id, title=self.clean(data["title"]),
                              created=timestamp(data["created"]), session="", attention=False,
-                             projects=projects(task, self.activity_text),
+                             projects=projects(task),
                              unread=unread.get(task.id, (0, 0))[0], report=bool(version), report_version=version))
         status = self.direct_status(live)
         if self.supervisor is not None:
@@ -342,7 +350,7 @@ class Console:
             raise ValueError("unexpected dispatch query")
         task = self.task(task_id)
         with self.messages.connect() as db:
-            return dispatch(task, db, self.home.root / "shared-supervisor", self.activity_text)
+            return dispatch(task, db, self.home.root / "shared-supervisor", agent_message)
 
     def prompt(self, task_id, query):
         """The first dispatched brief, never a draft, current goal or terminal capture."""
@@ -406,9 +414,12 @@ class Console:
         task = self.task(task_id)
         frame = self.messages.conversation(Principal(USER), task.id, acknowledge=False,
                                            **feed_cursor(query, allow_empty=True))
+        conversation_files(self.messages, task.id, frame["messages"])
         messages = []
         for row in frame["messages"]:
             item = {k: row[k] for k in ("id", "sender", "priority", "status", "created_at")}
+            if "attachment" in row:
+                item["attachment"] = row["attachment"]
             item["content"] = self.clean(row["content"])
             item["topics"] = topics(task, item["content"])
             messages.append(item)
@@ -425,23 +436,10 @@ class Console:
         task = self.task(task_id)
         self.messages.save_task(task.data, import_only=True)
         frame = self.messages.conversation(Principal(USER), task_id, **self.cursor(query))
+        conversation_files(self.messages, task_id, frame["messages"])
         for row in frame["messages"]:
             row["topics"] = topics(task, self.clean(row["content"]))
         return frame
-
-    def activity_text(self, content):
-        # Only short coordination notes. Never fall back to terminal captures,
-        # transcripts or journal entries when a note is absent or unsafe.
-        if len(content) > 1200 or re.search(
-                r"[\x00-\x1f\x7f\u2028-\u202e\u2066-\u2069]|\x60\x60\x60|^\s*[$>%#] |"
-                r"^\s*(?:\[?(?:DEBUG|TRACE|INFO|WARN|ERROR)\b|\d{4}-\d\d-\d\d[T ]\d\d:)|"
-                r"(?:[\w.-]+@\S+[$#]|[?&](?:key|sig|auth)=|<think|<analysis|<reasoning)|"
-                r"\b(?:private|internal only|analysis|chain.of.thought|"
-                r"reasoning|terminal (?:output|log)|traceback|stdout|stderr|bearer|password|passwd|"
-                r"secret|token|api.key|credential|authorization|cookie|private.key)\b|"
-                r"私有|推理过程|思维链|终端日志|密钥|[A-Za-z0-9_/-]{40,}", content, re.I):
-            return "Content withheld"
-        return self.clean(content)
 
     def channel_message(self, row):
         clean = self.clean if row["sender"] == USER else agent_message
@@ -484,7 +482,7 @@ class Console:
         if not record:
             raise ValueError("assistant unavailable")
         return dict(self.assistant_summary(record, census(self.runner)), task=task_id,
-                    brief=self.activity_text(record["brief"]), answer=self.activity_text(record["answer"]))
+                    brief=agent_message(record["brief"]), answer=agent_message(record["answer"]))
 
     def topic_history(self, task_id, query):
         return self.activity(task_id, query, combined=True)
@@ -504,20 +502,25 @@ class Console:
                                     (task_id, -1 if combined else 20)))
         obstacles = []
         for item in task.data.get("obstacles", []):
-            title = self.activity_text(item["title"])
+            title = agent_message(item["title"])
             for event in item["sightings"] + item.get("history", []):
                 status = event.get("event") or event["status"]
                 if status in (*STATUSES, RESOLVED, REOPENED):
                     obstacles.append(dict(at=timestamp(event["at"]), status=status, text=title))
         obstacles.sort(key=lambda event: event["at"], reverse=True)
+        if combined:
+            rows = [dict(row) for row in rows]
+            conversation_files(self.messages, task.id, rows)
         messages = []
         for row in rows[:30]:
             clean = self.clean if row["channel"] == USER else agent_message
             text = clean(row["content"])
+            if combined and "attachment" in row:
+                text = (text + "\n" + row["attachment"]["name"]).strip()
             messages.append(dict(id=row["id"], sender=row["sender"], receiver=row["receiver"],
                                  at=timestamp(row["created_at"]), text=text, **workload_fields(row, text)))
         items = [dict(id=r["id"], status=r["status"], at=timestamp(r["updated_at"]),
-                      text=self.activity_text(r["content"])) for r in todos if r["status"] in TODO_STATES]
+                      text=agent_message(r["content"])) for r in todos if r["status"] in TODO_STATES]
         for entry in messages + items + obstacles[:20]:
             entry["topics"] = topics(task, entry["text"])
         for item in items:
@@ -549,6 +552,7 @@ class Console:
 
     def direct_conversation(self, query):
         frame = self.messages.conversation(Principal(USER), DIRECT, **self.cursor(query))
+        conversation_files(self.messages, DIRECT, frame["messages"])
         known = set(self.home.task_ids())
         for message in frame["messages"]:
             self.direct_message(message, known)
@@ -633,7 +637,7 @@ def handler(console):
             if not origin or not self.conversation_request(origin):
                 return
             match = re.fullmatch(r"/api/(messages|channel|deletion)/([a-z0-9][a-z0-9-]{0,63})", self.path)
-            if not match and self.path != DIRECT_PATH:
+            if not match and self.path not in (DIRECT_PATH, "/api/telegram"):
                 self.send_error(404)
                 return
             try:
@@ -644,6 +648,9 @@ def handler(console):
                     raise ValueError("invalid message size")
                 self.connection.settimeout(5)
                 data = json.loads(self.rfile.read(int(sizes[0])))
+                if self.path == "/api/telegram":
+                    code, result = console.telegram.request(data)
+                    return self.respond("application/json", json.dumps(result).encode(), POLICY, origin, code)
                 if not match:
                     body = console.post_direct(data)
                 elif match[1] == "deletion":
@@ -670,6 +677,12 @@ def handler(console):
                 return
             try:
                 target = urlsplit(self.path)
+                file = re.fullmatch(r"/api/telegram/files/([0-9a-f]{32})", self.path)
+                if file:
+                    if not self.conversation_request(origin):
+                        return
+                    return self.respond("application/octet-stream", download_by_key(console.messages, file[1]),
+                                        POLICY, origin)
                 match = re.fullmatch(r"/api/(messages|channel|assistant|activity|summary|topics|dispatch|prompt|preview|deletion)/([a-z0-9][a-z0-9-]{0,63})", target.path)
                 if match or target.path == DIRECT_PATH:
                     if not self.conversation_request(origin):
@@ -695,7 +708,11 @@ def handler(console):
 
         def respond(self, mime, body, policy, origin, code=200):
             self.send_response(code)
-            self.send_header("Content-Type", mime + "; charset=utf-8")
+            if mime == "application/octet-stream":
+                self.send_header("Content-Disposition", "attachment")
+                self.send_header("Content-Type", mime)
+            else:
+                self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Content-Security-Policy", policy.replace("{origin}", origin))
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.send_header("X-Content-Type-Options", "nosniff")

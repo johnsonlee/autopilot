@@ -40,6 +40,8 @@ maintain is configuration; what can be fetched again is cache.
 | your records of a task: `task.json`, `ledger.jsonl`, `evidence/`, `prompts/`, `analysis.json`, `reports/`, `records.html` | `XDG_STATE_HOME` | `~/.local/state/autopilot/supervisor/<task-id>/` | durable history |
 | the cross-task report, its state, index and snapshots | `XDG_STATE_HOME` | `~/.local/state/autopilot/supervisor/retro/` | durable history |
 | the archive of closed tasks and its manifest | `XDG_STATE_HOME` | `~/.local/state/autopilot/supervisor/archive/` | durable history |
+| Telegram pairing and private attachments | `XDG_STATE_HOME` | `~/.local/state/autopilot/supervisor/telegram/` | private files in `files/`, staged copies in `outgoing/`, bot token in the OS credential store |
+| Telegram task attachments | `XDG_STATE_HOME` | `~/.local/state/autopilot/supervisor/<task-id>/telegram/` | retained with the task |
 | the candidate overlay; the record of write-backs | `XDG_STATE_HOME` | `~/.local/state/autopilot/supervisor/playbook/`, `supervisor/contributions.json` | written by commands, read by the next task |
 | the inner agent's directory: `JOURNAL.md`, `scripts/`, `goals/`, `checkpoints/`, `playbook/scripts/` | `XDG_STATE_HOME` | `~/.local/state/autopilot/tasks/<task-id>/` | durable history |
 | shared clones of the repositories tasks work on | `XDG_DATA_HOME` | `~/.local/share/autopilot/repositories/<owner>/<repository>/` | your code: a shared clone holds the branches and the unpushed commits of every worktree made from it, which exist nowhere else |

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .acceptance import frozen_bar
 from .console_compounding import compounding
+from .console_redact import agent_message
 from .messaging import TODO_STATES
 from .pr import PullRequest
 from .storage import Preserve, read_regular
@@ -34,7 +35,7 @@ def _dispatched_plan(task, number):
     return {}
 
 
-def _skill_project(task, clean):
+def _skill_project(task):
     # The check path may refer to the dispatcher's checkout. Never access it
     # or expose its parents. Confirm the skill against the task's own copy.
     try:
@@ -42,7 +43,7 @@ def _skill_project(task, clean):
         artifact = Path(plan["check"]["artifact"])
         name = artifact.parent.name
         if (artifact.name != "SKILL.md" or ".." in artifact.parts
-                or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name) or clean(name) != name):
+                or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name) or agent_message(name) != name):
             return []
         root = task.home.task_dir(check_task_id(task.id))
         data = read_regular(root / name / "SKILL.md", 65536).decode("utf-8").replace("\r\n", "\n")
@@ -55,16 +56,16 @@ def _skill_project(task, clean):
     return []
 
 
-def projects(task, clean):
+def projects(task):
     """Prefer recorded repositories. A standalone skill can be a project in its own right."""
     names = {}
     repos = task.data.get("repos")
     if repos == []:
-        return _skill_project(task, clean)
+        return _skill_project(task)
     for repo in repos if isinstance(repos, list) else []:
         slug = repo.get("slug") if isinstance(repo, dict) else None
         if (isinstance(slug, str) and re.fullmatch(_REPO, slug, re.ASCII | re.I)
-                and not {".", ".."}.intersection(slug.split("/")) and clean(slug) == slug):
+                and not {".", ".."}.intersection(slug.split("/")) and agent_message(slug) == slug):
             names.setdefault(slug.lower(), slug)
     return list(names.values())
 
@@ -203,7 +204,9 @@ def acceptance(task, db, clean):
     for row in rows:
         match = re.fullmatch(r"\[acceptance:\d+:([1-9]\d{0,5})\] (.+)", row["content"])
         if match and int(match[1]) <= len(items):
-            items[int(match[1])-1].update(report=clean(match[2]), at=row["created_at"])
+            # Filter the intact envelope so escaped JSON fields are masked before display.
+            report = clean(row["content"]).removeprefix(row["content"][:match.start(2)])
+            items[int(match[1])-1].update(report=report, at=row["created_at"])
     return dict(round=task.round, items=items)
 
 

@@ -383,41 +383,151 @@
     <h2 id="settings-title">Settings</h2>
     <button id="settings-close" class="icon-button" aria-label="Close settings" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg></button>
   </header>
-  <div class="preferences">
-    <h3 id="appearance">Appearance</h3>
-    <div id="themes" role="radiogroup" aria-labelledby="appearance">
-      <label class="card system-card">
-        <input type="radio" name="theme" id="theme-system" value="system">
-        <span class="preview" aria-hidden="true"><span class="mini"><span class="mini-side"><em></em><em></em><em></em><em></em></span>
-            <span class="mini-main"><span class="mini-head"></span><span class="mini-line"></span><span class="mini-line second"></span><span class="mini-input"></span></span></span><span class="mini"><span class="mini-side"><em></em><em></em><em></em><em></em></span>
-            <span class="mini-main"><span class="mini-head"></span><span class="mini-line"></span><span class="mini-line second"></span><span class="mini-input"></span></span></span></span>
-        <span class="caption"><svg aria-hidden="true"><use href="#i-system"/></svg>System</span>
-      </label>
-      <label class="card light-card">
-        <input type="radio" name="theme" id="theme-light" value="light">
-        <span class="preview" aria-hidden="true"><span class="mini"><span class="mini-side"><em></em><em></em><em></em><em></em></span>
-            <span class="mini-main"><span class="mini-head"></span><span class="mini-line"></span><span class="mini-line second"></span><span class="mini-input"></span></span></span></span>
-        <span class="caption"><svg aria-hidden="true"><use href="#i-light"/></svg>Light</span>
-      </label>
-      <label class="card dark-card">
-        <input type="radio" name="theme" id="theme-dark" value="dark">
-        <span class="preview" aria-hidden="true"><span class="mini"><span class="mini-side"><em></em><em></em><em></em><em></em></span>
-            <span class="mini-main"><span class="mini-head"></span><span class="mini-line"></span><span class="mini-line second"></span><span class="mini-input"></span></span></span></span>
-        <span class="caption"><svg aria-hidden="true"><use href="#i-dark"/></svg>Dark</span>
-      </label>
+  <div class="settings-body" id="settings-body">
+    <div class="settings-nav" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
+      <span aria-hidden="true">General</span>
+      <button role="tab" id="tab-appearance" aria-controls="settings-appearance" aria-selected="true">
+        <svg aria-hidden="true"><use href="#i-light"/></svg>Appearance</button>
+      <button role="tab" id="tab-layout" aria-controls="settings-layout" aria-selected="false" tabindex="-1">
+        <svg aria-hidden="true"><use href="#i-sidebar"/></svg>Layout</button>
+      <span aria-hidden="true">Telegram</span>
+      <button role="tab" id="tab-account" aria-controls="settings-account" aria-selected="false" tabindex="-1">
+        <svg aria-hidden="true"><use href="#i-user"/></svg>Account</button>
+      <button role="tab" id="tab-channels" aria-controls="settings-channels" aria-selected="false" tabindex="-1">
+        <svg aria-hidden="true"><use href="#i-send"/></svg>Channel posts</button>
     </div>
-    <h3 class="layout">Layout</h3>
-    <label class="setting">
-      <span><strong>Navigation sidebar</strong><small>Show projects and tasks on the left.</small></span>
-      <input type="checkbox" role="switch" id="show-sidebar">
-    </label>
-    <label class="setting">
-      <span><strong>System resources</strong><small>Show CPU, memory, disk and network usage in the sidebar.</small></span>
-      <input type="checkbox" role="switch" id="show-system">
-    </label>
+    <div class="preferences" id="preferences">
+      <section id="settings-appearance" role="tabpanel" aria-labelledby="tab-appearance">
+        <h3 id="appearance">Appearance</h3>
+        <p>Choose a theme or follow your system settings.</p>
+        <div id="themes" role="radiogroup" aria-labelledby="appearance">
+          <label class="card system-card">
+            <input type="radio" name="theme" id="theme-system" value="system">
+            <span class="preview" aria-hidden="true"><span class="mini"><span class="mini-side"><em></em><em></em><em></em><em></em></span>
+                <span class="mini-main"><span class="mini-head"></span><span class="mini-line"></span><span class="mini-line second"></span><span class="mini-input"></span></span></span><span class="mini"><span class="mini-side"><em></em><em></em><em></em><em></em></span>
+                <span class="mini-main"><span class="mini-head"></span><span class="mini-line"></span><span class="mini-line second"></span><span class="mini-input"></span></span></span></span>
+            <span class="caption"><svg aria-hidden="true"><use href="#i-system"/></svg>System</span>
+          </label>
+          <label class="card light-card">
+            <input type="radio" name="theme" id="theme-light" value="light">
+            <span class="preview" aria-hidden="true"><span class="mini"><span class="mini-side"><em></em><em></em><em></em><em></em></span>
+                <span class="mini-main"><span class="mini-head"></span><span class="mini-line"></span><span class="mini-line second"></span><span class="mini-input"></span></span></span></span>
+            <span class="caption"><svg aria-hidden="true"><use href="#i-light"/></svg>Light</span>
+          </label>
+          <label class="card dark-card">
+            <input type="radio" name="theme" id="theme-dark" value="dark">
+            <span class="preview" aria-hidden="true"><span class="mini"><span class="mini-side"><em></em><em></em><em></em><em></em></span>
+                <span class="mini-main"><span class="mini-head"></span><span class="mini-line"></span><span class="mini-line second"></span><span class="mini-input"></span></span></span></span>
+            <span class="caption"><svg aria-hidden="true"><use href="#i-dark"/></svg>Dark</span>
+          </label>
+        </div>
+      </section>
+      <section id="settings-layout" role="tabpanel" aria-labelledby="tab-layout" hidden>
+        <h3>Layout</h3>
+        <label class="setting">
+          <span><strong>Navigation sidebar</strong><small>Show projects and tasks on the left on wide screens.</small></span>
+          <input type="checkbox" role="switch" id="show-sidebar">
+        </label>
+        <label class="setting">
+          <span><strong>System resources</strong><small>Show CPU, memory, disk and network usage in the sidebar.</small></span>
+          <input type="checkbox" role="switch" id="show-system">
+        </label>
+      </section>
+      <div id="telegram">
+        <section id="settings-account" role="tabpanel" aria-labelledby="tab-account" hidden>
+          <h3 id="telegram-title">Telegram account</h3>
+          <p id="telegram-status" role="status" tabindex="-1"></p>
+          <p id="telegram-access" hidden>Only approve your own account. It can control Supervisor and will receive Supervisor replies, RSI proposals and updates for tasks without a project channel.</p>
+          <p id="telegram-routing" hidden></p>
+          <p id="telegram-error" role="alert"></p>
+          <form id="telegram-pair" autocomplete="off" hidden>
+            <input id="telegram-token" type="password" aria-label="Telegram bot token" placeholder="Bot token from @BotFather"
+                   autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" enterkeyhint="go" required>
+            <button class="action" id="telegram-continue" type="submit">Continue</button>
+          </form>
+          <div id="telegram-actions">
+            <a class="action" id="telegram-link" target="_blank" rel="noreferrer noopener" hidden>Open Telegram</a>
+            <button class="action" id="telegram-confirm" hidden>Approve account</button>
+            <button class="action" id="telegram-cancel" hidden>Cancel</button>
+            <button class="action" id="telegram-start" hidden>Start</button>
+            <button class="action" id="telegram-disconnect" hidden>Disconnect</button>
+            <button class="action" id="telegram-retry" hidden>Retry</button>
+          </div>
+        </section>
+        <section id="settings-channels" role="tabpanel" aria-labelledby="tab-channels" hidden>
+          <h3>Channel posts</h3>
+          <div id="telegram-channel-unavailable">
+            <p id="telegram-channel-hint" role="status">Checking connection…</p>
+            <button class="action" id="telegram-channel-account" hidden>Telegram account</button>
+          </div>
+          <div id="telegram-channel" hidden>
+            <label class="channel-field select-control">Project
+              <select id="telegram-channel-project"></select>
+              <svg aria-hidden="true" viewBox="0 0 12 8"><path d="m1 1.5 5 5 5-5"/></svg>
+            </label>
+            <p id="telegram-channel-policy"></p>
+            <p id="telegram-channel-info" role="status" tabindex="-1"></p>
+            <p id="telegram-channel-result" role="status"></p>
+            <div id="telegram-channel-setup">
+              <p><a id="telegram-channel-add" target="_blank" rel="noreferrer noopener">Add bot to channel</a> with Post Messages permission.</p>
+              <form id="telegram-channel-form" autocomplete="off">
+                <input id="telegram-channel-target" type="text" aria-label="Telegram channel" placeholder="@channel, ID or post link"
+                       autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" maxlength="256" required>
+                <button class="action" id="telegram-channel-check" type="submit">Check channel</button>
+              </form>
+            </div>
+            <div id="telegram-channel-preview" hidden>
+              <label class="setting">
+                <span><strong>Include photos and files</strong><small>File contents are shared without redaction.</small></span>
+                <input type="checkbox" role="switch" id="telegram-channel-files">
+              </label>
+              <div class="telegram-channel-actions">
+                <button class="action" id="telegram-channel-enable">Enable posts</button>
+                <button class="action" id="telegram-channel-cancel">Cancel</button>
+              </div>
+            </div>
+            <div class="telegram-channel-actions" id="telegram-channel-active" hidden>
+              <button class="action" id="telegram-channel-test">Send test post</button>
+              <button class="action" id="telegram-channel-move">Move to project</button>
+              <button class="action" id="telegram-channel-disable">Turn off posts</button>
+            </div>
+            <form id="telegram-channel-mapping" hidden>
+              <label class="channel-field select-control">Move to project
+                <select id="telegram-channel-assignment" required></select>
+                <svg aria-hidden="true" viewBox="0 0 12 8"><path d="m1 1.5 5 5 5-5"/></svg>
+              </label>
+              <p>Only this project will post here. Its private copies will stop. Attachment settings stay the same.</p>
+              <div class="telegram-channel-actions">
+                <button class="action" id="telegram-channel-assign" type="submit">Move channel</button>
+                <button class="action" id="telegram-channel-back" type="button">Cancel</button>
+              </div>
+            </form>
+            <p id="telegram-channel-error" role="alert"></p>
+          </div>
+        </section>
+      </div>
+    </div>
   </div>
-  <footer><svg aria-hidden="true"><use href="#i-lock"/></svg><span>Changes apply automatically and stay in this browser.</span><button id="done">Done</button></footer>
+  <footer><svg aria-hidden="true"><use href="#i-lock"/></svg><span id="settings-location">Saved in this browser</span><button id="done">Done</button></footer>
 </dialog>
+<section id="mobile-settings" aria-labelledby="settings-heading" hidden>
+  <header>
+    <button id="settings-back"><svg aria-hidden="true"><use href="#i-down"/></svg>Back</button>
+    <h2 id="settings-heading" tabindex="-1">Settings</h2>
+  </header>
+  <div id="settings-index">
+    <h3>General</h3>
+    <div>
+      <button id="open-appearance"><svg aria-hidden="true"><use href="#i-light"/></svg>Appearance<span id="current-theme"></span></button>
+      <button id="open-layout"><svg aria-hidden="true"><use href="#i-sidebar"/></svg>Layout</button>
+    </div>
+    <h3>Telegram</h3>
+    <div>
+      <button id="open-account"><svg aria-hidden="true"><use href="#i-user"/></svg>Account<span id="account-state"></span></button>
+      <button id="open-channels"><svg aria-hidden="true"><use href="#i-send"/></svg>Channel posts<span id="channel-count"></span></button>
+    </div>
+  </div>
+</section>
 <dialog id="task-picker" aria-labelledby="task-picker-title">
   <header>
     <h2 id="task-picker-title"><svg aria-hidden="true"><use href="#i-autopilot"/></svg>Autopilot<span class="sr"> navigation</span></h2>
