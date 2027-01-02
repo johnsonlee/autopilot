@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from .support import Case, Result
 from autopilot.agent_messaging import TOKEN
-from autopilot.helper_goal import pending_goal, run_goal
+from autopilot.helper_goal import goal_digest, pending_goal, run_goal
 from autopilot.storage import durable_json
 
 
@@ -114,6 +114,30 @@ class HelperGoalTest(Case):
         self.assertEqual(self.execute(*prefix, self.item(), self.done("interrupted"), self.goal("paused")), Result(1))
         self.spawn.side_effect = OSError("secret details")
         self.assertEqual(run_goal(self.root, self.objective, self.prompt, 600), Result(1))
+
+    def test_handoff_replaces_role_before_resuming_the_same_thread(self):
+        old = {"goal": {"status": "complete", "objective": "Previous task"}}
+        transfer = dict(id=self.thread, handoff=goal_digest("Previous task"))
+        for before in (old, self.goal("paused")):  # also recover after changing the objective
+            durable_json(self.state, transfer)
+            result = self.execute({}, before, {}, {}, {}, {}, {}, self.item(), self.done(),
+                                  self.goal("active"), {}, request="new")
+            self.assertEqual(result, Result(0, "Answer"))
+            self.assertNotIn("thread/start", self.methods)
+            self.assertEqual(self.methods[2:6], ["thread/goal/get", "thread/goal/set", "thread/resume",
+                                                 "thread/inject_items"])
+            self.assertEqual(self.calls[3]["params"], dict(threadId=self.thread, objective=self.objective,
+                                                           status="paused"))
+            self.assertEqual(self.calls[4]["params"], dict(threadId=self.thread, cwd=str(self.root),
+                                                           excludeTurns=True, developerInstructions=self.objective,
+                                                           sandbox="read-only", approvalPolicy="never"))
+            self.assertEqual(self.calls[5]["params"]["items"][0]["role"], "developer")
+            self.assertEqual(json.loads(self.state.read_text()), {"id": self.thread})
+        for goal in (self.goal("active"), {"goal": dict(status="complete", objective="Unrelated")}):
+            durable_json(self.state, transfer)
+            self.assertEqual(self.execute({}, goal), Result(1))
+            self.assertNotIn("thread/resume", self.methods)
+            self.assertEqual(json.loads(self.state.read_text()), transfer)
 
     def test_timeout_terminates_the_cli_and_returns_no_output(self):
         with mock.patch("autopilot.helper_goal.threading.Timer") as timer:

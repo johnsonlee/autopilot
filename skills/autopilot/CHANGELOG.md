@@ -4,6 +4,15 @@ Every version of the skill, newest first. Changes are described under `[Unreleas
 release workflow turns that section into a version when it is merged, and sets
 `metadata.version` in SKILL.md to match. Nothing else changes a version.
 
+## [Unreleased]
+
+### Added
+
+- Start one global deputy and one independent improvement reviewer with
+  the supervisor. Delegate checks across tasks, add deputies on demand or
+  retain a live Codex worker or assistant thread as a deputy when a task
+  passes verification. The watchdog restores interrupted sessions.
+
 ## [0.27.0] - 2027-01-02
 
 ### Added

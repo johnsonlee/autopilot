@@ -132,7 +132,7 @@ class Console:
         if shared.paused.exists() or shared._held(shared.root / "watchdog.lock"):
             return
         # Checking demand opens the message database. Never create it just to poll.
-        if (shared.keepalive.exists() or shared.rsi.config.exists()
+        if (shared.keepalive.exists() or shared.rsi.config.exists() or shared.deputies.path(1).exists()
                 or (shared.messages.path.exists() and shared.demand())):
             shared.ensure()
 

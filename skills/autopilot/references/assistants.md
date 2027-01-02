@@ -1,5 +1,8 @@
 # Delegating work while supervising
 
+[Global deputies](#global-deputies) · [Worker access](#worker-access) ·
+[Supervisor controls](#supervisor-controls) · [Session boundaries](#session-boundaries)
+
 Each open task dispatched under shared supervision has one primary worker and two
 read-only assistant slots by default. The worker and supervisor share that limit.
 A slot starts a session on its first assignment. An unused slot costs no model
@@ -8,6 +11,45 @@ turns. Separate slots can investigate independent questions at the same time.
 The worker owns implementation. The supervisor owns priorities, user replies,
 cross-task decisions and final acceptance. Delegate work that would delay a reply
 and return to `AP --json supervisor inbox --timeout 45`. Verify findings independently.
+
+## Global deputies
+
+The supervisor starts with one read-only deputy for cross-task work and one
+[RSI reviewer](monitoring.md#dedicated-supervisor-review) for process improvements.
+Neither uses a task slot. Idle deputies wait locally. Use a narrow brief with
+permitted sources and keep evidence from different projects separate.
+
+```
+AP supervisor deputy list
+AP supervisor deputy send --file brief.md
+AP supervisor deputy start --file another.md
+AP supervisor inbox --timeout 45
+AP supervisor ack @deputy TOKEN
+AP supervisor deputy send --slot 2 --file follow-up.md
+AP supervisor deputy stop --slot 2
+```
+
+Send defaults to slot 1. Start adds a deputy when the machine has capacity.
+Return to the inbox immediately. Verify the answer before acknowledging its
+token. A busy slot or an unacknowledged answer cannot be overwritten. Only idle
+extra deputies can be retired. Pause and resume apply to the whole supervisor team.
+
+When a task passes verification, the supervisor can add `--promote worker` or
+`--promote assistant:N` to its usual `AP stop TASK --outcome achieved` command.
+Choose a relevant live Codex session. Wait for the current turn to finish and
+acknowledge an assistant's result first. Promotion requires a matching worker
+goal from the current dispatch or the assistant's own saved thread. If identity
+or completion is uncertain, wait and retry. A regular stop requests no transfer.
+
+Autopilot uses `--no-daemon` for local Codex workers when the CLI supports it.
+This lets the worker release the thread when its pane exits. A shared daemon
+can retain ownership after the pane closes. Remote, cloud and daemon-owned
+threads are ineligible for transfer.
+
+Closure ends task access. On the first new brief the deputy resumes the same
+Codex thread in its own directory under a read-only goal, without task messaging
+credentials. Claude and Devin can serve new briefs with bounded history. They
+cannot transfer a live thread.
 
 ## Worker access
 
@@ -71,9 +113,9 @@ closure. Worker-owned slots still report exits for manual review.
 ## Session boundaries
 
 A detached tmux session uses the supervisor's configured CLI in its own directory.
-Supervisor-owned Codex assistants keep an independent read-only goal per slot.
+Codex assistants keep an independent read-only goal per slot regardless of owner.
 The goal waits between briefs. Claude and Devin receive the service goal with each
-brief. Worker-owned assistants use one-shot turns. Each brief includes the latest
+brief. Each brief includes the latest
 16,000 characters of redacted briefs and successful findings. The brief and answer
 are each limited to 16,000 characters. Each turn times out at 30 minutes.
 Idle sessions wait locally without model requests.
