@@ -71,7 +71,7 @@ function projectTeams() {
         const height = view.scrollHeight, offset = view.scrollTop;
         const follow = nearBottom(view), count = thread.rows.size;
         for (const note of messages) renderMessage(note, thread, log);
-        if (messages.length) foldMessages(log);
+        if (messages.length) groupMessages(log);
         el("channel-empty").textContent = thread.rows.size ? "" : "No messages in this channel yet.";
         if (older) view.scrollTop = offset + view.scrollHeight - height;
         else if (follow || !thread.loaded) {

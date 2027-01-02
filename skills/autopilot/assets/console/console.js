@@ -117,7 +117,6 @@ function layout() {
         if (wide) inspector.show();
         else inspector.showModal();
     }
-    fitConversations();
     restoreAnchor(anchor);
 }
 function sidebarToggleState(id, sidebar, collapsed) {
@@ -950,11 +949,6 @@ function copyAction(source, label = redaction.test(source) ? "Copy redacted Mark
     return action;
 }
 
-function excerptText(block) {
-    if (!block.children?.length) return block.textContent;
-    const join = ["UL","OL","TABLE"].includes(block.tagName) ? "\n" : block.tagName === "TR" ? "  " : "";
-    return Array.from(block.childNodes || block.children, excerptText).join(join);
-}
 // Interpret only protocol prefixes from their producers. Keep user text,
 // embedded examples and copy sources intact.
 function updateText(sender, source, event) {
@@ -994,7 +988,7 @@ function workloadSummary(event) {
 }
 
 // An assessment is a numbered part of a round. Keep the original message
-// for copy and exact-repeat checks, and present the same verdict as Overview.
+// for copying and present the same verdict as Overview.
 function acceptanceUpdate(sender, text) {
     if (sender !== "supervisor") return;
     const parts = /^\[acceptance:([1-9]\d*):([1-9]\d*)\]\s*(\{[\s\S]*)$/.exec(text);
@@ -1013,18 +1007,13 @@ function acceptanceUpdate(sender, text) {
     return {round, status, heading, summary:read(lead), detail};
 }
 
-function assessmentBody(review, activityKey) {
+function assessmentBody(review, showRound = false) {
     const body = node("div", "", "assessment");
     body.dataset.result = review.status;
-    const round = activityKey ? "Round " + review.round + " · " : "";
+    const round = showRound ? "Round " + review.round + " · " : "";
     body.append(node("strong", round + review.heading));
     if (review.summary) body.append(inline(node("p"), review.summary));
-    if (review.detail.length) {
-        const more = node("details");
-        more.append(node("summary", "Details"), ...review.detail.map(text => inline(node("p"), text)));
-        if (activityKey) rememberToggle(more, conversation.expanded, activityKey);
-        body.append(more);
-    }
+    for (const text of review.detail) body.append(inline(node("p"), text));
     return body;
 }
 
@@ -1040,133 +1029,28 @@ function messageBody(row, text, topics, event) {
     // directions and worker replies with additional context as messages.
     if (update.summary && event && event.priority !== 3 && !topics.length) {
         row.dataset.workload = "true";
-        row.repeat.header.replaceChildren(row.repeat.time);
+        row.meta.header.replaceChildren(row.meta.time);
         return node("p", roles[event.sender] + " · " + update.summary, "workload");
     }
     const topic = topics.find(name => name !== unassigned);
     row.eventTopic = topic;
     row.eventLabel = topic || update.label;
-    if (update.label) row.repeat.header.append(node("span", update.label, "update-label"));
-    const body = markdown(update.text);
-    // Keep assignments, decisions, results and priority alerts in full.
-    const important = /\[(?:decision|needs-user|blocked|blocker|result|verification|acceptance(?::\d+:\d+)?|high|urgent)\]/i.test(text) ||
-        /？|\?(?=\s|$)/.test(text);
-    if (row.repeat && (row.repeat.priority ?? 1) < 2 && !important) row.messageLayout = {body};
-    return body;
+    if (update.label) row.meta.header.append(node("span", update.label, "update-label"));
+    return markdown(update.text);
 }
-
-function messageDisclosure(body) {
-    // Native disclosure keeps the complete Markdown searchable and prevents
-    // hidden links or code panels from receiving focus before expansion.
-    const disclosure = node("details", "", "message-detail");
-    const summary = node("summary");
-    const preview = Array.from(body.children, excerptText).join("\n").trim();
-    const excerpt = preview.match(/^.{0,1024}/su)[0];
-    summary.append(node("span", excerpt + (excerpt.length < preview.length ? "…" : ""), "message-excerpt"),
-        node("span", "Show more", "message-expand"), node("span", "Show less", "message-collapse"));
-    summary.onclick = () => {
-        if (!disclosure.open) return;
-        // Shrinking a long message must not leave the reader several messages below it.
-        const view = disclosure.closest("#viewport,#channel-view");
-        const bottom = summary.getBoundingClientRect().bottom;
-        window.requestAnimationFrame(() => {
-            if (view && !disclosure.open && view.contains(disclosure))
-                view.scrollTop += summary.getBoundingClientRect().bottom - bottom;
-        });
-    };
-    disclosure.append(summary);
-    return disclosure;
-}
-
-// Measure the rendered Markdown at its full column width. On a width or
-// font change, expose closed bodies for a single batched layout before paint.
-let messageFontVersion = 0;
-function fitMessages(list) {
-    const width = list.clientWidth;
-    if (!width) return;
-    const pending = [];
-    for (const row of list.children) {
-        const item = row.messageLayout;
-        if (!item || row.hidden || (item.width === width && item.font === messageFontVersion)) continue;
-        item.width = width;
-        item.font = messageFontVersion;
-        if (item.detail) {
-            item.open = item.detail.open;
-            item.detail.open = true;
-        }
-        pending.push(row);
-    }
-    for (const {messageLayout:item} of pending) {
-        const line = parseFloat(window.getComputedStyle(item.body).lineHeight);
-        item.long = item.body.getBoundingClientRect().height > line * 6 + 1;
-    }
-    const focus = document.activeElement;
-    let restoreFocus;
-    for (const row of pending) {
-        const item = row.messageLayout;
-        const {body, detail} = item;
-        const focused = body.contains(focus);
-        if (item.long) {
-            if (!detail) {
-                item.detail = messageDisclosure(body);
-                row.insertBefore(item.detail, body);
-                item.detail.append(body);
-                if (focused) restoreFocus = focus === body ? item.detail.firstElementChild : focus;
-            }
-            item.detail.open = Boolean(item.open || (focused && focus !== body));
-        } else if (detail) {
-            if (focused) restoreFocus = focus;
-            else if (detail.contains(focus)) {
-                body.tabIndex = -1;
-                restoreFocus = body;
-            }
-            row.insertBefore(body, detail);
-            detail.remove();
-            item.detail = null;
-        }
-    }
-    restoreFocus?.focus({preventScroll:true});
-}
-
-function fitConversations() {
-    fitMessages(messages);
-    fitMessages(el("channel-log"));
-}
-if (window.ResizeObserver) {
-    const observer = new window.ResizeObserver(fitConversations);
-    observer.observe(viewport);
-    observer.observe(el("channel-view"));
-}
-document.fonts?.addEventListener("loadingdone", () => {
-    messageFontVersion++;
-    fitConversations();
-});
 
 const messageTime = new Intl.DateTimeFormat([], {hour:"2-digit", minute:"2-digit", hourCycle:"h23"});
 const messageSeconds = new Intl.DateTimeFormat([], {hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23"});
 
-// Keep a DOM row for every original message, with its own timestamp, copy
-// action, topics and receipt. Never infer equality from rendered Markdown.
-function repeatSource(row, text, priority, at, header, time, receipt) {
-    // Withheld rows are a run of placeholders, never proof of equal source text.
-    const withheld = !receipt && row.dataset.sender !== "user" && text === "Content withheld";
-    const opaque = !text || redaction.test(text) ||
-        (receipt && row.dataset.sender === "user" && text.startsWith("[shared with worker] "));
-    const day = new Date(at * 1000).toLocaleDateString();
-    row.repeat = {text:opaque ? null : text, withheld, priority, at, day, header, time, receipt};
-    time.textContent = messageTime.format(at * 1000);
-    time.title = day + " " + messageSeconds.format(at * 1000);
-}
-
 function markMessageGroup(row, label, previous) {
-    const item = row.repeat;
+    const item = row.meta;
     row.dataset.continued = String(Boolean(previous));
     row.dataset.follow = String(previous?.dataset.sender === row.dataset.sender);
     // Identically timed criteria share a visible time. Preserve the full time on
     // each heading and keep a separate header for a priority or receipt.
     if (row.reviewRound) {
         row.dataset.sameTime = String(previous?.reviewRound === row.reviewRound &&
-            Math.floor(previous.repeat.at / 60) === Math.floor(item.at / 60));
+            Math.floor(previous.meta.at / 60) === Math.floor(item.at / 60));
         row.querySelector(".assessment").title = item.time.title;
     }
     if (!label) {
@@ -1187,34 +1071,35 @@ function markMessageGroup(row, label, previous) {
     }
 }
 
-// Recompute boundaries on older pages and late inserts without moving rows,
-// replacing disclosures or changing message IDs. A repeat run is one entry.
-function groupMessages(runs) {
+function continuesGroup(first, previous, next) {
+    if (!next || first.eventLabel !== next.eventLabel || first.reviewRound !== next.reviewRound) return false;
     // Group consecutive criteria by round, even across a quarter-hour boundary.
-    // Ordinary topics use fixed time slots so loading older pages is stable.
-    const slot = item => Math.floor(item.at / 900);
+    if (first.reviewRound) return previous.meta.day === next.meta.day && next.meta.at - previous.meta.at < 900;
+    if (!first.eventLabel && (first.dataset.workload || next.dataset.workload ||
+            first.dataset.sender !== next.dataset.sender)) return false;
+    // Ordinary topics and untagged replies use fixed slots so loading older pages is stable.
+    return Math.floor(first.meta.at / 900) === Math.floor(next.meta.at / 900);
+}
+
+// Recompute headings on older pages and late inserts without moving or hiding messages.
+function groupMessages(list) {
+    const rows = list.children;
     let previous;
-    for (let i = 0; i < runs.length;) {
-        const row = runs[i][0], first = row.repeat;
+    for (let i = 0; i < rows.length;) {
+        const row = rows[i], first = row.meta;
         const label = [];
         if (!previous || first.day !== previous.day)
             label.push(new Date(first.at * 1000).toLocaleDateString([], {weekday:"short", month:"short", day:"numeric", year:"numeric"}));
         else if (!row.dataset.workload && first.at - previous.at >= 45 * 60) label.push(age(first.at - previous.at) + " later");
         const start = i;
-        let last;
-        do {
-            const run = runs[i++];
-            previous = run.at(-1).repeat;
-            for (const item of run) {
-                if (last) markMessageGroup(item, "", last);
-                last = item;
-            }
-        } while (row.eventLabel && runs[i]?.[0].eventLabel === row.eventLabel &&
-                 row.reviewRound === runs[i][0].reviewRound &&
-                 (row.reviewRound ? previous.day === runs[i][0].repeat.day &&
-                    runs[i][0].repeat.at - previous.at < 15 * 60 : slot(first) === slot(runs[i][0].repeat)));
+        i++;
+        while (continuesGroup(row, rows[i-1], rows[i])) {
+            markMessageGroup(rows[i], "", rows[i-1]);
+            i++;
+        }
+        previous = rows[i-1].meta;
         if (row.reviewRound) label.push(row.eventLabel);
-        else if (i - start > 1) {
+        else if (row.eventLabel && i - start > 1) {
             const from = first.time.textContent, to = previous.time.textContent;
             label.push(from === to ? from : from + " – " + to);
             if (!row.eventTopic) label.push(row.eventLabel);
@@ -1222,102 +1107,6 @@ function groupMessages(runs) {
         }
         markMessageGroup(row, label.join(" · "));
     }
-}
-
-// Keep the latest scheduling event in place. An ordinary post, a blocker,
-// a custom instruction or a date change always ends the sequence.
-function foldWorkload(group, list) {
-    const latest = group.at(-1), first = group[0];
-    const divider = first.repeat.divider;
-    for (const row of group) {
-        row.hidden = false;
-        if (row !== latest || group.length < 3) {
-            row.historyButton?.remove();
-            row.historyButton = null;
-        }
-    }
-    if (group.length < 3) return;
-    const button = latest.historyButton ??= node("button","","workload-history");
-    if (!button.parentNode) latest.append(button);
-    const toggle = open => {
-        for (const row of group) {
-            row.historyOpen = open;
-            row.hidden = !open && row !== latest;
-        }
-        if (divider) (open ? first : latest).repeat.header.prepend(divider);
-        button.setAttribute("aria-expanded",String(open));
-        button.textContent = open ? "Show less" : "Show " + (group.length - 1) + " earlier workload updates";
-    };
-    button.onclick = () => {
-        const view = list.parentNode;
-        const before = button.getBoundingClientRect().bottom;
-        toggle(!latest.historyOpen);
-        if (view) view.scrollTop += button.getBoundingClientRect().bottom - before;
-    };
-    toggle(group.some(row => row.historyOpen || (row !== latest && row.contains(document.activeElement))));
-}
-
-function foldMessages(list) {
-    const groups = [];
-    for (const row of list.children) {
-        const prev = groups.at(-1)?.[0];
-        const {text, priority} = row.repeat;
-        if (row.dataset.workload && prev?.dataset.workload && prev.repeat.day === row.repeat.day)
-            groups.at(-1).push(row);
-        else if (text && prev && !row.dataset.workload && !prev.dataset.workload && row.dataset.sender === prev.dataset.sender &&
-                priority === prev.repeat.priority && text === prev.repeat.text) groups.at(-1).push(row);
-        else groups.push([row]);
-    }
-    for (const group of groups) {
-        if (group[0].dataset.workload) continue;
-        const first = group[0].repeat;
-        const count = group.length;
-        for (const row of group) {
-            // Prepending an older page may move the start of a run. An insert
-            // between previously adjacent posts may also split the run.
-            const item = row.repeat;
-            if (item.button && (item !== first || count === 1)) {
-                item.button.remove();
-                item.button = null;
-                item.time.hidden = false;
-                if (item.receipt) item.receipt.hidden = false;
-            }
-        }
-        group[0].hidden = false;
-        if (count === 1) continue;
-        if (!first.button) {
-            first.button = node("button","","repeat-toggle");
-            first.button.type = "button";
-            first.header.append(first.button);
-        }
-        const last = group.at(-1).repeat;
-        const clock = item => first.day === last.day ? messageSeconds.format(item.at * 1000) : item.time.title;
-        const range = clock(first) + " – " + clock(last);
-        const countLabel = first.withheld ? count + " hidden" : "×" + count;
-        const description = first.withheld ? " withheld entries" : " identical messages";
-        const read = group.filter(row => row.repeat.receipt?.dataset.state === "read").length;
-        const mixed = read > 0 && read < count;
-        const toggle = open => {
-            for (const row of group) {
-                row.repeat.expanded = open;
-                row.hidden = !open && row !== group[0];
-            }
-            first.time.hidden = !open;
-            if (first.receipt) first.receipt.hidden = !open && mixed;
-            const label = open ? "Collapse " + count + " messages" : countLabel + " · " + range +
-                (mixed ? " · " + read + "/" + count + " read" : "");
-            first.button.setAttribute("aria-expanded",String(open));
-            first.button.setAttribute("aria-label",open ? label : "Show " + count + description + " · " + range);
-            first.button.textContent = label;
-        };
-        first.button.onclick = () => { toggle(!first.expanded); fitMessages(list); };
-        // A prepend can turn a message being read into the second copy.
-        toggle(group.some(row => row.repeat.expanded || (row !== group[0] && !row.hidden &&
-            (row.contains(document.activeElement) || row.querySelector(".message-detail")?.open))));
-    }
-    groupMessages(groups);
-    for (const group of groups) if (group[0].dataset.workload) foldWorkload(group, list);
-    fitMessages(list);
 }
 
 function messageReceipt(item) {
@@ -1383,7 +1172,7 @@ function renderMessage(item, thread, list = messages) {
     const channel = list !== messages, direct = thread.id === DIRECT;
     const existing = thread.rows.get(item.id);
     if (existing) {
-        if (!channel) updateReceipt(existing.repeat.receipt, item);
+        if (!channel) updateReceipt(existing.meta.receipt, item);
         if (direct) updateTaskLinks(existing, item);
         return;
     }
@@ -1403,8 +1192,11 @@ function renderMessage(item, thread, list = messages) {
     if (priority >= 2) head.append(node("span", priority === 3 ? "Urgent" : "High", "urgency"));
     const receipt = channel ? null : messageReceipt(item);
     if (receipt) head.append(receipt);
-    // Identical captions do not mean identical files.
-    repeatSource(row, item.attachment ? "" : source, priority, channel ? item.at : item.created_at, head, time, receipt);
+    const at = channel ? item.at : item.created_at;
+    const day = new Date(at * 1000).toLocaleDateString();
+    row.meta = {at, day, header:head, time, receipt};
+    time.textContent = messageTime.format(at * 1000);
+    time.title = day + " " + messageSeconds.format(at * 1000);
     const body = messageBody(row, parts.text, tags, channel ? item : undefined);
     topicTags(head, tags, filter);
     row.append(roleIcon(sender), head, body);
@@ -2142,26 +1934,12 @@ async function refreshSummary() {
     }
 }
 
-// Compare only consecutive, explicitly attributed reports. Strip a poll clock,
-// never a result, revision, count, task number or arbitrary timestamp.
-function changes(events) {
-    const rows = [];
-    for (const event of events) {
-        const text = event.text;
-        const alert = /\b(?:fail(?:ure|ed|ures|ing)?|errors?|blocked|regression|timeout|timed out|cancelled)\b|失败|错误|阻塞|超时|异常/i.test(text);
-        const kind = event.kind ? "" : alert ? "Attention" : /\[decision\]/i.test(text) ? "Decision"
-            : /\[verification\]/i.test(text) ? "Verification" : /\[result\]/i.test(text) ? "Result" : "";
-        const topic = topicNames(event);
-        const comparable = !event.kind && !kind && event.sender !== "user" && event.receiver !== "user"
-            && topic.length === 1 && topic[0] !== unassigned && !redaction.test(text)
-            && !/[?？]/.test(text) && !text.includes("[acceptance:");
-        const key = comparable && JSON.stringify([event.sender,event.receiver,topic[0],
-            text.replace(/^\d\d:\d\d(?::\d\d)?(?: [A-Z]{2,4})? (?=(?:refresh|poll|status)\b)/i,"")]);
-        const last = rows[rows.length-1];
-        if (key && last?.key === key) last.events.push(event);
-        else rows.push({key,kind,events:[event]});
-    }
-    return rows;
+function activityKind(event) {
+    if (event.kind) return "";
+    const text = event.text;
+    const alert = /\b(?:fail(?:ure|ed|ures|ing)?|errors?|blocked|regression|timeout|timed out|cancelled)\b|失败|错误|阻塞|超时|异常/i.test(text);
+    return alert ? "Attention" : /\[decision\]/i.test(text) ? "Decision"
+        : /\[verification\]/i.test(text) ? "Verification" : /\[result\]/i.test(text) ? "Result" : "";
 }
 
 function renderActivity(feed, frame, older) {
@@ -2190,9 +1968,8 @@ function renderActivity(feed, frame, older) {
     const panel = el(combined ? "topic-view" : "activity");
     const offset = panel.scrollTop, height = panel.scrollHeight;
     const list = combined ? el("topic-list") : timeline;
-    for (const item of list.querySelectorAll("details")) item.capture();
-    list.replaceChildren(...changes(events).map(group => {
-        const [event] = group.events;
+    list.replaceChildren(...events.map(event => {
+        const kind = activityKind(event);
         const row = document.createElement("li");
         const label = document.createElement("strong");
         const time = document.createElement("time");
@@ -2202,36 +1979,23 @@ function renderActivity(feed, frame, older) {
             label.textContent = (event.kind === "Todo" ? "Task #" + event.id + " · current" : "Obstacle")
                 + " · " + event.status.replaceAll("_", " ");
         } else {
-            label.textContent = (group.kind ? group.kind + " · " : "") + roles[event.sender] + " → " + roles[event.receiver];
+            label.textContent = (kind ? kind + " · " : "") + roles[event.sender] + " → " + roles[event.receiver];
         }
         const date = new Date(event.at * 1000);
         time.dateTime = date.toISOString();
         time.textContent = date.toLocaleString();
-        row.dataset.tone = group.kind === "Attention" || event.status === "blocked" ? "alert"
-            : group.kind || ["done","resolved","reopened"].includes(event.status) ? "change" : "normal";
+        row.dataset.tone = kind === "Attention" || event.status === "blocked" ? "alert"
+            : kind || ["done","resolved","reopened"].includes(event.status) ? "change" : "normal";
         row.append(roleIcon(row.dataset.kind), label, time);
-        const repeat = group.events.length > 1;
         const update = event.kind ? {text:brief(event.text)} : updateText(event.sender, topicPrefix(event.text).text, event);
         const {text} = update;
-        if (update.label && !group.kind) label.textContent = update.label + " · " + label.textContent;
+        if (update.label && !kind) label.textContent = update.label + " · " + label.textContent;
         const review = acceptanceUpdate(event.sender, text);
-        const eventKey = JSON.stringify(["event",filter,event.kind,event.id,event.at]);
-        const long = !review && !update.label && text.length > 180 &&
-            row.dataset.tone !== "alert" && event.sender !== "user";
-        if (review) row.append(assessmentBody(review, eventKey));
-        else if (update.summary && !repeat) {
+        if (review) row.append(assessmentBody(review, true));
+        else if (update.summary) {
             row.dataset.workload = "true";
             row.append(node("p", update.summary, "workload"), copyAction(event.text, "Copy original message"));
-        } else row.append(inline(body, update.summary || (long ? text.slice(0,175) + "…" : text)));
-        if (repeat || long) {
-            const original = node("details", "", "evidence full-update");
-            original.append(node("summary", repeat ? group.events.length + " matching updates · show originals" : "Full message"));
-            for (const source of group.events)
-                original.append(inline(node("p"), (repeat ? stamp(source.at) + "\n" : "") +
-                    (source.kind ? brief(source.text) : updateText(source.sender, topicPrefix(source.text).text).text)));
-            rememberToggle(original, conversation.expanded, eventKey);
-            row.append(original);
-        }
+        } else row.append(inline(body, text));
         if (!combined || topicNames(event).length > 1) topicTags(row, topicNames(event), conversation);
         return row;
     }));
@@ -2326,7 +2090,7 @@ async function refreshMessages(older = false) {
         for (const item of frame.messages) {
             if (item.id >= thread.first || thread.rows.has(item.id)) renderMessage(item, thread);
         }
-        if (frame.messages.length) foldMessages(messages);
+        if (frame.messages.length) groupMessages(messages);
         if (!older) {
             if (preview) {
                 if (initial) {
@@ -2426,7 +2190,7 @@ el("compose").onsubmit = async event => {
         if (stillHere()) {
             if (draft.value === content) draft.value = "";
             renderMessage(message, conversation);
-            foldMessages(messages);
+            groupMessages(messages);
             status("Conversation connected", "attached");
             latest.hidden = true;
             if (activeTab === "conversation") viewport.scrollTop = viewport.scrollHeight;

@@ -1409,21 +1409,24 @@ test("late dispatch, mismatched response and empty restored plan stay within the
     assert.equal(restored.ids["work-list"].children.length,0);
 });
 
-test("Activity groups only adjacent matching single-topic reports and keeps each failure",async()=>{
+test("Activity shows every original report and each failure in full",async()=>{
     const h=harness(),{ids}=h; await settle();
     h.tasks=[one];
     const note=(id,text,topics=["#44"])=>({id,text,topics,at:id,sender:"inner",receiver:"supervisor"});
-    const messages=[note(9,"12:10 KST refresh · pending"),note(8,"12:09 KST refresh · pending"),
+    const report="refresh · pending "+"检查 ".repeat(180)+"end";
+    const messages=[note(9,"12:10 KST "+report),note(8,"12:09 KST "+report),
         note(7,"refresh · pending",["#45"]),note(6,"refresh · pending"),note(5,"CI failed"),note(4,"CI failed"),
         note(3,"[decision] retry"),note(2,"pending",[]),note(1,"pending",[])];
     h.activity=async()=>({ok:true,json:async()=>({task:"one",messages,todos:[],obstacles:[],more:false})});
     await h.tick();await ids["show-activity"].onclick();
     const rows=ids["activity-list"].children;
-    assert.equal(rows.length,8);
-    assert.match(rows[0].text(),/2 matching updates.*12:10 KST.*12:09 KST/s);
-    assert.equal(rows[3].dataset.tone,"alert");
+    assert.equal(rows.length,9);
+    assert.ok(rows[0].text().includes("12:10 KST "+report));
+    assert.ok(rows[1].text().includes("12:09 KST "+report));
+    assert.equal(ids["activity-list"].querySelectorAll("details").length,0);
     assert.equal(rows[4].dataset.tone,"alert");
-    assert.match(rows[5].text(),/Decision/);
+    assert.equal(rows[5].dataset.tone,"alert");
+    assert.match(rows[6].text(),/Decision/);
     assert.equal(ids.messages.children.length,0);
 });
 
@@ -2943,6 +2946,7 @@ test("project assessments group adjacent verdicts by round and keep the original
     assert.match(rows[5].querySelector(".message-break").text(),/Round 6/);
     assert.match(rows[0].text(),/Criterion 1 · Met.*Verified/s);
     assert.match(rows[1].text(),/Unverified.*Review the report/s);
+    assert.equal(log.querySelectorAll("details").length,0);
     assert.match(rows[2].text(),/Unmet.*Label mismatch.*Remedy.*Use the original.*Recheck.*Compare/s);
     assert.match(rows[5].text(),/Unverified/);
     assert.equal(rows[6].querySelector(".assessment"),null);
@@ -3018,7 +3022,7 @@ test("routine capacity directives are compact events with an exact copy source a
     assert.equal(h.copied,notes[2].text);
 });
 
-test("workload history keeps the latest visible, survives a prepend and stops at real messages",async()=>{
+test("workload history keeps every event visible when older events are loaded",async()=>{
     const h=freshBrief(),{ids}=h;await settle();h.tasks=[roomTasks[0]];
     const prefix="[capacity:123456789012345678901234567890ab] ";
     const order=id=>({...channelNote(id,prefix+"Standard instruction "+id,"supervisor"),workload:"hold"});
@@ -3028,18 +3032,12 @@ test("workload history keeps the latest visible, survives a prepend and stops at
     h.channel=async()=>pages.shift();
     await h.tick();await openProject(ids);await settle();
     const log=ids["channel-log"],visible=()=>log.children.filter(row=>!row.hidden).map(row=>row.dataset.message);
-    assert.deepEqual(visible(),[4,5,8]);
+    assert.deepEqual(visible(),[2,3,4,5,6,7,8]);
     assert.match(log.children[3].text(),/Reason/);
-    const button=log.children[2].querySelector(".workload-history");
-    button.onclick();
-    assert.deepEqual(visible(),[2,3,4,5,8]);
     await ids["channel-older"].onclick();
-    assert.deepEqual(visible(),[1,2,3,4,5,8]);
-    assert.equal(log.children[3].querySelector(".workload-history"),button);
-    button.onclick();
-    assert.deepEqual(visible(),[4,5,8]);
-    assert.match(button.text(),/Show 3 earlier/);
-    assert.equal(log.children[3].querySelector(".message-break").getAttribute("role"),"heading");
+    assert.deepEqual(visible(),[1,2,3,4,5,6,7,8]);
+    assert.equal(log.querySelector(".workload-history"),null);
+    assert.equal(log.children[0].querySelector(".message-break").getAttribute("role"),"heading");
 });
 
 test("only bare worker confirmations become events, preserving blockers and additional updates",async()=>{
@@ -3084,7 +3082,7 @@ test("activity shows the verdict with its evidence and formats agent and task up
     const list=ids["activity-list"];
     assert.match(list.text(),/Round 5.*Unmet.*Fix the title.*Title missing.*Restore it.*Checked.*Approve release/s);
     assert.doesNotMatch(list.text(),/\[acceptance:|"scope"|\[topic:|\*\*|\[owner:|\[needs-user\]/);
-    assert.equal(list.children[0].querySelectorAll("details").length,1);
+    assert.equal(list.querySelectorAll("details").length,0);
 });
 
 test("channel and activity keep masked reports separate and only link intact destinations",async()=>{
@@ -3553,45 +3551,37 @@ test("private messages group consecutive topics and explicit events within local
     assert.doesNotMatch(heading(9).title,/later/);
 });
 
-test("long messages retain Markdown, focus, copy, receipts and expansion across polling and prepends",async()=>{
+test("long messages retain Markdown, focus, copy, receipts and complete text across polling and prepends",async()=>{
     const h=harness(),{ids}=h;await settle();h.tasks=[one];
-    messageGeometry(h);
     const text="[topic:#302] ## **Checks**\n- First\n- Second\n\n[Build](https://example.org/build)\n~~~\n<code>\n~~~";
     const msg=id=>({id,sender:"supervisor",content:text,status:"unread",created_at:id});
     h.chat.one=[msg(2),{...msg(3),content:"[topic:#302] "+"已完成验证。".repeat(22)}];
     await h.tick();await settle();
-    const [row,next]=ids.messages.children, detail=row.querySelector(".message-detail");
-    const button=detail.firstElementChild;
-    assert.equal(button.tagName,"SUMMARY");
-    assert.match(button.querySelector(".message-excerpt").textContent,/Checks\nFirst\nSecond/);
-    assert.equal(button.querySelectorAll("a").length,0);
-    assert.equal(detail.querySelectorAll("a")[0].href,"https://example.org/build");
-    assert.equal(detail.querySelectorAll("code")[0].textContent,"<code>");
-    assert.ok(next.querySelector(".message-detail"));
+    const [row,next]=ids.messages.children, link=row.querySelectorAll("a")[0];
+    assert.equal(ids.messages.querySelectorAll("details").length,0);
+    assert.match(row.querySelector(".markdown").text(),/Checks.*First.*Second/s);
+    assert.equal(link.href,"https://example.org/build");
+    assert.equal(row.querySelectorAll("code")[0].textContent,"<code>");
+    assert.equal(next.querySelector(".markdown").text().trim(),"已完成验证。".repeat(22));
     await row.querySelector(".copy-source").onclick();
     assert.equal(h.copied,text);
-    button.focus();detail.open=true;
+    link.focus();
     h.chat.one[0].status="read";
     await h.tick();await settle();
     assert.equal(row.querySelector(".receipt").dataset.state,"read");
     h.chat.one=[msg(1)];
     await ids.older.onclick();
     assert.equal(ids.messages.children[1],row);
-    assert.equal(row.hidden,false);
     assert.equal(row.querySelector(".message-break"),null);
-    assert.equal(row.querySelector(".message-detail"),detail);
-    assert.equal(detail.open,true);
-    assert.equal(h.document.activeElement,button);
+    assert.equal(h.document.activeElement,link);
     const first=ids.messages.children[0];
-    assert.match(first.querySelector(".message-break").title,/2 updates/);
-    assert.equal(first.querySelector(".repeat-toggle")["aria-expanded"],"true");
-    first.querySelector(".repeat-toggle").onclick();
-    await h.tick();await settle();
-    assert.equal(row.hidden,true);
+    assert.match(first.querySelector(".message-break").title,/3 updates/);
+    assert.ok(ids.messages.children.every(item=>!item.hidden && !item.querySelectorAll("details").length));
+    assert.equal(first.querySelector(".repeat-toggle"),null);
 });
 
-test("task and worker transcripts share the same message layout, grouping and disclosure",async()=>{
-    const h=freshBrief(),{ids}=h;await settle();messageGeometry(h);
+test("task and worker transcripts share the same full message layout and grouping",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
     h.tasks=[{...roomTasks[0],projects:["Org/Repo"]}];
     const notes=[
         {...channelNote(1,"[topic:org/repo#302] [topic:#302] [verification] **Passed**","supervisor"),priority:3},
@@ -3609,9 +3599,10 @@ test("task and worker transcripts share the same message layout, grouping and di
     assert.equal(shared[0].querySelector(".receipt"),null);
     assert.match(shared[0].querySelector(".message-break").title,/2 updates/);
     assert.equal(shared[1].dataset.follow,"true");
-    assert.equal(shared[1].querySelector(".message-expand").textContent,"Show more");
+    assert.equal(shared[1].querySelector(".message-expand"),null);
+    assert.equal(shared[1].querySelector(".markdown").text().trim(),"Long reply. ".repeat(20).trim());
     assert.equal(shared[2].querySelector(".topic-tag").textContent,"other/repo#302");
-    assert.equal(shared[3].hidden,true);
+    assert.ok(!shared[3].hidden);
     await shared[0].querySelector(".copy-source").onclick();
     assert.equal(h.copied,notes[0].text);
     h.resetCopy();
@@ -3625,21 +3616,20 @@ test("task and worker transcripts share the same message layout, grouping and di
     assert.deepEqual(shared.map(layout),task.map(layout));
 });
 
-test("agent channel grouping keeps sender changes and an open message while loading earlier notes",async()=>{
+test("agent channel grouping keeps sender changes and the complete message while loading earlier notes",async()=>{
     const h=freshBrief(),{ids}=h;await settle();h.tasks=roomTasks;
-    messageGeometry(h);
     const text="[topic:build] "+"A long explanation. ".repeat(20);
     const pages=[channelPage("one",[channelNote(2,text)],true),
         channelPage("one",[channelNote(1,"[topic:build] Start","supervisor")])];
     h.channel=async()=>pages.shift();
     await h.tick();await openProject(ids);await settle();
-    const rows=ids["channel-log"].children, detail=rows[0].querySelector(".message-detail");
-    detail.open=true;
+    const rows=ids["channel-log"].children, body=rows[0].querySelector(".markdown");
+    assert.equal(body.text().trim(),"A long explanation. ".repeat(20).trim());
     await ids["channel-older"].onclick();
     assert.match(rows[0].querySelector(".message-break").title,/2 updates/);
     assert.equal(rows[1].querySelector(".message-break"),null);
     assert.equal(rows[1].dataset.follow,"false");
-    assert.equal(rows[1].querySelector(".message-detail").open,true);
+    assert.equal(rows[1].querySelector(".markdown"),body);
     assert.equal(rows[1].querySelector(".topic-tag").tagName,"SPAN");
     await rows[1].querySelector(".copy-source").onclick();
     assert.equal(h.copied,text);
@@ -3737,65 +3727,57 @@ test("direct attachments are downloaded on demand as inert files, with visible r
     assert.deepEqual(revoked,["blob:test"]);
 });
 
-test("adjacent private replies fold by exact source, sender and priority with independent receipts",async()=>{
+test("adjacent private replies keep every body, time and receipt visible",async()=>{
     const h=harness(),{ids}=h;await settle();h.tasks=[one];
     const msg=(id,content="still checking",sender="supervisor",priority=1)=>({id,sender,priority,content,created_at:id,status:"read"});
     h.chat.one=[msg(1),msg(2),msg(3,"still checking","user"),msg(4),msg(5,"still checking","supervisor",3),
         msg(6,"**still checking**"),msg(7,"token=[REDACTED]"),msg(8,"token=[REDACTED]"),
         msg(9,"[shared with worker] same","user"),msg(10,"[shared with worker] same","user")];
     await h.tick();await settle();
-    const rows=ids.messages.children,first=rows[0].querySelector(".repeat-toggle");
+    const rows=ids.messages.children;
     assert.equal(rows.length,10);
-    assert.equal(rows.filter(r=>r.hidden).length,1);
-    assert.equal(rows[1].hidden,true);
-    assert.match(first.textContent,/×2.*–/);
-    assert.equal(first["aria-expanded"],"false");
-    first.onclick();assert.equal(first["aria-expanded"],"true");
-    assert.equal(rows[1].hidden,false);
+    assert.equal(ids.messages.querySelector(".repeat-toggle"),null);
+    assert.equal(rows[1].dataset.follow,"true");
+    assert.equal(rows[2].dataset.follow,"false");
+    assert.ok(rows.every(row=>!row.hidden && row.querySelector(".markdown").text().length));
+    assert.notEqual(rows[0].querySelectorAll("time")[0].title,rows[1].querySelectorAll("time")[0].title);
+    assert.match(rows[4].text(),/Urgent/);
     assert.equal(rows[1].querySelector(".receipt").dataset.state,"read");
-    await h.tick();assert.equal(rows[1].hidden,false);
-    first.onclick();assert.equal(rows[1].hidden,true);
     h.chat.one[1].status="unread";await h.tick();
-    assert.match(first.textContent,/1\/2 read/);
-    assert.equal(rows[0].querySelector(".receipt").hidden,true);
-    first.onclick();
-    assert.equal(rows[0].querySelector(".receipt").hidden,false);
+    assert.ok(rows.every(row=>!row.hidden && !row.querySelector(".receipt").hidden));
+    assert.equal(rows[0].querySelector(".receipt").dataset.state,"read");
     assert.equal(rows[1].querySelector(".receipt").dataset.state,"unread");
 });
 
-test("channel folds span pages and live appends while preserving expansion and original rows",async()=>{
+test("repeated channel messages remain visible across pages and live appends",async()=>{
     const h=freshBrief(),{ids}=h;await settle();h.tasks=roomTasks;
     const repeat=id=>channelNote(id,"poll result");
     const pages=[channelPage("one",[repeat(4),repeat(3)],true),channelPage("one",[repeat(2),repeat(1)]),
         channelPage("one",[repeat(5)]),channelPage("one",[repeat(6),channelNote(7,"response","supervisor"),repeat(8)])];
     h.channel=async()=>pages.shift();await h.tick();await openProject(ids);await settle();
-    const rows=ids["channel-log"].children, button=()=>rows[0].querySelector(".repeat-toggle");
-    assert.equal(rows[1].hidden,true);
-    button().onclick();
+    const rows=ids["channel-log"].children, third=rows[0];
+    assert.equal(rows.length,2);
     await ids["channel-older"].onclick();
-    assert.equal(rows.length,4);assert.equal(rows[2].querySelector(".repeat-toggle"),null);
-    assert.match(button().textContent,/Collapse 4/);
-    await h.tick();await settle();assert.equal(rows[4].hidden,false);
-    button().onclick();
+    assert.equal(rows.length,4);
+    assert.equal(rows[2],third);
     await h.tick();await settle();
-    assert.equal(rows.length,8);assert.match(button().textContent,/×6/);
-    assert.equal(rows.filter(r=>r.hidden).length,5);
-    assert.equal(rows[7].hidden,false);
+    await h.tick();await settle();
+    assert.deepEqual(rows.map(row=>row.dataset.message),[1,2,3,4,5,6,7,8]);
+    assert.ok(rows.every(row=>!row.hidden && !row.querySelector(".repeat-toggle")));
+    assert.equal(rows.filter(row=>row.querySelector(".markdown").text().trim()==="poll result").length,7);
     assert.equal(projectMember(ids).querySelector(".channel-edge").textContent,"240");
     assert.deepEqual(h.endpoints,[]);
 });
 
-test("withheld runs are labelled as placeholders and respect owner and urgency boundaries",async()=>{
+test("each withheld placeholder keeps its own sender and priority",async()=>{
     const h=freshBrief(),{ids}=h;await settle();h.tasks=roomTasks;
     const hidden=(id,sender="inner",priority=1)=>({...channelNote(id,"Content withheld",sender),priority});
     h.channel=async()=>channelPage("one",[hidden(5,"supervisor"),hidden(4,"inner",3),hidden(3),hidden(2),hidden(1)]);
     await h.tick();await openProject(ids);await settle();
     const rows=ids["channel-log"].children;
-    const button=rows[0].querySelector(".repeat-toggle");
-    assert.match(button.textContent,/3 hidden/);assert.doesNotMatch(button["aria-label"],/identical/);
-    assert.equal(rows.filter(r=>r.hidden).length,2);
+    assert.equal(rows.length,5);
     assert.match(rows[3].text(),/Urgent/);
-    button.onclick();
+    assert.equal(rows[4].dataset.sender,"supervisor");
     assert.equal(rows.filter(r=>r.hidden).length,0);
     assert.ok(rows.every(item=>item.text().includes("Content withheld")));
     assert.deepEqual(h.endpoints,[]);
@@ -4334,80 +4316,31 @@ test("A delayed Supervisor receipt survives navigation and cannot submit the tas
     assert.equal(ids.messages.querySelector(".receipt").title,"Saved in Supervisor inbox");
 });
 
-// Stub layout only in tests that need rendered dimensions. Each harness has
-// its own Element class and independent message columns.
-function messageGeometry(h) {
-    h.window.getComputedStyle=()=>({lineHeight:"24px"});
-    h.ids.messages.clientWidth=h.ids["channel-log"].clientWidth=320;
-    const proto=Object.getPrototypeOf(h.ids.messages), bounds=proto.getBoundingClientRect;
-    const layout={lines:9,reads:0};
-    proto.getBoundingClientRect=function(){
-        if(this.className!=="markdown") return bounds.call(this);
-        layout.reads++;
-        return {height:layout.lines*24};
-    };
-    return layout;
-}
-
-test("closing long Markdown keeps its footer at the reading position and ignores detached views",async()=>{
-    const h=harness(),{ids}=h;await settle();h.tasks=[one];
-    messageGeometry(h);
-    h.chat.one=[{id:1,sender:"supervisor",content:"Status update. ".repeat(40),created_at:1,status:"read"}];
-    await h.tick();await settle();
-    const detail=ids.messages.querySelector(".message-detail"),summary=detail.firstElementChild;
-    assert.equal(summary.querySelector(".message-expand").textContent,"Show more");
-    assert.equal(summary.querySelector(".message-collapse").textContent,"Show less");
-    let frame;
-    h.window.requestAnimationFrame=fn=>{frame=fn;};
-    const view=ids.messages;
-    detail.closest=()=>view;
-    view.scrollTop=800;
-    summary.getBoundingClientRect=()=>({bottom:detail.open?400:-100});
-    detail.open=false;summary.onclick();assert.equal(frame,undefined);
-    detail.open=true;summary.onclick();detail.open=false;frame();
-    assert.equal(view.scrollTop,300);
-    detail.open=true;summary.onclick();detail.open=false;detail.remove();frame();
-    assert.equal(view.scrollTop,300);
-});
-
-test("message folding follows rendered lines, hidden repeats, column width and font changes",async()=>{
-    const h=harness(),{ids}=h;await settle();h.tasks=[one];
-    const layout=messageGeometry(h);
-    layout.lines=1;
-    ids.messages.clientWidth=2000;
-    const post=(id,content)=>({id,sender:"supervisor",content,created_at:id,status:"read"});
-    const text="[topic:#307] "+"已完成验证。".repeat(22);
-    h.chat.one=[post(1,text),post(2,text),post(3,"Status update. ".repeat(16))];
-    await h.tick();await settle();
-    const [first,second,last]=ids.messages.children;
-    assert.equal(layout.reads,2);
-    assert.equal(ids.messages.querySelector(".message-detail"),null);
-    assert.equal(second.hidden,true);
-    first.querySelector(".repeat-toggle").onclick();
-    assert.equal(layout.reads,3);
-    assert.equal(second.querySelector(".message-detail"),null);
-    await h.tick();await settle();
-    assert.equal(layout.reads,3);
-    layout.lines=6;ids.messages.clientWidth=420;h.listeners.resize();
-    assert.equal(ids.messages.querySelector(".message-detail"),null);
-    layout.lines=7;ids.messages.clientWidth=360;h.listeners.resize();
-    const detail=last.querySelector(".message-detail");
-    assert.equal(detail.open,false);
-    detail.open=true;
-    ids.messages.clientWidth=350;h.listeners.resize();
-    assert.equal(last.querySelector(".message-detail"),detail);
-    assert.equal(detail.open,true);
-    layout.lines=2;ids.messages.clientWidth=1800;h.listeners.resize();
-    assert.equal(ids.messages.querySelector(".message-detail"),null);
-    assert.match(first.querySelector(".markdown").text(),/已完成验证/);
-    layout.lines=9;h.document.fonts.loadingdone();
-    assert.equal(last.querySelector(".message-detail").open,true);
-    assert.equal(second.querySelector(".message-detail").open,false);
+test("Supervisor keeps complete Markdown in both directions on narrow and wide screens",async()=>{
+    const h=freshBrief(),{ids}=h;await settle();
+    h.supervisor={state:"running"};
+    const content="检查结果。".repeat(500)+"\n\n~~~\nlast line\n~~~\n\n**End**";
+    h.chat["@supervisor"]=["user","supervisor"].map((sender,i)=>({id:i+1,created_at:i+1,sender,content,status:"read"}));
+    await h.tick();await ids["supervisor-link"].onclick();await settle();
+    const bodies=ids.messages.children.map(row=>row.querySelector(".markdown"));
+    assert.equal(bodies.length,2);
+    for (const width of [320,1800,390]) {
+        h.window.innerWidth=width;
+        h.listeners.resize();
+        assert.equal(ids.messages.querySelectorAll("details").length,0);
+        for(const [i,row] of ids.messages.children.entries()) {
+            assert.equal(row.querySelector(".markdown"),bodies[i]);
+            assert.ok(!row.hidden && bodies[i].text().includes("检查结果。".repeat(500)));
+            assert.equal(bodies[i].querySelectorAll("code")[0].textContent,"last line");
+            assert.ok(bodies[i].text().endsWith("End"));
+        }
+    }
+    await ids.messages.children[1].querySelector(".copy-source").onclick();
+    assert.equal(h.copied,content);
 });
 
 test("marked decisions, blockers, results and priority alerts always show the full message",async()=>{
     const h=harness(),{ids}=h;await settle();h.tasks=[one];
-    messageGeometry(h);
     const tags=["[decision]","[needs-user]","[blocked]","[blocker]","[result]","[verification]","[acceptance:2:3]","[high]","[urgent]","",""];
     h.chat.one=tags.map((tag,i)=>({id:i+1,sender:"supervisor",priority:tag?1:i===tags.length-1?3:2,
         content:"[topic:#307] "+tag+" "+"Details ".repeat(80),created_at:i+1,status:"read"}));
@@ -4417,32 +4350,15 @@ test("marked decisions, blockers, results and priority alerts always show the fu
     for(const row of ids.messages.children) assert.match(row.querySelector(".markdown").text(),/Details/);
 });
 
-test("a hidden thread defers measurement and preserves reading focus as controls disappear",async()=>{
+test("normal updates show questions and links at the end of a long reply",async()=>{
     const h=harness(),{ids}=h;await settle();h.tasks=[one];
-    const layout=messageGeometry(h);
-    ids.messages.clientWidth=0;
-    h.chat.one=[{id:1,content:"[View](https://example.org) "+"Long text ".repeat(32),
-        sender:"supervisor",created_at:1,status:"read"}];
-    await h.tick();await settle();
-    assert.equal(layout.reads,0);
-    const body=ids.messages.querySelector(".markdown");
-    ids.messages.clientWidth=320;h.listeners.resize();
-    const detail=ids.messages.querySelector(".message-detail");
-    detail.firstElementChild.focus();
-    layout.lines=2;ids.messages.clientWidth=1800;h.listeners.resize();
-    assert.equal(h.document.activeElement,body);
-    layout.lines=9;ids.messages.clientWidth=320;h.listeners.resize();
-    const restored=ids.messages.querySelector(".message-detail");
-    assert.equal(restored.open,false);
-    assert.equal(h.document.activeElement,restored.firstElementChild);
-});
-
-test("a question in a normal update stays visible without treating URL queries as decisions",async()=>{
-    const h=harness(),{ids}=h;await settle();h.tasks=[one];
-    messageGeometry(h);
     const endings=["是否确认？请回复。","Should I continue?","Approve? Please confirm.","[Build](https://example.org/?id=123)"];
     h.chat.one=endings.map((text,i)=>({id:i+1,sender:"supervisor",priority:1,created_at:i+1,status:"read",
         content:"[topic:#307] "+"Status update. ".repeat(60)+text}));
     await h.tick();await settle();
-    assert.deepEqual(ids.messages.children.map(row=>Boolean(row.querySelector(".message-detail"))),[false,false,false,true]);
+    for (const [i,row] of ids.messages.children.entries()) {
+        assert.equal(row.querySelectorAll("details").length,0);
+        assert.ok(row.querySelector(".markdown").text().endsWith(i===3?"Build":endings[i]));
+    }
+    assert.equal(ids.messages.children[3].querySelectorAll("a")[0].href,"https://example.org/?id=123");
 });

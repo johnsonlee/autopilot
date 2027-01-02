@@ -214,13 +214,10 @@ body[data-collapsed=true] #conversation-list #settings-toggle {justify-content:c
 .assessment > strong {font-size:14px;font-weight:570;color:var(--amber)}
 .assessment[data-result=Met] > strong {color:var(--accent)}
 .assessment[data-result=Unmet] > strong {color:var(--red)}
-.assessment details {margin-top:4px}
-.assessment summary {cursor:pointer;color:var(--accent);font-size:14px}
 .assessment p {margin-top:3px}
 .message[data-same-time=true] > header:has(> time:last-child) {
     position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .message[data-same-time=true] .assessment > strong {display:block;padding-right:42px}
-.timeline .assessment details p {margin:4px 0}
 #detail-name {text-wrap:pretty}
 .message[data-continued=true]:not(:hover,:focus-within) .topic-tag:not(.topic-tag ~ .topic-tag) {opacity:0}
 .message[data-follow=true] > svg {display:none}
@@ -230,25 +227,7 @@ body[data-collapsed=true] #conversation-list #settings-toggle {justify-content:c
 @container thread (max-width:800px) {
     .message[data-follow=true]::before {display:none}
 }
-/* The native summary stays first in the DOM. Its control always follows the visible text. */
-.message-detail {--action-height:30px;position:relative}
-.message-detail summary {list-style:none;cursor:pointer;border-radius:var(--control-radius);display:block}
-.message-detail summary::-webkit-details-marker {display:none}
-.message-excerpt {white-space:pre-line;overflow-wrap:anywhere;unicode-bidi:plaintext;
-    display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-.message-expand,.message-collapse {display:block;color:var(--accent);font-size:13px;font-weight:550;
-    line-height:var(--action-height)}
-.message-detail[open] {padding-bottom:var(--action-height)}
-.message-detail[open] summary {position:absolute;bottom:0;inset-inline:0}
-.message-detail:not([open]) .message-collapse,.message-detail[open] :is(.message-excerpt,.message-expand) {display:none}
-.message-detail summary:is(:hover,:focus-visible) :is(.message-expand,.message-collapse) {text-decoration:underline;text-underline-offset:3px}
 .receipt {display:inline-flex}
-.repeat-toggle {display:inline-flex;gap:6px;align-items:center;border-radius:var(--control-radius);background:var(--selection);
-    color:var(--accent);padding:3px 7px;min-height:26px;font-weight:550;font-size:12px;line-height:1.4;
-    text-align:left;font-variant-numeric:tabular-nums}
-.repeat-toggle::after {content:"▾"}
-.repeat-toggle[aria-expanded=true]::after {content:"▴"}
-.repeat-toggle:hover {text-decoration:underline;text-underline-offset:3px}
 .receipt svg {width:15px;height:15px}
 .receipt[data-state=read] {color:var(--accent)}
 .urgency,.receipt[data-state=unread] {color:var(--amber)}
@@ -665,9 +644,6 @@ body[data-docked=true] #detail-name {display:none}
 body[data-docked=true] #activity-task {display:none}
 .timeline li[data-tone=alert] > strong {color:var(--amber)}
 .timeline li[data-tone=change] > strong {color:var(--accent)}
-.timeline li:has(.full-update[open]) > p {display:none}
-.timeline details > summary {cursor:pointer;padding:4px 0}
-.timeline details p {margin:6px 0 12px}
 .timeline time {font-variant-numeric:tabular-nums}
 
 
@@ -714,7 +690,7 @@ body[data-docked=true] #activity-task {display:none}
 .copy-source[title="Copy failed"] {color:var(--red);background:var(--muted-surface)}
 .message-file {display:flex;align-items:center;gap:8px;max-width:100%;min-height:40px;padding:7px 11px;
     color:var(--accent);background:var(--rail);border:1px solid var(--edge);border-radius:var(--control-radius);font-size:14px}
-:is(.markdown:not(:empty),.message-detail,.assessment) + .message-file {margin-top:8px}
+:is(.markdown:not(:empty),.assessment) + .message-file {margin-top:8px}
 .message-file bdi {display:flex;min-width:0;max-width:36ch;white-space:nowrap;font-weight:550}
 .message-file bdi span {text-overflow:ellipsis;overflow:hidden}
 .message-file small {font-size:var(--caption);white-space:nowrap;color:var(--muted)}
@@ -1020,8 +996,6 @@ body[data-collapsed=true] #conversation-list .groups {visibility:hidden}
     & > .copy-source {top:-4px}
     &::before {display:none}
     & + [data-workload]:not(:has(.message-break)) {margin-top:-12px}
-    & > .workload-history {grid-column:2;justify-self:start;text-align:start;padding:0;font:550 13px/30px var(--sans);color:var(--accent)}
-    & > .workload-history:hover {text-decoration:underline;text-underline-offset:3px}
 }
 .timeline li[data-workload] {padding-right:40px}
 .timeline li[data-workload]:is(:hover,:focus-within) .copy-source {opacity:1}

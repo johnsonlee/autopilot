@@ -18,6 +18,8 @@ release workflow turns that section into a version when it is merged, and sets
 
 - Settings now opens one section at a time, with left navigation on desktop
   and full pages with Back navigation on phones.
+- Show complete messages, including repeated replies, in conversations and
+  Activity without requiring a click to expand them.
 
 ## [0.27.0] - 2027-01-02
 
