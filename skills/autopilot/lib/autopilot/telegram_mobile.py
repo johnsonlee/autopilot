@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .storage import Preserve
 from .telegram_api import TelegramError
 from .telegram_approval import Approvals
-from .telegram_discussion import SetupError
+from .telegram_posts import SetupError
 from .tmux import RUNNING
 
 NETWORKS = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))

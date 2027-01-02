@@ -8,12 +8,12 @@ from unittest import mock
 
 from .support import SKILL
 from .test_telegram_bridge import TOKEN, BINDING
-from .test_telegram_channel import ADMIN, CHAT, TelegramChannelCase
-from .test_telegram_discussion import GROUP, LINKED
+from .test_telegram_channel import CHAT, TelegramChannelCase
+from .test_telegram_posts import PUBLISHERS
 from autopilot.storage import durable_json
 from autopilot.telegram_api import TelegramError
 from autopilot.telegram_approval import Approvals
-from autopilot.telegram_discussion import SetupError
+from autopilot.telegram_posts import SetupError
 from autopilot.telegram_mobile import handler
 
 
@@ -40,10 +40,9 @@ class MobileTest(TelegramChannelCase):
         if method == "answerCallbackQuery":
             self.alerts.append(params["text"])
             return True
-        if method == "getChat":
-            return GROUP if params["chat_id"] == GROUP["id"] else LINKED
-        self.assertEqual(method, "getChatMember")
-        return ADMIN
+        self.assertEqual(method, "getChatAdministrators")
+        self.assertEqual(params, dict(chat_id=CHAT["id"], return_bots=True))
+        return PUBLISHERS
 
     def query(self, button=0):
         data = self.prompts[-1]["reply_markup"]["inline_keyboard"][0][button]["callback_data"]
@@ -85,6 +84,13 @@ class MobileTest(TelegramChannelCase):
             self.assertIn("are off", self.deliver(self.query()))
         self.assertFalse(self.approvals.status()["channels"][0]["epoch"])
 
+    def test_deadline_also_applies_during_telegram_check(self):
+        self.approvals.request(self.version, "", self.expiry)
+        with mock.patch("autopilot.telegram_approval.time.time", side_effect=[self.expiry - 200, self.expiry + 1]):
+            with self.assertRaisesRegex(SetupError, "changed"):
+                self.approvals.approve(self.bot, self.query())
+        self.assertFalse(self.approvals.status()["channels"][0]["epoch"])
+
     def test_cancel_expire_repair_and_change_destination(self):
         self.approvals.request(self.version, "", self.expiry)
         with mock.patch("time.time", return_value=time.time()+200):
@@ -95,7 +101,7 @@ class MobileTest(TelegramChannelCase):
             self.assertIn("no longer", self.deliver(self.query()))
         with mock.patch("time.time", return_value=time.time()+250):
             self.approvals.request(self.version, "", self.expiry)
-            with mock.patch("autopilot.telegram_approval.linked", return_value=(-777, "Changed")):
+            with mock.patch("autopilot.telegram_approval.check_publishers", side_effect=SetupError("Permissions changed")):
                 self.assertIn("changed", self.deliver(self.query()))
             self.assertEqual(self.approvals.status()["outcome"], "failed")
         self.assertFalse(self.approvals.status()["channels"][0]["epoch"])

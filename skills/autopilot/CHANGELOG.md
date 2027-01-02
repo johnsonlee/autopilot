@@ -8,9 +8,9 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Added
 
-- Enable two-way replies per Telegram channel in Console Settings. Comments
-  from the paired account on new task posts reach the original task's Supervisor
-  inbox. A threaded answer stays in that discussion, including permitted files.
+- Message Supervisor by posting directly in a Telegram channel. Enable
+  **Two-way replies** for each channel in Console Settings. Replies return
+  to the original channel post, including permitted photos and files.
 - Manage reply switches on a trusted network with `autopilot telegram mobile
   --address <private-ip>`. Each change requires a one-time confirmation in
   the paired Telegram account's private bot chat.

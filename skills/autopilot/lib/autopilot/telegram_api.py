@@ -5,7 +5,7 @@ import re
 import secrets
 from contextlib import closing
 
-_RESULTS = {"getMe": dict, "getWebhookInfo": dict, "getUpdates": list, "getChat": dict, "getChatMember": dict,
+_RESULTS = {"getMe": dict, "getChatAdministrators": list, "getWebhookInfo": dict, "getUpdates": list, "getChat": dict, "getChatMember": dict,
             "sendMessage": dict, "answerCallbackQuery": bool, "createForumTopic": dict, "getFile": dict}
 _MAX_RESPONSE = 8 * 1024 * 1024
 _TRANSFER_TIMEOUT = 90

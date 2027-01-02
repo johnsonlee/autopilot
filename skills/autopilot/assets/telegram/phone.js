@@ -4,26 +4,25 @@ const t = (en, cn) => zh ? cn : en;
 document.documentElement.lang = zh ? "zh" : "en";
 const $ = selector => document.querySelector(selector);
 const list = $("#channels"), statusLine = $("[role=status]"), bot = $("a"), retry = $("#retry");
-$("h1").textContent = t("Two-way replies", "频道双向回复");
-$("#intro").textContent = t("On new task posts, only comments from your paired account reach Supervisor. Everyone in the discussion can read the replies.",
-    "开启后，只有已配对账号在新任务帖下的评论会发给 Supervisor。讨论组成员都能看到回复。");
-$("footer").textContent = t("Link a group in the channel’s Discussion settings and add the bot as an administrator. Confirm each change in your private bot chat.",
-    "在 Telegram 频道的「编辑 → 讨论」中关联群组，并将 Bot 设为群管理员。每次更改都需在 Bot 私聊中确认。");
+$("h1").textContent = t("Channel messages", "频道双向通信");
+$("#intro").textContent = t("Post in a channel to message Supervisor. Replies appear in the same channel and are visible to all subscribers.",
+    "开启后，直接在频道发消息，Supervisor 就会在原频道回复。所有订阅者都能看到回复。");
+$("footer").textContent = t("Only your paired account and this bot can have posting rights. Confirm setting changes in your private bot chat.",
+    "仅限配对账号和 Bot 有发帖权限的频道。更改设置时，需在 Bot 私聊中确认。");
 const results = {
     pending: t("Confirm in your paired Telegram chat within 3 minutes.", "请在 3 分钟内用已配对的 Telegram 账号确认。"),
     saved: t("Saved.", "已保存。"),
     cancelled: t("Cancelled. Settings unchanged.", "已取消，设置未变。"),
-    failed: t("Could not save. Check the group and bot permissions.", "保存失败，请检查讨论组和 Bot 权限。")
+    failed: t("Could not save. Check who can post in this channel.", "保存失败，请检查频道发帖权限。")
 };
 const errors = new Map([
-    ["In Telegram, open the channel’s settings and link a group under Discussion.", "该频道还未关联讨论组。请关联后重试。"],
-    ["Add this bot as an administrator of the linked discussion group to receive comments.", "请将 Bot 添加到讨论组并设为管理员。"],
+    ["Only the paired account and this bot may have permission to post in this channel.", "请确保只有配对账号和这个 Bot 有频道发帖权限。"],
     ["Wait 30 seconds before requesting another confirmation.", "请等 30 秒再请求确认。"]
 ]);
 let timer, busy = false, pending = false;
 function render(data) {
     const focused = document.activeElement.dataset.version;
-    const rows = data.channels.map(({project, title, version, group, epoch}) => {
+    const rows = data.channels.map(({project, title, version, epoch}) => {
         const button = document.createElement("button"), text = document.createElement("span");
         const name = project || t("Default channel", "默认频道");
         button.type = "button";
@@ -32,7 +31,7 @@ function render(data) {
         button.setAttribute("aria-checked", String(!!epoch));
         text.textContent = name;
         const detail = document.createElement("small");
-        detail.textContent = [title === name ? "" : title, epoch ? group : t("Posts only", "仅推送")].filter(Boolean).join(" · ");
+        detail.textContent = [title === name ? "" : title, epoch ? t("Two-way", "双向通信") : t("Posts only", "仅推送")].filter(Boolean).join(" · ");
         text.append(detail);
         button.append(text);
         button.onclick = () => load({version, epoch});

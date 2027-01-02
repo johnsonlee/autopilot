@@ -9,7 +9,7 @@ from .rsi_review import read_record
 from .storage import durable_json
 from .telegram_api import Bot, TelegramError
 from .telegram_channel import Channel
-from .telegram_discussion import SetupError, linked
+from .telegram_posts import SetupError, check_publishers
 from .telegram_keychain import Keychain
 from .telegram_store import TelegramStore
 
@@ -24,7 +24,7 @@ def label(text):
 class Approvals:
     def __init__(self, shared):
         self.session = shared.telegram
-        self.path = self.session.root / "reply-approval.json"
+        self.path = self.session.root / "channel-approval.json"
         self.config = read_record(self.session.config)
         self.channels = Channel(TelegramStore(shared, self.config["binding"]))
         self.keys = Keychain(shared.runner)
@@ -36,14 +36,13 @@ class Approvals:
 
     def current(self, version, epoch):
         for project, channel in self.destinations().items():
-            if channel["version"] == version and channel.get("discussion", {}).get("epoch", "") == epoch:
+            if channel["version"] == version and channel.get("reply_epoch", "") == epoch:
                 return project, channel
         raise SetupError(STALE)
 
     def status(self):
         channels = [dict(project=project, title=c["title"], version=c["version"],
-                         epoch=c.get("discussion", {}).get("epoch", ""),
-                         group=c.get("discussion", {}).get("title", ""))
+                         epoch=c.get("reply_epoch", ""))
                     for project, c in self.destinations().items()]
         entry = read_record(self.path)
         result = dict(username=self.config["username"], channels=channels)
@@ -63,24 +62,23 @@ class Approvals:
                     raise SetupError("Confirm or cancel the pending request in Telegram first.")
             bot = Bot(self.keys.read(self.config["binding"]))
             if epoch:
-                group = channel["discussion"]
-                room, title = group["id"], group["title"]
                 action = "Turn off"
-                note = "Pending thread replies will be discarded. Channel posts will continue."
+                note = "Pending answers will be discarded. Task posts will continue."
             else:
-                room, title = linked(bot, channel["chat"])
+                check_publishers(bot, channel["chat"], self.config["owner"])
                 action = "Turn on"
-                note = "Only your comments on new task posts reach Supervisor. Answers are public in the discussion."
+                note = ("New posts in this channel can instruct Supervisor. Everyone in the channel can read answers. "
+                        "Only you and this bot may have posting rights.")
             nonce = secrets.token_urlsafe(20)
-            text = (f"{action} two-way replies?\n\nProject · {label(project) or 'Default'}\n"
-                    f"Channel · {label(channel['title'])} ({channel['chat']})\nDiscussion · {label(title)} ({room})\n\n"
+            text = (f"{action} direct channel replies?\n\nProject · {label(project) or 'Default'}\n"
+                    f"Channel · {label(channel['title'])} ({channel['chat']})\n\n"
                     f"{note}\n\nApprove only if you requested this change. Valid for 3 minutes.")
             buttons = [[dict(text=action, callback_data="apply:" + nonce),
                         dict(text="Cancel", callback_data="cancel:" + nonce)]]
             result = bot.call("sendMessage", chat_id=self.config["owner"], text=text, protect_content=True,
                               link_preview_options={"is_disabled": True}, reply_markup=dict(inline_keyboard=buttons))
             durable_json(self.path, dict(binding=self.config["binding"], version=version, epoch=epoch,
-                                         nonce=nonce, message=result["message_id"], room=room, sent=now,
+                                         nonce=nonce, message=result["message_id"], sent=now,
                                          until=min(deadline, time.time() + TTL)))
 
     def approve(self, bot, query):
@@ -106,10 +104,11 @@ class Approvals:
                 return "Cancelled. No change."
             version, epoch = entry["version"], entry["epoch"]
             _, channel = self.current(version, epoch)
-            group = None if epoch else linked(bot, channel["chat"])
-            if (group and group[0] != entry["room"]) or time.time() >= entry["until"]:
+            if not epoch:
+                check_publishers(bot, channel["chat"], owner)
+            if time.time() >= entry["until"]:
                 raise SetupError(STALE)
-            self.channels.replies(version, group=group, epoch=epoch)
+            self.channels.replies(version, epoch=epoch)
             entry["outcome"] = "saved"
             durable_json(self.path, entry)
             return "Two-way replies are off." if epoch else "Two-way replies are on."

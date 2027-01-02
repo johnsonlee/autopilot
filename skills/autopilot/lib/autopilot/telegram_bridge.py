@@ -1,4 +1,4 @@
-"""One Bot API poller for the paired account and opt-in channel discussions."""
+"""One Bot API poller for the paired account and opt-in channel posts."""
 import re
 import sqlite3
 import threading
@@ -12,7 +12,7 @@ from .telegram import private_message
 from .telegram_api import Bot, TelegramError, chunks
 from .telegram_approval import callback
 from .telegram_channel import Channel
-from .telegram_discussion import match
+from .telegram_posts import match
 from .telegram_files import body, caption, download, media, read_attachment, snapshot, upload
 from .telegram_keychain import Keychain
 from .telegram_store import TelegramStore
@@ -50,11 +50,11 @@ class Bridge:
             self.store.skip(number)
             return
         message = private_message(update)
-        comment = None
+        post = None
         if not message:
-            message = update.get("message", {})
-            comment = match(self.store, self.bot, message, self.owner)
-            if not comment:
+            message = update.get("channel_post", {})
+            post = match(self.store, self.bot, message, self.owner)
+            if not post:
                 self.store.skip(number)
                 return
         elif message["from"]["id"] != self.owner:
@@ -64,30 +64,31 @@ class Bridge:
         if re.fullmatch(r"/start(?:@\w+)?(?:\s.*)?", text, re.S):
             self.store.skip(number)
             return
-        target = comment["task_id"] if comment else self.target(message)
+        target = DIRECT if post else self.target(message)
         if target == DIRECT:
             status = self.shared.direct_status()
             if status.get("direct_capability") in ("unavailable", "unverified") or status["state"] == "legacy":
                 self.store.skip(number)
-                self.send("Supervisor messaging is unavailable. Check the console and resend.")
+                if not post:
+                    self.send("Supervisor messaging is unavailable. Check the console and resend.")
                 return
         try:
             if not target:
                 raise ValueError("Unknown conversation.")
             if text:
-                accepted = self.store.accept(number, target, self.clean(text), comment=comment)
+                accepted = self.store.accept(number, target, self.clean(text), post=post)
             else:
-                accepted = self.receive_file(number, target, message, comment)
+                accepted = self.receive_file(number, target, message, post)
         except ValueError:
             self.store.skip(number)
-            if not comment:
+            if not post:
                 self.send("Cannot route this reply. Check the task in the console or start a new direct message.")
             return
         if accepted:
             with suppress(OSError):
                 self.shared.wake_direct()
 
-    def receive_file(self, number, target, message, comment=None):
+    def receive_file(self, number, target, message, post=None):
         if number < self.store.offset():
             return False
         try:
@@ -95,7 +96,7 @@ class Bridge:
             if not selection:
                 self.store.skip(number)
                 # Don't reply to service updates (e.g. a topic created by this bot).
-                if not comment and message.keys() & {"sticker", "contact", "location", "venue", "poll", "dice", "paid_media"}:
+                if not post and message.keys() & {"sticker", "contact", "location", "venue", "poll", "dice", "paid_media"}:
                     self.send("Unsupported message. Send text, a photo or a file instead.")
                 return False
             if target != DIRECT:
@@ -110,14 +111,14 @@ class Bridge:
             if error.code == 429 or (count < 3 and (not error.code or error.code >= 500)):
                 raise
             self.store.skip(number)
-            if not comment:
+            if not post:
                 self.send("File too large. Send a file up to 20 MB." if error.code == 413 else
                           "Could not download the file. Please resend it.")
             return False
         try:
             with snapshot(self.shared.home, target, name, data, photo) as meta:
                 content = body(self.shared.home, target, meta, self.clean(message.get("caption", "")))
-                return self.store.accept(number, target, content, attachment=meta, comment=comment)
+                return self.store.accept(number, target, content, attachment=meta, post=post)
         except FileNotFoundError as error:
             raise ValueError("Conversation removed during download.") from error
 
@@ -174,7 +175,7 @@ class Bridge:
             self.bot = Bot(Keychain(self.shared.runner).read(self.binding))
         queued = self.store.next_message()
         updates = self.bot.call("getUpdates", offset=self.store.offset(), timeout=0 if queued else 4,
-                                allowed_updates=["message", "callback_query"])
+                                allowed_updates=["message", "callback_query", "channel_post"])
         for update in updates:
             if not active():
                 return

@@ -464,13 +464,13 @@
                 <button class="action" id="telegram-channel-cancel">Cancel</button>
               </div>
             </div>
-            <label class="setting" id="telegram-channel-discussion" hidden>
+            <label class="setting" id="telegram-channel-two-way" hidden>
               <span>
-                <strong>Two-way replies</strong><small id="telegram-channel-group"></small>
-                <small id="telegram-channel-description">On new posts, Supervisor answers only your paired account. Everyone in the thread can see the reply.</small>
+                <strong>Two-way replies</strong>
+                <small id="telegram-channel-description">Post directly in this channel to message Supervisor. All subscribers can see the replies. Only your paired account and this bot may have posting rights.</small>
               </span>
               <input type="checkbox" role="switch" id="telegram-channel-replies" aria-label="Two-way replies"
-                     aria-describedby="telegram-channel-description telegram-channel-group">
+                     aria-describedby="telegram-channel-description">
             </label>
             <p id="telegram-channel-error" role="alert"></p>
             <div class="telegram-channel-actions" id="telegram-channel-active" hidden>

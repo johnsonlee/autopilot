@@ -1,14 +1,15 @@
-"""Opt-in Telegram channel posts and replies in linked discussions."""
+"""Opt-in Telegram channel posts and same-channel replies."""
 import json
 import re
 import sqlite3
 import time
 from uuid import uuid4
 
-from . import telegram_discussion as discussion
+from . import telegram_posts
+from .lock import locked
 from .redact import Redactor
 from .telegram_api import TelegramError, chunks
-from .telegram_discussion import SetupError
+from .telegram_posts import SetupError
 from .telegram_files import caption, read_attachment, upload
 from .telegram_routing import catalog, install, route, waiting
 from .telegram_store import _attachments
@@ -83,21 +84,28 @@ class Channel:
         if row["error"] is not None and row["pending"]:
             result["detail"] = ("Check the bot's Post Messages permission." if row["error"] in (400, 403)
                                 else str(TelegramError(row["error"])))
-        group = discussion.settings(db, row["version"])
-        if group:
-            result["discussion"] = dict(title=group["title"], id=group["room"], epoch=group["epoch"])
-            result["pending"] += group["pending"]
-            if group["error"] is not None:
-                result["detail"] = "Reply pending. Check the linked discussion, bot access and original comment."
+        mode = telegram_posts.settings(db, row["version"])
+        if mode:
+            result["reply_epoch"] = mode["epoch"]
+            result["pending"] += mode["pending"]
+            if mode["error"] is not None:
+                result["detail"] = "Reply pending. Check the original channel post and bot access."
         return result
 
-    def replies(self, version, *, group=None, epoch=None):
-        with self.store._transaction() as (db, _):
+    def replies(self, version, *, epoch=""):
+        with locked(self.store.home.telegram / "channel.lock"), self.store._transaction() as (db, _):
             install(db)
-            if group:
-                discussion.enable(db, version, *group)
+            if epoch:
+                db.execute("DELETE FROM telegram_two_way WHERE version=? AND epoch=?", (version, epoch))
             else:
-                db.execute("DELETE FROM telegram_discussions WHERE version=? AND epoch=?", (version, epoch))
+                telegram_posts.enable(db, version)
+
+    def test(self, bot, current):
+        with locked(self.store.home.telegram / "channel.lock"):
+            result = bot.call("sendMessage", chat_id=current["chat"], text="Autopilot · Telegram channel test")
+            if "reply_epoch" in current:
+                with self.store._transaction() as (db, _):
+                    telegram_posts.published(db, current["version"], result)
 
     def check_scope(self, project, channels):
         with self.store.messages.connect() as db:
@@ -115,6 +123,9 @@ class Channel:
                     AND NOT EXISTS (SELECT 1 FROM telegram_channel_queue WHERE version=?)""", (replace, replace))
                 if not moved.rowcount:
                     raise SetupError("Reopen Settings and wait for queued posts to finish before moving the channel.")
+            if telegram_posts.installed(db) and db.execute("""SELECT 1 FROM telegram_channel
+                    JOIN telegram_two_way USING(version) WHERE chat=?""", (chat["chat"],)).fetchone():
+                raise SetupError("Turn off two-way replies before sharing this channel across projects.")
             db.execute("""INSERT INTO telegram_channel (project,pair,version,chat,title,username,files)
                 VALUES (:project,1,:version,:chat,:title,:username,:files)""",
                        dict(chat, project=project, version=uuid4().hex, files=files))
@@ -130,7 +141,7 @@ class Channel:
             db.execute("BEGIN")
             if not self.installed(db):
                 return None
-            answer = discussion.next_answer(db, self.store.binding, time.time())
+            answer = telegram_posts.next_answer(db, self.store.binding, time.time())
             row = answer or db.execute("""SELECT q.id,q.version,q.part,c.chat,c.files,m.id AS message,m.content,m.task_id,t.record
                 FROM telegram_channel_queue q JOIN telegram_channel c ON c.version=q.version
                 JOIN telegram_state s ON s.id=c.pair JOIN messages m ON m.id=q.message JOIN tasks t ON t.id=m.task_id
@@ -138,14 +149,13 @@ class Channel:
             if not row:
                 return None
             files = _attachments(db, row["task_id"], [row["message"]])
-            group = answer or discussion.settings(db, row["version"])
-            return dict(row, attachment=files.get(row["message"]), epoch=group and group["epoch"])
+            return dict(row, attachment=files.get(row["message"]))
 
     def pending(self, post):
         # The destination or task may have been removed while reading the file.
         with self.store.messages.connect() as db:
-            if "comment" in post:
-                return db.execute("""SELECT 1 FROM telegram_answers a JOIN telegram_threads t USING(question)
+            if "reply_to" in post:
+                return db.execute("""SELECT 1 FROM telegram_channel_answers a JOIN telegram_channel_posts t USING(question)
                     WHERE a.id=? AND a.part=? AND t.epoch=?""",
                                   (post["id"], post["part"], post["epoch"])).fetchone()
             return db.execute("SELECT 1 FROM telegram_channel_queue WHERE id=? AND version=? AND part=?",
@@ -158,13 +168,11 @@ class Channel:
             text = caption(meta, text)
             if not post["files"] and not text.strip():
                 return None, None
-        title = json.loads(post["record"])["title"] or post["task_id"]
         options = {}
-        if "comment" in post:
-            if bot.call("getChat", chat_id=post["channel"]).get("linked_chat_id") != post["chat"]:
-                raise TelegramError(403)
-            options["reply_parameters"] = dict(message_id=post["comment"], allow_sending_without_reply=False)
+        if "reply_to" in post:
+            options["reply_parameters"] = dict(message_id=post["reply_to"], allow_sending_without_reply=False)
         else:
+            title = json.loads(post["record"])["title"] or post["task_id"]
             text = title + "\n\n" + text
         text = Redactor().redact(text).strip()
         if meta and post["files"] and not step:
@@ -195,6 +203,10 @@ class Channel:
         return (index + 2 if index + 1 < len(parts) else None), result
 
     def deliver(self, bot, post):
+        with locked(self.store.home.telegram / "channel.lock"):
+            self._deliver(bot, post)
+
+    def _deliver(self, bot, post):
         code, retry, result = None, 0, None
         try:
             part, result = self.publish(bot, post)
@@ -203,13 +215,13 @@ class Channel:
             retry = time.time() + max(60, error.retry_after)
             part = post["part"]
         with self.store._transaction() as (db, _):
-            if post["epoch"] and result:
-                discussion.published(db, post, result)
-            if "comment" in post:
+            if result:
+                telegram_posts.published(db, post["version"], result)
+            if "reply_to" in post:
                 if part is None:
-                    db.execute("DELETE FROM telegram_answers WHERE id=?", (post["id"],))
+                    db.execute("DELETE FROM telegram_channel_answers WHERE id=?", (post["id"],))
                 else:
-                    db.execute("UPDATE telegram_answers SET part=?,error=?,retry_at=? WHERE id=?",
+                    db.execute("UPDATE telegram_channel_answers SET part=?,error=?,retry_at=? WHERE id=?",
                                (part, code, retry, post["id"]))
                 return
             db.execute("UPDATE telegram_channel SET error=?,retry_at=? WHERE version=?", (code, retry, post["version"]))
