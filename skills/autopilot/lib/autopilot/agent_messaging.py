@@ -46,8 +46,8 @@ EVENT_GUIDANCE = (
     "asked for this detail). Omit impact when you have not judged it. decision is your current conclusion "
     "in a few stable words, or unchanged while the last one reported stands. Every report is kept. "
     "Two kinds are filed without delivery to the supervisor: impact none with decision unchanged, and a "
-    "repeated material event with the same decision. Stop repeating a measurement whose result cannot "
-    "change a decision."
+    "repeated material event with the same decision. A high or urgent priority, of the message or in the "
+    "event, is always delivered. Stop repeating a measurement whose result cannot change a decision."
 )
 FILED_REPORTS = (
     " A worker's measurement that changes no decision is filed without delivery. "

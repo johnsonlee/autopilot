@@ -111,6 +111,17 @@ class DecisionTest(unittest.TestCase):
         for event in (None, "none", [], 0, {}):
             self.assertTrue(self.core.should_surface(event))
 
+    def test_a_pressing_priority_overrides_silence(self):
+        quiet, held = seen(*LATENCY, "none", "unchanged"), seen(*COST, "material", "改用批处理")
+        for priority in ("high", "urgent"):
+            self.assertTrue(self.core.should_surface(dict(quiet, priority=priority)))
+            self.assertTrue(self.core.should_surface(dict(held, priority=priority), held))
+            repeats = [dict(held, priority=priority)] * 3
+            self.assertEqual([shown for _event, shown in self.core.fold(repeats)], [True] * 3)
+        for priority in ("low", "normal", None, 3, ["urgent"], "URGENT"):
+            self.assertFalse(self.core.should_surface(dict(quiet, priority=priority)))
+            self.assertFalse(self.core.should_surface(dict(held, priority=priority), held))
+
     def test_a_sequence_is_judged_against_what_was_last_shown(self):
         held, quiet = seen(*COST, "material", "改用批处理"), seen(*COST, "none", "unchanged")
         shown = {}
@@ -223,6 +234,12 @@ class ReplayTest(Case):
         for priority in ("high", "urgent"):
             self.assertTrue(self.deliver("declared", "steady, look now", event=quiet, priority=priority)[1])
         self.assertFalse(self.deliver("declared", "steady", event=quiet, priority="low")[1])
+        # The priority may also be stated in the event itself, and it covers a repeated material one.
+        for priority in ("high", "urgent"):
+            self.assertTrue(self.deliver("declared", "steady", event=dict(quiet, priority=priority))[1])
+            self.assertTrue(self.deliver("declared", "over budget", event=dict(held, priority=priority))[1])
+            self.assertTrue(self.deliver("declared", "over budget", event=held, priority=priority)[1])
+        self.assertFalse(self.deliver("declared", "over budget", event=dict(held, priority="normal"))[1])
 
     def test_only_a_worker_report_takes_an_event_and_other_messages_are_untouched(self):
         worker, supervisor, user = Principal(INNER, "declared"), Principal(SUPERVISOR), Principal(USER)
@@ -321,6 +338,15 @@ class ReplayTest(Case):
         changed = line(seen(*COST, "material", "停用", "¥2,900"))
         self.assertEqual(json.loads(self.run_cli("--json", "observe", str(log), "--task", "declared",
                                                  stdin=io.StringIO(changed + "\n"))[1])["notes"], changed + "\n")
+        # A pressing priority is printed every time: an ordinary measurement and a repeated material one.
+        for priority in ("high", "urgent"):
+            for event in (seen(*LATENCY, "none", "unchanged", "230 ms"), seen(*COST, "material", "停用")):
+                pressing = line(dict(event, priority=priority))
+                for _again in range(2):
+                    out = observe([pressing])[1]
+                    self.assertIn(pressing, out)
+                    self.assertIn("surfaced: 1", out)
+        self.assertIn("surfaced: 0", observe([line(dict(seen(*COST, "material", "停用"), priority="low"))])[1])
         # Without a task nothing can be matched, so everything is printed.
         self.assertIn("surfaced: 1", self.run_cli("observe", str(log), stdin=io.StringIO(held + "\n"))[1])
         # A command that fails says so, and what it printed before failing is kept.

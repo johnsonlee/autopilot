@@ -96,7 +96,7 @@ MEASURE_POLICY = ("Judge a measurement by its effect on a criterion or on actual
                   "impact, decision and value, and run it as `{autopilot} observe <log> --task <task> -- "
                   "<command>`: every line is kept in the log and only those that need attention are printed. "
                   "impact is none, material, limit, failure, unknown, recovery or user; leave it out when it "
-                  "is not judged. Read the log only when a detail is asked for. Stop repeating a measurement "
+                  "is not judged, and add priority high or urgent to what must be seen regardless. Read the log only when a detail is asked for. Stop repeating a measurement "
                   "whose result cannot change a decision.")
 WATCH_CRITERION = ("Keep watching the deliverable until every criterion above holds; "
                    "prove each one with evidence, and demonstrate how the result in actual use exceeds the user's minimum quality bar.")

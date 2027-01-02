@@ -26,6 +26,8 @@ from __future__ import annotations
 
 IDENTITY = ("task", "topic", "metric")
 UNCHANGED = "unchanged"
+# An observation may carry a ``priority``. One of these is always shown, repeated or not.
+PRESSING = ("high", "urgent")
 
 
 def _word(value):
@@ -48,9 +50,13 @@ def should_surface(event, previous=None):
     - impact ``none`` with decision ``unchanged``: an ordinary measurement;
     - impact ``material`` with the decision the reader last saw for the same
       task, topic and metric, also as material.
+
+    A ``priority`` of ``high`` or ``urgent`` overrides both.
     """
     key = identity(event)
     if key is None or not _word(event.get("impact")) or not _word(event.get("decision")):
+        return True
+    if event.get("priority") in PRESSING:
         return True
     impact, decision = event["impact"], event["decision"]
     if impact == "none":
