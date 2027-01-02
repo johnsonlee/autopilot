@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, urlsplit
 from .agent_messaging import AGENTS
 from .assistants import AssistantRecords
 from .console_compounding import retro_summary
-from .console_redact import activity_text, agent_message
+from .console_redact import agent_message
 from .coordination import workload_fields
 from .console_context import dispatch, projects, snapshot, summary, topics
 from .shared_supervisor import session_name
@@ -242,7 +242,7 @@ class Console:
                 """SELECT task_id, content FROM todos WHERE status='blocked'
                    AND instr(lower(content), '[needs-user]') > 0
                    AND task_id IN (SELECT id FROM tasks WHERE status='open')""")
-                if "[needs-user]" in self.activity_text(text).lower())
+                if "[needs-user]" in agent_message(text).lower())
             # The last exchange is the last inserted agent message, independent
             # of the system clock, urgency, shared user posts and read receipts.
             workers = {row["task_id"]: row for row in db.execute("""
@@ -273,7 +273,7 @@ class Console:
                                      worker_messages=exchange["total"] if exchange else 0,
                                      last_exchange=dict(sender=exchange["sender"], at=timestamp(exchange["created_at"]))
                                      if exchange else None,
-                                     decisions=decisions[name], projects=projects(task, self.activity_text),
+                                     decisions=decisions[name], projects=projects(task),
                                      agent=d["agent"] if d.get("agent") in AGENTS else "",
                                      assistants=self.roster(name, live),
                                      attention=running and bool(d.get("reported")), report=bool(version), report_version=version))
@@ -290,7 +290,7 @@ class Console:
             version = report_version(self.home.report(task.id)) or archives.get(task.id, {}).get("files", {}).get(REPORT, {}).get("sha256")
             rows.append(dict(self.standing(task, live), id=task.id, title=self.clean(data["title"]),
                              created=timestamp(data["created"]), session="", attention=False,
-                             projects=projects(task, self.activity_text),
+                             projects=projects(task),
                              unread=unread.get(task.id, (0, 0))[0], report=bool(version), report_version=version))
         status = self.direct_status(live)
         return {"tasks": rows, "skipped": skipped, "warning": warning, "older": older,
@@ -348,7 +348,7 @@ class Console:
             raise ValueError("unexpected dispatch query")
         task = self.task(task_id)
         with self.messages.connect() as db:
-            return dispatch(task, db, self.home.root / "shared-supervisor", self.activity_text)
+            return dispatch(task, db, self.home.root / "shared-supervisor", agent_message)
 
     def prompt(self, task_id, query):
         """The first dispatched brief, never a draft, current goal or terminal capture."""
@@ -439,8 +439,6 @@ class Console:
             row["topics"] = topics(task, self.clean(row["content"]))
         return frame
 
-    activity_text = staticmethod(activity_text)
-
     def channel_message(self, row):
         clean = self.clean if row["sender"] == USER else agent_message
         text = clean(row["content"])
@@ -482,7 +480,7 @@ class Console:
         if not record:
             raise ValueError("assistant unavailable")
         return dict(self.assistant_summary(record, census(self.runner)), task=task_id,
-                    brief=self.activity_text(record["brief"]), answer=self.activity_text(record["answer"]))
+                    brief=agent_message(record["brief"]), answer=agent_message(record["answer"]))
 
     def topic_history(self, task_id, query):
         return self.activity(task_id, query, combined=True)
@@ -502,7 +500,7 @@ class Console:
                                     (task_id, -1 if combined else 20)))
         obstacles = []
         for item in task.data.get("obstacles", []):
-            title = self.activity_text(item["title"])
+            title = agent_message(item["title"])
             for event in item["sightings"] + item.get("history", []):
                 status = event.get("event") or event["status"]
                 if status in (*STATUSES, RESOLVED, REOPENED):
@@ -520,7 +518,7 @@ class Console:
             messages.append(dict(id=row["id"], sender=row["sender"], receiver=row["receiver"],
                                  at=timestamp(row["created_at"]), text=text, **workload_fields(row, text)))
         items = [dict(id=r["id"], status=r["status"], at=timestamp(r["updated_at"]),
-                      text=self.activity_text(r["content"])) for r in todos if r["status"] in TODO_STATES]
+                      text=agent_message(r["content"])) for r in todos if r["status"] in TODO_STATES]
         for entry in messages + items + obstacles[:20]:
             entry["topics"] = topics(task, entry["text"])
         for item in items:

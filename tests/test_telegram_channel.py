@@ -262,6 +262,14 @@ class TelegramChannelTest(Case):
         result = self.request("channel_enable", ticket=preview["ticket"], files=files)
         return result["project_channels"][project]
 
+    def test_project_with_a_security_keyword_still_routes_exclusively(self):
+        self.repos("org/token-tools")
+        self.configure("org/token-tools")
+        self.messages.send(self.boss, "work", USER, "Token rotation complete")
+        self.assertIsNone(self.store.next_message())
+        self.post()
+        self.assertEqual(self.bot.call.call_args.kwargs["text"], "Build\n\nToken rotation complete")
+
     def test_dedicated_route_excludes_private_and_default_even_during_retry(self):
         self.repos("Org/App")
         self.channel.enable(dict(chat=-1001111111111, username="", title="Default"), True)

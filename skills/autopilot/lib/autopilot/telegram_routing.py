@@ -2,14 +2,13 @@
 import json
 
 from .console_context import projects
-from .console_redact import activity_text
 from .task import Task
 
 
 def catalog(home, db):
     names = {}
     for row in db.execute("SELECT record FROM tasks ORDER BY created_at DESC"):
-        for name in projects(Task(home, json.loads(row["record"])), activity_text):
+        for name in projects(Task(home, json.loads(row["record"]))):
             names.setdefault(name.lower(), name)
     return sorted(names.values(), key=str.lower)
 
@@ -63,7 +62,7 @@ def route(home, db):
         record = json.loads(row["record"])
         record["repos"] = json.loads(row["repos"])
         destinations = {}
-        for name in projects(Task(home, record), activity_text):
+        for name in projects(Task(home, record)):
             channel = channels.get(name.lower())
             if channel:
                 # A multi-project task can match the same physical channel twice.

@@ -7,6 +7,7 @@ from unittest import mock
 
 from .support import Case, Result, SKILL
 from autopilot.cli import build_parser
+from autopilot.console_redact import agent_message
 from autopilot.console import Console, handler, serve
 from autopilot.lock import locked
 from autopilot.monitoring import Monitors
@@ -158,12 +159,15 @@ class ConsoleTest(Case):
         store.send(boss, "review", USER, "A result")
         item = store.todo(boss, "review", "[NEEDS-USER] Publish?", status="blocked")
         store.todo(boss, "review", "[needs-user] Resolved", status="done")
-        store.todo(boss, "review", "[needs-user] " + "X" * 1300, status="blocked")
+        long = store.todo(boss, "review", "[needs-user] Rotate token?\n" + "Details. " * 150, status="blocked")
+        store.todo(boss, "review", "<think>[needs-user] private</think>", status="blocked")
         store.todo(boss, "review", "[wait-ci] Running", status="blocked")
         store.todo(boss, "review", "External dependency", status="blocked")
         row = self.snapshot()["tasks"][0]
-        self.assertEqual((row["decisions"], row["unread"]), (1, 1))
+        self.assertEqual((row["decisions"], row["unread"]), (2, 1))
         store.todo(boss, "review", item=item["id"], status="done")
+        self.assertEqual(self.snapshot()["tasks"][0]["decisions"], 1)
+        store.todo(boss, "review", item=long["id"], status="done")
         row = self.snapshot()["tasks"][0]
         self.assertEqual((row["decisions"], row["unread"]), (0, 1))
 
@@ -305,18 +309,22 @@ class ConsoleTest(Case):
                      "[acceptance:2:1] future", "[acceptance:1:99] foreign", "[acceptance:1:x] malformed"):
             store.send(boss, "work", INNER, text)
         store.send(boss, "other", INNER, "[acceptance:1:1] unrelated")
+        report = dict(status="met", evidence='Confirmed token="two hidden words"\nTests passed')
+        store.send(boss, "work", INNER, "[acceptance:1:3] " + json.dumps(report))
         store.send(Principal(INNER, "work"), "work", SUPERVISOR, "[acceptance:1:1] untrusted")
         with store.connect() as db:
-            items = acceptance(task, db, self.console.activity_text)["items"]
+            items = acceptance(task, db, agent_message)["items"]
             self.assertEqual(items[0]["report"], "latest")
-            self.assertEqual(items[1]["report"], "Content withheld")
-            self.assertEqual(items[2], {"criterion": "Content withheld"})
+            self.assertEqual(items[1]["report"], "secret=[REDACTED]")
+            self.assertEqual(items[2]["criterion"], "secret=[REDACTED]")
+            self.assertEqual(json.loads(items[2]["report"]),
+                             dict(status="met", evidence="Confirmed token=[REDACTED]\nTests passed"))
             plan["criteria"] = ["new"]
-            self.assertIsNone(acceptance(task, db, self.console.activity_text))
+            self.assertIsNone(acceptance(task, db, agent_message))
             for criteria in (None, [], [None]):
                 plan["criteria"] = criteria
                 task.data["quality_bars"]["1"] = frozen_bar({"contract": plan})[1]
-                self.assertIsNone(acceptance(task, db, self.console.activity_text))
+                self.assertIsNone(acceptance(task, db, agent_message))
 
     def test_live_preview_pages_by_revision_without_acknowledging_or_mixing_channels(self):
         from autopilot.messaging import Principal, INNER, SUPERVISOR, USER
@@ -410,7 +418,7 @@ class ConsoleTest(Case):
         self.assertEqual(facts["todos"][-1]["topics"], ["#55"])
         self.assertEqual(len(facts["blocks"]), 1)
         self.assertEqual(facts["blocks"][0]["reason"], "Waiting for review")
-        self.assertEqual(facts["queue"]["issues"], {"55": "Review", "56": "Content withheld"})
+        self.assertEqual(facts["queue"]["issues"], {"55": "Review", "56": "secret=[REDACTED]"})
         self.assertEqual(facts["pr"]["checks"]["pending"], 1)
         self.assertNotIn("unrelated", str(facts))
         self.assertNotIn("secret=bad", str(facts))
@@ -542,7 +550,7 @@ class ConsoleTest(Case):
         page = read()
         self.assertTrue(page["more"])
         self.assertEqual([item["status"] for item in page["obstacles"]], ["resolved", "blocked"])
-        self.assertEqual(page["todos"][0]["text"], "Content withheld")
+        self.assertEqual(page["todos"][0]["text"], "Investigate token=[REDACTED]")
         self.assertEqual(len(page["messages"]), 30)
         latest, oldest = page["messages"][0], page["messages"][-1]
         self.assertEqual(latest["sender"], INNER)

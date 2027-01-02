@@ -74,18 +74,3 @@ def agent_message(content):
     except (ValueError, RecursionError):
         return "Content withheld"
     return _note(match[1]) + (match[2] if report == safe else json.dumps(safe, ensure_ascii=False))
-
-
-def activity_text(content):
-    # Only short coordination notes. Never fall back to terminal captures,
-    # transcripts or journal entries when a note is absent or unsafe.
-    if len(content) > 1200 or re.search(
-            r"[\x00-\x1f\x7f\u2028-\u202e\u2066-\u2069]|\x60\x60\x60|^\s*[$>%#] |"
-            r"^\s*(?:\[?(?:DEBUG|TRACE|INFO|WARN|ERROR)\b|\d{4}-\d\d-\d\d[T ]\d\d:)|"
-            r"(?:[\w.-]+@\S+[$#]|[?&](?:key|sig|auth)=|<think|<analysis|<reasoning)|"
-            r"\b(?:private|internal only|analysis|chain.of.thought|"
-            r"reasoning|terminal (?:output|log)|traceback|stdout|stderr|bearer|password|passwd|"
-            r"secret|token|api.key|credential|authorization|cookie|private.key)\b|"
-            r"私有|推理过程|思维链|终端日志|密钥|[A-Za-z0-9_/-]{40,}", content, re.I):
-        return "Content withheld"
-    return Redactor().redact(content)

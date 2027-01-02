@@ -20,6 +20,9 @@ release workflow turns that section into a version when it is merged, and sets
   and full pages with Back navigation on phones.
 - Show complete messages, including repeated replies, in conversations and
   Activity without requiring a click to expand them.
+- Keep readable text in assistant briefs, replies, todos and acceptance
+  reports when masking sensitive values. Long notes and ordinary references
+  to tokens or private repositories remain visible.
 
 ## [0.27.0] - 2027-01-02
 

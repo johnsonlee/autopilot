@@ -176,7 +176,7 @@ function projectTeams() {
                 const parts = topicPrefix(text);
                 topicTags(head, parts.topics);
                 const body = text === "Content withheld" ?
-                    node("p", "Long or sensitive content withheld.", "withheld") : messageBody(row, parts.text, parts.topics);
+                    node("p", "Sensitive content withheld.", "withheld") : messageBody(row, parts.text, parts.topics);
                 row.append(roleIcon(role), head, body);
                 if (text !== "Content withheld") row.append(copyAction(text));
                 cards.push(row);
