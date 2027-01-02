@@ -2,6 +2,7 @@
 
 ``python3 -m tests.test_materiality`` replays the scenario and prints what it measured.
 """
+import contextlib
 import importlib.util
 import io
 import json
@@ -9,7 +10,7 @@ import sys
 import unittest
 
 from .support import Case, SKILL, TmuxSim
-from autopilot.cli import OBSERVE_LIMIT
+from autopilot.cli import OBSERVE_LIMIT, build_parser
 from autopilot.message_mcp import serve_messaging
 from autopilot.messaging import DIRECT, INNER, MAX_CONTENT, SUPERVISOR, USER, Principal
 from autopilot.prompt import GoalPrompt
@@ -296,8 +297,13 @@ class ReplayTest(Case):
         self.assertNotIn("filed without delivery", worker["inbox"]["description"])
         brief = GoalPrompt.compose("Measure", journal="/j/JOURNAL.md", scripts="/j/scripts", autopilot="ap",
                                    acceptance=["Measured"]).render()
-        self.assertIn("`ap observe <log> --task <task> -- <command>`", brief)
-        self.assertIn("never by the size of a number", brief)
+        self.assertIn("never by the size of a number. Run a repeated one through `ap observe` (`--help`", brief)
+        # The usage is in the command's own help, not in every brief.
+        self.assertNotIn("observe <log>", brief)
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()) as shown:
+            build_parser().parse_args(["observe", "--help"])
+        for word in ("observe <log> --task <task> -- <command>", "priority high or urgent", "unchanged"):
+            self.assertIn(word, " ".join(shown.getvalue().split()))
 
     def test_a_producer_keeps_every_line_and_prints_only_what_needs_attention(self):
         log = self.root / "evidence" / "latency.jsonl"

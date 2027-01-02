@@ -33,9 +33,7 @@ WORKER_GUIDANCE = (
     "at a safe boundary and reply with actual concurrency or the blocker. "
     "Under shared supervision, assistant provides two read-only slots by default. "
     "Use list, submit independent checks, and read status when the supervisor notifies you. "
-    "Use request with a total count and reason if you need more slots. "
-    "Report a measurement or repeated check with the event of send, so a result that changes "
-    "no decision is filed without delivery. " + TOPIC_GUIDANCE
+    "Use request with a total count and reason if you need more slots. " + TOPIC_GUIDANCE
 )
 # The description of the worker's event argument: the principle, and what becomes of the report.
 EVENT_GUIDANCE = (

@@ -92,12 +92,16 @@ SCRIPT_POLICY = ("Before writing a script, search for reusable tools with "
                  "Keep new reusable scripts in {scripts}/ with tests. Run them through "
                  "`python3 {scripts}/<name>.py` and record the tool used and result in the journal.")
 MEASURE_POLICY = ("Judge a measurement by its effect on a criterion or on actual use, never by the size of a "
-                  "number. Let the script that measures print one JSON object per line with topic, metric, "
-                  "impact, decision and value, and run it as `{autopilot} observe <log> --task <task> -- "
-                  "<command>`: every line is kept in the log and only those that need attention are printed. "
-                  "impact is none, material, limit, failure, unknown, recovery or user; leave it out when it "
-                  "is not judged, and add priority high or urgent to what must be seen regardless. Read the log only when a detail is asked for. Stop repeating a measurement "
-                  "whose result cannot change a decision.")
+                  "number. Run a repeated one through `{autopilot} observe` (`--help` says how) and stop "
+                  "repeating one that cannot change a decision.")
+# What `observe --help` says: the usage detail stays out of every brief.
+OBSERVE_HELP = ("Keep every measurement in a log and print only those that need attention. Let the measuring "
+                "script print one JSON object per line with topic, metric, impact, decision and value, and run "
+                "it as `observe <log> --task <task> -- <command>` (or give the lines on stdin). impact is none, "
+                "material, limit, failure, unknown, recovery or user, judged against the task's criteria; leave "
+                "it out when it is not judged, and add priority high or urgent to what must be seen regardless. "
+                "Not printed: impact none with decision unchanged, and a repeated material line with the same "
+                "decision. Read the log only when a detail is asked for.")
 WATCH_CRITERION = ("Keep watching the deliverable until every criterion above holds; "
                    "prove each one with evidence, and demonstrate how the result in actual use exceeds the user's minimum quality bar.")
 PR_CRITERION = ("The pull request is a deliverable: keep watching it until it is merged, and "

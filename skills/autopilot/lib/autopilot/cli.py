@@ -48,7 +48,7 @@ from .playbook import (AUDIENCES, BUILT_IN, CANDIDATE, KINDS, PATTERNS, PROSE, E
 from .pr import PrStatus, PullRequest
 from .pr_template import PullRequestTemplate
 from .progress_evidence import PROBE_KINDS
-from .prompt import GoalPrompt, PR_CRITERION
+from .prompt import GoalPrompt, OBSERVE_HELP, PR_CRITERION
 from .redact import PngImage, Redactor
 from .release import Releaser
 from .report import Analysis, Locales, Report, Words, local_language
@@ -2289,8 +2289,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("what", choices=("text", "image"))
     sub.add_argument("paths", nargs="*")
     sub.add_argument("--rect", action="append", default=[], metavar="X,Y,W,H")
-    sub = add("observe", "cmd_observe", "keep every measurement in a log and print only those that need "
-              "attention; measurements are JSON lines on stdin, or printed by the command after --")
+    sub = add("observe", "cmd_observe", OBSERVE_HELP)
     sub.add_argument("log", help="where every line is kept; read it when a detail is asked for")
     sub.add_argument("--task", dest="of", help="the task of a measurement that names none")
     return parser
