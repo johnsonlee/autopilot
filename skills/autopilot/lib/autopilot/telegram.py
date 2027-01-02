@@ -13,6 +13,7 @@ from .storage import Preserve, durable_json
 from .telegram_api import Bot, TelegramError
 from .telegram_channel import Channel, SetupError, target_id, verify
 from .telegram_keychain import Keychain
+from .telegram_routing import catalog
 from .telegram_store import TelegramStore
 from .tmux import RUNNING
 
@@ -49,7 +50,10 @@ class Telegram:
             fields = {"pair": {"token"}, "poll": {"ticket"}, "confirm": {"ticket"}, "cancel": {"ticket"},
                       "channel_check": {"target"}, "channel_enable": {"ticket", "files"},
                       "channel_disable": {"version"}, "channel_test": {"version"},
+                      "channel_move": {"version", "project"},
                       "disconnect": set(), "start": set(), "status": set()}
+            if action == "channel_check" and "project" in body:
+                fields[action].add("project")
             if action not in fields or set(body) != fields[action] | {"action"}:
                 raise SetupError("Invalid Telegram settings request.")
             if action == "status":
@@ -72,24 +76,32 @@ class Telegram:
         state = "connected" if running == RUNNING else "stopped"
         alert = read_record(session.root / "health.json")
         result = dict(state=state, username=config["username"], owner=config["owner"], topics=config["topics"])
-        channel = Channel(TelegramStore(self.shared, config["binding"])).status()
-        if channel:
-            result["channel"] = channel
+        channels = Channel(TelegramStore(self.shared, config["binding"])).destinations()
+        if "" in channels:
+            result["channel"] = channels.pop("")
+        if channels:
+            result["project_channels"] = channels
+        with self.shared.messages.connect() as db:
+            names = catalog(self.shared.home, db)
+        if names:
+            result["projects"] = names
         if running == RUNNING and alert.get("binding") == config["binding"] and "code" in alert:
             result.update(state="error", detail=str(TelegramError(alert["code"])))
         return result
 
     def channel(self, action, body, binding, keys):
         channel = Channel(TelegramStore(self.shared, binding))
-        current = channel.status()
-        if action == "channel_check" and not current:
+        channels = channel.destinations()
+        if action == "channel_check":
             self.preview = None
+            project = body.get("project", "")
+            channel.check_scope(project, channels)
             target = target_id(body["target"])
             chat = verify(Bot(keys.read(binding)), target)
             ticket = secrets.token_urlsafe(24)
-            self.preview = dict(binding=binding, chat=chat, ticket=ticket, until=time.monotonic() + 300)
-            return dict(self.status(), preview=dict(chat, ticket=ticket))
-        if action == "channel_enable" and not current:
+            self.preview = dict(binding=binding, chat=chat, project=project, ticket=ticket, until=time.monotonic() + 300)
+            return dict(self.status(), preview=dict(chat, ticket=ticket, project=project))
+        if action == "channel_enable":
             preview, self.preview = self.preview, None
             if (not preview or preview["binding"] != binding or time.monotonic() >= preview["until"]
                     or body["ticket"] != preview["ticket"] or type(body["files"]) is not bool):
@@ -98,15 +110,25 @@ class Telegram:
             chat = verify(Bot(keys.read(binding)), preview["chat"]["chat"])
             if chat != preview["chat"]:
                 raise SetupError("Channel details changed. Check the channel again.")
-            channel.enable(chat, body["files"])
-        elif current and current["version"] == body.get("version"):
-            if action == "channel_disable":
-                channel.disable(current["version"])
-            else:
-                Bot(keys.read(binding)).call("sendMessage", chat_id=current["chat"],
-                                             text="Autopilot · Telegram channel test")
-        else:
+            channel.check_scope(preview["project"], channels)
+            channel.enable(chat, body["files"], preview["project"])
+            return self.status()
+        current = next((c for c in channels.values() if c["version"] == body["version"]), None)
+        if not current:
             raise SetupError("Channel settings changed. Reopen Settings and try again.")
+        if action == "channel_disable":
+            channel.disable(current["version"])
+        elif action == "channel_move":
+            if current != channels.get("") or not body["project"]:
+                raise SetupError("Choose a project for the default channel.")
+            channel.check_scope(body["project"], channels)
+            chat = verify(Bot(keys.read(binding)), current["chat"])
+            if chat["chat"] != current["chat"]:
+                raise SetupError("Channel details changed. Check the channel again.")
+            channel.enable(chat, current["files"], body["project"], replace=current["version"])
+        else:
+            Bot(keys.read(binding)).call("sendMessage", chat_id=current["chat"],
+                                         text="Autopilot · Telegram channel test")
         return self.status()
 
     def change(self, action, body, session):

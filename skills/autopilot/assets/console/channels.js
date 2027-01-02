@@ -71,7 +71,7 @@ function projectTeams() {
         const height = view.scrollHeight, offset = view.scrollTop;
         const follow = nearBottom(view), count = thread.rows.size;
         for (const note of messages) renderMessage(note, thread, log);
-        if (messages.length) foldMessages(log);
+        if (messages.length) groupMessages(log);
         el("channel-empty").textContent = thread.rows.size ? "" : "No messages in this channel yet.";
         if (older) view.scrollTop = offset + view.scrollHeight - height;
         else if (follow || !thread.loaded) {
@@ -176,7 +176,7 @@ function projectTeams() {
                 const parts = topicPrefix(text);
                 topicTags(head, parts.topics);
                 const body = text === "Content withheld" ?
-                    node("p", "Long or sensitive content withheld.", "withheld") : messageBody(row, parts.text, parts.topics);
+                    node("p", "Sensitive content withheld.", "withheld") : messageBody(row, parts.text, parts.topics);
                 row.append(roleIcon(role), head, body);
                 if (text !== "Content withheld") row.append(copyAction(text));
                 cards.push(row);
@@ -347,5 +347,8 @@ function projectTeams() {
         }
         el("channel-error").textContent = "Connection lost. Project information may be out of date.";
     }
-    return {update, close, offline, refresh, renderRow};
+    function address() {
+        return channel ? "#projects/" + encodeURIComponent(project) + "/" + channel.key : "#projects";
+    }
+    return {update, close, offline, refresh, renderRow, address};
 }

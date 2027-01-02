@@ -6,6 +6,7 @@ from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 
 from .support import Case, Result, SKILL
+from autopilot.console_redact import agent_message
 from autopilot.console import Console, handler
 from autopilot.ledger import Ledger, _digest
 from autopilot.messaging import INNER, SUPERVISOR, USER, Principal
@@ -102,7 +103,7 @@ class ChannelTest(Case):
             task.data["quality_bars"] = {"1": frozen_bar({"contract": plan})[1]}
 
         def labels():
-            return projects(task, self.console.activity_text)
+            return projects(task)
 
         freeze()
         self.assertEqual(labels(), [])
@@ -144,7 +145,7 @@ class ChannelTest(Case):
         path, session = self.helper()
         initial = path.read_bytes()
         self.helper(number=2, brief="email reviewer@example.test", answer="Line one\nLine two")
-        self.helper(number=3, state="failed", brief="x"*1201, answer="Bearer confidential")
+        self.helper(number=3, state="failed", brief="Check private repo and token counts. " * 80, answer="Bearer confidential")
         self.runner.on(["tmux"], Result(0, f"0 {session} $5\t/server"))
         self.store.send(self.boss, "work", USER, "Private reply")
         self.store.send(self.boss, "work", INNER, "Worker only")
@@ -154,10 +155,11 @@ class ChannelTest(Case):
                               turn=2, updated=12.75, pending_ack=True, brief="Review the fix", answer="Tests passed"))
         second = self.request(path=url+"2")
         self.assertEqual((second["owner"], second["state"], second["brief"], second["answer"]),
-                         ("worker", "exited", "email [REDACTED:email]", "Content withheld"))
+                         ("worker", "exited", "email [REDACTED:email]", "Line one\nLine two"))
         third = self.request(path=url+"3")
         self.assertEqual((third["state"], third["turn_state"]), ("exited", "failed"))
-        self.assertEqual((third["brief"], third["answer"]), ("Content withheld", "Content withheld"))
+        self.assertEqual((third["brief"], third["answer"]),
+                         ("Check private repo and token counts. " * 80, "Bearer [REDACTED]"))
         self.runner.on(["tmux"], Result(1, "", "tmux unavailable"))
         self.assertEqual(self.request(path=url+"1")["state"], "unknown")
         self.runner.on(["tmux"], Result(0, f"1 {session} $5\t/server"))
@@ -399,8 +401,6 @@ class ChannelTest(Case):
                 self.assertEqual(result, dict(scope="round", status="met"))
 
     def test_agent_messages_protect_quoted_values_private_blocks_and_structured_evidence(self):
-        from autopilot.console_redact import agent_message
-
         safe = "2027-01-01 20:31 UTC #302 passed basic checks in the private worktree."
         self.assertEqual(agent_message(safe), safe)
         for detail in ('--api-key hidden', '--password "two hidden words"', '请求密钥：hidden', 'token=Bearer hidden', 'Basic hidden==',
