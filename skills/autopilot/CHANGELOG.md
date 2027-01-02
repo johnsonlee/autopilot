@@ -8,6 +8,23 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Added
 
+- The repository now also holds `report`, a separate skill for writing, revising and
+  reviewing reports. Install it alone with
+  `npx skills add johnsonlee/autopilot --skill report`. It needs nothing from autopilot.
+  The quick start now names `--skill autopilot`, so that command still installs one skill.
+
+## [0.27.0] - 2027-01-02
+
+### Added
+
+- Configure a Telegram channel in Console Settings to share new Supervisor
+  task updates. Check the channel and posting permission before enabling
+  delivery. Photos and files require a separate opt-in.
+
+## [0.26.0] - 2027-01-02
+
+### Added
+
 - Keep measurements that change no decision out of the models' input, in any
   field, unit or language. Whoever measures judges the impact against the
   task's criteria (`none`, `material`, `limit`, `failure`, `unknown`,
@@ -19,10 +36,6 @@ release workflow turns that section into a version when it is merged, and sets
   supervisor or entering its inbox. `history` returns filed reports and their
   events with `filed=true`. An impact that is not declared, malformed input
   and high or urgent reports are always delivered.
-- The repository now also holds `report`, a separate skill for writing, revising and
-  reviewing reports. Install it alone with
-  `npx skills add johnsonlee/autopilot --skill report`. It needs nothing from autopilot.
-  The quick start now names `--skill autopilot`, so that command still installs one skill.
 
 ## [0.25.0] - 2027-01-01
 

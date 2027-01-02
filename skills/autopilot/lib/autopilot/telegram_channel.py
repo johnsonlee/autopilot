@@ -1,0 +1,175 @@
+"""An opt-in, outbound-only destination for Supervisor task updates."""
+import json
+import re
+import sqlite3
+import time
+from uuid import uuid4
+
+from .redact import Redactor
+from .telegram_api import TelegramError, chunks
+from .telegram_files import caption, read_attachment, upload
+from .telegram_store import _attachments
+
+
+class SetupError(Exception):
+    """Only fixed, operator-facing messages may cross the HTTP boundary."""
+
+
+def target_id(value):
+    """Extract a chat reference locally. Never fetch a URL supplied by the browser."""
+    value = value.strip() if isinstance(value, str) else ""
+    if re.fullmatch(r"-[1-9][0-9]{0,14}", value):
+        return int(value)
+    link = re.fullmatch(r"(?:https://)?t\.me/(?:s/)?([a-zA-Z][a-zA-Z0-9_]{0,31})(?:/[0-9]+(?:\?single)?)?/?", value)
+    if link:
+        return "@" + link[1]
+    if re.fullmatch(r"@[a-zA-Z][a-zA-Z0-9_]{0,31}", value):
+        return value
+    private = re.fullmatch(r"(?:https://)?t\.me/c/([1-9][0-9]{0,11})/[0-9]+(?:\?single)?", value)
+    if private:
+        return -1000000000000 - int(private[1])
+    raise SetupError("Enter @channel, a channel ID or a link to a post. Invite links cannot identify a channel.")
+
+
+def verify(bot, target):
+    try:
+        chat = bot.call("getChat", chat_id=target)
+        number, title = chat.get("id"), chat.get("title")
+        if (chat.get("type") != "channel" or type(number) is not int or not -2**52 < number < 0
+                or not isinstance(title, str) or not title.strip()):
+            raise SetupError("Choose a Telegram channel. Groups and private chats are not supported.")
+        member = bot.call("getChatMember", chat_id=number, user_id=bot.id)
+    except TelegramError as error:
+        if error.code not in (400, 403):
+            raise
+        raise SetupError("Check the channel and add this bot as an administrator with Post Messages.") from None
+    if member.get("status") != "administrator" or member.get("can_post_messages") is not True:
+        raise SetupError("Give this bot the Post Messages permission in the channel's administrator settings.")
+    return dict(chat=number, title=title, username=chat.get("username") or "")
+
+
+class Channel:
+    def __init__(self, store):
+        self.store = store
+
+    @staticmethod
+    def installed(db):
+        # Paired installations need no migration until explicitly enabled.
+        return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_channel'").fetchone()
+
+    def status(self):
+        with self.store.messages.connect() as db:
+            if not self.installed(db):
+                return None
+            row = db.execute("""SELECT c.*, (SELECT count(*) FROM telegram_channel_queue) AS pending
+                FROM telegram_channel c JOIN telegram_state s ON s.id=c.pair WHERE s.binding=?""",
+                             (self.store.binding,)).fetchone()
+        if not row:
+            return None
+        result = dict(chat=row["chat"], title=row["title"], username=row["username"], version=row["version"],
+                      files=bool(row["files"]), pending=row["pending"])
+        if row["error"] is not None and row["pending"]:
+            result["detail"] = ("Check the bot's Post Messages permission." if row["error"] in (400, 403)
+                                else str(TelegramError(row["error"])))
+        return result
+
+    def enable(self, chat, files):
+        with self.store._transaction() as (db, _):
+            db.execute("""CREATE TABLE IF NOT EXISTS telegram_channel (
+                pair INTEGER PRIMARY KEY REFERENCES telegram_state(id) ON DELETE CASCADE,
+                version TEXT NOT NULL UNIQUE, chat INTEGER NOT NULL, title TEXT NOT NULL, username TEXT NOT NULL,
+                files INTEGER NOT NULL, error INTEGER, retry_at REAL NOT NULL DEFAULT 0)""")
+            # Use the monotonic outbox ID, not a reusable message ID. Private chat
+            # delivery can remove its own outbox row without affecting a channel.
+            db.execute("""CREATE TABLE IF NOT EXISTS telegram_channel_queue (
+                id INTEGER PRIMARY KEY, version TEXT NOT NULL REFERENCES telegram_channel(version) ON DELETE CASCADE,
+                message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE, part INTEGER NOT NULL DEFAULT 0)""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS telegram_channel_enqueue AFTER INSERT ON telegram_outbox
+                WHEN NEW.message IS NOT NULL BEGIN
+                INSERT INTO telegram_channel_queue(id,version,message)
+                SELECT NEW.id,version,NEW.message FROM telegram_channel; END""")
+            db.execute("""INSERT INTO telegram_channel (pair,version,chat,title,username,files)
+                VALUES (1,:version,:chat,:title,:username,:files)""", dict(chat, version=uuid4().hex, files=files))
+
+    def disable(self, version):
+        with self.store._transaction() as (db, _):
+            db.execute("DELETE FROM telegram_channel WHERE version=?", (version,))
+
+    def next_post(self):
+        with self.store.messages.connect() as db:
+            db.execute("BEGIN")
+            if not self.installed(db):
+                return None
+            row = db.execute("""SELECT q.id,q.version,q.part,c.chat,c.files,m.id AS message,m.content,m.task_id,t.record
+                FROM telegram_channel_queue q JOIN telegram_channel c ON c.version=q.version
+                JOIN telegram_state s ON s.id=c.pair JOIN messages m ON m.id=q.message JOIN tasks t ON t.id=m.task_id
+                WHERE s.binding=? AND c.retry_at<=? ORDER BY q.id LIMIT 1""", (self.store.binding, time.time())).fetchone()
+            if not row:
+                return None
+            files = _attachments(db, row["task_id"], [row["message"]])
+            return dict(row, attachment=files.get(row["message"]))
+
+    def pending(self, post):
+        # The destination or task may have been removed while reading the file.
+        with self.store.messages.connect() as db:
+            return db.execute("SELECT 1 FROM telegram_channel_queue WHERE id=? AND version=? AND part=?",
+                              (post["id"], post["version"], post["part"])).fetchone()
+
+    def publish(self, bot, post):
+        """Send at most one part, recording upload progress before long captions."""
+        meta, text, step = post["attachment"], post["content"], post["part"]
+        if meta:
+            text = caption(meta, text)
+            if not post["files"] and not text.strip():
+                return None
+        title = json.loads(post["record"])["title"] or post["task_id"]
+        text = Redactor().redact(title + "\n\n" + text).strip()
+        if meta and post["files"] and not step:
+            label = text if len(text.encode("utf-16-le")) <= 2048 else ""
+            try:
+                data = read_attachment(self.store.home, post["task_id"], meta)
+            except (OSError, RuntimeError, ValueError):
+                pass
+            else:
+                if not self.pending(post):
+                    return None
+                try:
+                    upload(bot, meta, data, label, chat_id=post["chat"])
+                    return None if label else 1
+                except TelegramError as error:
+                    if error.code not in (400, 413):
+                        raise
+            # Keep the caption boundaries stable across retries.
+            if label:
+                text = "Attachment unavailable.\n\n" + text
+        parts = [part for part in chunks(text) if part.strip()]
+        index = max(0, step - 1)
+        if not self.pending(post):
+            return None
+        bot.call("sendMessage", chat_id=post["chat"], text=parts[index], link_preview_options={"is_disabled": True})
+        return index + 2 if index + 1 < len(parts) else None
+
+    def deliver(self, bot, post):
+        code, retry = None, 0
+        try:
+            part = self.publish(bot, post)
+        except TelegramError as error:
+            code = error.code
+            retry = time.time() + max(60, error.retry_after)
+            part = post["part"]
+        with self.store._transaction() as (db, _):
+            db.execute("UPDATE telegram_channel SET error=?,retry_at=? WHERE version=?", (code, retry, post["version"]))
+            if part is None:
+                db.execute("DELETE FROM telegram_channel_queue WHERE id=?", (post["id"],))
+            else:
+                db.execute("UPDATE telegram_channel_queue SET part=? WHERE id=?", (part, post["id"]))
+
+    def watch(self, bridge, active, stop):
+        # Share the existing poller's lease and credential, never its retry loop.
+        while not stop.wait(1):
+            try:
+                post = self.next_post()
+                if post and bridge.bot and active():
+                    self.deliver(bridge.bot, post)
+            except (OSError, RuntimeError, sqlite3.Error, KeyError, ValueError):
+                stop.wait(5)

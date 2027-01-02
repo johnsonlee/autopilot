@@ -5,7 +5,7 @@ import re
 import secrets
 from contextlib import closing
 
-_RESULTS = {"getMe": dict, "getWebhookInfo": dict, "getUpdates": list,
+_RESULTS = {"getMe": dict, "getWebhookInfo": dict, "getUpdates": list, "getChat": dict, "getChatMember": dict,
             "sendMessage": dict, "createForumTopic": dict, "getFile": dict}
 _MAX_RESPONSE = 8 * 1024 * 1024
 _TRANSFER_TIMEOUT = 90
@@ -76,6 +76,7 @@ class Bot:
         if not isinstance(token, str) or not re.fullmatch(r"[1-9][0-9]{0,15}:[A-Za-z0-9_-]{30,128}", token):
             raise ValueError("Invalid Telegram bot token format.")
         self._token = token
+        self.id = int(token.split(":")[0])
 
     def call(self, method: str, **params):
         if method not in _RESULTS:
