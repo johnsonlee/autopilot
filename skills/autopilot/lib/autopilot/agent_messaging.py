@@ -187,6 +187,12 @@ def configure(command, cwd, launcher, home, runner=None):
 
 
 def run_worker(task, command, launcher, env):
+    # A shared daemon retains the thread writer after tmux exits. Give local
+    # workers their own writer so a deputy can resume the same thread.
+    if Path(command[0]).name == "codex" and not any(
+            arg.partition("=")[0] in ("--no-daemon", "--remote", "--cloud") for arg in command):
+        if "--no-daemon" in Runner().run([command[0], "--help"], timeout=5).out.split():
+            command = [command[0], "--no-daemon", *command[1:]]
     store = Messaging(task.home)
     store.save_task(task.data, import_only=True)
     token = store.issue(INNER, task.id)

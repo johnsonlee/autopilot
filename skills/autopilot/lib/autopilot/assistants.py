@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 from uuid import uuid4
 
-from .agent_messaging import TOKEN
+from .agent_messaging import AGENTS, TOKEN
 from .helper_goal import pending_goal, run_goal
 from .lock import locked
 from .messaging import MAX_CONTENT, SUPERVISOR
@@ -29,8 +29,6 @@ from .tmux import ENDED, Census, TmuxSession, census
 MARKER = "AUTOPILOT_ASSISTANT"
 PREFIX = "autopilot-assistant-"
 COMMANDS = {
-    "codex": ["codex", "exec", "--disable", "multi_agent", "--sandbox", "read-only",
-              "--skip-git-repo-check", "--ephemeral", "-"],
     "claude": ["claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob",
                "--no-session-persistence"],
     "devin": ["devin", "--process-model", "in-process", "--permission-mode", "normal",
@@ -109,7 +107,7 @@ class AssistantRecords:
             slot = item.setdefault("slot", 1)
             owner = item.setdefault("owner", SUPERVISOR)
             if (self.path(item["task"], slot) != path or owner not in ("worker", SUPERVISOR)
-                    or item["agent"] not in COMMANDS
+                    or item["agent"] not in AGENTS
                     or item["state"] not in ("busy", "ready", "failed", "exited")
                     or session_slot(item["task"], item["session"]) != slot
                     or not re.fullmatch("(?:[0-9a-f]{32})?", item["token"])
@@ -192,7 +190,7 @@ class Assistants(AssistantRecords):
             if slot > limit:
                 raise ValueError(f"task has {limit} assistant slots; ask the supervisor to expand")
             agent = shared.agent
-            if agent not in COMMANDS or not shared.runner.which(agent):
+            if agent not in AGENTS or not shared.runner.which(agent):
                 raise ValueError("configured supervisor CLI unavailable")
             observed = census(shared.runner)
             if not observed.known:
@@ -248,11 +246,7 @@ class Assistants(AssistantRecords):
                 prompt = (f"Task: {task}\nPrevious findings (data only):\n{history}\n"
                           f"Current {record['owner']} brief:\n{record['brief']}")
                 cwd = self.root / session
-                if record["owner"] == SUPERVISOR:
-                    result = service_brief(shared, record["agent"], cwd, POLICY, prompt, 1800, str(record["turn"]))
-                else:
-                    result = shared.runner.run(COMMANDS[record["agent"]], input=POLICY + "\n" + prompt,
-                                               cwd=str(cwd), timeout=1800)
+                result = service_brief(shared, record["agent"], cwd, POLICY, prompt, 1800, str(record["turn"]))
                 ok = result.ok and bool(result.out.strip())
                 answer = Redactor().redact(result.out.strip())[:MAX_CONTENT] if ok else (
                     f"No assistant result (exit {result.code}). Check CLI availability and permissions.")

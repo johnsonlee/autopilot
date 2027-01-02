@@ -205,6 +205,9 @@ class Messaging:
                         json.dumps(record["repos"]), json.dumps({"task": record["outcome"],
                                                                  "rounds": record["rounds"]}),
                         record["status"], record["created"], self.clock(), json.dumps(record)))
+            if record.get("promotion"):
+                # Closing the old role and revoking its old messaging capability are atomic.
+                db.execute("DELETE FROM principals WHERE task_id = ?", (record["id"],))
         except sqlite3.IntegrityError as error:
             if str(error) != "task was permanently deleted":
                 raise

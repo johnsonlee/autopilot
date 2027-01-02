@@ -1,6 +1,7 @@
 """Worker delegation uses the task capability, including when requesting more slots."""
 import io
 import json
+from unittest import mock
 
 from .support import Case, Result, TmuxSim
 from autopilot.agent_messaging import TOKEN
@@ -81,7 +82,6 @@ class AssistantMCPTest(Case):
         self.invoke("submit", slot=1, brief="Take over", error=True)
         self.assertEqual(self.invoke("status", slot=2)["state"], "stopped")
         session = self.invoke("submit", slot=2, brief="Check fixture")["session"]
-        self.runner.on(["codex", "exec"], Result(0, "Result token=redact-me"))
 
         def inspect(_seconds):
             own = self.invoke("status", slot=2)
@@ -98,7 +98,10 @@ class AssistantMCPTest(Case):
                 helpers.stop("build", 2)
 
         child = self.app(env={**self.env, MARKER: session}, sleep=inspect)
-        Assistants(child.shared_supervisor).run("build", 2)
+        with mock.patch("autopilot.assistants.run_goal", return_value=Result(0, "Result token=redact-me")) as goal:
+            Assistants(child.shared_supervisor).run("build", 2)
+            self.assertEqual([call.args[4] for call in goal.call_args_list], ["1", "2"])
+            self.assertEqual({call.args[0] for call in goal.call_args_list}, {helpers.root / session})
         self.assertEqual(helpers.status("build")["brief"], "Private notes")
 
     def test_only_workers_can_use_the_tool_and_only_for_their_own_task(self):

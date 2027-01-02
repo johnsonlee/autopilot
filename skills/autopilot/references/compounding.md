@@ -193,7 +193,7 @@ avoided, not encountered, unknown) and which plans are still unresolved. When th
 changes it asks for your synthesis (`synthesis NEEDED` in the result of `AP stop`); it never
 promotes, validates or rewrites a lesson by itself.
 
-See [supervisor review](monitoring.md#dedicated-supervisor-review) for optional RSI.
+See [supervisor review](monitoring.md#dedicated-supervisor-review) for the dedicated RSI session.
 
 ## A rule, not a list: the command forms on record
 

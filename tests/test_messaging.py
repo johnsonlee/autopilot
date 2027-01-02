@@ -9,7 +9,7 @@ from .support import Case, SKILL
 from autopilot.agent_messaging import configure, run_worker, TOKEN
 from autopilot.message_mcp import serve_messaging
 from autopilot.messaging import DIRECT, INNER, USER, SUPERVISOR, Messaging, Principal
-from autopilot.runner import Runner
+from autopilot.runner import Result, Runner
 from autopilot.task import Task
 
 
@@ -228,6 +228,21 @@ class MessagingTest(Case):
         self.assertNotIn(env[TOKEN], " ".join(args))
         self.assertEqual(self.store.principal(env[TOKEN]), self.inner)
         self.assertEqual(configure(["other"], workspace, launcher, self.home), ["other"])
+
+    def test_local_codex_worker_releases_the_writer_when_its_pane_exits(self):
+        def launch(*args):
+            with mock.patch("autopilot.agent_messaging.Runner", return_value=self.runner), \
+                    mock.patch("autopilot.agent_messaging.os.execvpe") as execvpe:
+                run_worker(self.first, ["codex", *args], SKILL / "bin/autopilot", self.env)
+            return execvpe.call_args.args[1]
+
+        self.runner.on(["codex", "--help"], Result(0, "Options:\n  --no-daemon  Skip background server"))
+        self.assertEqual(launch("--model", "x")[-3:], ["--no-daemon", "--model", "x"])
+        self.assertEqual(launch("--no-daemon").count("--no-daemon"), 1)
+        for arg in ("--remote=ws://localhost", "--cloud"):
+            self.assertNotIn("--no-daemon", launch(arg))
+        self.runner.on(["codex", "--help"], Result(0, "Options:\n --help"))
+        self.assertNotIn("--no-daemon", launch())
 
     def test_devin_local_files_stay_out_of_git(self):
         workspace = self.first.work_dir
