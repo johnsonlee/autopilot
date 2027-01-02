@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, urlsplit
 from .agent_messaging import AGENTS
 from .assistants import AssistantRecords
 from .console_compounding import retro_summary
-from .console_redact import agent_message
+from .console_redact import activity_text, agent_message
 from .coordination import workload_fields
 from .console_context import dispatch, projects, snapshot, summary, topics
 from .shared_supervisor import session_name
@@ -439,19 +439,7 @@ class Console:
             row["topics"] = topics(task, self.clean(row["content"]))
         return frame
 
-    def activity_text(self, content):
-        # Only short coordination notes. Never fall back to terminal captures,
-        # transcripts or journal entries when a note is absent or unsafe.
-        if len(content) > 1200 or re.search(
-                r"[\x00-\x1f\x7f\u2028-\u202e\u2066-\u2069]|\x60\x60\x60|^\s*[$>%#] |"
-                r"^\s*(?:\[?(?:DEBUG|TRACE|INFO|WARN|ERROR)\b|\d{4}-\d\d-\d\d[T ]\d\d:)|"
-                r"(?:[\w.-]+@\S+[$#]|[?&](?:key|sig|auth)=|<think|<analysis|<reasoning)|"
-                r"\b(?:private|internal only|analysis|chain.of.thought|"
-                r"reasoning|terminal (?:output|log)|traceback|stdout|stderr|bearer|password|passwd|"
-                r"secret|token|api.key|credential|authorization|cookie|private.key)\b|"
-                r"私有|推理过程|思维链|终端日志|密钥|[A-Za-z0-9_/-]{40,}", content, re.I):
-            return "Content withheld"
-        return self.clean(content)
+    activity_text = staticmethod(activity_text)
 
     def channel_message(self, row):
         clean = self.clean if row["sender"] == USER else agent_message

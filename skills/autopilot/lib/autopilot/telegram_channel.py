@@ -8,6 +8,7 @@ from uuid import uuid4
 from .redact import Redactor
 from .telegram_api import TelegramError, chunks
 from .telegram_files import caption, read_attachment, upload
+from .telegram_routing import catalog, install, route, waiting
 from .telegram_store import _attachments
 
 
@@ -57,15 +58,28 @@ class Channel:
         # Paired installations need no migration until explicitly enabled.
         return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_channel'").fetchone()
 
-    def status(self):
+    def flush(self):
+        with self.store.messages.connect() as db:
+            if not waiting(db):
+                return
+        with self.store._transaction() as (db, _):
+            route(self.store.home, db)
+
+    def destinations(self):
+        self.flush()
         with self.store.messages.connect() as db:
             if not self.installed(db):
-                return None
-            row = db.execute("""SELECT c.*, (SELECT count(*) FROM telegram_channel_queue) AS pending
-                FROM telegram_channel c JOIN telegram_state s ON s.id=c.pair WHERE s.binding=?""",
-                             (self.store.binding,)).fetchone()
-        if not row:
-            return None
+                return {}
+            rows = db.execute("""SELECT c.*, (SELECT count(*) FROM telegram_channel_queue q
+                WHERE q.version=c.version) AS pending FROM telegram_channel c
+                JOIN telegram_state s ON s.id=c.pair WHERE s.binding=?""", (self.store.binding,))
+            return {dict(row).get("project", ""): self.describe(row) for row in rows}
+
+    def status(self):
+        return self.destinations().get("")
+
+    @staticmethod
+    def describe(row):
         result = dict(chat=row["chat"], title=row["title"], username=row["username"], version=row["version"],
                       files=bool(row["files"]), pending=row["pending"])
         if row["error"] is not None and row["pending"]:
@@ -73,29 +87,33 @@ class Channel:
                                 else str(TelegramError(row["error"])))
         return result
 
-    def enable(self, chat, files):
+    def check_scope(self, project, channels):
+        with self.store.messages.connect() as db:
+            if project != "" and project not in catalog(self.store.home, db):
+                raise SetupError("Choose a project listed in the Console.")
+        if project.lower() in {name.lower() for name in channels}:
+            raise SetupError("This project already has a channel. Turn off its posts to change channels.")
+
+    def enable(self, chat, files, project="", *, replace=None):
         with self.store._transaction() as (db, _):
-            db.execute("""CREATE TABLE IF NOT EXISTS telegram_channel (
-                pair INTEGER PRIMARY KEY REFERENCES telegram_state(id) ON DELETE CASCADE,
-                version TEXT NOT NULL UNIQUE, chat INTEGER NOT NULL, title TEXT NOT NULL, username TEXT NOT NULL,
-                files INTEGER NOT NULL, error INTEGER, retry_at REAL NOT NULL DEFAULT 0)""")
-            # Use the monotonic outbox ID, not a reusable message ID. Private chat
-            # delivery can remove its own outbox row without affecting a channel.
-            db.execute("""CREATE TABLE IF NOT EXISTS telegram_channel_queue (
-                id INTEGER PRIMARY KEY, version TEXT NOT NULL REFERENCES telegram_channel(version) ON DELETE CASCADE,
-                message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE, part INTEGER NOT NULL DEFAULT 0)""")
-            db.execute("""CREATE TRIGGER IF NOT EXISTS telegram_channel_enqueue AFTER INSERT ON telegram_outbox
-                WHEN NEW.message IS NOT NULL BEGIN
-                INSERT INTO telegram_channel_queue(id,version,message)
-                SELECT NEW.id,version,NEW.message FROM telegram_channel; END""")
-            db.execute("""INSERT INTO telegram_channel (pair,version,chat,title,username,files)
-                VALUES (1,:version,:chat,:title,:username,:files)""", dict(chat, version=uuid4().hex, files=files))
+            install(db)
+            route(self.store.home, db)
+            if replace is not None:
+                moved = db.execute("""DELETE FROM telegram_channel WHERE project='' AND version=?
+                    AND NOT EXISTS (SELECT 1 FROM telegram_channel_queue WHERE version=?)""", (replace, replace))
+                if not moved.rowcount:
+                    raise SetupError("Reopen Settings and wait for queued posts to finish before moving the channel.")
+            db.execute("""INSERT INTO telegram_channel (project,pair,version,chat,title,username,files)
+                VALUES (:project,1,:version,:chat,:title,:username,:files)""",
+                       dict(chat, project=project, version=uuid4().hex, files=files))
 
     def disable(self, version):
         with self.store._transaction() as (db, _):
+            route(self.store.home, db)
             db.execute("DELETE FROM telegram_channel WHERE version=?", (version,))
 
     def next_post(self):
+        self.flush()
         with self.store.messages.connect() as db:
             db.execute("BEGIN")
             if not self.installed(db):
@@ -103,7 +121,7 @@ class Channel:
             row = db.execute("""SELECT q.id,q.version,q.part,c.chat,c.files,m.id AS message,m.content,m.task_id,t.record
                 FROM telegram_channel_queue q JOIN telegram_channel c ON c.version=q.version
                 JOIN telegram_state s ON s.id=c.pair JOIN messages m ON m.id=q.message JOIN tasks t ON t.id=m.task_id
-                WHERE s.binding=? AND c.retry_at<=? ORDER BY q.id LIMIT 1""", (self.store.binding, time.time())).fetchone()
+                WHERE s.binding=? AND c.retry_at<=? ORDER BY q.id,c.chat LIMIT 1""", (self.store.binding, time.time())).fetchone()
             if not row:
                 return None
             files = _attachments(db, row["task_id"], [row["message"]])
@@ -160,9 +178,11 @@ class Channel:
         with self.store._transaction() as (db, _):
             db.execute("UPDATE telegram_channel SET error=?,retry_at=? WHERE version=?", (code, retry, post["version"]))
             if part is None:
-                db.execute("DELETE FROM telegram_channel_queue WHERE id=?", (post["id"],))
+                db.execute("DELETE FROM telegram_channel_queue WHERE id=? AND version=?",
+                           (post["id"], post["version"]))
             else:
-                db.execute("UPDATE telegram_channel_queue SET part=? WHERE id=?", (part, post["id"]))
+                db.execute("UPDATE telegram_channel_queue SET part=? WHERE id=? AND version=?",
+                           (part, post["id"], post["version"]))
 
     def watch(self, bridge, active, stop):
         # Share the existing poller's lease and credential, never its retry loop.

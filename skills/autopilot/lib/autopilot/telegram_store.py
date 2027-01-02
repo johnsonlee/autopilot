@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from .messaging import DIRECT, DIRECT_TABLE, SUPERVISOR, TASK_TABLE, USER, Principal
 from .storage import Preserve, read_regular
 from .task import check_task_id
+from .telegram_routing import route
 
 
 def _file_key(key):
@@ -185,6 +186,7 @@ class TelegramStore:
 
     def next_message(self):
         with self._transaction() as (db, _):
+            route(self.home, db)
             row = db.execute("""SELECT q.scope, q.id, coalesce(m.content, d.content) AS text, t.record,
                 coalesce(q.message, q.direct) AS source_id
                 FROM telegram_outbox q LEFT JOIN messages m ON m.id=q.message
