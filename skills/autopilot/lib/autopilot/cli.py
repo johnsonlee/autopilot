@@ -40,7 +40,7 @@ from .liveness import CLOSED, NOT_LAUNCHED, ORDER, OUTCOME, Standing
 from .local_acceptance import RejectedArtifact, prepare as prepare_check, verify as verify_check
 from .lock import task_lock
 from .maintenance import Maintenance, catalog, register, repository_use
-from .materiality import PRESSING, fold
+from .materiality import IMPACTS, PRESSING, fold
 from .message_mcp import serve_messaging
 from .messaging import SUPERVISOR, USER, Messaging, Principal
 from .playbook import (AUDIENCES, BUILT_IN, CANDIDATE, KINDS, PATTERNS, PROSE, Entry, LessonBook,
@@ -1784,9 +1784,11 @@ class App:
             """What a line that needs attention is, in a word, for when it cannot be printed."""
             if not isinstance(seen, dict):
                 return "unreadable"
-            pressing = seen.get("priority") in PRESSING
+            if seen.get("priority") in PRESSING:
+                return seen["priority"]
             impact = seen.get("impact")
-            return seen["priority"] if pressing else impact if isinstance(impact, str) and impact else "undeclared"
+            # Only words from a fixed list reach the summary: whatever else was declared is unknown.
+            return "undeclared" if impact in (None, "") else impact if impact in IMPACTS else "unknown"
 
         surfaced = [(line, kind(seen)) for line, (seen, show) in zip(lines, fold(map(event, lines), shown)) if show]
         printed: Dict[int, str] = {}

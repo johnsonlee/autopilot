@@ -25,6 +25,7 @@ The module loads with the standard library alone.
 from __future__ import annotations
 
 IDENTITY = ("task", "topic", "metric")
+IMPACTS = ("none", "material", "limit", "failure", "unknown", "recovery", "user")
 UNCHANGED = "unchanged"
 # An observation may carry a ``priority``. One of these is always shown, repeated or not.
 PRESSING = ("high", "urgent")

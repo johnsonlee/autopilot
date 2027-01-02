@@ -384,6 +384,13 @@ class ReplayTest(Case):
             self.assertIn(must, out)
         self.assertRegex(out, r"unprinted: \d+ more lines need attention \(unreadable \d+, undeclared 2\)")
         self.assertEqual(log.read_text(encoding="utf-8").splitlines()[-5:-3], [undeclared] * 2)
+        # Only known words label what is left: an impact nobody defined, long or private, counts as unknown.
+        odd = [line(seen(*LATENCY, "jane@example.com " + "y" * 1500 + str(number), "hold")) for number in range(80)]
+        odd += [line(seen(*LATENCY, ["failure"], "hold")), line(seen(*LATENCY, "recovery", "go"))] * 2
+        out = observe(odd)[1]
+        self.assertLess(len(out), OBSERVE_LIMIT + 400)
+        self.assertNotIn("jane@example.com", out)
+        self.assertRegex(out, r"unprinted: \d+ more lines need attention \(unknown \d+(, recovery \d)?\)")
         # A log that was left readable by others is closed again.
         log.chmod(0o644)
         observe([held])
