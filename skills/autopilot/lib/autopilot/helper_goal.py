@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import threading
 from contextlib import contextmanager
@@ -12,7 +13,7 @@ from uuid import UUID
 
 from .agent_messaging import TOKEN
 from .runner import Result
-from .storage import durable_json, read_regular
+from .storage import Preserve, durable_json, read_regular
 
 
 _ERRORS = (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError)
@@ -48,6 +49,23 @@ def goal_digest(objective):
     return hashlib.sha256(objective.strip().encode()).hexdigest()
 
 
+def codex_goal_digest(objective):
+    """Codex can store a long /goal as a private attachment instead of inline."""
+    match = re.fullmatch(r"Read the Codex goal objective file at (.+) before continuing\.", objective)
+    if not match:
+        return goal_digest(objective)
+    # Never follow a path supplied by a goal outside Codex's attachment layout.
+    path = Path(match[1])
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    try:
+        expected = home / "attachments" / str(UUID(path.parent.name)) / "goal-objective.md"
+        if path == expected:
+            return goal_digest(read_regular(expected).decode())
+    except (ValueError, OSError, Preserve):
+        pass
+    return None
+
+
 def _brief(rpc, cwd, objective, prompt, request):
     options = {"cwd": str(cwd), "sandbox": "read-only", "approvalPolicy": "never"}
     state = cwd / "thread.json"
@@ -64,7 +82,7 @@ def _brief(rpc, cwd, objective, prompt, request):
             # A role change must not resume the old goal, even for a single turn.
             goal = rpc.call("thread/goal/get", {"threadId": thread})["goal"]
             if (goal["status"] not in ("paused", "complete") or
-                    goal_digest(goal["objective"]) not in (handoff, goal_digest(objective))):
+                    codex_goal_digest(goal["objective"]) not in (handoff, goal_digest(objective))):
                 raise RuntimeError("source goal changed during handoff")
             rpc.call("thread/goal/set", {"threadId": thread, "objective": objective, "status": "paused"})
             options["developerInstructions"] = objective

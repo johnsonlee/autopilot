@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 from .agent_messaging import AGENTS
 from .assistants import MARKER, POLICY as ASSISTANT_POLICY, Assistants, launch_helper, service_brief
-from .helper_goal import goal_digest, pending_goal, server
+from .helper_goal import codex_goal_digest, goal_digest, pending_goal, server
 from .lock import locked
 from .messaging import MAX_CONTENT
 from .redact import Redactor
@@ -36,7 +36,7 @@ def worker_thread(rpc, data):
         thread = str(UUID(entry["id"]))
         goal = rpc.call("thread/goal/get", {"threadId": thread})["goal"]
         if (goal and goal.get("createdAt", 0) >= dispatch["since"]
-                and goal_digest(goal["objective"]) == dispatch["digest"]):
+                and codex_goal_digest(goal["objective"]) == dispatch["digest"]):
             matches.append((thread, goal["status"]))
     if page.get("nextCursor") or len(matches) != 1:
         raise ValueError("cannot uniquely identify the dispatched Codex goal")

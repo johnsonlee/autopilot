@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from .support import Case, Result
 from autopilot.agent_messaging import TOKEN
-from autopilot.helper_goal import goal_digest, pending_goal, run_goal
+from autopilot.helper_goal import codex_goal_digest, goal_digest, pending_goal, run_goal
 from autopilot.storage import durable_json
 
 
@@ -114,6 +114,25 @@ class HelperGoalTest(Case):
         self.assertEqual(self.execute(*prefix, self.item(), self.done("interrupted"), self.goal("paused")), Result(1))
         self.spawn.side_effect = OSError("secret details")
         self.assertEqual(run_goal(self.root, self.objective, self.prompt, 600), Result(1))
+
+    def test_long_goals_match_only_original_codex_attachments(self):
+        def digest(path):
+            return codex_goal_digest(f"Read the Codex goal objective file at {path} before continuing.")
+        with mock.patch.dict(os.environ, {"CODEX_HOME": str(self.root)}):
+            path = self.root / "attachments" / str(uuid4()) / "goal-objective.md"
+            path.parent.mkdir(parents=True)
+            brief = "Detailed brief\n" * 500
+            path.write_text(brief)
+            self.assertEqual(digest(path), goal_digest(brief))
+            path.write_text("another task")
+            self.assertNotEqual(digest(path), goal_digest(brief))
+            self.assertIsNone(digest(path.with_name("other.md")))
+            self.assertIsNone(digest(self.state))
+            path.unlink()
+            self.assertIsNone(digest(path))
+            self.state.write_text(brief)
+            path.symlink_to(self.state)
+            self.assertIsNone(digest(path))
 
     def test_handoff_replaces_role_before_resuming_the_same_thread(self):
         old = {"goal": {"status": "complete", "objective": "Previous task"}}
