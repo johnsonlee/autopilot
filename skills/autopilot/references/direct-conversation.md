@@ -40,15 +40,16 @@ Report any failed step and the next option. Keep updates in the task conversatio
 
 ## Telegram
 
-Pair a dedicated bot only if you want Telegram to receive new Supervisor
-replies across **all tasks**, including task titles and pending RSI proposals.
+Pair a dedicated bot to receive Supervisor replies, task titles and pending
+RSI proposals in Telegram. By default the paired account gets updates for
+all tasks. A project channel takes over delivery for its tasks.
 The approved account can give the supervisor assignments with the same
 authority as the console user. Keep both the account and bot token private.
 
 1. Create a bot with `/newbot` in [BotFather](https://t.me/BotFather).
    Use one with no webhook or other polling client. Enable topics in private
    chats if you want a separate topic for each task.
-2. In **Settings → Telegram**, paste the token and choose **Continue**.
+2. In **Settings → Telegram → Account**, paste the token and choose **Continue**.
    The console checks it with Telegram. Keep it out of chats and shell commands.
 3. Choose **Open Telegram**, tap **Start** and return within five minutes.
    Check the account name and numeric ID before choosing **Approve account**.
@@ -69,13 +70,23 @@ leaves messages already delivered to Telegram in that chat.
 
 ### Channel posts
 
-In **Settings → Telegram → Channel posts**, add the paired bot as an administrator
-with **Post Messages**. Enter @channel, the numeric ID or a post link, then
-**Check channel**. Confirm the title and ID before choosing **Enable posts**.
-Everyone in that channel can read new Supervisor replies across all tasks.
-Direct chats, user messages, internal exchanges and RSI proposals stay private.
-Files are off by default. Enabling them shares their contents without redaction.
-**Turn off posts** drops queued posts and keeps private messaging connected.
+In **Settings → Telegram → Channel posts**, select a project or **Default**.
+Add the paired bot as an administrator with **Post Messages**. Enter @channel,
+the numeric ID or a post link. Choose **Check channel**, confirm the title
+and ID, then choose **Enable posts**.
+
+- With a project channel, new Supervisor task updates go only to that channel.
+  A failed post waits for retry there. For a task spanning several projects,
+  each distinct matching channel gets one copy.
+- Without a match, updates go to the paired account and, if enabled, the
+  default channel. **Move to project** makes the default channel exclusive to
+  one project and keeps its attachment setting. Let pending posts finish first.
+
+Everyone in a channel can read its posts. Direct chats, user messages, internal
+exchanges and RSI proposals stay private. Files are off by default. Enabling
+them shares their contents without redaction. If several matches for one channel
+disagree about files, it receives text only. **Turn off posts** drops that
+subscription's queue. New updates follow the remaining rules.
 
 ### Files
 

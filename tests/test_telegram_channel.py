@@ -251,3 +251,139 @@ class TelegramChannelTest(Case):
             self.channel.watch(self.bridge, active, stop)
         self.assertEqual(self.bot.call.call_args.kwargs["text"], "Build\n\nready")
         self.assertIsNone(self.channel.next_post())
+
+    def repos(self, *names):
+        self.task.data["repos"] = [{"slug": name} for name in names]
+        self.task.save()
+
+    def configure(self, project, files=False):
+        preview = self.request("channel_check", target="@builds", project=project)["preview"]
+        self.assertEqual(preview["project"], project)
+        result = self.request("channel_enable", ticket=preview["ticket"], files=files)
+        return result["project_channels"][project]
+
+    def test_project_with_a_security_keyword_still_routes_exclusively(self):
+        self.repos("org/token-tools")
+        self.configure("org/token-tools")
+        self.messages.send(self.boss, "work", USER, "Token rotation complete")
+        self.assertIsNone(self.store.next_message())
+        self.post()
+        self.assertEqual(self.bot.call.call_args.kwargs["text"], "Build\n\nToken rotation complete")
+
+    def test_dedicated_route_excludes_private_and_default_even_during_retry(self):
+        self.repos("Org/App")
+        self.channel.enable(dict(chat=-1001111111111, username="", title="Default"), True)
+        self.request("channel_check", 409, target="@builds", project="org/missing")
+        self.assertEqual(self.request("status")["projects"], ["Org/App"])
+        self.configure("Org/App", True)
+        self.repos("ORG/app")
+        self.messages.send(self.boss, "work", USER, "release")
+        self.queue("review")
+        self.messages.send(self.boss, DIRECT, USER, "Private")
+        self.assertEqual(self.store.next_message()["text"], "Private")
+        self.bridge.tick(lambda: True)
+        self.assertIsNone(self.store.next_message())
+        self.bot.call.side_effect = TelegramError(429, 90)
+        self.post()
+        info = self.request("status")
+        self.assertEqual(info["channel"]["pending"], 0)
+        specific = info["project_channels"]["Org/App"]
+        self.assertEqual(specific["pending"], 2)
+        self.assertIn("rate limit", specific["detail"])
+        self.repos("team/else")
+        self.messages.send(self.boss, "work", USER, "other")
+        self.assertEqual(self.channel.next_post()["chat"], -1001111111111)
+        self.assertEqual(self.store.next_message()["text"], "other")
+        self.bot.call.side_effect = self.api
+        self.post()
+        with mock.patch("autopilot.telegram_channel.time.time", return_value=10**10):
+            self.post()
+            self.post()
+        self.bot.upload.assert_called_once_with("sendPhoto", "review.png", b"image",
+                                                caption="Build\n\nreview", chat_id=CHAT["id"])
+        self.assertEqual(self.store.next_message()["text"], "other")
+        self.request("channel_test", version=specific["version"])
+        self.request("channel_disable", version=specific["version"])
+        self.assertNotIn("project_channels", self.request("status"))
+
+    def test_no_history_replay_or_private_fallback_on_disable(self):
+        self.repos("a/one")
+        self.messages.send(self.boss, "work", USER, "before")
+        route = self.configure("a/one")
+        self.queue("")
+        self.queue("caption only")
+        self.post()
+        self.post()
+        self.bot.upload.assert_not_called()
+        self.assertEqual(self.bot.call.call_args.kwargs["text"], "Build\n\ncaption only")
+        self.messages.send(self.boss, "work", USER, "pending")
+        self.channel.disable(route["version"])
+        self.assertIsNone(self.channel.next_post())
+        self.messages.send(self.boss, "work", USER, "after")
+        for text in ("before", "after"):
+            msg = self.store.next_message()
+            self.assertEqual(msg["text"], text)
+            self.store.delivered("work", msg["id"])
+        self.assertIsNone(self.store.next_message())
+
+    def test_other_projects_stay_private_when_only_a_dedicated_channel_exists(self):
+        self.repos("org/app")
+        self.configure("org/app")
+        self.repos("org/other")
+        self.messages.send(self.boss, "work", USER, "other")
+        self.assertIsNone(self.channel.next_post())
+        self.assertEqual(self.store.next_message()["text"], "other")
+
+    def test_move_cannot_discard_pending_posts(self):
+        self.repos("org/app")
+        self.enable()
+        version = self.channel.status()["version"]
+        self.messages.send(self.boss, "work", USER, "in flight")
+        self.request("channel_move", 409, project="org/app", version=version)
+        self.assertEqual(self.channel.next_post()["version"], version)
+
+    def test_multiple_projects_deduplicate_destinations_and_use_restrictive_attachment_policy(self):
+        self.repos("a/one", "a/two", "a/three", "a/four", "a/five")
+        for n in ("one", "two", "three", "four"):
+            self.channel.enable(dict(chat=CHAT["id"], title="Both", username=""), n != "three", "a/" + n)
+        self.channel.enable(dict(chat=-1001111111111, title="Other", username=""), True, "a/five")
+        self.queue("shared")
+        self.repos("changed/after-send")
+        self.assertIsNone(self.store.next_message())
+        self.post()
+        self.post()
+        self.assertIsNone(self.channel.next_post())
+        self.bot.upload.assert_called_once_with("sendPhoto", "review.png", b"image",
+                                               caption="Build\n\nshared", chat_id=-1001111111111)
+        self.assertEqual(self.bot.call.call_args.kwargs["chat_id"], CHAT["id"])
+
+    def test_move_legacy_global_channel_preserves_files_and_checks_scope(self):
+        self.repos("org/app")
+        with self.messages.connect(write=True) as db:
+            db.execute("""CREATE TABLE telegram_channel (
+                pair INTEGER PRIMARY KEY REFERENCES telegram_state(id) ON DELETE CASCADE,
+                version TEXT NOT NULL UNIQUE, chat INTEGER NOT NULL, title TEXT NOT NULL, username TEXT NOT NULL,
+                files INTEGER NOT NULL, error INTEGER, retry_at REAL NOT NULL DEFAULT 0)""")
+            db.execute("""CREATE TABLE telegram_channel_queue (
+                id INTEGER PRIMARY KEY, version TEXT NOT NULL REFERENCES telegram_channel(version) ON DELETE CASCADE,
+                message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE, part INTEGER NOT NULL DEFAULT 0)""")
+            db.execute("""CREATE TRIGGER telegram_channel_enqueue AFTER INSERT ON telegram_outbox
+                WHEN NEW.message IS NOT NULL BEGIN INSERT INTO telegram_channel_queue(id,version,message)
+                SELECT NEW.id,version,NEW.message FROM telegram_channel; END""")
+            db.execute("INSERT INTO telegram_channel VALUES (1, 'v1', ?, 'Builds', 'builds', 1, NULL, 0)", (CHAT["id"],))
+        self.assertTrue(self.request("status")["channel"]["files"])
+        self.request("channel_move", 409, project="", version="v1")
+        self.bot.call.side_effect = [dict(CHAT, id=-1001111111111), ADMIN]
+        self.request("channel_move", 409, project="org/app", version="v1")
+        self.bot.call.side_effect = self.api
+        data = self.request("channel_move", version="v1", project="org/app")
+        self.assertNotIn("channel", data)
+        active = data["project_channels"]["org/app"]
+        self.assertTrue(active["files"])
+        self.assertNotEqual(active["version"], "v1")
+        self.messages.send(self.boss, "work", USER, "update")
+        self.assertIsNone(self.store.next_message())
+        self.assertEqual(self.channel.next_post()["chat"], CHAT["id"])
+        self.store.initialize(5)
+        self.assertFalse(self.channel.destinations())
+        self.assertIsNone(self.channel.next_post())

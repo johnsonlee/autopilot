@@ -12,6 +12,21 @@ release workflow turns that section into a version when it is merged, and sets
   the supervisor. Delegate checks across tasks, add deputies on demand or
   retain a live Codex worker or assistant thread as a deputy when a task
   passes verification. The watchdog restores interrupted sessions.
+- Route a project's Supervisor updates to its Telegram channel without
+  sending private copies. Move a default channel to a project while keeping
+  its photo and file settings.
+- Copy a Console link or reload to return to the selected task, report,
+  detail panel, team conversation or settings page.
+
+### Changed
+
+- Settings now opens one section at a time, with left navigation on desktop
+  and full pages with Back navigation on phones.
+- Show complete messages, including repeated replies, in conversations and
+  Activity without requiring a click to expand them.
+- Keep readable text in assistant briefs, replies, todos and acceptance
+  reports when masking sensitive values. Long notes and ordinary references
+  to tokens or private repositories remain visible.
 
 ## [0.27.0] - 2027-01-02
 
