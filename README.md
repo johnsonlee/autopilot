@@ -561,9 +561,11 @@ log. For direct assignments the supervisor handles startup dialogs and the first
 watchdog queues attention prompts, review checkpoints, quiet screens and worker exits.
 When the supervisor pane dies or the session disappears, the watchdog reopens the original
 CLI session and saved goal. Task records and unacknowledged events survive that restart.
-The watchdog also restores supervisor-owned assistants. Enable a separate read-only
-[improvement reviewer](skills/autopilot/references/monitoring.md#dedicated-supervisor-review)
-with `autopilot supervisor rsi start`. Use `autopilot supervisor rsi stop` to disable it.
+The watchdog also restores supervisor-owned assistants. The supervisor starts with one global
+[deputy](skills/autopilot/references/assistants.md) and one read-only [improvement reviewer](skills/autopilot/references/monitoring.md#dedicated-supervisor-review).
+Use `autopilot supervisor deputy list` to see deputies. The supervisor can add more or promote
+a live Codex worker or assistant at verified task closure, keeping the same thread.
+Use `autopilot supervisor rsi stop` to disable reviews and `autopilot supervisor rsi start` to resume them.
 The console checks for a missing watchdog every 15 seconds, even with no browser open.
 `autopilot supervisor pause` stops supervision while leaving the workers running.
 `autopilot supervisor resume` resumes the service. The selected supervisor CLI must be on PATH.

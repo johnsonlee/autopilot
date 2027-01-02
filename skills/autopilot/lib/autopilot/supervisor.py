@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from .checkpoint import ACKNOWLEDGED, DELIVERED, ENTERED, Checkpoints
+from .helper_goal import goal_digest
 from .ledger import Ledger, iso
 from .observe import (ACTIVE, ATTENTION, EXITED, QUIET, UNKNOWN, MenuDriver, Observation, Observer,
                       Watcher)
@@ -22,7 +23,7 @@ from .redact import Redactor
 from .resources import Capacity, ResourceProbe, Snapshot
 from .runner import Runner
 from .task import ACHIEVED, AVOIDED, BLOCKED, CLEAR, HITS, INEFFICIENT, Task
-from .tmux import TmuxSession, sessions
+from .tmux import TmuxSession, census, sessions
 
 QUIET_AFTER = 15.0
 SAMPLE_EVERY = 2.0
@@ -121,6 +122,7 @@ class Supervisor:
             argv += ["-u", name]
         argv += list(command)
         session = TmuxSession.open(self.runner, self.task.id, cwd, argv)
+        data.pop("dispatched_goal", None)
         data.update(session=session.name, cwd=cwd, goal_command=goal_command, goal_limit=goal_limit,
                     attention=attention, identity=identity, working=working)
         self.task.save()
@@ -372,6 +374,10 @@ class Supervisor:
             self.sleep(1.0)
             seen = observer.look()
         submitted = seen.digest != pasted
+        if goal_command == "/goal":
+            # Bind a possible role change to this exact dispatch, including file-backed goals.
+            self.task.data["dispatched_goal"] = dict(digest=goal_digest(handed), since=int(started),
+                                                      pane=census(self.runner).panes.get(session.name))
         self.task.observe(ACTIVE, self.clock())
         self.task.save()
         self.ledger.append("dispatch", {"round": number, "label": self.task.data["rounds"][-1]["label"],
@@ -704,7 +710,7 @@ class Supervisor:
                                           "review": final.token})
         return result
 
-    def stop(self, outcome: str) -> Dict[str, Any]:
+    def stop(self, outcome: str, *, promotion=None) -> Dict[str, Any]:
         """End the task.  A round still open is closed with the task's outcome,
         while the session can still be read.
 
@@ -740,6 +746,8 @@ class Supervisor:
                 self._refused("stop", self.clock(), refusal, session=name, outcome=outcome)
                 raise refusal
         self.task.close(outcome, self.clock())
+        if promotion:
+            data["promotion"] = promotion
         self.task.save()
         self.ledger.append("stop", {"session": name, "outcome": outcome})
         return {"stopped": name or "(no session)", "outcome": outcome, "avoided": avoided}

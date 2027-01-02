@@ -160,7 +160,20 @@ class App:
         return 0, {"session": shared.session, "agent": shared.agent, "state": status, "detail": reason,
                    "thread": shared.thread().get("id", ""), "paused": shared.paused.exists(),
                    "tasks": [task.id for task in shared.tasks()], "direct": shared.direct_status(),
+                   "deputies": shared.deputies.status(), "rsi": shared.rsi.session(),
                    "watchdog_log": str(shared.root / "watchdog.log")}
+
+    def cmd_deputy(self, args: argparse.Namespace) -> Outcome:
+        shared = self.shared_supervisor
+        if args.operation == "run":
+            shared.deputies.run(args.slot)
+            return 0, {}
+        Assistants(shared).authorize()
+        if args.operation in ("start", "send"):
+            return 0, shared.deputies.submit(args.slot, self._read(args.file), self.probe)
+        if args.operation == "stop":
+            shared.deputies.stop(args.slot)
+        return 0, {"deputies": shared.deputies.status()}
 
     def cmd_rsi(self, args: argparse.Namespace) -> Outcome:
         return 0, self.shared_supervisor.rsi.command(args.operation)
@@ -229,17 +242,20 @@ class App:
 
     def cmd_shared_pause(self, args: argparse.Namespace) -> Outcome:
         shared = self.shared_supervisor
+        Assistants(shared).authorize()
         shared.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         shared.paused.touch()
         shared.rsi.suspend()
+        shared.deputies.stop()
         return 0, {"paused": True, "session": shared.session}
 
     def cmd_shared_resume(self, args: argparse.Namespace) -> Outcome:
         shared = self.shared_supervisor
+        Assistants(shared).authorize()
         shared.paused.unlink(missing_ok=True)
         shared.ensure()
-        if shared.rsi.config.exists():
-            shared.rsi.ensure()
+        shared.rsi.ensure()
+        shared.deputies.ensure()
         return 0, {"paused": False, "session": shared.session}
 
     @property
@@ -1226,8 +1242,12 @@ class App:
                                       "and supervisor resolve")
                     delivery = self._verify_delivery(supervisor, args.pr or "")
                     self._quality_review(supervisor, args.quality_review, delivery)
-                Assistants(self.shared_supervisor).stop_all(args.task)
-                result = supervisor.stop(args.outcome)
+                shared = self.shared_supervisor
+                if args.promote:
+                    result = shared.deputies.promote(supervisor, args.outcome, args.promote)
+                else:
+                    Assistants(shared).stop_all(args.task)
+                    result = supervisor.stop(args.outcome)
         if args.remove_worktrees:
             result["worktrees"] = [self.maintenance.stop_worktree(args.task, repo)
                                    for repo in supervisor.task.data["repos"]]
@@ -1873,6 +1893,17 @@ def build_parser() -> argparse.ArgumentParser:
             sub.add_argument("--slot", type=int, default=1, help="assistant number (default 1)")
         if name in ("start", "send"):
             sub.add_argument("--file", required=True, help="task brief file, or - for stdin")
+    deputy = shared.add_parser("deputy", help="delegate read-only work across tasks")
+    operations = deputy.add_subparsers(dest="operation", required=True)
+    for name, summary in (("list", "show global deputies"), ("start", "add a deputy with a first brief"),
+                          ("send", "assign a brief"), ("stop", "retire an idle extra deputy"),
+                          ("run", "serve briefs inside the deputy session")):
+        sub = add(name, "cmd_deputy", summary, operations)
+        if name in ("stop", "run", "send"):
+            sub.add_argument("--slot", type=int, required=name != "send", default=1)
+        if name in ("start", "send"):
+            sub.set_defaults(slot=None if name == "start" else 1)
+            sub.add_argument("--file", required=True, help="brief file, or - for stdin")
     sub = add("rsi", "cmd_rsi", "manage the supervisor's dedicated self-improvement session", shared)
     sub.add_argument("operation", choices=("start", "status", "stop", "run"), nargs="?", default="status")
     add("health", "cmd_shared_health", "read system, progress and compounding signals", shared)
@@ -2158,6 +2189,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("task")
     sub.add_argument("--outcome", required=True, choices=OUTCOMES,
                      help="what you verified; also closes a round that is still open")
+    sub.add_argument("--promote", metavar="worker|assistant:N",
+                     help="retain a live Codex thread as a deputy after verified success")
     sub.add_argument("--remove-worktrees", action="store_true",
                      help="request immediate removal of idle, clean worktrees with published history")
 

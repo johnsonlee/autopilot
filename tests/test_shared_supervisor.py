@@ -377,7 +377,7 @@ class SharedSupervisorTest(Case):
         self.shared.tick = mock.Mock(side_effect=[RuntimeError("tmux failed"), "running", "idle"])
         self.shared.collect = mock.Mock(side_effect=OSError("capture failed"))
         self.shared.sleep = mock.Mock(side_effect=[None, None, InterruptedError()])
-        with self.assertRaises(InterruptedError):
+        with mock.patch("autopilot.shared_supervisor.Monitors.schedule"), self.assertRaises(InterruptedError):
             self.shared.watchdog(self.logs.append)
         self.assertEqual(self.shared.sleep.call_args_list, [mock.call(5), mock.call(2), mock.call(10)])
         self.assertEqual(self.logs, ["tmux failed", "Cannot collect task events: capture failed"])
@@ -599,7 +599,8 @@ class SharedSupervisorTest(Case):
 
     def test_watchdog_keeps_a_standby_session_and_waits_locally(self):
         self.shared.sleep = mock.Mock(side_effect=InterruptedError)
-        with self.assertRaises(InterruptedError):
+        with mock.patch("autopilot.shared_supervisor.Monitors.schedule", side_effect=lambda _, __, work: work()), \
+                self.assertRaises(InterruptedError):
             self.shared.watchdog(self.logs.append)
         self.assertTrue(self.shared.keepalive.exists())
         self.assertEqual(self.shared.tick(), "running")

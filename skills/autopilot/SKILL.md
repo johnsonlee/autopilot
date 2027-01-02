@@ -3,7 +3,7 @@ name: autopilot
 description: Turn user intent into deliverable outcomes without a human in the loop. Autopilot is general purpose, designed for repetitive, long-horizon tasks that iterate over many versions. It keeps evolving itself through its own compounding system to improve quality and efficiency. Use when the user says "autopilot", wants hands-off delivery in any field, needs unattended work over many rounds, or asks to see a task through to a proven result (such as a merged pull request). Supervise a worker in its own tmux session against the user's goal, quality bar and verifiable criteria. Arguments - [--agent CLI] [--model MODEL] [--effort LEVEL] TASK.
 license: Apache-2.0
 metadata:
-  version: "0.28.0"
+  version: "0.29.0"
   repository: https://github.com/johnsonlee/autopilot
 ---
 
@@ -23,7 +23,7 @@ Run `AP` (`<this skill's directory>/bin/autopilot`) directly. Use `-h` for optio
 ## Hard rules
 
 - **Always simplify first.** Test assumptions against the user's goal. Drop irrelevant work and needless dependencies. Fix the cause and verify the outcome. Never substitute infrastructure, paperwork or handoffs for a fix.
-- **Stay responsive.** The shared supervisor delegates heavy checks, answers users and owns final decisions. Each task dispatched under shared supervision gets [two read-only assistants](references/assistants.md) on demand. Workers can request more from the supervisor.
+- **Stay responsive.** The shared supervisor answers users and owns final decisions. Delegate cross-task checks to a [global deputy](references/assistants.md). Each task has two read-only assistant slots on demand. Workers can request more.
   The supervisor may use native subagents. Others default to none. Workers need user authorization and `task new --allow-subagents` for native subagents.
 - **Worker preferences.** No `--agent`: [`AP agents` picks the CLI](references/agent-clis.md#choosing-the-inner-cli). No `--model`: your own model when the inner CLI is yours, else that CLI's default. Medium effort. When a worker cannot be used, tell the user and switch only to one they authorized or chose: read [the handoff](references/supervision.md#worker-availability-and-handoff) first.
 - **Changing this skill** means a [pull request to its repository](references/compounding.md#changing-the-skill-itself), never only a local edit.
