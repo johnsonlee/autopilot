@@ -196,11 +196,14 @@ stage, signal counts and latest proposal or error. Opening this view has no effe
 on the inbox. **Acknowledged** means the supervisor received the result. Adoption
 and verification are separate decisions.
 
-The reviewer checks once a minute for new evidence that needs synthesis. Only a
-new evidence ID with available capacity starts a review. An interrupted Codex
+The reviewer checks once a minute for recurring obstacles, relapses or validated
+lessons in the cross-task retrospective. Open tasks alone do not trigger a review.
+Only a new evidence ID with available capacity starts one. An interrupted Codex
 review resumes the same pending evidence ID on its private goal. Its inputs are
 aggregate measurements, signal counts and redacted prior proposals. It has no
 worker slot or messaging credential. The supervisor receives an `@rsi` event,
 checks the proposal against the evidence and records a testable improvement
 when justified. Acknowledge the review with `AP supervisor ack @rsi TOKEN`.
+Completing the retrospective leaves a review for the same evidence available
+until the supervisor acknowledges it. A new evidence ID supersedes that review.
 Acknowledging it does not validate a lesson or authorize a release.

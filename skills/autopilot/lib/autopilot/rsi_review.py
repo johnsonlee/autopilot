@@ -49,6 +49,13 @@ def _result(record):
     return None
 
 
+def _signals(record):
+    counts = record.get("signals")
+    if isinstance(counts, dict) and all(type(counts.get(k)) is int and counts[k] >= 0 for k in SIGNALS):
+        return {k: counts[k] for k in SIGNALS}
+    return None
+
+
 class Review:
     def __init__(self, shared):
         self.shared = shared
@@ -62,8 +69,13 @@ class Review:
         if state.get("pending", True) is not None or not isinstance(synthesis, dict):
             return None
         token, reasons = synthesis.get("id"), synthesis.get("reasons")
-        if (synthesis.get("needed") is not True or not isinstance(token, str)
-                or not re.fullmatch("[0-9a-f]{12}", token) or not isinstance(reasons, list)
+        if not isinstance(token, str) or not re.fullmatch("[0-9a-f]{12}", token):
+            return None
+        # Coverage clears the reasons for starting work. A review already
+        # claimed for this evidence still needs its own acknowledgement.
+        if synthesis.get("needed") is False and reasons == []:
+            return token, None
+        if (synthesis.get("needed") is not True or not isinstance(reasons, list)
                 or not reasons or not all(isinstance(item, str) for item in reasons)):
             return None
         # A reason may name a private lesson, revision or task. Only count the signal types.
@@ -75,19 +87,17 @@ class Review:
         receipt = read_record(self.receipt)
         latest = _result(receipt)
         if latest:
-            counts = receipt.get("signals")
-            valid = isinstance(counts, dict) and all(type(counts.get(k)) is int and counts[k] >= 0 for k in SIGNALS)
-            latest.update(acknowledged=True, at=_time(receipt.get("at")),
-                          signals={k: counts[k] for k in SIGNALS} if valid else None)
+            latest.update(acknowledged=True, at=_time(receipt.get("at")), signals=_signals(receipt))
         info = dict(phase="idle", signals=None, started_at=None, latest=latest)
         evidence = self._evidence()
         if not evidence:
             return info
-        token, info["signals"] = evidence
+        token, signals = evidence
         path = self.root / (token + ".json")
         if not path.exists():
-            return dict(info, phase="queued")
+            return dict(info, phase="queued", signals=signals) if signals else info
         record = read_record(path, default={"invalid": True})
+        info["signals"] = signals or _signals(record)
         if record.get("running") is True:
             return dict(info, phase="reviewing", started_at=_time(record.get("started_at")))
         result = _result(record)
@@ -108,11 +118,16 @@ class Review:
         shared = self.shared
         if path.exists():
             # Only the owner of run.lock can resume a claimed review.
-            if not read_record(path).get("running"):
+            claim = read_record(path)
+            if not claim.get("running"):
                 return
-            if shared.agent != "codex" or not pending_goal(self.root, token):
-                durable_json(path, {"error": "Review interrupted. Check the evidence directly.", "at": shared.clock()})
+            signals = signals or _signals(claim)
+            if not signals or shared.agent != "codex" or not pending_goal(self.root, token):
+                durable_json(path, {"error": "Review interrupted. Check the evidence directly.",
+                                    "at": shared.clock(), "signals": signals})
                 return
+        elif not signals:
+            return
         probe = ResourceProbe(shared.runner, system=platform.system(), sleep=shared.sleep)
         try:
             capacity = Capacity.of(probe.snapshot(str(shared.home.root), sample=0, inventory=False))
@@ -128,19 +143,21 @@ class Review:
         history = clean(prior)[-2 * LIMIT:] if isinstance(prior, str) else ""
         inputs = json.dumps(dict(new_signals=signals, recent_metrics=metrics, past_proposals=history))
         # Claim before invoking the CLI. Even an interrupted turn cannot repeatedly spend on this evidence.
-        durable_json(path, {"running": True, "started_at": shared.clock()})
+        durable_json(path, {"running": True, "started_at": shared.clock(), "signals": signals})
         try:
             result = service_brief(shared, shared.agent, self.root, PROMPT, inputs, 600, token)
             proposal = clean(result.out.strip())[:LIMIT] if result.ok else ""
         except (OSError, ValueError):
             proposal = ""
-        if self._evidence() != evidence:
+        current = self._evidence()
+        if not current or current[0] != token:
             return
         if proposal:
             durable_json(self.history, {"text": (history + "\n" + proposal)[-2 * LIMIT:]})
-            durable_json(path, {"proposal": proposal, "at": shared.clock()})
+            result = {"proposal": proposal}
         else:
-            durable_json(path, {"error": "No review returned. Check the configured agent CLI.", "at": shared.clock()})
+            result = {"error": "No review returned. Check the configured agent CLI."}
+        durable_json(path, dict(result, at=shared.clock(), signals=signals))
 
     def event(self):
         evidence = self._evidence()
@@ -168,5 +185,6 @@ class Review:
         if not result:
             raise ValueError("the review changed. Read the inbox again")
         # Keep one bounded receipt, separate from the model's private context.
-        durable_json(self.receipt, dict(result, id=token, at=_time(record.get("at")), signals=evidence[1]))
+        durable_json(self.receipt, dict(result, id=token, at=_time(record.get("at")),
+                                        signals=evidence[1] or _signals(record)))
         durable_json(path, {})
