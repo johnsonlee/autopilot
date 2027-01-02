@@ -8,6 +8,17 @@ release workflow turns that section into a version when it is merged, and sets
 
 ### Added
 
+- Keep measurements that change no decision out of the models' input, in any
+  field, unit or language. Whoever measures judges the impact against the
+  task's criteria (`none`, `material`, `limit`, `failure`, `unknown`,
+  `recovery` or `user`) and states the decision. No number is compared.
+  `autopilot observe <log> -- <command>` keeps every line a measuring command
+  prints and shows only those that need attention. A worker's `send` takes the
+  same `event`: a report with impact `none` and decision `unchanged`, or a
+  repeated `material` one with the same decision, is filed without waking the
+  supervisor or entering its inbox. `history` returns filed reports and their
+  events with `filed=true`. An impact that is not declared, malformed input
+  and high or urgent reports are always delivered.
 - The repository now also holds `report`, a separate skill for writing, revising and
   reviewing reports. Install it alone with
   `npx skills add johnsonlee/autopilot --skill report`. It needs nothing from autopilot.
