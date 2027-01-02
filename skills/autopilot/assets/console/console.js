@@ -94,10 +94,7 @@ function layout() {
     trigger.setAttribute("aria-controls", phone ? "mobile-settings" : "settings");
     if (phone) trigger.removeAttribute("aria-haspopup");
     else trigger.setAttribute("aria-haspopup", "dialog");
-    if (phone && settings.open) {
-        settings.close();
-        showSettings(settingsSection, true);
-    }
+    if (phone ? settings.open : !mobileSettings.hidden) showSettings(readLink(location.hash).settings, true);
     el("task-picker-toggle").hidden = !phone;
     el("inspector-divider").hidden = !side;
     details.setAttribute("aria-expanded", String(Boolean(section)));
@@ -185,19 +182,25 @@ el("settings-close").onclick = el("done").onclick = () => settings.close();
 const settingTitles = {appearance:"Appearance", layout:"Layout", account:"Telegram account", channels:"Channel posts"};
 const settingPages = Object.keys(settingTitles);
 let settingsSection = "";
-function showSettings(page, restore = false) {
-    const phone = !mobileSettings.hidden || phoneLayout;
+function showSettings(page = "", restore = false) {
+    const phone = phoneLayout;
     const open = settingsOpen();
     if (taskPicker.open) taskPicker.close();
     if (phone) {
         mobileSettings.hidden = false;
+        // Keep the same form, pending requests and typed values across rotation.
+        if (settings.open) settings.close();
         el("settings-index").hidden = !!page;
         el("settings-heading").textContent = settingTitles[page] || "Settings";
         el("current-theme").textContent = prefs.theme[0].toUpperCase() + prefs.theme.slice(1);
-        if (!open) mobileSettings.append(el("preferences"));
+        if (el("preferences").parentNode !== mobileSettings) mobileSettings.append(el("preferences"));
     } else {
         page ||= "appearance";
-        if (!open) settings.showModal();
+        if (!mobileSettings.hidden) {
+            mobileSettings.hidden = true;
+            el("settings-body").append(el("preferences"));
+        }
+        if (!settings.open) settings.showModal();
     }
     el("preferences").hidden = !page;
     for (const name of settingPages) {
@@ -327,7 +330,7 @@ function telegramSettings() {
         for (const name of bound) project.append(option(name, name + " · Enabled"));
         for (const name of free) project.append(option(name, name));
         project.value = scope;
-        destination = scope ? dedicated[scope] : data.channel;
+        destination = scope ? (bound.includes(scope) ? dedicated[scope] : undefined) : data.channel;
         preview = data.preview;
         warning.textContent = destination?.detail || data.detail || "";
         el("telegram-channel-policy").textContent = (scope

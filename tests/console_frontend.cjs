@@ -329,6 +329,30 @@ test("Settings has one active desktop section and moves the same controls into a
     assert.equal(ids.preferences.parentNode,ids["settings-body"]);
 });
 
+test("Resizing Settings preserves the selected section, form values and single account request",async()=>{
+    const {h,ids,replies,requests}=telegramHarness();
+    await settle();
+    replies.push({...connected,projects:["constructor"]});
+    await ids["settings-toggle"].onclick();
+    ids["tab-channels"].onclick();
+    const project=ids["telegram-channel-project"], target=ids["telegram-channel-target"];
+    project.value="constructor";
+    project.onchange();
+    assert.equal(ids["telegram-channel-setup"].hidden,false);
+    target.value="@project_news";
+    for(const width of [390,900,320,1280]){
+        h.window.innerWidth=width;h.listeners.resize();
+        assert.equal(ids.settings.open,width>700);
+        assert.equal(ids["mobile-settings"].hidden,width>700);
+        assert.equal(ids.preferences.parentNode,ids[width>700?"settings-body":"mobile-settings"]);
+        assert.equal(h.location.hash,"#settings/channels");
+        assert.equal(ids["settings-channels"].hidden,false);
+        assert.equal(project.value,"constructor");
+        assert.equal(target.value,"@project_news");
+    }
+    assert.equal(requests.length,1);
+});
+
 test("Moving a default channel selects the bound project and preserves media consent",async()=>{
     const {h,ids,replies,requests}=telegramHarness(), part=name=>ids["telegram-channel-"+name];
     const old={chat:-1001234567890,title:"News",version:"old",files:true};
