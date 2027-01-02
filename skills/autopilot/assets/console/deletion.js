@@ -59,8 +59,8 @@ function deletionDialog(onDeleted) {
     async function request(item, payload) {
         const query = payload ? "" : "?check=worktrees";
         const response = await fetch("/api/deletion/" + encodeURIComponent(item.id) + query, {
-            headers:{...headers, "Content-Type":"application/json"}, cache:"no-store",
-            signal:item.controller.signal, ...(payload && {method:"POST", body:JSON.stringify(payload)})
+            ...(payload ? jsonPost(payload) : {headers, cache:"no-store"}),
+            signal:item.controller.signal
         });
         const data = await response.json();
         if (!response.ok || data.task !== item.id) throw Error(data.error || "Task unavailable. Refresh and try again.");

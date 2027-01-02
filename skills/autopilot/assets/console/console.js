@@ -283,8 +283,7 @@ function telegramSettings() {
 
     async function post(body) {
         const response = await fetch("/api/telegram", {
-            method:"POST", mode:"same-origin", redirect:"error", cache:"no-store",
-            headers:{...headers, "Content-Type":"application/json"}, body:JSON.stringify(body),
+            ...jsonPost(body),
             keepalive:body.action === "cancel",
             signal:typeof AbortSignal !== "undefined" ? AbortSignal.timeout?.(45000) : undefined
         });
@@ -719,6 +718,12 @@ function status(text, state, message = "") {
 }
 
 const headers = {"X-Autopilot-Console": "1"};
+function jsonPost(body) {
+    // WebKit sends Origin: null on POST with the page's no-referrer policy.
+    // Keep the exact Origin check and restrict these requests to this console.
+    return {method:"POST", mode:"same-origin", redirect:"error", referrerPolicy:"same-origin",
+        cache:"no-store", headers:{...headers, "Content-Type":"application/json"}, body:JSON.stringify(body)};
+}
 const viewport = el("viewport");
 const messages = el("messages");
 const drafts = new Map();
@@ -2201,9 +2206,7 @@ el("compose").onsubmit = async event => {
     try {
         const body = {content, priority:el("priority").value};
         if (direct) body.request = requestKey(content, body.priority);
-        const response = await fetch(endpoint(thread.id), {method:"POST",
-            headers:{...headers, "Content-Type":"application/json"},
-            body:JSON.stringify(body)});
+        const response = await fetch(endpoint(thread.id), jsonPost(body));
         if (direct && response.status === 409) {
             const reason = await response.json().catch(() => ({}));
             const known = ["unavailable","unverified"].includes(reason?.direct_capability);

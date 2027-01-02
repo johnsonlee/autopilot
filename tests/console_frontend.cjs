@@ -103,6 +103,11 @@ function harness(stored=null,denied=false,tab=null, fresh=false, hash="", tasks=
     const sessionStorage={getItem:key=>tab?.get(key) ?? (!fresh && key==="autopilot.selection" ? '{"briefing":false}' : null),
         setItem:(key,value)=>tab?.set(key,value),removeItem:key=>tab?.delete(key)};
     const fetch = async (url,options) => {
+        if (options?.method === "POST") {
+            assert.equal(options.mode, "same-origin");
+            assert.equal(options.referrerPolicy, "same-origin", "WebKit must send the console origin");
+            assert.equal(options.redirect, "error");
+        }
         if (url.startsWith("/api/telegram/files/")) return h.file(url,options);
         if (url === "/api/telegram") return h.telegram ? h.telegram(options) :
             {ok:true,json:async()=>({state:"disconnected"})};

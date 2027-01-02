@@ -12,6 +12,11 @@ release workflow turns that section into a version when it is merged, and sets
   from the paired account on new task posts reach the original task's Supervisor
   inbox. A threaded answer stays in that discussion, including permitted files.
 
+### Fixed
+
+- Safari and other WebKit browsers can load Telegram settings and submit
+  Console actions while the server continues to check the exact request origin.
+
 ## [0.29.0] - 2027-01-02
 
 ### Added
